@@ -22,6 +22,7 @@ use stokesforge_app_state::themes::{ThemeGroup, ThemeItem, ThemeKey};
 use stokesforge_app_state::tr;
 use stokesforge_render_egui::drawings::ScaledDrawings;
 
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::list_row::{
     list_row_text, list_row_text_color, paint_focus_outline, paint_row_look,
@@ -80,6 +81,16 @@ fn retain_listed(drawings: &mut Drawings, items: &[ThemeItem]) {
     });
 }
 
+/// Whether a group of tiles is unfolded (a group never clicked is).
+struct GroupOpenKey;
+impl Key for GroupOpenKey {
+    type Value = bool;
+}
+
+fn group_open(ctx: &egui::Context, key: egui::Id) -> bool {
+    Slot::<GroupOpenKey>::get(ctx, key).unwrap_or(true)
+}
+
 /// The three groups of tiles.
 pub fn theme_picker(
     ui: &mut egui::Ui,
@@ -101,7 +112,7 @@ pub fn theme_picker(
         // Open or closed, remembered for the session whichever window paints
         // it (the state is shared, the widget id is not).
         let key = egui::Id::new(("theme_group_open", group as u8));
-        let open: bool = ui.data(|d| d.get_temp(key)).unwrap_or(true);
+        let open = group_open(ui.ctx(), key);
         let shown = egui::CollapsingHeader::new(theme::section_heading(title.as_str()))
             .id_salt((salt, group as u8))
             .open(Some(open))
@@ -120,7 +131,7 @@ pub fn theme_picker(
                 }
             });
         if shown.header_response.clicked() {
-            ui.data_mut(|d| d.insert_temp(key, !open));
+            Slot::<GroupOpenKey>::set(ui.ctx(), key, !open);
         }
         ui.add_space(theme::SPACE_ITEM);
     }
@@ -416,5 +427,63 @@ impl PickerData {
             .map(|item| own.is_some_and(|graph| state.is_graph_theme(graph, item.key)))
             .collect();
         Self { items, counts, own }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_app_state::themes::ThemeKey;
+    use stokesforge_ui_testkit as kit;
+
+    fn pickers(ui: &mut egui::Ui, salt: &str) {
+        let view = ThemePicker {
+            items: &[],
+            counts: &[],
+            own: &[],
+            selected: ThemeKey::Software(0),
+        };
+        theme_picker(ui, salt, &mut Drawings::default(), &view);
+    }
+
+    fn draw(ctx: &egui::Context, salt: &str) -> Vec<kit::Text> {
+        kit::texts(&kit::image(ctx, vec![], |ui| pickers(ui, salt)))
+    }
+
+    fn empty_groups(texts: &[kit::Text]) -> usize {
+        let none = tr!("themes-group-empty");
+        texts.iter().filter(|t| t.text == none).count()
+    }
+
+    /// A group never clicked is open.
+    #[test]
+    fn a_group_never_clicked_is_open() {
+        let ctx = kit::context();
+        let texts = draw(&ctx, "a");
+        assert_eq!(empty_groups(&texts), ThemeGroup::ALL.len());
+        assert!(group_open(&ctx, egui::Id::new(("theme_group_open", 0u8))));
+    }
+
+    /// The fold state is shared by every picker, whatever its `salt`.
+    #[test]
+    fn a_folded_group_is_folded_in_a_picker_with_another_salt() {
+        let ctx = kit::context();
+        draw(&ctx, "a");
+        let first = draw(&ctx, "a");
+        let heading = first
+            .iter()
+            .find(|t| t.text == ThemeGroup::ALL[0].name())
+            .map(|t| t.center)
+            .expect("the heading of the first group is painted");
+        kit::click(&ctx, heading, egui::PointerButton::Primary, |ui| {
+            pickers(ui, "a");
+        });
+        assert!(!group_open(&ctx, egui::Id::new(("theme_group_open", 0u8))));
+        // The fold animation runs for a few frames.
+        for _ in 0..5 {
+            draw(&ctx, "a");
+        }
+        assert_eq!(empty_groups(&draw(&ctx, "a")), ThemeGroup::ALL.len() - 1);
+        assert_eq!(empty_groups(&draw(&ctx, "b")), ThemeGroup::ALL.len() - 1);
     }
 }

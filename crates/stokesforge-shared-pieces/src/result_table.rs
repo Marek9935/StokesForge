@@ -19,6 +19,7 @@ use stokesforge_app_state::result_table::{Cell, CellKind, ResultTable};
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::theme;
 
@@ -63,11 +64,22 @@ pub fn result_table(ui: &mut egui::Ui, id: egui::Id, table: &ResultTable) {
     // reads this width on the next frame.
     // The striped rows reach half an item spacing beyond the grid's rect.
     let width = grid.response.rect.width() + ui.spacing().item_spacing.x * 0.5;
+    remember_grid_width(ui.ctx(), id, width);
+}
+
+/// The width of a table's grid, read back by its title row on the next frame.
+struct GridWidthKey;
+impl Key for GridWidthKey {
+    type Value = f32;
+}
+
+/// Stores the grid width; a change under half a point is not worth a repaint.
+fn remember_grid_width(ctx: &egui::Context, id: egui::Id, width: f32) {
     let key = grid_width_id(id);
-    let known: Option<f32> = ui.data(|d| d.get_temp(key));
+    let known = Slot::<GridWidthKey>::get(ctx, key);
     if known.is_none_or(|old| (old - width).abs() > 0.5) {
-        ui.data_mut(|d| d.insert_temp(key, width));
-        ui.ctx().request_repaint();
+        Slot::<GridWidthKey>::set(ctx, key, width);
+        ctx.request_repaint();
     }
 }
 
@@ -87,7 +99,7 @@ pub fn table_title_row(
     // `id` is the one given to `result_table`: its grid width, remembered from
     // the previous frame, is the width of this row (the first frame uses the
     // whole width).
-    let width: Option<f32> = ui.data(|d| d.get_temp(grid_width_id(id)));
+    let width = Slot::<GridWidthKey>::get(ui.ctx(), grid_width_id(id));
     ui.scope(|ui| {
         if let Some(width) = width.filter(|w| *w > 1.0) {
             ui.set_max_width(width.min(ui.available_width()));
@@ -225,5 +237,61 @@ fn cell_label(
             response.on_hover_text(hover)
         }
         None => response,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_ui_testkit as kit;
+
+    fn table() -> ResultTable {
+        ResultTable {
+            headers: vec!["a".into(), "b".into()],
+            rows: vec![vec![Cell::number("1", 1.0), Cell::number("2", 2.0)]],
+        }
+    }
+
+    /// Draws the title row and the table for two passes; returns the width of
+    /// the title row and the one of the grid plus half an item spacing.
+    fn widths(ctx: &egui::Context, id: egui::Id) -> (f32, f32) {
+        let table = table();
+        let mut title = 0.0;
+        let mut grid = 0.0;
+        for _ in 0..2 {
+            kit::image(ctx, vec![], |ui| {
+                title = ui
+                    .scope(|ui| table_title_row(ui, id, None, &table, &mut Vec::new()))
+                    .response
+                    .rect
+                    .width();
+                let area = ui.scope(|ui| result_table(ui, id, &table)).response.rect;
+                grid = area.width() + ui.spacing().item_spacing.x * 0.5;
+            });
+        }
+        (title, grid)
+    }
+
+    /// The title row (Copy All at its right) is no wider than the grid.
+    #[test]
+    fn the_title_row_is_as_wide_as_the_grid() {
+        let ctx = kit::context();
+        let (title, grid) = widths(&ctx, egui::Id::new("t"));
+        assert!(title > 1.0, "title row {title}");
+        assert!((title - grid).abs() < 1.5, "title {title}, grid {grid}");
+    }
+
+    /// A change under half a point is not stored; a bigger one is.
+    #[test]
+    fn a_width_change_under_half_a_point_is_ignored() {
+        let ctx = kit::context();
+        let id = egui::Id::new("w");
+        let key = grid_width_id(id);
+        remember_grid_width(&ctx, id, 100.0);
+        assert_eq!(Slot::<GridWidthKey>::get(&ctx, key), Some(100.0));
+        remember_grid_width(&ctx, id, 100.4);
+        assert_eq!(Slot::<GridWidthKey>::get(&ctx, key), Some(100.0));
+        remember_grid_width(&ctx, id, 100.6);
+        assert_eq!(Slot::<GridWidthKey>::get(&ctx, key), Some(100.6));
     }
 }

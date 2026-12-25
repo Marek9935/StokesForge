@@ -56,7 +56,7 @@ stokesforge-ui-memory (egui only, no workspace dependency) — the typed door to
 stokesforge-widgets (app-state, core, plot, render-egui, ui-memory; egui, no eframe/winit; dev:
                analysis, render, ui-testkit) — the widget kit (#669): theme, fields,
                lists, tabs, icons, the registry of keys; never the shell
-stokesforge-shared-pieces (app-state, widgets, analysis, core, plot, render, render-egui; egui, no
+stokesforge-shared-pieces (app-state, widgets, analysis, core, plot, render, render-egui, ui-memory; egui, no
                eframe/winit; dev: ui-testkit) — the pieces two surfaces draw (#670): the
                theme picker, the object drag, the legend template field, the formula help,
                the table of computed values (#672), the Analysis menu (#700)
