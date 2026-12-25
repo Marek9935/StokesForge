@@ -69,7 +69,7 @@ start of the frame would lag one frame behind the Project Manager), and
   (`shared_pieces::analysis_menu::category_preset`) and the default header rows.
 
 Left as **grid-owned keys behind grid functions**, written by the grid alone
-(the drawer rule): the keyboard focus owner (`keyboard_focus_outside_grid`, read
+(the drawer rule; every one is a `stokesforge-ui-memory` `Slot` under a key type private to the crate since #713): the keyboard focus owner (`keyboard_focus_outside_grid`, read
 at six places), the per-workbook header-row choice (`header_rows` /
 `set_header_rows`, `insert_temp`, lost at restart), the gutter width
 (`forget_gutter_width`), the "horizontal bar reserved" flag read by the workbook to size the bar's strip
