@@ -39,8 +39,8 @@ use stokesforge_app_state::column_move::{target_order, ColumnMove};
 use stokesforge_app_state::grid_autoscroll::{push_past, scroll_step};
 use stokesforge_app_state::selection::{GridCursor, Selection};
 use stokesforge_app_state::state::{
-    Action, AppState, ColumnDragPayload, ColumnTypeLock, GridMenu, GridZone, HeaderField,
-    MoveDirection, RowDragPayload,
+    Action, AppState, ColumnDragPayload, ColumnTypeLock, DeferredEnd, GridMenu, GridZone,
+    HeaderField, MoveDirection, RowDragPayload,
 };
 use stokesforge_app_state::tr;
 use stokesforge_widgets::icons;
@@ -1689,6 +1689,7 @@ fn header_field_widget(
             // neighbouring column, so the field keeps the whole width of the cell.
             // The icon never takes the focus whose loss ends the edit.
             let id = stable_edit_id(ui.ctx(), ("header_edit", column.raw(), field as u8));
+            let deferred = edit.deferred_end.take().map(edit_end);
             let mut paint = |ui: &mut egui::Ui, width: f32| {
                 inplace_edit::show_pinned(
                     ui,
@@ -1699,6 +1700,7 @@ fn header_field_widget(
                     opening,
                     inplace_edit::FocusLoss::Ends,
                     None,
+                    deferred,
                 )
             };
             // A text that will not compute tints the cell itself (#410): the fill
@@ -3636,8 +3638,8 @@ fn grid_keyboard(
             state.deselect_all(sheet);
         }
         if start_grid_typing(ui, state, sheet) {
-            // The keys of this batch belong to the edit just opened (deferred to
-            // its first frame), not to the selection.
+            // The keys of this batch belong to the edit just opened (kept in it
+            // until its first paint, #708), not to the selection.
             return;
         }
         navigate_grid_selection(ui, state, actions, sheet);
@@ -3668,42 +3670,51 @@ fn start_grid_typing(ui: &egui::Ui, state: &mut AppState, sheet: NodeId) -> bool
     if typed.is_empty() {
         return false;
     }
-    let opened =
-        if let Some((column, row)) = state.selection(sheet).and_then(Selection::single_cell) {
-            state.begin_edit(column, row);
-            if let Some(edit) = state.editing_mut() {
-                edit.buffer = typed;
-                edit.typed = true;
-            }
-            true
-        } else if let Some((column, field)) = state.selected_header_field(sheet) {
-            state.begin_header_edit(column, field);
-            if let Some(edit) = state.header_editing_mut() {
-                edit.buffer = typed;
-                edit.typed = true;
-            }
-            true
-        } else {
-            false
-        };
-    if opened {
-        // Enter or Tab pressed in the same batch as the character (a fast typist,
-        // a slow frame): the field is painted only next frame, which applies the
-        // key as if it came later (#440).
-        let (enter, tab, shift) = ui.input(|input| {
-            (
-                input.key_pressed(egui::Key::Enter),
-                input.key_pressed(egui::Key::Tab),
-                input.modifiers.shift,
-            )
-        });
-        if enter {
-            inplace_edit::defer_end(ui.ctx(), inplace_edit::EditEnd::Enter { shift });
-        } else if tab {
-            inplace_edit::defer_end(ui.ctx(), inplace_edit::EditEnd::Tab { shift });
+    // Enter or Tab pressed in the same batch as the character (a fast typist, a
+    // slow frame): kept in the edit just opened, the field is painted only next
+    // frame, which applies the key as if it came later (#440, #708).
+    let (enter, tab, shift) = ui.input(|input| {
+        (
+            input.key_pressed(egui::Key::Enter),
+            input.key_pressed(egui::Key::Tab),
+            input.modifiers.shift,
+        )
+    });
+    let deferred = if enter {
+        Some(DeferredEnd::Enter { shift })
+    } else if tab {
+        Some(DeferredEnd::Tab { shift })
+    } else {
+        None
+    };
+    if let Some((column, row)) = state.selection(sheet).and_then(Selection::single_cell) {
+        state.begin_edit(column, row);
+        if let Some(edit) = state.editing_mut() {
+            edit.buffer = typed;
+            edit.typed = true;
+            edit.deferred_end = deferred;
         }
+        true
+    } else if let Some((column, field)) = state.selected_header_field(sheet) {
+        state.begin_header_edit(column, field);
+        if let Some(edit) = state.header_editing_mut() {
+            edit.buffer = typed;
+            edit.typed = true;
+            edit.deferred_end = deferred;
+        }
+        true
+    } else {
+        false
     }
-    opened
+}
+
+/// The widget kit's end of entry for the one the edit kept (the state has no
+/// egui or kit type, #263).
+fn edit_end(end: DeferredEnd) -> inplace_edit::EditEnd {
+    match end {
+        DeferredEnd::Enter { shift } => inplace_edit::EditEnd::Enter { shift },
+        DeferredEnd::Tab { shift } => inplace_edit::EditEnd::Tab { shift },
+    }
 }
 
 fn navigate_grid_selection(
@@ -4057,6 +4068,7 @@ fn edit_cell_widget(
     // time: Enter on row 2 landed on row 4). Escape closes without writing
     // anything; any other end validates, and Enter/Shift+Enter/Tab/Shift+Tab also
     // move the selection, as in any spreadsheet.
+    let deferred = edit.deferred_end.take().map(edit_end);
     let shown = inplace_edit::show_pinned(
         ui,
         id,
@@ -4066,6 +4078,7 @@ fn edit_cell_widget(
         opening,
         inplace_edit::FocusLoss::Ends,
         None,
+        deferred,
     );
     if let Some(message) = refusal.as_deref().filter(|_| visible) {
         stokesforge_widgets::field_state::show_bubble(
