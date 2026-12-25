@@ -20,9 +20,11 @@
 //! expanded). A rule file is **required** when its `paths:` cover every file under
 //! a named item, **allowed** when they cover at least one; the column must hold
 //! every required file and nothing but allowed ones. A name that resolves to no
-//! file is an error. Rows whose Rules file cell is `-`, and rows whose Load names
-//! no `stokesforge-…` item (the Behaviour row names modules of `src/app/` only),
-//! are not checked.
+//! file is an error. For a crate named whole, "required" is judged over its `src/`
+//! files (a rule scoped to `crates/<crate>/src/**` is required). A `-` cell is an
+//! empty list: nothing may be required. Rows whose Load names no
+//! `stokesforge-…` item (the Behaviour row names modules of `src/app/` only) are
+//! not checked.
 //!
 //! The routing check is proven by mutation: `formulas.md` removed from the
 //! "Undo/redo" row fails it (`docs/tests.md` § Guards not to break).
@@ -212,7 +214,10 @@ fn expand_braces(token: &str) -> Vec<String> {
 
 /// The files (among `files`) that a `stokesforge-…` token of a Load cell names:
 /// the crate, a file or folder under it, or a module (`crate::module`).
-fn named_files(token: &str, files: &[String]) -> Option<Vec<String>> {
+/// Second value: the files that decide "required": for a crate named whole, its
+/// `src/` files (a rule scoped to `crates/<crate>/src/**` is then required), else
+/// the same files.
+fn named_files(token: &str, files: &[String]) -> Option<(Vec<String>, Vec<String>)> {
     if !token.starts_with("stokesforge-") {
         return None;
     }
@@ -231,7 +236,20 @@ fn named_files(token: &str, files: &[String]) -> Option<Vec<String>> {
             f == &full || f == &format!("{full}.rs") || f.starts_with(&format!("{full}/"))
         }
     };
-    Some(files.iter().filter(|f| matches(f)).cloned().collect())
+    let all: Vec<String> = files.iter().filter(|f| matches(f)).cloned().collect();
+    let mut scope = all.clone();
+    if rest.is_none() {
+        let src = format!("{base}/src/");
+        let in_src: Vec<String> = all
+            .iter()
+            .filter(|f| f.starts_with(&src))
+            .cloned()
+            .collect();
+        if !in_src.is_empty() {
+            scope = in_src;
+        }
+    }
+    Some((all, scope))
 }
 
 /// Errors of the Routing table of `.claude/rules.md` against the `paths:` of
@@ -276,14 +294,11 @@ fn routing_errors(root: &Path) -> Vec<String> {
             continue;
         }
         let (task, load, column) = (cells[0], cells[2], cells[4]);
-        if column == "-" {
-            continue;
-        }
         let mut required: Vec<&str> = Vec::new();
         let mut allowed: Vec<&str> = Vec::new();
         let mut resolved = false;
         for token in backticked(load).iter().flat_map(|t| expand_braces(t)) {
-            let Some(named) = named_files(&token, &files) else {
+            let Some((named, scope)) = named_files(&token, &files) else {
                 continue;
             };
             resolved = true;
@@ -294,7 +309,7 @@ fn routing_errors(root: &Path) -> Vec<String> {
                 continue;
             }
             for (name, globs) in &rules {
-                if named.iter().all(|f| covers(globs, f)) {
+                if scope.iter().all(|f| covers(globs, f)) {
                     required.push(name);
                 }
                 if named.iter().any(|f| covers(globs, f)) {
@@ -541,10 +556,39 @@ fn witness_routing_row_naming_a_rule_that_matches_nothing_in_load_is_reported() 
 }
 
 #[test]
-fn witness_routing_skips_dash_rows_and_unresolved_loads_and_flags_stale_names() {
+fn witness_routing_dash_row_naming_a_covered_crate_is_reported() {
+    let a = routing_tree("route-dash", "| T | `d.md` | `stokesforge-a` | - | - |");
+    let errors = routing_errors(&a.0);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("lacks `a.md`"), "{errors:?}");
+}
+
+#[test]
+fn witness_routing_src_scoped_rule_is_required_for_a_crate_named_whole() {
+    let a = routing_tree("route-src", "| T | `d.md` | `stokesforge-b` | - | - |");
+    a.write(
+        ".claude/rules/c.md",
+        "---\npaths:\n  - \"crates/stokesforge-b/src/**\"\n---\n",
+    );
+    let errors = routing_errors(&a.0);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("lacks `c.md`"), "{errors:?}");
+    a.write(
+        ".claude/rules.md",
+        &format!("{ROUTING_HEAD}| T | `d.md` | `stokesforge-b` | - | `c.md` |\n"),
+    );
+    assert!(
+        routing_errors(&a.0).is_empty(),
+        "{:?}",
+        routing_errors(&a.0)
+    );
+}
+
+#[test]
+fn witness_routing_skips_uncovered_dash_rows_and_unresolved_loads_and_flags_stale_names() {
     let a = routing_tree(
         "route-skip",
-        "| T | `d.md` | `stokesforge-a` | - | - |\n| U | `d.md` | the modules of `src/app/` | - | `a.md` |",
+        "| T | `d.md` | `stokesforge-b/src/z.rs` | - | - |\n| U | `d.md` | the modules of `src/app/` | - | `a.md` |",
     );
     assert!(
         routing_errors(&a.0).is_empty(),
