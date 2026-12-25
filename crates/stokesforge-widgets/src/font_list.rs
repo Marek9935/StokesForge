@@ -54,6 +54,7 @@ use stokesforge_ui_memory::{Key, Slot};
 use crate::field_state;
 use crate::keys;
 use crate::list_frame;
+use crate::target_page::TargetPage;
 
 /// Height of the open list, in points (fixed: it never shrinks, S-N1).
 const LIST_HEIGHT: f32 = 280.0;
@@ -144,10 +145,32 @@ pub fn font_field(
         current,
         stokesforge_render_egui::available_families(),
         return_to,
+        None,
     )
 }
 
-/// [`font_field`] over an explicit list of families (the tests').
+/// [`font_field`] on the page of a target (the page's method, #706).
+pub(crate) fn font_field_on_page(
+    ui: &mut egui::Ui,
+    page: &TargetPage,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    width: f32,
+    current: Option<&str>,
+    return_to: Option<egui::Id>,
+) -> FontField {
+    font_field_in(
+        ui,
+        id_salt,
+        width,
+        current,
+        stokesforge_render_egui::available_families(),
+        return_to,
+        Some(page),
+    )
+}
+
+/// [`font_field`] over an explicit list of families (the tests'), on the page
+/// of a target or on an ordinary page (`None`).
 pub(crate) fn font_field_in(
     ui: &mut egui::Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
@@ -155,9 +178,10 @@ pub(crate) fn font_field_in(
     current: Option<&str>,
     families: &[FamilyEntry],
     return_to: Option<egui::Id>,
+    page: Option<&TargetPage>,
 ) -> FontField {
     let ctx = ui.ctx().clone();
-    let id = field_state::field_id(ui, id_salt);
+    let id = field_state::field_id_in(ui, page, id_salt);
     let state_id = id.with("font_list");
     let enabled = ui.is_enabled();
     let mut state = if enabled {
@@ -691,7 +715,7 @@ mod tests {
                     ui.add_space(20.0);
                     id = Some(field_state::field_id(ui, "font"));
                     let result =
-                        font_field_in(ui, "font", 110.0, Some(&current), families, return_to);
+                        font_field_in(ui, "font", 110.0, Some(&current), families, return_to, None);
                     field = result.response.rect;
                     picked = result.picked;
                     hand_back = result.hand_back;
@@ -1277,7 +1301,7 @@ mod tests {
                         };
                         Slot::<StateKey>::set(ui.ctx(), id, held);
                     }
-                    let field = font_field_in(ui, "font", 110.0, None, &families, None);
+                    let field = font_field_in(ui, "font", 110.0, None, &families, None, None);
                     assert!(field.picked.is_none());
                 });
             });
