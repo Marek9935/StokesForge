@@ -230,14 +230,13 @@ fn collapsing_and_expanding_by_click_keeps_the_custom_dimension() {
             Panel::Script => egui::vec2(1200.0, 310.0),
             _ => egui::vec2(370.0, 800.0),
         };
-        ctx.data_mut(|data| {
-            data.insert_persisted(
-                egui::Id::new(panel.id()),
-                PanelState {
-                    outer_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, size),
-                },
-            )
-        });
+        stokesforge_ui_memory::set_panel_state(
+            &ctx,
+            egui::Id::new(panel.id()),
+            PanelState {
+                outer_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, size),
+            },
+        );
         let paint = |ctx: &egui::Context, events| {
             let mut output = ctx.run_ui(input(events), |ui| panel.paint(&mut app.borrow_mut(), ui));
             output.textures_delta.clear();

@@ -36,7 +36,6 @@
 //! [`app`], the graying by `add_enabled`, the label by `AppState::undo_label`
 //! (from `stokesforge-app-state`).
 
-#![allow(clippy::disallowed_methods)] // #719: not migrated to stokesforge-ui-memory yet
 #![cfg_attr(
     not(test),
     warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)
