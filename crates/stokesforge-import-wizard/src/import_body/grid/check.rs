@@ -454,16 +454,14 @@ pub(super) fn receipt_line(ui: &mut egui::Ui, view: &CheckView) {
 
 // -- In the grid ----------------------------------------------------------------------------------
 
-/// The small popup that lists how the instrument was recognised: open while
-/// the pointer is over the chip or the popup, each item frames its line.
-/// The small popup that lists how the instrument was recognised: open while
-/// the pointer is over the chip or the popup, each item frames its line.
 /// Memory key of the rectangle the fingerprint popup took last pass (#716).
 struct PopupRectKey;
 impl Key for PopupRectKey {
     type Value = Rect;
 }
 
+/// The small popup that lists how the instrument was recognised: open while
+/// the pointer is over the chip or the popup, each item frames its line.
 fn fingerprint_popup(
     ctx: &egui::Context,
     chip: &egui::Response,

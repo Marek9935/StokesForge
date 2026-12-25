@@ -766,10 +766,6 @@ mod tests {
         vec![(0, "alpha.csv".to_owned()), (1, "kinetic.csv".to_owned())]
     }
 
-    fn filter_of(ctx: &egui::Context) -> Option<String> {
-        Slot::<FilterKey>::get(ctx, egui::Id::new("stokesforge_import_files_filter"))
-    }
-
     /// One pass of the file list, with `events`; returns the file picked.
     fn pass(ctx: &egui::Context, events: Vec<egui::Event>) -> (Option<usize>, Vec<String>) {
         let mut picked = None;
@@ -792,7 +788,6 @@ mod tests {
         }
         pass(&ctx, vec![egui::Event::Text("kin".to_owned())]);
         let (_, shown) = pass(&ctx, Vec::new());
-        assert_eq!(filter_of(&ctx).as_deref(), Some("kin"), "kept");
         assert!(shown.iter().any(|t| t == "kinetic.csv"));
         assert!(!shown.iter().any(|t| t == "alpha.csv"), "filtered");
         let shapes = image(&ctx, Vec::new(), |ui| {
@@ -810,6 +805,10 @@ mod tests {
             }
         });
         assert_eq!(picked, Some(1));
-        assert_eq!(filter_of(&ctx).as_deref(), Some(""), "emptied by the pick");
+        let (_, shown) = pass(&ctx, Vec::new());
+        assert!(
+            shown.iter().any(|t| t == "alpha.csv") && shown.iter().any(|t| t == "kinetic.csv"),
+            "emptied by the pick: {shown:?}"
+        );
     }
 }

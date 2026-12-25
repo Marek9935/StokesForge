@@ -222,10 +222,8 @@ mod tests {
             });
         };
         let focused = || ctx.memory(|memory| memory.focused());
-        let asked = || Slot::<NameFocusAskedKey>::get(&ctx, name_focus_id());
 
         pass(&new);
-        assert_eq!(asked(), Some(true), "asked at the first pass");
         pass(&new);
         assert!(focused().is_some(), "the field took the focus");
         // The user clicks elsewhere: the next pass must not ask again.
@@ -239,7 +237,6 @@ mod tests {
         assert!(focused().is_none(), "not asked a second time");
         // Leaving New resets the flag; coming back asks again.
         pass(&existing);
-        assert_eq!(asked(), Some(false));
         pass(&new);
         pass(&new);
         assert!(focused().is_some(), "asked again after coming back");

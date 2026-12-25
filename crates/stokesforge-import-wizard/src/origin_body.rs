@@ -464,15 +464,15 @@ fn badge_width(ui: &egui::Ui) -> f32 {
         + 4.0
 }
 
-/// The columns of an open sheet. Only the rows on screen are painted: the
-/// others only take their height, so a thousand columns cost a few dozen
-/// widgets, and nothing is cut off.
 /// Memory key of the last column clicked in a sheet (#716).
 struct LastColumnKey;
 impl Key for LastColumnKey {
     type Value = usize;
 }
 
+/// The columns of an open sheet. Only the rows on screen are painted: the
+/// others only take their height, so a thousand columns cost a few dozen
+/// widgets, and nothing is cut off.
 fn column_rows(
     ui: &mut egui::Ui,
     at: SheetAt,
