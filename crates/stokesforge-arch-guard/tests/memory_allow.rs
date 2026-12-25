@@ -37,7 +37,6 @@ use std::path::Path;
 const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[
     ("stokesforge-app", "#719"),
     ("stokesforge-grid", "#713"),
-    ("stokesforge-analysis-forms", "#714"),
     ("stokesforge-graph-properties", "#715"),
 ];
 
