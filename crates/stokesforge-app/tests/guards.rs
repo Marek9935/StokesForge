@@ -4206,12 +4206,6 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
-        "take_return_focus",
-        DoorKind::Read,
-        "#707: reads the return-focus mailbox the font field posts after a pick or an Escape (global key, three passes); the shell's text editor (graph_text_edit.rs) calls it to take the focus back",
-    ),
-    (
-        "widgets/",
         "defer_end",
         DoorKind::Write,
         "#708, removed by it: the grid writes the end of an entry (Enter, Tab) pressed in the frame that opened a field; `finish` consumes it in the next two passes",
@@ -4367,7 +4361,7 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "font_field",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: the font list: its open state, draft and cursor under a key private to the kit derived from the caller's id; the return-focus mailbox is `take_return_focus`'s",
+        "the kit's own state, never read elsewhere: the font list: its open state, draft and cursor under a key private to the kit derived from the caller's id; the focus hand-back is returned to the caller (`FontField::hand_back`, #707), the shell keeps it",
     ),
     (
         "widgets/",
