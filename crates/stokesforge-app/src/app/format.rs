@@ -616,7 +616,7 @@ impl StokesForgeApp {
         active_tab: Option<Tab>,
         actions: &mut Vec<Action>,
     ) {
-        use stokesforge_app_state::text_format::{apply, TextFormat};
+        use stokesforge_app_state::text_format::{apply, is_applied, TextFormat};
         // The font is an attribute of the zone, never a tag (issue #78); the
         // size too for a title or the legend (issue #77).
         if self.format_zone(ctx, &format, active_tab, actions) {
@@ -664,6 +664,14 @@ impl StokesForgeApp {
                         );
                     }
                 }
+                // The lead's state decides, as the bar shows it: a toggle that
+                // is on for the lead is taken off every text, else put on
+                // every text; a text already in that state is left alone
+                // (#705).
+                let lead_applied =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+                        .and_then(|spec| target.get(&spec).cloned())
+                        .is_some_and(|lead| is_applied(&lead.text, &format));
                 // Color and size of a free text are model fields; the other
                 // formats wrap the whole text. Every selected text is edited,
                 // in one action (#705).
@@ -681,7 +689,9 @@ impl StokesForgeApp {
                         }
                         _ => {
                             let length = annotation.text.chars().count();
-                            annotation.text = apply(&annotation.text, 0..length, &format).text;
+                            if is_applied(&annotation.text, &format) == lead_applied {
+                                annotation.text = apply(&annotation.text, 0..length, &format).text;
+                            }
                         }
                     }
                 });
@@ -2021,6 +2031,70 @@ mod tests {
             assert!(!back.panels[0].annotations.iter().any(check), "one Undo");
         }
         session.shutdown().unwrap();
+    }
+
+    /// Several free texts in mixed states: the lead's state decides add or
+    /// remove for every text, as the bar shows it (#705). Lead bold, other
+    /// plain: one click on Bold leaves both plain; lead plain, other bold: both
+    /// bold. Witness: `apply` toggled text by text in the closure of
+    /// `format_zone`: the lead is un-bolded and the other bolded (and the
+    /// reverse), the pair is never the same.
+    #[test]
+    fn a_toggle_format_follows_the_lead_for_every_selected_text() {
+        for (lead_text, other_text, bold_after) in [
+            ("#strong[Lead]", "Other", false),
+            ("Lead", "#strong[Other]", true),
+        ] {
+            let (session, mut app, graph, ctx) = setup();
+            let mut second = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph)
+                .unwrap()
+                .panels[0]
+                .annotations[0]
+                .clone();
+            second.text = lead_text.into();
+            let lead = AnnotationRef { panel: 0, index: 1 };
+            app.state.dispatch(Action::SetAnnotation {
+                graph,
+                target: lead,
+                annotation: Box::new(second),
+            });
+            let mut first = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph)
+                .unwrap()
+                .panels[0]
+                .annotations[0]
+                .clone();
+            first.text = other_text.into();
+            app.state.dispatch(Action::SetAnnotation {
+                graph,
+                target: FREE_TEXT,
+                annotation: Box::new(first),
+            });
+            let spec =
+                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+            app.with_graph_view(graph, |view| {
+                view.select_object_set(
+                    stokesforge_render_egui::ObjectRef::Annotation(lead),
+                    &[stokesforge_render_egui::ObjectRef::Annotation(FREE_TEXT)],
+                    None,
+                    &spec,
+                )
+            });
+            let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+            for action in actions {
+                app.state.dispatch(action);
+            }
+            let now =
+                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+            for annotation in &now.panels[0].annotations[..2] {
+                assert_eq!(
+                    annotation.text.contains("#strong"),
+                    bold_after,
+                    "{:?}",
+                    annotation.text
+                );
+            }
+            session.shutdown().unwrap();
+        }
     }
 
     /// #587: in a field being edited the state follows the field's selection:

@@ -258,6 +258,21 @@ pub fn styles_at(text: &str, range: Range<usize>) -> (bool, bool) {
     state_of(&markup_nodes(text), len, start, end)
 }
 
+/// True if `format` is a toggle already in effect on the whole of `text`, so
+/// that [`apply`] on the whole text would take it off (#705): Bold and Italic
+/// by the state of the buttons ([`styles_at`]), the other toggles (subscript,
+/// superscript, formula) when their tags wrap the text. Never true for a
+/// setting that stacks (color, size, font, alignment).
+pub fn is_applied(text: &str, format: &TextFormat) -> bool {
+    let len = text.chars().count();
+    match format {
+        TextFormat::Bold => styles_at(text, 0..len).0,
+        TextFormat::Italic => styles_at(text, 0..len).1,
+        _ if format.toggles() => apply(text, 0..len, format).text.chars().count() < len,
+        _ => false,
+    }
+}
+
 /// Every `(bold, italic)` combination in effect on the characters of `range`
 /// (character indices), in order of first appearance and without duplicates
 /// (#584): a selection that holds an `#emph[…]` inside a `#strong[…]` has the
