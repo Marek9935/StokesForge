@@ -2398,9 +2398,6 @@ impl StokesForgeApp {
         false
     }
 
-    /// What a layer-changing action may move, read before it runs (#357): the
-    /// graph, its spec, the selection, and the exact move when the action knows
-    /// it (a deletion); history leaves it to be found by comparing the specs.
     /// The element a drop or a step move puts at a new place, at that place
     /// (#705), with, for a step move, the selection it follows. Computed on the
     /// spec before the action is dispatched.
@@ -2462,6 +2459,9 @@ impl StokesForgeApp {
         Some((graph, moved_target(&previous, drop)?, None))
     }
 
+    /// What a layer-changing action may move, read before it runs (#357): the
+    /// graph, its spec, the selection, and the exact move when the action knows
+    /// it (a deletion); history leaves it to be found by comparing the specs.
     fn layer_changes_before(&self, action: &Action) -> Vec<LayerChange> {
         use stokesforge_app_state::object_manager::VisibilityTarget as T;
         let graphs: Vec<NodeId> = match action {

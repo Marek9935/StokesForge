@@ -1025,7 +1025,8 @@ mod tests {
     }
 
     /// Undo of a drop that changed the series' group and colour: no exact
-    /// match, so the data identity finds it (#705).
+    /// match, so the data identity finds it (#705). Witness: remove the
+    /// `by_data` branch, the selection lands on index 2.
     #[test]
     fn undo_finds_a_series_whose_group_and_colour_changed() {
         use crate::object_manager::{selection_after_history, VisibilityTarget as T};

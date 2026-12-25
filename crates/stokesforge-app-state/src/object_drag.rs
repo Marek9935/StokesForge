@@ -400,12 +400,65 @@ pub fn finish(base: &PlotSpec, preview: &PlotSpec, item: DragItem) -> Option<Dro
     }
 }
 
-/// The element a release moved, at its new place: what the selection must
-/// designate after the drop (#705). `previous` is the spec before the drop.
-/// The drop is replayed on a clone, so the answer is exact whatever the drop
-/// does to the element itself (its group, its colour). `None` if the drop
-/// changes nothing.
-pub fn moved_target(previous: &PlotSpec, drop: Drop) -> Option<VisibilityTarget> {
+/// What a release did to the order of a list, replayed on a clone of the
+/// spec before the drop (#705): `order[new rank] = old rank`, for the series
+/// of a layer, its texts or its shapes. Every selected target is mapped through
+/// it ([`Replay::map`]), the moved one and the others alike.
+pub struct Replay {
+    panel: usize,
+    list: ReplayList,
+    order: Vec<usize>,
+    /// What the release moved, at its new place.
+    pub moved: VisibilityTarget,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReplayList {
+    Series,
+    Annotations,
+    Shapes,
+}
+
+impl Replay {
+    /// Where `target` is after the drop; `None` if it is not in the replayed
+    /// list (it is then unchanged) or no longer exists.
+    pub fn map(&self, target: VisibilityTarget) -> Option<VisibilityTarget> {
+        let new_rank = |old: usize| self.order.iter().position(|o| *o == old);
+        match target {
+            VisibilityTarget::Series(t)
+                if self.list == ReplayList::Series && t.panel == self.panel =>
+            {
+                Some(VisibilityTarget::Series(SeriesRef::new(
+                    t.panel,
+                    new_rank(t.index)?,
+                )))
+            }
+            VisibilityTarget::Annotation(t)
+                if self.list == ReplayList::Annotations && t.panel == self.panel =>
+            {
+                Some(VisibilityTarget::Annotation(
+                    stokesforge_plot::AnnotationRef {
+                        index: new_rank(t.index)?,
+                        ..t
+                    },
+                ))
+            }
+            VisibilityTarget::Shape(t)
+                if self.list == ReplayList::Shapes && t.panel == self.panel =>
+            {
+                Some(VisibilityTarget::Shape(stokesforge_plot::ShapeRef {
+                    index: new_rank(t.index)?,
+                    ..t
+                }))
+            }
+            other => Some(other),
+        }
+    }
+}
+
+/// Replays `drop` on a clone of `previous`: the order it gives and the moved
+/// element at its new place. `None` if the drop changes nothing.
+pub fn replay(previous: &PlotSpec, drop: Drop) -> Option<Replay> {
     match drop {
         Drop::Series {
             source,
@@ -415,20 +468,42 @@ pub fn moved_target(previous: &PlotSpec, drop: Drop) -> Option<VisibilityTarget>
             let mut panel = previous.panels.get(source.panel)?.clone();
             let order = panel.place_series(source.index, group, position)?;
             let index = order.iter().position(|old| *old == source.index)?;
-            Some(VisibilityTarget::Series(SeriesRef::new(
-                source.panel,
-                index,
-            )))
+            Some(Replay {
+                panel: source.panel,
+                list: ReplayList::Series,
+                order,
+                moved: VisibilityTarget::Series(SeriesRef::new(source.panel, index)),
+            })
         }
         Drop::Group { group, position } => {
             let mut panel = previous.panels.get(group.panel)?.clone();
-            panel.place_group(group.group, position)?;
-            Some(VisibilityTarget::SeriesGroup(group))
+            let order = panel.place_group(group.group, position)?;
+            Some(Replay {
+                panel: group.panel,
+                list: ReplayList::Series,
+                order,
+                moved: VisibilityTarget::SeriesGroup(group),
+            })
         }
         Drop::Object { target, index } => {
-            let mut spec = previous.clone();
-            reorder_object(&mut spec, target, index).then_some(())?;
-            Some(match target {
+            let (panel, list, len, from) = match target {
+                VisibilityTarget::Annotation(t) => (
+                    t.panel,
+                    ReplayList::Annotations,
+                    previous.panels.get(t.panel)?.annotations.len(),
+                    t.index,
+                ),
+                VisibilityTarget::Shape(t) => (
+                    t.panel,
+                    ReplayList::Shapes,
+                    previous.panels.get(t.panel)?.shapes.len(),
+                    t.index,
+                ),
+                _ => return None,
+            };
+            let mut order: Vec<usize> = (0..len).collect();
+            shift(&mut order, from, index).then_some(())?;
+            let moved = match target {
                 VisibilityTarget::Annotation(t) => {
                     VisibilityTarget::Annotation(stokesforge_plot::AnnotationRef { index, ..t })
                 }
@@ -436,9 +511,21 @@ pub fn moved_target(previous: &PlotSpec, drop: Drop) -> Option<VisibilityTarget>
                     VisibilityTarget::Shape(stokesforge_plot::ShapeRef { index, ..t })
                 }
                 other => other,
+            };
+            Some(Replay {
+                panel,
+                list,
+                order,
+                moved,
             })
         }
     }
+}
+
+/// The element a release moved, at its new place: what the selection must
+/// designate after the drop (#705). `None` if the drop changes nothing.
+pub fn moved_target(previous: &PlotSpec, drop: Drop) -> Option<VisibilityTarget> {
+    replay(previous, drop).map(|replay| replay.moved)
 }
 
 /// The series `series` after a one-step move (`up`), at its exact final rank:

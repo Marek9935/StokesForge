@@ -2751,8 +2751,10 @@ mod tests {
     }
 
     /// B, selected, dropped last into a gradient group: it changes colour and
-    /// rank, and stays selected at its new rank (#705). Witness: remove the
-    /// `moved_selection` branch of `dispatch_action`.
+    /// rank, and stays selected at its new rank (#705). Witness: remove both
+    /// `moved_selection` and the `by_data` branch of `selection_after_history`
+    /// (either alone is rescued by the other; the twin test below is the
+    /// witness of `moved_selection` alone).
     #[test]
     fn a_series_dropped_into_a_gradient_group_stays_selected() {
         let (session, mut app, graph, ctx) = shell_with_series(&[11, 12, 13], 3);
@@ -2780,6 +2782,8 @@ mod tests {
 
     /// The dropped series has an identical twin in its group: no content
     /// match can tell them apart, only the replayed drop does (#705).
+    /// Witness: remove the `moved_selection` branch, the twin matches exactly
+    /// at the old rank and the selection stays at index 1.
     #[test]
     fn a_dropped_series_with_an_identical_twin_stays_selected_at_its_rank() {
         let (session, mut app, graph, ctx) = shell_with_series(&[11, 12, 12], 3);
@@ -2799,6 +2803,8 @@ mod tests {
     }
 
     /// Ctrl+Down on one of two identical series selects the exact final rank.
+    /// Witness: remove the `MoveSeries` arm of `moved_selection`, the selection
+    /// stays at index 0.
     #[test]
     fn a_step_move_of_two_identical_series_keeps_the_moved_one_selected() {
         let (session, mut app, graph, ctx) = shell_with_series(&[7, 7, 8], 0);
