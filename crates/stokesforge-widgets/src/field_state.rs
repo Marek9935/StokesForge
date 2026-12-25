@@ -28,15 +28,17 @@
 //!
 //! # A draft belongs to its target (#498)
 //!
-//! A field drawn inside [`for_target`] has an identifier that holds the target
-//! it edits, and a target pick (tab, list row) is applied *after* the page is
-//! drawn ([`pick_pending`], [`pick_allowed`]): the click frame validates the
-//! draft on the old target. An unreadable draft blocks the pick and stays open.
+//! A field drawn through a [`TargetPage`](crate::target_page::TargetPage) has
+//! an identifier that holds the target it edits, and a target pick (tab, list
+//! row) is applied *after* the page is drawn ([`Pick`](crate::target_page::Pick)):
+//! the click frame validates the draft on the old target. An unreadable draft
+//! blocks the pick and stays open.
 //! A draft never outlives its focus: one left behind is dropped, not committed.
 //!
 //! Red and orange come from `theme.rs` (`field_refused_color`,
 //! `field_clamped_color`); the messages are `tr!` keys of the catalog.
 
+use crate::target_page::TargetPage;
 use crate::theme;
 use stokesforge_app_state::tr;
 
@@ -250,106 +252,24 @@ struct Refocus;
 #[derive(Clone, Debug)]
 struct Draft(String);
 
-/// The identifier of a field placed by [`edit_text`] under `id_salt`: that of
-/// its `TextEdit` and of its remembered state.
-///
-/// Inside [`for_target`] the identifier also holds the target, so the draft
-/// of a field belongs to the target it was typed for.
+/// The identifier of a field placed by [`edit_text`] under `id_salt` on an
+/// ordinary page: that of its `TextEdit` and of its remembered state. On the
+/// page of a target it also holds the target
+/// ([`TargetPage::field_id`](crate::target_page::TargetPage::field_id)).
 pub fn field_id(ui: &egui::Ui, id_salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
-    match current_target(ui.ctx()) {
-        Some(target) => ui.make_persistent_id((id_salt, target)),
-        None => ui.make_persistent_id(id_salt),
+    ui.make_persistent_id(id_salt)
+}
+
+/// [`field_id`] on the page of a target, or on an ordinary page (`None`).
+pub(crate) fn field_id_in(
+    ui: &egui::Ui,
+    page: Option<&TargetPage>,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+) -> egui::Id {
+    match page {
+        Some(page) => page.field_id(ui, id_salt),
+        None => field_id(ui, id_salt),
     }
-}
-
-/// The target a [`for_target`] scope is drawing for (hash of its key).
-#[derive(Clone, Copy)]
-struct TargetScope(u64);
-
-fn scope_slot() -> egui::Id {
-    egui::Id::new("stokesforge_field_target_scope")
-}
-
-fn current_target(ctx: &egui::Context) -> Option<u64> {
-    ctx.data(|data| data.get_temp::<TargetScope>(scope_slot()))
-        .map(|scope| scope.0)
-}
-
-/// Draws `add` as the page of one **target** (an axis side, a series, a
-/// layout box...): every draft field inside gets an identifier that holds
-/// `key`, so its draft can never be committed into another target (#498).
-/// Not a `push_id` around the page: that would reset the labels column of a
-/// form and the scroll positions. A target pick (tab, list row) is applied
-/// *after* this scope is drawn, see [`pick_pending`] and [`pick_allowed`].
-pub fn for_target<R>(
-    ui: &mut egui::Ui,
-    key: impl std::hash::Hash,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    use std::hash::Hasher;
-    let ctx = ui.ctx().clone();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    key.hash(&mut hasher);
-    let previous = ctx.data(|data| data.get_temp::<TargetScope>(scope_slot()));
-    ctx.data_mut(|data| data.insert_temp(scope_slot(), TargetScope(hasher.finish())));
-    let result = add(ui);
-    ctx.data_mut(|data| match previous {
-        Some(scope) => {
-            data.insert_temp(scope_slot(), scope);
-        }
-        None => {
-            data.remove::<TargetScope>(scope_slot());
-        }
-    });
-    result
-}
-
-/// What a target pick did in one pass.
-#[derive(Clone, Copy, Default)]
-struct PickFrame {
-    pass: u64,
-    pending: bool,
-    refused: bool,
-}
-
-fn pick_slot() -> egui::Id {
-    egui::Id::new("stokesforge_field_target_pick")
-}
-
-fn pick_frame(ctx: &egui::Context) -> PickFrame {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data(|data| data.get_temp::<PickFrame>(pick_slot()))
-        .filter(|frame| frame.pass == pass)
-        .unwrap_or(PickFrame {
-            pass,
-            ..PickFrame::default()
-        })
-}
-
-/// A target pick was clicked this pass (call it where the tab or the row
-/// reports the click, before the page is drawn). A field of a
-/// [`for_target`] scope that refuses its draft on leaving then stays open
-/// (red) instead of reverting, and the pick is dropped.
-pub fn pick_pending(ctx: &egui::Context) {
-    let frame = PickFrame {
-        pending: true,
-        ..pick_frame(ctx)
-    };
-    ctx.data_mut(|data| data.insert_temp(pick_slot(), frame));
-}
-
-/// Whether the pick noted by [`pick_pending`] may be applied: `false` when a
-/// field refused its draft this pass. Ask it after the page is drawn.
-pub fn pick_allowed(ctx: &egui::Context) -> bool {
-    !pick_frame(ctx).refused
-}
-
-fn refuse_pick(ctx: &egui::Context) {
-    let frame = PickFrame {
-        refused: true,
-        ..pick_frame(ctx)
-    };
-    ctx.data_mut(|data| data.insert_temp(pick_slot(), frame));
 }
 
 /// Abandons the draft of field `id` and the state it showed: the displayed
@@ -398,11 +318,20 @@ pub fn edit_text_hinted<T>(
     hint: &str,
     parse: impl Fn(&str) -> Verdict<T>,
 ) -> Edited<T> {
-    edit_text_with_arrow(ui, id_salt, width, (current, current), hint, 0.0, parse)
+    edit_text_with_arrow(
+        ui,
+        None,
+        id_salt,
+        width,
+        (current, current),
+        (hint, 0.0),
+        parse,
+    )
 }
 
-/// [`edit_text_hinted`] with `arrow_room` free points to the right of the text, for
-/// the arrow of a list field painted in the frame (#234).
+/// [`edit_text_hinted`] with free points to the right of the text, for the arrow
+/// of a list field painted in the frame (#234); `look` is `(hint, arrow_room)`. `page` is the page of the target the field belongs to
+/// (`None`: an ordinary page), see [`TargetPage`].
 ///
 /// `texts` is `(current, opened)`: the text shown outside input, and the text
 /// the open field starts from and is compared with (#655). They differ for a
@@ -411,15 +340,16 @@ pub fn edit_text_hinted<T>(
 /// typing would write the rounded one back.
 pub(crate) fn edit_text_with_arrow<T>(
     ui: &mut egui::Ui,
+    page: Option<&TargetPage>,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     width: f32,
     texts: (&str, &str),
-    hint: &str,
-    arrow_room: f32,
+    look: (&str, f32),
     parse: impl Fn(&str) -> Verdict<T>,
 ) -> Edited<T> {
     let (shown, opened) = texts;
-    let id = field_id(ui, id_salt);
+    let (hint, arrow_room) = look;
+    let id = field_id_in(ui, page, id_salt);
     let ctx = ui.ctx().clone();
     let now = ui.input(|input| input.time);
 
@@ -477,9 +407,11 @@ pub(crate) fn edit_text_with_arrow<T>(
         stay_open: false,
     } = step
     {
-        let blocks = current_target(&ctx).is_some() && pick_frame(&ctx).pending;
+        let blocks = page.is_some_and(TargetPage::blocks_pick);
         if blocks {
-            refuse_pick(&ctx);
+            if let Some(page) = page {
+                page.mark_refused();
+            }
         }
         pick_blocked = blocks;
         step = Step::Reject {
