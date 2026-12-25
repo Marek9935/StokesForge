@@ -9,7 +9,7 @@
 //! name a private item of the grid, directly or through a helper; positions are
 //! measured from the frame, with no tab strip above or below.
 
-use stokesforge_ui_testkit::frame_in_after;
+use stokesforge_ui_testkit::{frame_in_after, frame_of};
 
 use super::*;
 use stokesforge_core::{Column, Project};
@@ -2493,4 +2493,49 @@ fn menu_entry<'a>(menu: &'a [MenuEntry], label: &str) -> &'a MenuEntry {
                     .is_some_and(|rest| rest.starts_with(" Ctrl+"))
         })
         .unwrap_or_else(|| panic!("entry {label:?} missing from {menu:#?}"))
+}
+
+/// One pass of a bare context with `modifiers` held at its end, reading the
+/// paste modifiers `calls` times.
+fn paste_modifiers_pass(
+    context: &egui::Context,
+    modifiers: egui::Modifiers,
+    calls: usize,
+) -> Vec<egui::Modifiers> {
+    let mut read = Vec::new();
+    frame_of(
+        context,
+        egui::vec2(100.0, 100.0),
+        vec![egui::Event::ModifiersChanged(modifiers)],
+        |ui| {
+            for _ in 0..calls {
+                read.push(held_paste_modifiers(ui.ctx()));
+            }
+        },
+    );
+    read
+}
+
+/// #495: only the pass just before counts: Alt held on pass N, a pass N+1 in
+/// which nobody asks, then pass N+2 without Alt: no Alt (witness:
+/// `stored.pass + 1 == pass` turned into `<`).
+#[test]
+fn an_alt_two_passes_old_is_forgotten() {
+    let context = egui::Context::default();
+    let alt = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+    assert!(paste_modifiers_pass(&context, alt, 1)[0].alt);
+    paste_modifiers_pass(&context, egui::Modifiers::COMMAND, 0);
+    assert!(!paste_modifiers_pass(&context, egui::Modifiers::COMMAND, 1)[0].alt);
+}
+
+/// A second grid painted in the same pass reads the same answer: Alt held on
+/// pass N, released in N+1, two reads in N+1 both have Alt (witness: remove
+/// the `stored.pass == pass` branch).
+#[test]
+fn two_reads_in_one_pass_give_the_same_alt() {
+    let context = egui::Context::default();
+    let alt = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+    paste_modifiers_pass(&context, alt, 1);
+    let read = paste_modifiers_pass(&context, egui::Modifiers::COMMAND, 2);
+    assert!(read[0].alt && read[1].alt, "{read:?}");
 }
