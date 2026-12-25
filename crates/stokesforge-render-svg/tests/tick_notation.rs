@@ -169,10 +169,26 @@ fn the_digits_of_the_axis_write_the_labels() {
     );
 }
 
+/// The right edge of the rotated Y axis title as the document places it: the
+/// Typst group `rotate(270, ox, oy)` maps its local `(x, y)` to `(ox + y, oy -
+/// x)`, so the text spans `x` from `ox` to `ox + height`, the nested `<svg>`'s
+/// height.
+fn rotated_title_right_edge(svg: &str) -> f64 {
+    let start = svg.find("rotate(270, ").expect("the rotated axis title") + "rotate(270, ".len();
+    let ox: f64 = svg[start..start + svg[start..].find(',').expect("comma")]
+        .parse()
+        .expect("ox");
+    let after = &svg[start..];
+    let height_at = after.find("height=\"").expect("height") + "height=\"".len();
+    let height: f64 = after[height_at..height_at + after[height_at..].find('"').expect("quote")]
+        .parse()
+        .expect("height");
+    ox + height
+}
+
 /// #696: the label band holds Scientific labels clear of the rotated axis
 /// title: the left edge of the widest label stays right of the title's inner
-/// edge (`MARGIN` + the title height, the title being flush with the outer
-/// edge of the band) by the 5 px gap, at 2 and at 4 digits. Witness: the room
+/// edge, read from the document, by the 5 px gap, at 2 and at 4 digits. Witness: the room
 /// forced to 0 (at 4 digits the labels cross the title).
 #[test]
 fn scientific_labels_keep_clear_of_the_axis_title() {
@@ -191,7 +207,7 @@ fn scientific_labels_keep_clear_of_the_axis_title() {
             axis.label = "Y".into();
             axis.title_visible = true;
         });
-        let title_inner = f64::from(MARGIN) + TextRole::AxisTitle.built_in();
+        let title_inner = rotated_title_right_edge(&svg);
         let labels: Vec<(f64, String)> = texts(&svg)
             .into_iter()
             .filter(|(_, t)| t.contains('×'))

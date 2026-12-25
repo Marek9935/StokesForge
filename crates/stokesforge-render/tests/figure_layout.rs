@@ -1965,8 +1965,17 @@ fn notated(mut spec: PlotSpec, cell: usize, notation: TickNotation, digits: u8) 
     spec
 }
 
+/// The left axis of `cell` writes a title (the room keeps the labels clear of it).
+fn titled(mut spec: PlotSpec, cell: usize) -> PlotSpec {
+    let axis = &mut spec.panels.get_mut(cell).expect("panel").left;
+    axis.label = "Y".into();
+    axis.title_visible = true;
+    spec
+}
+
+/// Scientific on a **titled** left axis.
 fn scientific(spec: PlotSpec, cell: usize, digits: u8) -> PlotSpec {
-    notated(spec, cell, TickNotation::Scientific, digits)
+    notated(titled(spec, cell), cell, TickNotation::Scientific, digits)
 }
 
 fn one_frame() -> PlotSpec {
@@ -1975,7 +1984,7 @@ fn one_frame() -> PlotSpec {
 
 /// The room Scientific adds to the width of `spec` (2 digits unless said).
 fn room_of(edit: impl Fn(PlotSpec) -> PlotSpec, digits: u8) -> u32 {
-    let bare = layout_of(&edit(one_frame()));
+    let bare = layout_of(&titled(edit(one_frame()), 0));
     let sci = layout_of(&scientific(edit(one_frame()), 0, digits));
     assert_eq!(sci.size.1, bare.size.1, "the height never changes");
     sci.size.0 - bare.size.0
@@ -1986,7 +1995,7 @@ fn room_of(edit: impl Fn(PlotSpec) -> PlotSpec, digits: u8) -> u32 {
 /// ignoring the room.
 #[test]
 fn a_scientific_left_axis_grows_the_image_by_its_room_and_keeps_the_frame() {
-    let bare = layout_of(&one_frame());
+    let bare = layout_of(&titled(one_frame(), 0));
     let layout = layout_of(&scientific(one_frame(), 0, 2));
     let room = layout.size.0 - bare.size.0;
     assert!(room > 0, "Scientific asks for room");
@@ -2003,13 +2012,13 @@ fn a_scientific_left_axis_grows_the_image_by_its_room_and_keeps_the_frame() {
 /// applied whatever the notation.
 #[test]
 fn the_other_notations_keep_todays_figure() {
-    let bare = layout_of(&one_frame());
+    let bare = layout_of(&titled(one_frame(), 0));
     for notation in [
         TickNotation::Automatic,
         TickNotation::Decimal,
         TickNotation::Engineering,
     ] {
-        let layout = layout_of(&notated(one_frame(), 0, notation, 4));
+        let layout = layout_of(&notated(titled(one_frame(), 0), 0, notation, 4));
         assert_eq!(layout, bare, "{notation:?}");
     }
 }
@@ -2043,6 +2052,14 @@ fn with_data_on_right(mut spec: PlotSpec, column: NodeId) -> PlotSpec {
     spec
 }
 
+/// The right axis writes a title.
+fn titled_right(mut spec: PlotSpec) -> PlotSpec {
+    let axis = &mut spec.panels.get_mut(0).expect("panel").right;
+    axis.label = "R".into();
+    axis.title_visible = true;
+    spec
+}
+
 fn right_scientific(mut spec: PlotSpec, digits: u8) -> PlotSpec {
     let axis = &mut spec.panels.get_mut(0).expect("panel").right;
     axis.tick_label_notation = TickNotation::Scientific;
@@ -2055,11 +2072,9 @@ fn right_scientific(mut spec: PlotSpec, digits: u8) -> PlotSpec {
 #[test]
 fn a_scientific_right_data_axis_widens_the_right_gutter() {
     let (_, column) = project_with_column();
-    let bare = layout_of(&with_data_on_right(one_frame(), column));
-    let sci = layout_of(&right_scientific(
-        with_data_on_right(one_frame(), column),
-        2,
-    ));
+    let data = titled_right(with_data_on_right(one_frame(), column));
+    let bare = layout_of(&data);
+    let sci = layout_of(&right_scientific(data, 2));
     let room = room_of(|s| s, 2);
     assert_eq!(sci.column_gutters[0].1, bare.column_gutters[0].1 + room);
     assert_eq!(sci.column_gutters[0].0, bare.column_gutters[0].0);
@@ -2076,10 +2091,13 @@ fn a_right_mirror_with_labels_follows_the_left_notation() {
         panel.right.tick_labels = true;
         spec
     };
-    let bare = layout_of(&mirror(one_frame()));
-    let sci = layout_of(&scientific(mirror(one_frame()), 0, 2));
-    let room = room_of(|s| s, 2);
-    assert_eq!(sci.column_gutters[0].1, bare.column_gutters[0].1 + room);
+    // Six digits, so that the labels outgrow the band even without a title
+    // (a mirror has none to keep clear of).
+    let bare = layout_of(&titled(mirror(one_frame()), 0));
+    let sci = layout_of(&scientific(mirror(one_frame()), 0, 6));
+    let room = room_of(|s| s, 6);
+    assert!(sci.column_gutters[0].1 > bare.column_gutters[0].1);
+    assert!(sci.column_gutters[0].1 < bare.column_gutters[0].1 + room);
     assert_eq!(sci.column_gutters[0].0, bare.column_gutters[0].0 + room);
 }
 
@@ -2196,6 +2214,7 @@ fn a_smaller_graph_scale_asks_for_less_room() {
 /// on them. Witness: `tuck_right` without the room (the figure does not grow).
 #[test]
 fn a_colour_bar_after_scientific_labels_stays_clear_of_them() {
+    // Six digits: the labels outgrow the band although the axis has no title.
     let (_, ids) = bar_project();
     let build = |sci: bool| {
         let mut spec = with_untitled_bar(
@@ -2209,11 +2228,63 @@ fn a_colour_bar_after_scientific_labels_stays_clear_of_them() {
         panel.series.push(series);
         panel.right.visible = true;
         if sci {
-            spec = right_scientific(spec, 2);
+            spec = right_scientific(spec, 6);
         }
         spec
     };
     let (bare, sci) = (layout_of(&build(false)), layout_of(&build(true)));
-    let room = room_of(|s| s, 2);
+    // The room the same axis asks without any bar.
+    let no_bar = |sci: bool| {
+        let mut spec = framed(grid("", 1, 1), &[300.0], &[200.0]);
+        let mut series = SeriesSpec::new_xy(ids[0], ids[1]);
+        series.axis = SeriesAxis::Right;
+        let panel = spec.panels.get_mut(0).expect("panel");
+        panel.series.push(series);
+        panel.right.visible = true;
+        if sci {
+            spec = right_scientific(spec, 6);
+        }
+        layout_of(&spec).size.0
+    };
+    let room = no_bar(true) - no_bar(false);
+    assert!(room > 0);
     assert_eq!(sci.size.0, bare.size.0 + room);
+}
+
+/// An axis without a visible title has nothing to keep clear of: Scientific
+/// at 2 digits fits the band as it is. Witness: the title height always
+/// subtracted (the image grows).
+#[test]
+fn a_scientific_axis_without_a_title_asks_for_no_room() {
+    let today = layout_of(&one_frame());
+    let mut hidden = one_frame();
+    {
+        let axis = &mut hidden.panels.get_mut(0).expect("panel").left;
+        axis.label = "Y".into();
+        axis.title_visible = false;
+    }
+    assert_eq!(
+        layout_of(&notated(hidden, 0, TickNotation::Scientific, 2)),
+        today
+    );
+    let empty = notated(one_frame(), 0, TickNotation::Scientific, 2);
+    assert_eq!(layout_of(&empty), today, "an empty label is no title");
+    assert!(room_of(|s| s, 2) > 0, "with a title the room is there");
+}
+
+/// The room is what exceeds the band actually drawn: a left axis with large
+/// numbers makes the right band (the max of both) wide enough for Scientific
+/// labels. Witness: the room measured against the axis's own band.
+#[test]
+fn the_room_is_measured_against_the_band_that_is_drawn() {
+    let (_, column) = project_with_column();
+    let wide_left = |sci: bool| {
+        let mut spec = titled_right(with_data_on_right(one_frame(), column));
+        spec.panels.get_mut(0).expect("panel").left.tick_label_size = Some(28.0);
+        if sci {
+            spec = right_scientific(spec, 2);
+        }
+        layout_of(&spec)
+    };
+    assert_eq!(wide_left(true), wide_left(false));
 }
