@@ -56,6 +56,42 @@ const ITEM_MEMORY_ALLOWS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The shell crate, whose files are migrated one step at a time (package #712).
+const SHELL_CRATE: &str = "stokesforge-app";
+
+/// The files of the shell that still hold a direct access marker (test code
+/// included), each removed by the step that migrates it; #719 deletes the list
+/// together with the crate-root allow. A marker in an unlisted file fails (a
+/// migrated file does not go back); a listed file without a marker fails as stale.
+const SHELL_FILES_WITH_ACCESS: &[&str] = &[
+    "src/app.rs",
+    "src/app/analysis_dialog.rs",
+    "src/app/analysis_handles.rs",
+    "src/app/analysis_menu.rs",
+    "src/app/apply_theme_window.rs",
+    "src/app/dialogs.rs",
+    "src/app/document_graphs.rs",
+    "src/app/extension_panel.rs",
+    "src/app/figure_copy.rs",
+    "src/app/file_drop.rs",
+    "src/app/graph_targets.rs",
+    "src/app/graph_window.rs",
+    "src/app/menus.rs",
+    "src/app/object_manager_ui.rs",
+    "src/app/page_layout.rs",
+    "src/app/panel_tests.rs",
+    "src/app/pick_mode.rs",
+    "src/app/plot_settings.rs",
+    "src/app/preferences_window.rs",
+    "src/app/project_manager.rs",
+    "src/app/results_pane.rs",
+    "src/app/settings_contents.rs",
+    "src/app/theme_menu.rs",
+    "src/app/window_band.rs",
+    "src/app/window_placement.rs",
+    "src/app/workbook_grid_tests.rs",
+];
+
 /// The crate that is the door itself.
 const DOOR_CRATE: &str = "stokesforge-ui-memory";
 
@@ -420,6 +456,47 @@ fn read_crates(crates_dir: &Path) -> BTreeMap<String, String> {
     out
 }
 
+/// Errors of the list of shell files that still hold an access marker, over a map
+/// from `<crate>/<path under the crate>` to the file's text (masked before the read).
+fn shell_access_errors(
+    files: &BTreeMap<String, String>,
+    shell: &str,
+    listed_files: &[&str],
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    let prefix = format!("{shell}/");
+    for (path, text) in files {
+        let Some(inside) = path.strip_prefix(&prefix) else {
+            continue;
+        };
+        if !inside.ends_with(".rs") {
+            continue;
+        }
+        let holds = has_access(&mask(text));
+        let is_listed = listed_files.contains(&inside);
+        if holds && !is_listed {
+            errors.push(format!(
+                "{path}: holds a direct access to egui memory but is not in \
+                 SHELL_FILES_WITH_ACCESS: go through stokesforge-ui-memory"
+            ));
+        }
+        if !holds && is_listed {
+            errors.push(format!(
+                "{path}: stale entry in SHELL_FILES_WITH_ACCESS, no access is left: remove it"
+            ));
+        }
+    }
+    for listed in listed_files {
+        if !files.contains_key(&format!("{prefix}{listed}")) {
+            errors.push(format!(
+                "{shell}/{listed}: listed in SHELL_FILES_WITH_ACCESS but the file does not exist: \
+                 remove the entry"
+            ));
+        }
+    }
+    errors
+}
+
 fn listed() -> Vec<&'static str> {
     UNMIGRATED_MEMORY_CRATES
         .iter()
@@ -434,6 +511,17 @@ fn the_memory_allow_stands_only_where_it_is_listed() {
     assert!(
         errors.is_empty(),
         "memory allow errors:\n{}",
+        errors.join("\n")
+    );
+}
+
+#[test]
+fn the_shell_files_with_a_direct_access_are_the_listed_ones() {
+    let files = read_crates(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
+    let errors = shell_access_errors(&files, SHELL_CRATE, SHELL_FILES_WITH_ACCESS);
+    assert!(
+        errors.is_empty(),
+        "shell access list errors:\n{}",
         errors.join("\n")
     );
 }
@@ -698,4 +786,36 @@ fn witness_a_crate_without_egui_is_not_read() {
         "[dependencies]\nserde = \"1\"".to_owned(),
     );
     assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+}
+
+/// #721: the list of shell files with a direct access. Witness: drop the
+/// unlisted-file check (a migrated file could go back to the map) or the stale
+/// check (a file migrated without leaving the list), the matching case below passes.
+#[test]
+fn witness_the_shell_list_refuses_an_unlisted_marker_and_a_stale_entry() {
+    let files = tree(&[
+        ("a/src/old.rs", READS),
+        ("a/src/clean.rs", "fn f() {}\n"),
+        (
+            "a/src/commented.rs",
+            "// ctx.data(|d| d.get_temp::<u8>(id))\n",
+        ),
+        ("b/src/other.rs", READS),
+    ]);
+    // Listed file with a marker, clean file unlisted, a comment, another crate: clean.
+    assert_eq!(
+        shell_access_errors(&files, "a", &["src/old.rs"]),
+        Vec::<String>::new()
+    );
+    // A marker in an unlisted file fails.
+    let errors = shell_access_errors(&files, "a", &[]);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].starts_with("a/src/old.rs") && errors[0].contains("not in"));
+    // A listed file without a marker is stale; so is a listed file that is gone.
+    let errors = shell_access_errors(&files, "a", &["src/old.rs", "src/clean.rs"]);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].starts_with("a/src/clean.rs") && errors[0].contains("stale"));
+    let errors = shell_access_errors(&files, "a", &["src/old.rs", "src/gone.rs"]);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].contains("does not exist"));
 }

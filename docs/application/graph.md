@@ -327,7 +327,7 @@ code for the floating window and the detached window, nothing in
 `AppState`. Each confirmed gesture is **one** `Action::SetAnnotation` or
 `RemoveAnnotation`, so one `SetPlotSpec` or `EditPlotSpec`, one history entry. The saved
 colors are published every frame in egui's memory
-(`toolbar::publish_saved_colors`, read through `toolbar::saved_colors_id`) so that the editor's picker offers them too
+(`toolbar::publish_saved_colors`, read through `toolbar::saved_colors`) so that the editor's picker offers them too
 in a detached window.
 
 **Graphic objects** (issue #76): four tools of the "Tools" bar
