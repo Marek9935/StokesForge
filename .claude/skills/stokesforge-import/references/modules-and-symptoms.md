@@ -18,7 +18,7 @@ Read from `stokesforge-import` to find where a piece of the import lives. Each m
 | `decode` | bytes → text before any split (UTF-8, or the Windows code page of instrument software; mixed decoding in `Auto`) |
 | `metadata` | header (and footer if asked) as key / value lines |
 | `recent` | recently imported files and remembered folder (`import_recent.json`) |
-| `config_dir` | the single rule for the configuration folder (`.claude/rules/app.md` § Application (`stokesforge-app` and `stokesforge-app-state`): building blocks and guards, point "Configuration folder (#332)") |
+| `config_dir` | the single rule for the configuration folder (`.claude/rules/app-state.md` § Application state: rules for the code that decides without drawing, point "Configuration folder (#332)") |
 | `origin/` | Origin `.opj` / `.opju` reader (#490, #492): no recipe; grammar, byte forms, formulas, graphs and robustness in its module docs; test generator `origin::synthetic` |
 
 `crates/stokesforge-importer/src/lib.rs`: from parsed tables to model columns (`plan_import`, `make_import_column`, `MetaLine`); `origin.rs` there does the same for Origin books (`is_origin_file`, `plan_origin_import`, `make_origin_column`).

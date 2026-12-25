@@ -8,12 +8,12 @@ Read when creating or changing a content window, dialog, wizard, confirmation or
 - Where a graph setting lives, Graph Properties or the Series window (the theme rule): `docs/ui-principles.md` § 2.
 - What the building block does alone (size, position, Escape, focus): `docs/windows.md` § Size, position, Esc, focus: what the building block does by itself.
 - Dialogs, footer, buttons, errors, confirmations: `docs/interface-standard.md` § Windows and dialogs ; `docs/interface-standard.md` § Confirmations.
-- Building blocks (`show_window_in_layer`, `modal_dialog_with`, `modal_wizard`, `modal_live_settings`, `modal_read_only`, `modal_confirm`…): `.claude/rules/app.md` § Application (`stokesforge-app` and `stokesforge-app-state`): building blocks and guards, point "every window goes through the common building block".
+- Building blocks (`show_window_in_layer`, `modal_dialog_with`, `modal_wizard`, `modal_live_settings`, `modal_read_only`, `modal_confirm`…): `.claude/rules/app-ui.md` § Application drawing: building blocks and guards, point "every window goes through the common building block".
 - Fixed panels: `.claude/rules/menus-panels.md` § Object Manager, fixed panels, menus ; `docs/application/windows-and-panels.md` § Collapsible and detached panels (#100).
 - Failure of a dialog gesture: `.claude/rules/windows.md` § Interface: wiring not to forget (detached window, layer, dialog).
 - History macro of an editing dialog: `docs/commands-and-history.md` § Macros.
 - Browsing the project to choose a node while a window steps aside (a column today, a workbook or a sheet later): the pick mode is the reusable building block, `AppState::pick` (`PickMode` with a `PickPurpose`, `state/pick.rs`) and the shell in `app/pick_mode.rs` (frames, hint, grid overlay; nothing is restored at the end, Detach and Reattach are greyed out meanwhile); a new purpose adds a variant and its verdict, not a second mode (#630).
-- Workspace keyboard under a modal: a new key consumer of the main window checks `dialogs::modal_shown` (#406), see `.claude/rules/app.md` § Application.
+- Workspace keyboard under a modal: a new key consumer of the main window checks `dialogs::modal_shown` (#406), see `.claude/rules/app-ui.md` § Application drawing: building blocks and guards.
 - Screenshot to compare: `docs/windows.md` § Taking a screenshot.
 
 ## Check
