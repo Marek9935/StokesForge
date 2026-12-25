@@ -258,7 +258,7 @@ entry) too (S-N9).
   list has a fixed size while open, no preview on hover, and its empty state is a
   sentence (S-P3, `font-list-no-match`). After a pick or an Esc in the Format bar
   while a canvas text is edited, focus **and** selection go back to that editor
-  (`font_list::take_return_focus`, read by `graph_text_edit`); without an editor
+  (the request `font_field` returns, kept by the shell in `toolbar` and read by `graph_text_edit`); without an editor
   the field keeps the focus. Like the number list it is an `egui::Area`, not an
   `egui::Popup`, so `Popup::is_any_open` does not see it (the readers of that test
   also look at the text focus). No tooltip on the Properties fields (S-M2).

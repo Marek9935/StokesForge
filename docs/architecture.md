@@ -75,7 +75,7 @@ stokesforge-grid (app-state, widgets, shared-pieces, core, plot; egui, egui_extr
                cells, header, menus, mirrored scroll bars, pick layer, Send to Graph
 stokesforge-ui-testkit (core, render-egui, widgets) — test helpers, a
                dev-dependency only (egui and core types in and out)
-stokesforge-app    (app-state, widgets, shared-pieces, graph-properties, analysis-forms, import-wizard, grid, analysis, clipboard, commands, core, extensions, import,
+stokesforge-app    (app-state, widgets, ui-memory, shared-pieces, graph-properties, analysis-forms, import-wizard, grid, analysis, clipboard, commands, core, extensions, import,
                plot, render, render-egui, render-svg, session) — the
                eframe shell: paints the state, turns keyboard and mouse into actions
 stokesforge-logo-gen (no stokesforge dependency; resvg, image) — release tool:

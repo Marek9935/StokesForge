@@ -16,6 +16,7 @@ default = []
 stokesforge-app-state = { path = "../stokesforge-app-state" }
 # The widget kit (#669): theme, fields, lists, icons, shortcuts.
 stokesforge-widgets = { path = "../stokesforge-widgets" }
+stokesforge-ui-memory = { path = "../stokesforge-ui-memory" }
 # The pieces two surfaces draw (#670): theme picker, object drag, legend template.
 stokesforge-shared-pieces = { path = "../stokesforge-shared-pieces" }
 # The Graph Properties panel (#670).

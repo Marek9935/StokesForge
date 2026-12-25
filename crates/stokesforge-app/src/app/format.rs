@@ -1277,7 +1277,7 @@ mod tests {
     /// #554: a font picked by a CLICK on a row (the press takes the focus away
     /// from the editor, and egui lets go of the vanished row) gives the editor
     /// its focus and selection back, so that typing goes on in the text.
-    /// Witness: a hand-back asked for one pass only (`RETURN_PASSES` 0) loses the
+    /// Witness: a hand-back read within 0 passes (instead of 3) loses the
     /// focus to nothing, and the typed letter lands in no field.
     #[test]
     fn a_font_picked_by_a_click_on_a_row_gives_the_editor_its_focus_back() {
@@ -1300,8 +1300,9 @@ mod tests {
 
     /// #554: the hand-back is asked only by a pick or an Escape, and expires: Tab
     /// or a click elsewhere ask nothing, and an ask nobody took (editor closed
-    /// meanwhile) never reaches a field painted later. Witness: an ask that never
-    /// expires is still there after many passes.
+    /// meanwhile) never reaches a field painted later. Witnesses: the request
+    /// also posted on a click elsewhere or Tab (the closing `Leave`); an ask that
+    /// never expires is still there after many passes.
     #[test]
     fn the_hand_back_is_asked_by_a_pick_or_escape_only_and_expires() {
         for route in ["Tab", "click elsewhere", "Escape"] {
@@ -1333,17 +1334,73 @@ mod tests {
                     screen.paint(&mut app, vec![button(true)]);
                 }
             }
-            let asked = stokesforge_widgets::font_list::take_return_focus(&ctx, field);
+            let asked = crate::toolbar::return_focus_asked(&ctx, field);
             assert_eq!(asked, route == "Escape", "{route}");
             for _ in 0..8 {
                 screen.paint(&mut app, Vec::new());
             }
             assert!(
-                !stokesforge_widgets::font_list::take_return_focus(&ctx, field),
+                !crate::toolbar::return_focus_asked(&ctx, field),
                 "{route}: nothing asked, or the ask expired"
             );
             session.shutdown().unwrap();
         }
+    }
+
+    /// #707: the request of the font field is kept in the very pass of the pick,
+    /// so the editor painted after the bar in that same pass reads it without
+    /// waiting. Witness: the request posted when the `ToolbarRequest` is handled
+    /// (after the pass) is not stamped with the pass of the pick.
+    #[test]
+    fn the_request_of_a_pick_is_readable_in_the_pass_of_the_pick() {
+        let (session, mut app, _graph, mut screen, field) = editing_the_free_text();
+        let wanted = first_embedded_font();
+        screen.click_font_field(&mut app);
+        screen.type_text(&mut app, &wanted);
+        assert!(!crate::toolbar::return_focus_asked(&screen.ctx, field));
+        screen.paint(
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        // No settling pass: the editor, painted after the bar in the very pass
+        // of the pick, already took the request and asked for the focus.
+        assert!(
+            screen.has_focus(field),
+            "the editor read the request in the pass of the pick"
+        );
+        assert!(crate::toolbar::return_focus_asked(&screen.ctx, field));
+        session.shutdown().unwrap();
+    }
+
+    /// #707: a request lives on the pass that posted it and the next three, and
+    /// is gone on the fourth after. Witness: a window of 2 passes.
+    #[test]
+    fn a_return_focus_request_lives_four_passes() {
+        let ctx = egui::Context::default();
+        let editor = egui::Id::new("an editor");
+        // One pass; says whether the request was readable inside it.
+        let pass = |post: bool| {
+            let mut asked = false;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                if post {
+                    crate::toolbar::post_return_focus(ui.ctx(), editor);
+                }
+                asked = crate::toolbar::return_focus_asked(ui.ctx(), editor);
+            });
+            output.textures_delta.clear();
+            asked
+        };
+        assert!(pass(true), "readable in the pass that posted it");
+        for after in 1..=3 {
+            assert!(pass(false), "still there {after} passes after");
+        }
+        assert!(!pass(false), "gone on the fourth pass after");
     }
 
     /// #554: the tooltip of the Font field shows while the list is closed and is

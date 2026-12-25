@@ -5118,6 +5118,7 @@ dependencies = [
  "stokesforge-render-svg",
  "stokesforge-session",
  "stokesforge-shared-pieces",
+ "stokesforge-ui-memory",
  "stokesforge-ui-testkit",
  "stokesforge-widgets",
  "tempfile",

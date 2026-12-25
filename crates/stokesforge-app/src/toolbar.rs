@@ -62,6 +62,35 @@ pub(crate) fn publish_saved_colors(ctx: &egui::Context, state: &AppState) {
     ctx.data_mut(|data| data.insert_temp(saved_colors_id(), colors));
 }
 
+/// The editor that gets the focus back after a pick or an Escape in the font
+/// field of the Format bar (#554, #707): kept by the shell, not by the kit.
+struct ReturnFocusKey;
+impl stokesforge_ui_memory::Key for ReturnFocusKey {
+    type Value = egui::Id;
+}
+
+/// Passes during which a painted editor takes the focus back: a row clicked took
+/// the focus at its press, and egui lets go of that vanished widget after the first
+/// request, so one request is not enough. An editor that is gone (closed meanwhile)
+/// never receives a request: the ask expires (#554).
+const RETURN_PASSES: u64 = 3;
+
+/// Keeps the request of the font field: `editor` gets the focus back. One
+/// request for the whole shell, the last one wins.
+pub(crate) fn post_return_focus(ctx: &egui::Context, editor: egui::Id) {
+    stokesforge_ui_memory::Mailbox::<ReturnFocusKey>::post(ctx, egui::Id::NULL, editor);
+}
+
+/// Whether the font field asked for the focus to go back to the text editor
+/// `field` (the request expires after a few passes, and is read, never taken: the
+/// editor needs it on several passes). Read by the editor when it is painted,
+/// which is after the bar: it then restores the selection it kept (#242) and
+/// takes the focus.
+pub(crate) fn return_focus_asked(ctx: &egui::Context, field: egui::Id) -> bool {
+    stokesforge_ui_memory::Mailbox::<ReturnFocusKey>::peek(ctx, egui::Id::NULL, RETURN_PASSES)
+        == Some(field)
+}
+
 /// The existing bars — a closed enum: adding a bar means adding a
 /// variant, its name (`toolbar-*`) and its content in [`bar_contents`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1025,6 +1054,9 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
                 env.text_style.edit_field,
             )
         });
+        if let Some(editor) = font.hand_back {
+            post_return_focus(ui.ctx(), editor);
+        }
         // No tooltip over an open list: it would hide the first rows.
         if !font.open {
             on_hover(
