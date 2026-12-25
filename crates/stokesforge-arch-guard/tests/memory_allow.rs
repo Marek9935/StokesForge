@@ -69,22 +69,14 @@ const SHELL_CRATE: &str = "stokesforge-app";
 const SHELL_FILES_WITH_ACCESS: &[&str] = &[
     "src/app.rs",
     "src/app/analysis_dialog.rs",
-    "src/app/analysis_handles.rs",
     "src/app/analysis_menu.rs",
     "src/app/apply_theme_window.rs",
     "src/app/dialogs.rs",
-    "src/app/document_graphs.rs",
     "src/app/extension_panel.rs",
     "src/app/figure_copy.rs",
     "src/app/file_drop.rs",
-    "src/app/graph_targets.rs",
-    "src/app/graph_window.rs",
-    "src/app/menus.rs",
     "src/app/object_manager_ui.rs",
-    "src/app/page_layout.rs",
     "src/app/panel_tests.rs",
-    "src/app/pick_mode.rs",
-    "src/app/plot_settings.rs",
     "src/app/preferences_window.rs",
     "src/app/project_manager.rs",
     "src/app/results_pane.rs",
@@ -92,7 +84,6 @@ const SHELL_FILES_WITH_ACCESS: &[&str] = &[
     "src/app/theme_menu.rs",
     "src/app/window_band.rs",
     "src/app/window_placement.rs",
-    "src/app/workbook_grid_tests.rs",
 ];
 
 /// The crate that is the door itself.
