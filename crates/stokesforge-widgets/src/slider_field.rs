@@ -22,6 +22,7 @@
 use crate::keys;
 use crate::number_field::number_field;
 use stokesforge_app_state::quantities::Quantity;
+use stokesforge_ui_memory::{Key, Slot};
 
 /// What a frame of a [`slider_field`] says.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +49,17 @@ pub struct SliderFieldResponse {
     pub(crate) field: egui::Response,
 }
 
+struct GestureKey;
+impl Key for GestureKey {
+    type Value = Gesture;
+}
+
+/// Whether the number field of a range has a preview pending a commit.
+struct PendingKey;
+impl Key for PendingKey {
+    type Value = bool;
+}
+
 /// The state kept between two frames, per slider.
 #[derive(Clone, Copy, Debug, Default)]
 struct Gesture {
@@ -70,9 +82,7 @@ pub fn slider_field(
 ) -> SliderFieldResponse {
     let ctx = ui.ctx().clone();
     let state_id = ui.id().with(("slider_field", id_salt));
-    let mut gesture = ctx
-        .data(|data| data.get_temp::<Gesture>(state_id))
-        .unwrap_or_default();
+    let mut gesture = Slot::<GestureKey>::get(&ctx, state_id).unwrap_or_default();
     let mut events = Vec::new();
 
     let mut shown = value.clamp(quantity.min, quantity.max);
@@ -142,7 +152,7 @@ pub fn slider_field(
         events = field_events;
     }
 
-    ctx.data_mut(|data| data.insert_temp(state_id, gesture));
+    Slot::<GestureKey>::set(&ctx, state_id, gesture);
     // Only the tests read the two responses.
     #[cfg(not(test))]
     let _ = &field;
@@ -167,9 +177,7 @@ pub fn number_events(
 ) -> (Vec<SliderEvent>, egui::Response) {
     let ctx = ui.ctx().clone();
     let state_id = ui.id().with(("number_events", id_salt));
-    let pending = ctx
-        .data(|data| data.get_temp::<bool>(state_id))
-        .unwrap_or(false);
+    let pending = Slot::<PendingKey>::get(&ctx, state_id).unwrap_or(false);
     let mut typed = value;
     let field = number_field(ui, id_salt, &mut typed, quantity);
     let mut events = Vec::new();
@@ -186,7 +194,7 @@ pub fn number_events(
         still_pending = false;
         events.push(SliderEvent::Release);
     }
-    ctx.data_mut(|data| data.insert_temp(state_id, still_pending));
+    Slot::<PendingKey>::set(&ctx, state_id, still_pending);
     (events, field.response)
 }
 
