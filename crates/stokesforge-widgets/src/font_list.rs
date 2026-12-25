@@ -49,6 +49,7 @@
 use stokesforge_app_state::font_search::{self, Direction, Row, Section};
 use stokesforge_app_state::tr;
 use stokesforge_render_egui::FamilyEntry;
+use stokesforge_ui_memory::{Key, Mailbox, Slot};
 
 use crate::field_state;
 use crate::keys;
@@ -103,6 +104,17 @@ struct State {
     just_opened: bool,
 }
 
+struct StateKey;
+impl Key for StateKey {
+    type Value = State;
+}
+
+/// The editor that gets the focus back after a pick or an Escape in the bar.
+struct ReturnFocusKey;
+impl Key for ReturnFocusKey {
+    type Value = egui::Id;
+}
+
 /// How a frame closes the list.
 #[derive(Debug)]
 enum Exit {
@@ -150,8 +162,7 @@ pub(crate) fn font_field_in(
     let state_id = id.with("font_list");
     let enabled = ui.is_enabled();
     let mut state = if enabled {
-        ctx.data(|data| data.get_temp::<State>(state_id))
-            .unwrap_or_default()
+        Slot::<StateKey>::get(&ctx, state_id).unwrap_or_default()
     } else {
         State::default()
     };
@@ -359,9 +370,9 @@ pub(crate) fn font_field_in(
     }
     let open = state.open;
     if enabled {
-        ctx.data_mut(|data| data.insert_temp(state_id, state));
+        Slot::<StateKey>::set(&ctx, state_id, state);
     } else {
-        ctx.data_mut(|data| data.remove::<State>(state_id));
+        Slot::<StateKey>::remove(&ctx, state_id);
     }
     FontField {
         response,
@@ -425,8 +436,7 @@ fn give_focus_back(
 ) {
     match return_to {
         Some(editor) => {
-            let asked = ctx.cumulative_pass_nr();
-            ctx.data_mut(|data| data.insert_temp(return_focus_slot(), (editor, asked)));
+            Mailbox::<ReturnFocusKey>::post(ctx, egui::Id::NULL, editor);
         }
         None => {
             state.select_all = true;
@@ -441,27 +451,12 @@ fn give_focus_back(
 /// never receives a request: the ask expires (#554).
 const RETURN_PASSES: u64 = 3;
 
-fn return_focus_slot() -> egui::Id {
-    egui::Id::new("stokesforge_font_list_return_focus")
-}
-
 /// Whether the font field asked for the focus to go back to the text editor
 /// `field` (the request expires after a few passes). Read by the editor when it is painted,
 /// which is after the bar: it then restores the selection it kept (#242) and
 /// takes the focus.
 pub fn take_return_focus(ctx: &egui::Context, field: egui::Id) -> bool {
-    let now = ctx.cumulative_pass_nr();
-    ctx.data_mut(
-        |data| match data.get_temp::<(egui::Id, u64)>(return_focus_slot()) {
-            Some((editor, asked)) if now > asked + RETURN_PASSES => {
-                let _ = editor;
-                data.remove::<(egui::Id, u64)>(return_focus_slot());
-                false
-            }
-            Some((editor, _)) => editor == field,
-            None => false,
-        },
-    )
+    Mailbox::<ReturnFocusKey>::peek(ctx, egui::Id::NULL, RETURN_PASSES) == Some(field)
 }
 
 /// Consumes the key `shortcut` of the registry.
@@ -757,8 +752,7 @@ mod tests {
         }
 
         fn state(&self) -> State {
-            self.ctx
-                .data(|data| data.get_temp::<State>(self.id.expect("id").with("font_list")))
+            Slot::<StateKey>::get(&self.ctx, self.id.expect("id").with("font_list"))
                 .unwrap_or_default()
         }
 
@@ -1205,7 +1199,7 @@ mod tests {
                             draft: Some("fira".to_owned()),
                             ..State::default()
                         };
-                        ui.ctx().data_mut(|data| data.insert_temp(id, held));
+                        Slot::<StateKey>::set(ui.ctx(), id, held);
                     }
                     let field = font_field_in(ui, "font", 110.0, None, &families, None);
                     assert!(field.picked.is_none());
@@ -1218,7 +1212,7 @@ mod tests {
             });
             assert!(!painted_list, "no list under a disabled field");
         }
-        let held = ctx.data(|data| data.get_temp::<State>(state_id.expect("id")));
+        let held = Slot::<StateKey>::get(&ctx, state_id.expect("id"));
         assert!(held.is_none(), "the draft is dropped");
     }
 }
