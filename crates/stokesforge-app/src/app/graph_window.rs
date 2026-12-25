@@ -39,7 +39,7 @@ use super::graph_text_edit::{
 };
 use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
-    series_shortcuts, ObjectManagerRequest,
+    selected_manager_set, series_shortcuts, ObjectManagerRequest,
 };
 use stokesforge_graph_properties::plot_settings::PanelBounds;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
@@ -533,9 +533,17 @@ fn graph_figure_contents(
                         if ui.input_mut(|i| {
                             i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
                         }) {
-                            actions.push(Action::RemovePlotObject {
-                                graph: graph_id,
-                                target: stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(group),
+                            let set = selected_manager_set(view);
+                            actions.push(if set.len() > 1 {
+                                Action::RemovePlotObjects {
+                                    graph: graph_id,
+                                    targets: set,
+                                }
+                            } else {
+                                Action::RemovePlotObject {
+                                    graph: graph_id,
+                                    target: stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(group),
+                                }
                             });
                         }
                     } else if let Some(series) = view.selected_series() {
@@ -983,27 +991,22 @@ fn graph_context_menu(
         };
         // A right-click on an object selects it, like a simple click.
         // Inside a selection of several curves it keeps the selection (#705).
-        let inside = match object {
-            Some(VisibilityTarget::Series(series)) => {
-                let set = view.selected_series_set();
-                set.len() > 1 && set.contains(&series)
-            }
-            _ => false,
-        };
+        let inside = object.is_some_and(|object| {
+            let set = selected_manager_set(view);
+            set.len() > 1 && set.contains(&object)
+        });
         if let (Some(spec), Some(object)) = (spec.as_ref(), object) {
-            match object {
-                // The set is kept, the curve pointed at becomes its lead.
-                VisibilityTarget::Series(series) if inside => {
-                    super::object_manager_ui::select_series_by_click(
-                        view,
-                        series,
-                        stokesforge_app_state::click_select::Click {
-                            secondary: true,
-                            ..Default::default()
-                        },
-                        spec,
-                    )
-                }
+            match stokesforge_app_state::object_manager::object_ref_of(object) {
+                // The set is kept, the object pointed at becomes its lead.
+                Some(reference) if inside => super::object_manager_ui::select_by_click(
+                    view,
+                    reference,
+                    stokesforge_app_state::click_select::Click {
+                        secondary: true,
+                        ..Default::default()
+                    },
+                    spec,
+                ),
                 _ => select_manager_target(view, Some(object), spec),
             }
         }
@@ -1045,7 +1048,7 @@ fn graph_context_menu(
                 ui,
                 graph_id,
                 object,
-                &view.selected_series_set(),
+                &selected_manager_set(view),
                 spec,
                 stokesforge_app_state::object_manager::Shown::BASE,
                 actions,
@@ -1423,7 +1426,24 @@ fn annotation_interactions(
             // focus (otherwise the key belongs to the input).
             let typing = keyboard_focus_outside_grid(ui.ctx())
                 || super::project_manager::owns_keyboard(ui.ctx());
-            if let Some(target) = view.selected_annotation() {
+            let set = selected_manager_set(view);
+            if set.len() > 1
+                && (view.selected_annotation().is_some() || view.selected_shape().is_some())
+            {
+                // Several texts and shapes: one action, one history entry (#705).
+                if !typing
+                    && ui.ctx().input_mut(|input| {
+                        input.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
+                    })
+                {
+                    actions.push(Action::RemovePlotObjects {
+                        graph,
+                        targets: set,
+                    });
+                    view.clear_annotation_selection();
+                    view.select_shape(None);
+                }
+            } else if let Some(target) = view.selected_annotation() {
                 if !typing
                     && ui.ctx().input_mut(|input| {
                         input.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
@@ -3151,6 +3171,83 @@ pub(super) mod tests {
         session.shutdown().unwrap();
     }
 
+    /// #705: a right click on a text of the figure inside the selection of texts
+    /// {Alpha, Beta} keeps it and makes the text pointed at the lead; on a text
+    /// outside it, that text replaces the selection. Witness: `inside` read for
+    /// curves only: the set is {Beta} after the first click.
+    #[test]
+    fn a_right_click_on_a_text_keeps_the_set_inside_and_replaces_it_outside() {
+        use stokesforge_plot::{AnnotationRef, ObjectRef};
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let mut spec = PlotSpec::empty("Figure");
+        for (text, x, y) in [("Alpha", 0.2, 0.8), ("Beta", 0.6, 0.8), ("Gamma", 0.4, 0.2)] {
+            spec.panels
+                .get_mut(0)
+                .unwrap()
+                .annotations
+                .push(stokesforge_render_egui::AnnotationSpec::new(text, x, y));
+        }
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let text = |index| ObjectRef::Annotation(AnnotationRef { panel: 0, index });
+        let context = new_context();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(Vec::new());
+        paint(Vec::new());
+        let centre = |index: usize| {
+            view.borrow()
+                .annotation_screen_box(AnnotationRef { panel: 0, index })
+                .expect("text drawn")
+                .0
+        };
+        let right_click = |pos: egui::Pos2| {
+            paint(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            paint(Vec::new());
+        };
+        view.borrow_mut()
+            .select_object_set(text(0), &[text(1)], None, &spec);
+        right_click(centre(1));
+        assert_eq!(
+            view.borrow().selected_object_set(),
+            vec![text(0), text(1)],
+            "the set is kept"
+        );
+        assert_eq!(
+            view.borrow().selected_annotation(),
+            Some(AnnotationRef { panel: 0, index: 1 }),
+            "the lead moved"
+        );
+        paint(vec![stokesforge_ui_testkit::key(egui::Key::Escape)]);
+        right_click(centre(2));
+        assert_eq!(view.borrow().selected_object_set(), vec![text(2)]);
+        session.shutdown().unwrap();
+    }
+
     /// #666: outside Page Layout Mode the figure takes the whole contents; in the
     /// mode the inspector strip stays reserved under it.
     #[test]
@@ -3652,6 +3749,66 @@ pub(super) mod tests {
 
         // Witness: without a selection, Delete removes nothing.
         assert!(run(&mut GraphView::new(), false).is_empty());
+    }
+
+    /// Delete with two texts selected on the figure is **one** action over the
+    /// set, and nothing stays selected (#705). Witness: the `set.len() > 1`
+    /// branch removed: a single `RemoveAnnotation` of the lead.
+    #[test]
+    fn delete_removes_every_selected_text_in_one_action() {
+        use stokesforge_app_state::object_manager::VisibilityTarget as T;
+        use stokesforge_plot::{AnnotationRef, ObjectRef};
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let mut spec = PlotSpec::empty("Objects");
+        for text in ["Alpha", "Beta", "Gamma"] {
+            spec.panels
+                .get_mut(0)
+                .unwrap()
+                .annotations
+                .push(stokesforge_render_egui::AnnotationSpec::new(text, 0.0, 0.0));
+        }
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let tree = project.tree().clone();
+        let text = |index| AnnotationRef { panel: 0, index };
+        let delete = egui::Event::Key {
+            key: egui::Key::Delete,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let context = egui::Context::default();
+        let mut view = GraphView::new();
+        view.select_object_set(
+            ObjectRef::Annotation(text(0)),
+            &[ObjectRef::Annotation(text(2))],
+            None,
+            &spec,
+        );
+        let mut actions = Vec::new();
+        for events in [Vec::new(), vec![delete]] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 300.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                annotation_interactions(ui, &mut view, &tree, graph, &mut actions);
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(
+            actions,
+            vec![Action::RemovePlotObjects {
+                graph,
+                targets: vec![T::Annotation(text(0)), T::Annotation(text(2))],
+            }]
+        );
+        assert!(view.selected_object_set().is_empty());
     }
 
     /// #209: the shortcuts of a **group** selected in the graph (#197)

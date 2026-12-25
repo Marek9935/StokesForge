@@ -519,7 +519,7 @@ impl StokesForgeApp {
                 .read_graph_view(graph, selected_manager_target)
                 .flatten();
             let set = self
-                .read_graph_view(graph, |view| view.selected_series_set())
+                .read_graph_view(graph, super::object_manager_ui::selected_manager_set)
                 .unwrap_or_default();
             let has_data =
                 !stokesforge_app_state::state::graph_data_books(self.state.tree(), graph)
