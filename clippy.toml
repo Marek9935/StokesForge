@@ -1,0 +1,28 @@
+# #702: egui's per-context memory (the IdTypeMap) is reached only through the
+# crate `stokesforge-ui-memory` (Slot, Mailbox, PassLocal). A crate that has not
+# been migrated yet carries `#![allow(clippy::disallowed_methods)] // #7xx` at its
+# root (the list is checked by `stokesforge-arch-guard`, `UNMIGRATED_MEMORY_CRATES`).
+# `Context::memory` / `memory_mut` are not listed: they also give access to focus,
+# areas and popups, which are not the map; its `.data` field is reached through
+# the methods below.
+disallowed-methods = [
+    { path = "egui::Context::data", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::Context::data_mut", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::insert_temp", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::insert_persisted", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_temp", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_temp_raw", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_temp_raw_mut", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_persisted", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_temp_mut_or", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_persisted_mut_or", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_temp_mut_or_default", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_persisted_mut_or_default", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_temp_mut_or_insert_with", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::get_persisted_mut_or_insert_with", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::remove", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::remove_temp", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::remove_temp_raw", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::remove_by_type", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::util::IdTypeMap::clear", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+]

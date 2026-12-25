@@ -16,6 +16,7 @@
 //! `stokesforge-app/tests/guards.rs`; the allow list of dependencies in
 //! `tests/dependencies.rs`.
 
+#![allow(clippy::disallowed_methods)] // #702 lot 2b: removed once the kit is migrated
 #![cfg_attr(
     not(test),
     warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)

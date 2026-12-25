@@ -10,6 +10,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "stokesforge-core",        // model types shown by a few widgets
     "stokesforge-plot",        // plot enums the pickers offer
     "stokesforge-render-egui", // fonts and colors of the figure
+    "stokesforge-ui-memory",   // typed access to egui memory (#702)
     "egui",                    // the drawing library (never eframe or winit)
     "egui_extras",             // SVG loader of the icons
     "i18n-embed-fl",           // `tr!` expands to `fl!`
