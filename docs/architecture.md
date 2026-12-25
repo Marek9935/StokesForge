@@ -67,7 +67,7 @@ stokesforge-graph-properties (app-state, widgets, shared-pieces, core, plot, ren
 stokesforge-analysis-forms (app-state, widgets, shared-pieces, analysis, core, plot,
                render, render-egui; egui, no eframe/winit; dev: ui-testkit) — the body of
                the Analysis window (#672): settings forms, live preview, values and warnings
-stokesforge-import-wizard (app-state, widgets, import; egui, no eframe/winit; dev:
+stokesforge-import-wizard (app-state, widgets, import, ui-memory; egui, no eframe/winit; dev:
                ui-testkit, core, session) — the body of the Import window and of the
                Origin chooser (#671): the one-screen import grid and the To:/Folder: menus
 stokesforge-grid (app-state, widgets, shared-pieces, core, plot; egui, egui_extras, no

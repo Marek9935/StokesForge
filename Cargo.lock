@@ -5305,6 +5305,7 @@ dependencies = [
  "stokesforge-core",
  "stokesforge-import",
  "stokesforge-session",
+ "stokesforge-ui-memory",
  "stokesforge-ui-testkit",
  "stokesforge-widgets",
  "tempfile",

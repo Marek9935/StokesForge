@@ -14,6 +14,7 @@ use stokesforge_app_state::state::{
     PropChoice, ReviewInfo, Row,
 };
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::{fit_text, hatch, row_y, Geom, GridOut, GridUi, View, LETTER_H, ROW_H};
 use stokesforge_widgets::keys::{
@@ -457,6 +458,12 @@ pub(super) fn receipt_line(ui: &mut egui::Ui, view: &CheckView) {
 /// the pointer is over the chip or the popup, each item frames its line.
 /// The small popup that lists how the instrument was recognised: open while
 /// the pointer is over the chip or the popup, each item frames its line.
+/// Memory key of the rectangle the fingerprint popup took last pass (#716).
+struct PopupRectKey;
+impl Key for PopupRectKey {
+    type Value = Rect;
+}
+
 fn fingerprint_popup(
     ctx: &egui::Context,
     chip: &egui::Response,
@@ -468,12 +475,12 @@ fn fingerprint_popup(
         return;
     }
     let id = egui::Id::new("h_fingerprint_popup");
-    let prev: Option<Rect> = ctx.data(|d| d.get_temp(id));
+    let prev: Option<Rect> = Slot::<PopupRectKey>::get(ctx, id);
     let pointer = ctx.input(|i| i.pointer.hover_pos());
     let near = pointer
         .is_some_and(|p| chip.rect.contains(p) || prev.is_some_and(|r| r.expand(2.0).contains(p)));
     if !near {
-        ctx.data_mut(|d| d.remove::<Rect>(id));
+        Slot::<PopupRectKey>::remove(ctx, id);
         return;
     }
     let area = egui::Area::new(id)
@@ -502,7 +509,7 @@ fn fingerprint_popup(
                 }
             });
         });
-    ctx.data_mut(|d| d.insert_temp(id, area.response.rect));
+    Slot::<PopupRectKey>::set(ctx, id, area.response.rect);
 }
 
 /// Scrolls so that the first line of the focus sits at a third of the grid,

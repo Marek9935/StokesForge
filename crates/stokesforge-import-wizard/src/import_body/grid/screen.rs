@@ -8,6 +8,7 @@ use stokesforge_app_state::errors;
 use stokesforge_app_state::state::{Action, AppState, ImportDestination, ShownFileStatus};
 use stokesforge_app_state::tr;
 use stokesforge_import::ImportRecipe;
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::check::{self, CheckCmd};
 use super::guide;
@@ -233,6 +234,12 @@ fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportReques
     }
 }
 
+/// Memory key of the file list's filter text (#716).
+struct FilterKey;
+impl Key for FilterKey {
+    type Value = String;
+}
+
 /// The list of every file, grouped by kind, with a filter: ✔ same kind as
 /// the file shown, ⚠ different kind, ✖ refused. Returns the file picked.
 fn file_list(
@@ -242,9 +249,7 @@ fn file_list(
     current: usize,
 ) -> Option<usize> {
     let filter_id = egui::Id::new("stokesforge_import_files_filter");
-    let mut filter: String = ui
-        .data(|d| d.get_temp::<String>(filter_id))
-        .unwrap_or_default();
+    let mut filter: String = Slot::<FilterKey>::get(ui.ctx(), filter_id).unwrap_or_default();
     ui.set_width(380.0);
     let edit = ui.add(
         egui::TextEdit::singleline(&mut filter)
@@ -254,7 +259,7 @@ fn file_list(
     if !edit.has_focus() && filter.is_empty() {
         edit.request_focus();
     }
-    ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+    Slot::<FilterKey>::set(ui.ctx(), filter_id, filter.clone());
     let needle = filter.to_lowercase();
     let mut picked = None;
     let groups = [
@@ -312,7 +317,7 @@ fn file_list(
             }
         });
     if picked.is_some() {
-        ui.data_mut(|d| d.insert_temp(filter_id, String::new()));
+        Slot::<FilterKey>::set(ui.ctx(), filter_id, String::new());
     }
     picked
 }
@@ -750,4 +755,61 @@ fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportR
             ui.close();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_ui_testkit::{click, context, image, texts};
+
+    fn files() -> Vec<(usize, String)> {
+        vec![(0, "alpha.csv".to_owned()), (1, "kinetic.csv".to_owned())]
+    }
+
+    fn filter_of(ctx: &egui::Context) -> Option<String> {
+        Slot::<FilterKey>::get(ctx, egui::Id::new("stokesforge_import_files_filter"))
+    }
+
+    /// One pass of the file list, with `events`; returns the file picked.
+    fn pass(ctx: &egui::Context, events: Vec<egui::Event>) -> (Option<usize>, Vec<String>) {
+        let mut picked = None;
+        let shapes = image(ctx, events, |ui| {
+            picked = file_list(ui, &files(), &[], 0);
+        });
+        let shown = texts(&shapes).into_iter().map(|t| t.text).collect();
+        (picked, shown)
+    }
+
+    /// The filter typed in the file list is the same text on the next pass, and
+    /// a file picked empties it for the next opening. Witness: with the reset
+    /// of the pick removed, the filter is still "kin" after the click; with the
+    /// store removed, it is gone on the next pass.
+    #[test]
+    fn the_file_filter_is_kept_and_emptied_after_a_pick() {
+        let ctx = context();
+        for _ in 0..3 {
+            pass(&ctx, Vec::new());
+        }
+        pass(&ctx, vec![egui::Event::Text("kin".to_owned())]);
+        let (_, shown) = pass(&ctx, Vec::new());
+        assert_eq!(filter_of(&ctx).as_deref(), Some("kin"), "kept");
+        assert!(shown.iter().any(|t| t == "kinetic.csv"));
+        assert!(!shown.iter().any(|t| t == "alpha.csv"), "filtered");
+        let shapes = image(&ctx, Vec::new(), |ui| {
+            file_list(ui, &files(), &[], 0);
+        });
+        let at = texts(&shapes)
+            .into_iter()
+            .find(|t| t.text == "kinetic.csv")
+            .map(|t| t.center)
+            .expect("the entry is painted");
+        let mut picked = None;
+        click(&ctx, at, egui::PointerButton::Primary, |ui| {
+            if let Some(i) = file_list(ui, &files(), &[], 0) {
+                picked = Some(i);
+            }
+        });
+        assert_eq!(picked, Some(1));
+        assert_eq!(filter_of(&ctx).as_deref(), Some(""), "emptied by the pick");
+    }
 }

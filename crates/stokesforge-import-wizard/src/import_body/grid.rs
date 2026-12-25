@@ -25,6 +25,7 @@ use stokesforge_import::sniff::AutoWhat;
 use stokesforge_import::{
     ColumnKind, ColumnRoleChoice, FileMap, ImportRecipe, LineRole, NameSource, Separator,
 };
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::{
     column_letters, encoding_label, import_result_table, prop_color, prop_field_label,
@@ -198,13 +199,18 @@ fn gs_id() -> egui::Id {
     egui::Id::new("stokesforge_import_e_grid")
 }
 
+/// Memory key of the grid's transient state (#716).
+struct GridUiKey;
+impl Key for GridUiKey {
+    type Value = GridUi;
+}
+
 fn load_gs(ctx: &egui::Context) -> GridUi {
-    ctx.data(|d| d.get_temp::<GridUi>(gs_id()))
-        .unwrap_or_default()
+    Slot::<GridUiKey>::get(ctx, gs_id()).unwrap_or_default()
 }
 
 fn store_gs(ctx: &egui::Context, gs: GridUi) {
-    ctx.data_mut(|d| d.insert_temp(gs_id(), gs));
+    Slot::<GridUiKey>::set(ctx, gs_id(), gs);
 }
 
 /// Escape clears the selection first (before the dialog sees the key).
@@ -223,6 +229,12 @@ pub(super) fn escape_first(ctx: &egui::Context) {
 
 // -- Column metrics ----------------------------------------------------------
 
+/// Memory key of the column metrics (#716).
+struct MetricsKey;
+impl Key for MetricsKey {
+    type Value = std::sync::Arc<Metrics>;
+}
+
 #[derive(Clone)]
 struct Metrics {
     serial: u64,
@@ -239,7 +251,7 @@ fn metrics(
     cw: f32,
 ) -> std::sync::Arc<Metrics> {
     let id = egui::Id::new("stokesforge_import_e_metrics");
-    if let Some(m) = ctx.data(|d| d.get_temp::<std::sync::Arc<Metrics>>(id)) {
+    if let Some(m) = Slot::<MetricsKey>::get(ctx, id) {
         if m.serial == map.serial && (m.cw - cw).abs() < 0.01 {
             return m;
         }
@@ -295,7 +307,7 @@ fn metrics(
         widths,
         colx,
     });
-    ctx.data_mut(|d| d.insert_temp(id, m.clone()));
+    Slot::<MetricsKey>::set(ctx, id, m.clone());
     m
 }
 
@@ -2437,7 +2449,7 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
 
 #[cfg(test)]
 mod tests {
-    use egui::pos2;
+    use egui::{pos2, vec2};
 
     use super::super::test_bench::{bench, escape, paint, paint_covered, settle, SURE};
     use super::{load_gs, store_gs, visible_columns, visible_rows, Sel, ROW_H};
@@ -2634,5 +2646,52 @@ mod tests {
         });
         assert_eq!(load_gs(&ctx).sel, Sel::None, "cleared");
         assert!(!left_for_the_dialog, "the key was consumed");
+    }
+
+    /// The fingerprint popup stays while the pointer goes from the chip onto the
+    /// popup (the rectangle of the last pass keeps it open) and goes when the
+    /// pointer is away from both. Witness: with the rectangle removed at the end
+    /// of the pass instead of set, the popup closes as soon as the pointer
+    /// leaves the chip.
+    #[test]
+    fn the_fingerprint_popup_stays_between_the_chip_and_the_popup() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let title = stokesforge_app_state::tr!("import-fingerprint-title");
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        let shown = settle(&ctx, &mut bench.state, &mut actions);
+        let chip = shown
+            .iter()
+            .find(|t| t.bold && t.text.contains("JASCO"))
+            .expect("the chip of the instrument")
+            .center;
+        let open = |texts: &[stokesforge_ui_testkit::Text]| texts.iter().any(|t| t.text == title);
+        assert!(!open(&shown), "closed without the pointer");
+        let move_to = |bench: &mut super::super::test_bench::Bench,
+                       ctx: &egui::Context,
+                       actions: &mut Vec<stokesforge_app_state::state::Action>,
+                       at| {
+            paint(
+                ctx,
+                &mut bench.state,
+                &mut *actions,
+                vec![egui::Event::PointerMoved(at)],
+            );
+            paint(ctx, &mut bench.state, actions, Vec::new())
+        };
+        let over_chip = move_to(&mut bench, &ctx, &mut actions, chip);
+        assert!(open(&over_chip), "the pointer is on the chip");
+        // Just under the chip: on the popup, off the chip.
+        let on_popup = move_to(&mut bench, &ctx, &mut actions, chip + vec2(0.0, 14.0));
+        assert!(open(&on_popup), "kept between the chip and the popup");
+        let away = move_to(&mut bench, &ctx, &mut actions, pos2(4.0, 4.0));
+        assert!(!open(&away), "gone away from both");
     }
 }
