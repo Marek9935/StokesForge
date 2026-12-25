@@ -23,7 +23,7 @@
 //! ([`keyboard_focus_outside_grid`]), the per-workbook header-row choice
 //! (`header_rows`, `set_header_rows`), the gutter width ([`forget_gutter_width`]),
 //! the "horizontal bar reserved" flag ([`horizontal_bar_reserved`]) and the held
-//! paste modifiers (`held_paste_modifiers`, in the widget kit). Column and row drag to a graph goes through egui
+//! paste modifiers (`held_paste_modifiers`, private to the grid). Column and row drag to a graph goes through egui
 //! drag and drop (`ColumnDragPayload`, `RowDragPayload`), which no key guard
 //! sees. Guards: Cargo and `no_egui_memory_key_is_shared_with_a_panel_crate`.
 //!
@@ -54,9 +54,9 @@ use stokesforge_shared_pieces::analysis_menu::{
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::inplace_edit;
 use stokesforge_widgets::keys::{
-    held_paste_modifiers, shortcut_text_backspace, shortcut_text_delete, SHORTCUT_COPY,
-    SHORTCUT_COPY_FULL_COLUMNS, SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE,
-    SHORTCUT_PASTE_ABSOLUTE, SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
+    shortcut_text_backspace, shortcut_text_delete, SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS,
+    SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE, SHORTCUT_PASTE_ABSOLUTE,
+    SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
 };
 use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
 
@@ -3790,6 +3790,40 @@ fn navigate_grid_selection(
         // Down is bounded to the entry row (`AppState::entry_row`): on the last data
         // row, Enter moves onto it and creates nothing.
         state.move_selection(sheet, MoveDirection::Down, false);
+    }
+}
+
+/// Shift and Alt held for a paste of this pass: held now **or** at the end of
+/// the previous pass of this viewport (#495). `Event::Paste` carries no
+/// modifiers, and `egui-winit` reads the clipboard while handling the V key: a
+/// slow clipboard owner (LibreOffice) blocks it long enough for the key
+/// releases to land in the same pass, so the end-of-pass modifiers alone would
+/// turn Ctrl+Alt+V into a plain paste. The value is remembered once per pass,
+/// so a second grid painted in the same pass reads the same answer.
+fn held_paste_modifiers(ctx: &egui::Context) -> egui::Modifiers {
+    #[derive(Clone, Copy, Default)]
+    struct Held {
+        pass: u64,
+        now: egui::Modifiers,
+        before: egui::Modifiers,
+    }
+    let id = egui::Id::new(("grid_paste_modifiers", ctx.viewport_id()));
+    let (pass, now) = (ctx.cumulative_pass_nr(), ctx.input(|i| i.modifiers));
+    let stored: Held = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    // Only the pass just before counts: a value read many passes ago (the grid
+    // was not focused meanwhile) says nothing about the keys held now.
+    let before = if stored.pass == pass {
+        stored.before
+    } else if stored.pass + 1 == pass {
+        stored.now
+    } else {
+        egui::Modifiers::NONE
+    };
+    ctx.data_mut(|d| d.insert_temp(id, Held { pass, now, before }));
+    egui::Modifiers {
+        shift: now.shift || before.shift,
+        alt: now.alt || before.alt,
+        ..now
     }
 }
 

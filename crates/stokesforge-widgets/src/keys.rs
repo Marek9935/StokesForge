@@ -217,38 +217,3 @@ pub fn shortcut_text_backspace() -> String {
 pub fn shortcut_text_delete() -> String {
     tr!("shortcut-delete")
 }
-
-/// Shift and Alt held for a paste of this pass: held now **or** at the end of
-/// the previous pass of this viewport (#495). `Event::Paste` carries no
-/// modifiers, and `egui-winit` reads the clipboard while handling the V key: a
-/// slow clipboard owner (LibreOffice) blocks it long enough for the key
-/// releases to land in the same pass, so the end-of-pass modifiers alone would
-/// turn Ctrl+Alt+V into a plain paste. The value is remembered once per pass,
-/// so a second grid painted in the same pass reads the same answer.
-#[allow(clippy::disallowed_methods)] // #709
-pub fn held_paste_modifiers(ctx: &egui::Context) -> egui::Modifiers {
-    #[derive(Clone, Copy, Default)]
-    struct Held {
-        pass: u64,
-        now: egui::Modifiers,
-        before: egui::Modifiers,
-    }
-    let id = egui::Id::new(("grid_paste_modifiers", ctx.viewport_id()));
-    let (pass, now) = (ctx.cumulative_pass_nr(), ctx.input(|i| i.modifiers));
-    let stored: Held = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
-    // Only the pass just before counts: a value read many passes ago (the grid
-    // was not focused meanwhile) says nothing about the keys held now.
-    let before = if stored.pass == pass {
-        stored.before
-    } else if stored.pass + 1 == pass {
-        stored.now
-    } else {
-        egui::Modifiers::NONE
-    };
-    ctx.data_mut(|d| d.insert_temp(id, Held { pass, now, before }));
-    egui::Modifiers {
-        shift: now.shift || before.shift,
-        alt: now.alt || before.alt,
-        ..now
-    }
-}
