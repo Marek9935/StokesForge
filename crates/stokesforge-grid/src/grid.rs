@@ -41,8 +41,8 @@ use stokesforge_app_state::column_move::{target_order, ColumnMove};
 use stokesforge_app_state::grid_autoscroll::{push_past, scroll_step};
 use stokesforge_app_state::selection::{GridCursor, Selection};
 use stokesforge_app_state::state::{
-    Action, AppState, ColumnDragPayload, ColumnTypeLock, GridMenu, GridZone, HeaderField,
-    MoveDirection, RowDragPayload,
+    Action, AppState, ColumnDragPayload, ColumnTypeLock, DeferredEnd, GridMenu, GridZone,
+    HeaderField, MoveDirection, RowDragPayload,
 };
 use stokesforge_app_state::tr;
 use stokesforge_ui_memory::{Key, Slot};
@@ -239,6 +239,12 @@ impl Key for FollowMemoryKey {
 struct FollowScrollKey;
 impl Key for FollowScrollKey {
     type Value = (Option<f32>, Option<f32>);
+}
+
+/// The editor seen in the previous pass, to see its text or caret move (#681).
+struct FollowEditKey;
+impl Key for FollowEditKey {
+    type Value = Option<EditSeen>;
 }
 
 /// The zone a selection drag started in (#535).
@@ -1769,8 +1775,9 @@ fn header_field_widget(
             // neighbouring column, so the field keeps the whole width of the cell.
             // The icon never takes the focus whose loss ends the edit.
             let id = stable_edit_id(ui.ctx(), ("header_edit", column.raw(), field as u8));
+            let deferred = edit.deferred_end.take().map(edit_end);
             let mut paint = |ui: &mut egui::Ui, width: f32| {
-                inplace_edit::show(
+                inplace_edit::show_pinned(
                     ui,
                     id,
                     egui::TextEdit::singleline(&mut edit.buffer)
@@ -1779,6 +1786,7 @@ fn header_field_widget(
                     opening,
                     inplace_edit::FocusLoss::Ends,
                     None,
+                    deferred,
                 )
             };
             // A text that will not compute tints the cell itself (#410): the fill
@@ -2483,6 +2491,8 @@ fn grid_pass(
     };
     // #534: after the keyboard, so that a move made in this very frame is seen.
     follow_cursor(ui, state, sheet, geometry);
+    // #681: an editor whose text or caret moved is brought into view too.
+    follow_edit(ui, state, sheet, geometry);
     // #535: last, so that a scroll asked by a drag wins over the keyboard's.
     grid_autoscroll(
         ui,
@@ -2527,8 +2537,9 @@ fn edit_painted(ctx: &egui::Context) -> bool {
 /// code, in a Ui whose clip is empty (#534): egui keeps the focus of a widget
 /// that is registered each frame, so typing, Backspace, Enter, Tab and Escape act
 /// as in a visible editor and nothing is lost. An empty clip draws nothing and
-/// makes the `TextEdit` skip its scroll-to-cursor, so typing never moves the grid;
-/// only the cursor that Enter or Tab moves does (`follow_cursor`).
+/// makes the `TextEdit` skip its scroll-to-cursor: the grid follows the editor
+/// itself, when its text or caret moves (`follow_edit`, #681), like the cursor
+/// that Enter or Tab moves (`follow_cursor`).
 fn paint_unpainted_edit(
     ui: &mut egui::Ui,
     state: &mut AppState,
@@ -2894,6 +2905,101 @@ fn add_follow_scroll(
             *kept_y = vertical.or(*kept_y);
         },
     );
+}
+
+/// What the grid remembers of the open editor to see its text or caret move
+/// (#681): which editor it is, its buffer and its caret.
+#[derive(Clone, PartialEq)]
+struct EditSeen {
+    column: NodeId,
+    /// The row of a cell editor, `None` for a header field.
+    row: Option<usize>,
+    field: Option<u8>,
+    buffer: String,
+    caret: Option<egui::text::CCursorRange>,
+}
+
+/// Like Excel and LibreOffice: typing (or moving the caret) in an editor that
+/// is scrolled out of view brings it back with the smallest scroll, the same
+/// as the cursor moved by Enter or Tab ([`follow_cursor`]); a visible editor
+/// moves nothing. A header field follows on x only. The editor is a field of a
+/// table the grid scrolls itself, not of a scroll area of its own, so the text
+/// field helper does not follow here (`inplace_edit::show_pinned`): the scroll
+/// is asked of the grid, through the same on-hold offsets
+/// ([`take_follow_scroll`]). An editor just opened follows at once, however
+/// it opened (a keystroke, F2 on a cell scrolled out of view, a double click
+/// on a cell half hidden at an edge): the user sees where they will type
+/// (form 681-2).
+fn follow_edit(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: FollowGeometry<'_>) {
+    let ctx = ui.ctx();
+    let current = if let Some(edit) = state.editing() {
+        let id = stable_edit_id(ctx, ("cell_edit", edit.column.raw(), edit.row));
+        Some(EditSeen {
+            column: edit.column,
+            row: Some(edit.row),
+            field: None,
+            buffer: edit.buffer.clone(),
+            caret: edit_caret(ctx, id),
+        })
+    } else {
+        state.header_editing().map(|edit| {
+            let id = stable_edit_id(ctx, ("header_edit", edit.column.raw(), edit.field as u8));
+            EditSeen {
+                column: edit.column,
+                row: None,
+                field: Some(edit.field as u8),
+                buffer: edit.buffer.clone(),
+                caret: edit_caret(ctx, id),
+            }
+        })
+    };
+    let memory_id = egui::Id::new(("stokesforge_grid_follow_edit", sheet.raw()));
+    let before = Slot::<FollowEditKey>::get(ctx, memory_id);
+    Slot::<FollowEditKey>::set(ctx, memory_id, current.clone());
+    let Some(now) = current else {
+        return;
+    };
+    let moved = match before.flatten() {
+        Some(before) => {
+            (before.column, before.row, before.field) == (now.column, now.row, now.field)
+                && (before.buffer != now.buffer || before.caret != now.caret)
+        }
+        None => true,
+    };
+    if !moved {
+        return;
+    }
+    let Some(index) = geometry.column_ids.iter().position(|id| *id == now.column) else {
+        return;
+    };
+    let (left, right) = column_x_range(geometry.widths, geometry.spacing, geometry.gutter, index);
+    let horizontal = follow_offset(geometry.viewport.left, geometry.viewport.width, left, right);
+    let vertical = now.row.and_then(|row| {
+        follow_offset(
+            geometry.body_offset,
+            geometry.body_height,
+            row as f32 * ROW_HEIGHT,
+            (row + 1) as f32 * ROW_HEIGHT,
+        )
+    });
+    if horizontal.is_some() || vertical.is_some() {
+        // Keep each axis `follow_cursor` already asked for in this frame.
+        Slot::<FollowScrollKey>::update(
+            ctx,
+            follow_scroll_id(sheet),
+            Default::default,
+            |(asked_x, asked_y)| {
+                *asked_x = asked_x.or(horizontal);
+                *asked_y = asked_y.or(vertical);
+            },
+        );
+        ctx.request_repaint();
+    }
+}
+
+/// The caret and selection of the editor `id`, if egui has drawn it.
+fn edit_caret(ctx: &egui::Context, id: egui::Id) -> Option<egui::text::CCursorRange> {
+    egui::TextEdit::load_state(ctx, id).and_then(|state| state.cursor.char_range())
 }
 
 /// The scroll `(horizontal, vertical)` the grid of `sheet` asked for to follow the
@@ -3621,8 +3727,8 @@ fn grid_keyboard(
             state.deselect_all(sheet);
         }
         if start_grid_typing(ui, state, sheet) {
-            // The keys of this batch belong to the edit just opened (deferred to
-            // its first frame), not to the selection.
+            // The keys of this batch belong to the edit just opened (kept in it
+            // until its first paint, #708), not to the selection.
             return;
         }
         navigate_grid_selection(ui, state, actions, sheet);
@@ -3653,42 +3759,51 @@ fn start_grid_typing(ui: &egui::Ui, state: &mut AppState, sheet: NodeId) -> bool
     if typed.is_empty() {
         return false;
     }
-    let opened =
-        if let Some((column, row)) = state.selection(sheet).and_then(Selection::single_cell) {
-            state.begin_edit(column, row);
-            if let Some(edit) = state.editing_mut() {
-                edit.buffer = typed;
-                edit.typed = true;
-            }
-            true
-        } else if let Some((column, field)) = state.selected_header_field(sheet) {
-            state.begin_header_edit(column, field);
-            if let Some(edit) = state.header_editing_mut() {
-                edit.buffer = typed;
-                edit.typed = true;
-            }
-            true
-        } else {
-            false
-        };
-    if opened {
-        // Enter or Tab pressed in the same batch as the character (a fast typist,
-        // a slow frame): the field is painted only next frame, which applies the
-        // key as if it came later (#440).
-        let (enter, tab, shift) = ui.input(|input| {
-            (
-                input.key_pressed(egui::Key::Enter),
-                input.key_pressed(egui::Key::Tab),
-                input.modifiers.shift,
-            )
-        });
-        if enter {
-            inplace_edit::defer_end(ui.ctx(), inplace_edit::EditEnd::Enter { shift });
-        } else if tab {
-            inplace_edit::defer_end(ui.ctx(), inplace_edit::EditEnd::Tab { shift });
+    // Enter or Tab pressed in the same batch as the character (a fast typist, a
+    // slow frame): kept in the edit just opened, the field is painted only next
+    // frame, which applies the key as if it came later (#440, #708).
+    let (enter, tab, shift) = ui.input(|input| {
+        (
+            input.key_pressed(egui::Key::Enter),
+            input.key_pressed(egui::Key::Tab),
+            input.modifiers.shift,
+        )
+    });
+    let deferred = if enter {
+        Some(DeferredEnd::Enter { shift })
+    } else if tab {
+        Some(DeferredEnd::Tab { shift })
+    } else {
+        None
+    };
+    if let Some((column, row)) = state.selection(sheet).and_then(Selection::single_cell) {
+        state.begin_edit(column, row);
+        if let Some(edit) = state.editing_mut() {
+            edit.buffer = typed;
+            edit.typed = true;
+            edit.deferred_end = deferred;
         }
+        true
+    } else if let Some((column, field)) = state.selected_header_field(sheet) {
+        state.begin_header_edit(column, field);
+        if let Some(edit) = state.header_editing_mut() {
+            edit.buffer = typed;
+            edit.typed = true;
+            edit.deferred_end = deferred;
+        }
+        true
+    } else {
+        false
     }
-    opened
+}
+
+/// The widget kit's end of entry for the one the edit kept (the state has no
+/// egui or kit type, #263).
+fn edit_end(end: DeferredEnd) -> inplace_edit::EditEnd {
+    match end {
+        DeferredEnd::Enter { shift } => inplace_edit::EditEnd::Enter { shift },
+        DeferredEnd::Tab { shift } => inplace_edit::EditEnd::Tab { shift },
+    }
 }
 
 fn navigate_grid_selection(
@@ -4080,7 +4195,8 @@ fn edit_cell_widget(
     // time: Enter on row 2 landed on row 4). Escape closes without writing
     // anything; any other end validates, and Enter/Shift+Enter/Tab/Shift+Tab also
     // move the selection, as in any spreadsheet.
-    let shown = inplace_edit::show(
+    let deferred = edit.deferred_end.take().map(edit_end);
+    let shown = inplace_edit::show_pinned(
         ui,
         id,
         egui::TextEdit::singleline(&mut edit.buffer)
@@ -4089,6 +4205,7 @@ fn edit_cell_widget(
         opening,
         inplace_edit::FocusLoss::Ends,
         None,
+        deferred,
     );
     if let Some(message) = refusal.as_deref().filter(|_| visible) {
         stokesforge_widgets::field_state::show_bubble(
