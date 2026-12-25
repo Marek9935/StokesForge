@@ -17,6 +17,7 @@ use eframe::egui;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::PlotSpec;
 use stokesforge_render_egui::GraphView;
+use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_app_state::analysis::{series_rows, AnalysisForm, Edge, Handle, HandleSlot};
 use stokesforge_app_state::state::Action;
@@ -27,6 +28,12 @@ const GRAB_RADIUS: f32 = 7.0;
 /// Maximum number of points of the baseline preview while dragging.
 const PREVIEW_POINTS: usize = 1500;
 
+/// The calculation chosen in the Results pane.
+struct SelectionKey;
+impl Key for SelectionKey {
+    type Value = NodeId;
+}
+
 fn selection_id() -> egui::Id {
     egui::Id::new("stokesforge_selected_calculation")
 }
@@ -34,16 +41,20 @@ fn selection_id() -> egui::Id {
 /// The calculation chosen in the Results pane (egui memory: interface state,
 /// neither `.stf` nor history).
 pub(super) fn select_calculation(ctx: &egui::Context, calculation: Option<NodeId>) {
-    ctx.data_mut(|d| match calculation {
-        Some(id) => {
-            d.insert_temp(selection_id(), id);
-        }
-        None => d.remove::<NodeId>(selection_id()),
-    });
+    match calculation {
+        Some(id) => Slot::<SelectionKey>::set(ctx, selection_id(), id),
+        None => Slot::<SelectionKey>::remove(ctx, selection_id()),
+    }
 }
 
 fn chosen_calculation(ctx: &egui::Context) -> Option<NodeId> {
-    ctx.data(|d| d.get_temp::<NodeId>(selection_id()))
+    Slot::<SelectionKey>::get(ctx, selection_id())
+}
+
+/// The drag in progress on a handle of a graph.
+struct DragKey;
+impl Key for DragKey {
+    type Value = Drag;
 }
 
 /// A drag in progress: where the handle is held, in data coordinates.
@@ -130,7 +141,7 @@ pub(super) fn calculation_handles(
     // Where each handle is held: its place, or the point where it is dragged.
     let drags: Vec<Option<Drag>> = handles
         .iter()
-        .map(|h| ui.data(|d| d.get_temp::<Drag>(handle_id(graph, h.slot))))
+        .map(|h| Slot::<DragKey>::get(ui.ctx(), handle_id(graph, h.slot)))
         .collect();
     let place = |h: &Handle, drag: Option<Drag>| -> (f64, Option<f64>) {
         match drag {
@@ -199,9 +210,11 @@ pub(super) fn calculation_handles(
                 .and_then(|pos| view.data_at(pos))
             {
                 if p == panel {
-                    ui.data_mut(|d| {
-                        d.insert_temp(handle_id(graph, handle.slot), Drag { x: nx, y: ny })
-                    });
+                    Slot::<DragKey>::set(
+                        ui.ctx(),
+                        handle_id(graph, handle.slot),
+                        Drag { x: nx, y: ny },
+                    );
                 }
             }
         }
@@ -209,7 +222,7 @@ pub(super) fn calculation_handles(
             if let Some(d) = drag {
                 moved = Some((handle.slot, d.x, d.y));
             }
-            ui.data_mut(|d| d.remove::<Drag>(handle_id(graph, handle.slot)));
+            Slot::<DragKey>::remove(ui.ctx(), handle_id(graph, handle.slot));
         }
     }
 
