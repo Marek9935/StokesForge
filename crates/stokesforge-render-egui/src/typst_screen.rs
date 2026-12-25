@@ -373,10 +373,15 @@ impl Key for LabelEnvKey {
     type Value = Arc<LabelEnv>;
 }
 
+/// The `Id` of the label environment (one per context).
+fn label_env_id() -> egui::Id {
+    egui::Id::new("stokesforge-formula-label-env")
+}
+
 /// The environment shared by every label of the context, built on first use
 /// (get, then set: the font resolution runs outside the memory lock).
 fn label_env(ctx: &egui::Context) -> Arc<LabelEnv> {
-    let id = egui::Id::new("stokesforge-formula-label-env");
+    let id = label_env_id();
     if let Some(env) = Slot::<LabelEnvKey>::get(ctx, id) {
         return env;
     }
@@ -625,6 +630,7 @@ mod tests {
 
     /// Two passes on one context share one environment: the second pass finds
     /// the one the first stored, and the cache keeps one entry for one source.
+    /// Witness: the `Slot::set` of `label_env` removed.
     #[test]
     fn two_passes_of_a_label_share_one_environment() {
         let ctx = context();
@@ -634,7 +640,7 @@ mod tests {
             });
             output.textures_delta.clear();
         };
-        let id = egui::Id::new("stokesforge-formula-label-env");
+        let id = label_env_id();
         paint(&ctx);
         let first = Slot::<LabelEnvKey>::get(&ctx, id).expect("the first pass stores it");
         paint(&ctx);
