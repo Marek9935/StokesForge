@@ -68,7 +68,7 @@ at compile time) is at the top of `stokesforge-app-state/src/i18n.rs`.
 | `stokesforge-app-state/src/panel_layout.rs` | the layout of the three fixed panels kept in `preferences.json` › `panels` (collapsed, detached, window size and position, screen count) and the pure startup decision (#148) |
 | `stokesforge-import/src/config_dir.rs` | the single rule for the configuration folder (`STOKESFORGE_CONFIG_DIR`, #332) |
 | `stokesforge-app-state/src/history_text.rs` | the history labels (`HistoryLabel`) as sentences, `history-*` keys (#46) |
-| `stokesforge-app/tests/labels.rs` | the `no_hardcoded_label` guard (absolute: no exemption), which reads the sources of both crates, and the dead keys |
+| `stokesforge-app/tests/labels.rs` | the `no_hardcoded_label` guard (absolute: no exemption), which reads the sources of all the UI crates, and the dead keys |
 
 **`tr!` is the single entry point**: `tr!("menu-file")`, or with named
 arguments `tr!("history-insert-rows", count = n)`. It wraps `fl!`; a key or an
@@ -141,7 +141,7 @@ Zone #43 (graph properties, text editor, dialog footer,
 export) is guarded more strictly (`ZONE_43`: no text
 literal in its functions, whatever the form of the call). A key of the
 `en` catalog that no source in `src/` uses makes
-`no_catalog_key_is_dead` fail (`tests/labels.rs`, which reads `src/` of both crates). Detailed mechanics: skill
+`no_catalog_key_is_dead` fail (`tests/labels.rs`, which reads `src/` of all the UI crates). Detailed mechanics: skill
 `stokesforge-ui-texts`.
 
 **Displayed errors (#47).** The crates below return structured errors

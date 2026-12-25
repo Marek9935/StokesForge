@@ -1,5 +1,6 @@
-//! Test helpers shared by the UI crates (#128, #669): `stokesforge-app` and
-//! `stokesforge-widgets` use them in their tests, never in production.
+//! Test helpers shared by the UI crates (#128, #669): the UI crates
+//! (`stokesforge-app`, `stokesforge-widgets`, the panel crates…) use them in
+//! their tests, never in production.
 //!
 //! Each surface used to write its own copies of these helpers (up to four
 //! for `painted`, three for `context`); a fix had to be redone everywhere.
@@ -262,4 +263,44 @@ pub fn selected_row_backgrounds(shapes: &[egui::epaint::ClippedShape]) -> Vec<(u
         }
     }
     found
+}
+
+/// The page of the caret-in-view tests (#681): a scrolling page of 30 rows
+/// with the field `draw` adds at row 16 (away from both ends, where the
+/// scroll would clamp and hide a missing follow), the view at the top so the
+/// field is below it. `draw` returns the field's response; the field is given
+/// the focus, four keys are typed one frame apart, the page settles. Returns
+/// the field's rectangle and the view's clip: a field that followed ends with
+/// its bottom on the clip's bottom edge, to a few points.
+pub fn typed_below_the_view(
+    mut draw: impl FnMut(&mut egui::Ui) -> egui::Response,
+) -> (egui::Rect, egui::Rect) {
+    let context = context();
+    let size = egui::vec2(400.0, 300.0);
+    let mut seen = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+    for frame in 0..60 {
+        let events = if (12..16).contains(&frame) {
+            vec![egui::Event::Text("Z".to_owned())]
+        } else {
+            Vec::new()
+        };
+        let _ = frame_of(&context, size, events, |ui| {
+            stokesforge_widgets::theme::page_scroll_area()
+                .id_salt("caret_in_view_page")
+                .show(ui, |ui| {
+                    for row in 0..30 {
+                        if row == 16 {
+                            let response = draw(ui);
+                            if frame == 1 {
+                                response.request_focus();
+                            }
+                            seen = (response.rect, ui.clip_rect());
+                        } else {
+                            ui.label(format!("row {row}"));
+                        }
+                    }
+                });
+        });
+    }
+    seen
 }
