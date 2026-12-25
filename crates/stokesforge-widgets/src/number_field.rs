@@ -52,6 +52,7 @@ use crate::list_frame;
 use crate::target_page::TargetPage;
 use stokesforge_app_state::quantities::{AutoKind, Quantity};
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 
 /// Width of a numeric field, in points (the "short" one of S-L2, #227).
 pub const FIELD_WIDTH: f32 = crate::theme::FIELD_WIDTH_SHORT;
@@ -111,6 +112,11 @@ pub struct NumberResponse {
 enum Entry {
     Value(f64),
     Auto,
+}
+
+struct PresetsKey;
+impl Key for PresetsKey {
+    type Value = Presets;
 }
 
 /// The state of a field's list of values.
@@ -232,9 +238,7 @@ pub(crate) fn number_field_core<T: Number>(
     let ctx = ui.ctx().clone();
     let id = field_state::field_id_in(ui, page, id_salt);
     let list_id = id.with("presets");
-    let mut presets = ctx
-        .data(|data| data.get_temp::<Presets>(list_id))
-        .unwrap_or_default();
+    let mut presets = Slot::<PresetsKey>::get(&ctx, list_id).unwrap_or_default();
     let has_presets = !quantity.presets.is_empty();
     let mut current = value.to_f64();
     let mut changed = false;
@@ -442,7 +446,7 @@ pub(crate) fn number_field_core<T: Number>(
             }
         }
     }
-    ctx.data_mut(|data| data.insert_temp(list_id, presets));
+    Slot::<PresetsKey>::set(&ctx, list_id, presets);
 
     if changed {
         *value = T::from_f64(current);

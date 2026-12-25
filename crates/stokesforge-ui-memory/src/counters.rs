@@ -1,57 +1,57 @@
-//! Debug-only counters of mailbox misuse, per thread so parallel tests do not see
-//! each other. Nothing panics in the application. No UI library involved.
+//! Debug-only counters of what the mailboxes lose unread, per thread so parallel
+//! tests do not see each other. Read by this crate's tests only; nothing panics
+//! in the application, and a release build counts nothing. No UI library
+//! involved.
 
-use std::cell::Cell;
-
-/// What the mailboxes of this thread lost without anyone reading it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DebugCounters {
-    /// Posted over a value nobody had read.
-    pub overwritten_unread: u32,
-    /// Expired, and removed, without anybody having read it.
-    pub expired_unread: u32,
+/// A value was posted over one nobody had read.
+pub(crate) fn overwritten_unread() {
+    #[cfg(debug_assertions)]
+    debug::bump(|counters| counters.overwritten_unread += 1);
 }
 
-thread_local! {
-    static COUNTERS: Cell<DebugCounters> = const { Cell::new(DebugCounters {
-        overwritten_unread: 0,
-        expired_unread: 0,
-    }) };
+/// A value expired, and was removed, without anybody having read it.
+pub(crate) fn expired_unread() {
+    #[cfg(debug_assertions)]
+    debug::bump(|counters| counters.expired_unread += 1);
 }
 
-pub(crate) fn bump(f: impl FnOnce(&mut DebugCounters)) {
-    COUNTERS.with(|cell| {
-        let mut value = cell.get();
-        f(&mut value);
-        cell.set(value);
-    });
-}
+#[cfg(all(test, debug_assertions))]
+pub(crate) use debug::{read, reset, DebugCounters};
 
-pub(crate) fn read() -> DebugCounters {
-    COUNTERS.with(Cell::get)
-}
+#[cfg(debug_assertions)]
+mod debug {
+    use std::cell::Cell;
 
-pub(crate) fn reset() {
-    COUNTERS.with(|cell| cell.set(DebugCounters::default()));
-}
+    /// What the mailboxes of this thread lost without anybody reading it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub(crate) struct DebugCounters {
+        pub(crate) overwritten_unread: u32,
+        pub(crate) expired_unread: u32,
+    }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    thread_local! {
+        static COUNTERS: Cell<DebugCounters> = const {
+            Cell::new(DebugCounters { overwritten_unread: 0, expired_unread: 0 })
+        };
+    }
 
-    #[test]
-    fn bump_reads_and_reset() {
-        reset();
-        bump(|c| c.overwritten_unread += 2);
-        bump(|c| c.expired_unread += 1);
-        assert_eq!(
-            read(),
-            DebugCounters {
-                overwritten_unread: 2,
-                expired_unread: 1
-            }
-        );
-        reset();
-        assert_eq!(read(), DebugCounters::default());
+    pub(super) fn bump(change: impl FnOnce(&mut DebugCounters)) {
+        COUNTERS.with(|cell| {
+            let mut counters = cell.get();
+            change(&mut counters);
+            cell.set(counters);
+        });
+    }
+
+    /// The counters of this thread.
+    #[cfg(test)]
+    pub(crate) fn read() -> DebugCounters {
+        COUNTERS.with(Cell::get)
+    }
+
+    /// Zeroes the counters of this thread.
+    #[cfg(test)]
+    pub(crate) fn reset() {
+        COUNTERS.with(|cell| cell.set(DebugCounters::default()));
     }
 }

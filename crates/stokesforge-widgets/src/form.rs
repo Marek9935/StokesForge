@@ -31,6 +31,7 @@ use std::hash::Hash;
 
 use crate::color_picker::{color_button, ColorUsage, PickerEnv};
 use crate::theme;
+use stokesforge_ui_memory::{Key, Slot};
 
 use crate::hover_help::help_beside;
 
@@ -44,6 +45,12 @@ pub struct Form<'a> {
     widest: f32,
 }
 
+/// The width of the labels column of a form.
+struct LabelWidthKey;
+impl Key for LabelWidthKey {
+    type Value = f32;
+}
+
 /// Paints a form as a two-column grid (S-L1): `add` places its
 /// rows through [`Form::row`], [`Form::field`], [`Form::note`] and
 /// [`Form::section`]. `id_salt` tells two forms of the same `Ui` apart.
@@ -53,7 +60,7 @@ pub fn form<R>(
     add: impl FnOnce(&mut Form<'_>) -> R,
 ) -> R {
     let id = ui.make_persistent_id(("stokesforge_form", id_salt));
-    let label_width = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or(0.0);
+    let label_width = Slot::<LabelWidthKey>::get(ui.ctx(), id).unwrap_or(0.0);
     let (inner, widest) = {
         let mut form = Form {
             ui: &mut *ui,
@@ -64,7 +71,7 @@ pub fn form<R>(
         (inner, form.widest)
     };
     if (widest - label_width).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(id, widest));
+        Slot::<LabelWidthKey>::set(ui.ctx(), id, widest);
         ui.ctx().request_discard("labels column of a form");
     }
     inner

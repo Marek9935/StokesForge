@@ -24,6 +24,7 @@
 //! keys and focus.
 
 use crate::field_state::{show_issue, FieldIssue};
+use stokesforge_ui_memory::{Key, Mailbox, Slot};
 
 /// The keys the field keeps for itself: Tab must not make the focus leave for
 /// the rest of the interface (the field reads it, #38). Escape stays with egui,
@@ -107,18 +108,17 @@ pub struct Shown {
 /// Last frame in which the field `id` was painted: a way to recognize its
 /// opening (the `TextEdit` of a stable identifier keeps its cursor from one
 /// edit to the next, so it does not say whether it is new).
-#[derive(Clone, Copy)]
-struct Seen(u64);
+struct SeenKey;
+impl Key for SeenKey {
+    type Value = ();
+}
 
 /// Is the opening of the field `id` this frame? To be called **before**
 /// painting the `TextEdit`, once per frame and per field.
 pub fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
-    let pass = ctx.cumulative_pass_nr();
     let seen_id = id.with("inplace_seen");
-    let fresh = ctx
-        .data(|data| data.get_temp::<Seen>(seen_id))
-        .is_none_or(|Seen(last)| pass.saturating_sub(last) > 2);
-    ctx.data_mut(|data| data.insert_temp(seen_id, Seen(pass)));
+    let fresh = Mailbox::<SeenKey>::peek(ctx, seen_id, 2).is_none();
+    Mailbox::<SeenKey>::post(ctx, seen_id, ());
     fresh
 }
 
@@ -128,8 +128,7 @@ pub fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
 /// opening. Without it a `SelectAll` field would select all its text again and
 /// the next keystroke would replace it.
 pub fn keep_open(ctx: &egui::Context, id: egui::Id) {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|data| data.insert_temp(id.with("inplace_seen"), Seen(pass)));
+    Mailbox::<SeenKey>::post(ctx, id.with("inplace_seen"), ());
 }
 
 /// An end of entry (Enter, Tab) pressed in the very frame in which typing
@@ -236,7 +235,7 @@ pub fn finish(
     };
     if end.is_some() {
         response.surrender_focus();
-        ctx.data_mut(|data| data.remove::<Seen>(id.with("inplace_seen")));
+        Mailbox::<SeenKey>::remove(&ctx, id.with("inplace_seen"));
         ctx.request_repaint();
     }
     end
@@ -244,18 +243,22 @@ pub fn finish(
 
 /// The field's text, measured in characters, to select it all.
 fn state_text_len(ctx: &egui::Context, id: egui::Id) -> usize {
-    ctx.data(|data| data.get_temp::<TextLen>(id.with("inplace_len")))
-        .map_or(0, |TextLen(len)| len)
+    Slot::<TextLenKey>::get(ctx, id.with("inplace_len")).map_or(0, |TextLen(len)| len)
 }
 
 /// Text length seen by [`show`] or [`measured`] this frame.
 #[derive(Clone, Copy)]
 struct TextLen(usize);
 
+struct TextLenKey;
+impl Key for TextLenKey {
+    type Value = TextLen;
+}
+
 /// Records the text length of a field placed outside [`show`] (before
 /// [`finish`], which selects everything on opening).
 pub fn measured(ctx: &egui::Context, id: egui::Id, text: &str) {
-    ctx.data_mut(|data| data.insert_temp(id.with("inplace_len"), TextLen(text.chars().count())));
+    Slot::<TextLenKey>::set(ctx, id.with("inplace_len"), TextLen(text.chars().count()));
 }
 
 /// Paints the field and reads its end of entry. `edit` is the caller's

@@ -41,6 +41,7 @@
 use crate::target_page::TargetPage;
 use crate::theme;
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 
 /// How long the orange frame of a brought-back value shows, in seconds.
 pub const CLAMPED_SECONDS: f64 = 2.0;
@@ -144,19 +145,23 @@ struct Flag {
     until: f64,
 }
 
+struct FlagKey;
+impl Key for FlagKey {
+    type Value = Flag;
+}
+
 /// Remembers `issue` for field `id` for `seconds` ([`CLAMPED_SECONDS`] or
 /// [`REWRITTEN_SECONDS`]) starting from `now`, and wakes the interface at its
 /// deadline.
 pub fn flag(ctx: &egui::Context, id: egui::Id, issue: FieldIssue, now: f64, seconds: f64) {
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            id,
-            Flag {
-                issue,
-                until: now + seconds,
-            },
-        );
-    });
+    Slot::<FlagKey>::set(
+        ctx,
+        id,
+        Flag {
+            issue,
+            until: now + seconds,
+        },
+    );
     ctx.request_repaint_after(std::time::Duration::from_secs_f64(seconds));
 }
 
@@ -164,7 +169,7 @@ pub fn flag(ctx: &egui::Context, id: egui::Id, issue: FieldIssue, now: f64, seco
 /// is forgotten; otherwise the interface is woken at its deadline, without which the
 /// frame would stay painted until the next event.
 pub fn active(ctx: &egui::Context, id: egui::Id, now: f64) -> Option<FieldIssue> {
-    let flag = ctx.data(|data| data.get_temp::<Flag>(id))?;
+    let flag = Slot::<FlagKey>::get(ctx, id)?;
     if now >= flag.until {
         clear(ctx, id);
         return None;
@@ -175,7 +180,7 @@ pub fn active(ctx: &egui::Context, id: egui::Id, now: f64) -> Option<FieldIssue>
 
 /// Forgets the remembered state of field `id`.
 pub fn clear(ctx: &egui::Context, id: egui::Id) {
-    ctx.data_mut(|data| data.remove::<Flag>(id));
+    Slot::<FlagKey>::remove(ctx, id);
 }
 
 /// What the reading of an entered text decided.
@@ -248,9 +253,19 @@ pub(crate) fn decide<T>(
 #[derive(Clone, Copy, Default)]
 struct Refocus;
 
+struct RefocusKey;
+impl Key for RefocusKey {
+    type Value = Refocus;
+}
+
 /// The draft of a field during input.
 #[derive(Clone, Debug)]
 struct Draft(String);
+
+struct DraftKey;
+impl Key for DraftKey {
+    type Value = Draft;
+}
 
 /// The identifier of a field placed by [`edit_text`] under `id_salt` on an
 /// ordinary page: that of its `TextEdit` and of its remembered state. On the
@@ -276,7 +291,7 @@ pub(crate) fn field_id_in(
 /// value starts again from the caller's. For a change that does not come
 /// from typing (arrows, wheel, choice in a list).
 pub(crate) fn discard_draft(ctx: &egui::Context, id: egui::Id) {
-    ctx.data_mut(|data| data.remove::<Draft>(id));
+    Slot::<DraftKey>::remove(ctx, id);
     clear(ctx, id);
     ctx.request_repaint();
 }
@@ -353,22 +368,19 @@ pub(crate) fn edit_text_with_arrow<T>(
     let ctx = ui.ctx().clone();
     let now = ui.input(|input| input.time);
 
-    let mut draft = ctx.data(|data| data.get_temp::<Draft>(id));
+    let mut draft = Slot::<DraftKey>::get(&ctx, id);
     // A draft outlives neither its focus nor the egui announcement of its
     // loss: one left behind (field not drawn for a while, target changed)
     // is dropped before it is shown, never committed.
     // A refused leave that blocked a target pick gave the focus back (below);
     // egui drops it at the end of that pass, so it is given once more.
-    let refocus = ctx.data(|data| data.get_temp::<Refocus>(id)).is_some();
-    if refocus {
-        ctx.data_mut(|data| data.remove::<Refocus>(id));
-    }
+    let refocus = Slot::<RefocusKey>::take(&ctx, id).is_some();
     if draft.is_some() && refocus {
         ctx.memory_mut(|memory| memory.request_focus(id));
     } else if draft.is_some()
         && !ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
     {
-        ctx.data_mut(|data| data.remove::<Draft>(id));
+        Slot::<DraftKey>::remove(&ctx, id);
         clear(&ctx, id);
         draft = None;
     }
@@ -436,35 +448,35 @@ pub(crate) fn edit_text_with_arrow<T>(
                 } else {
                     &buffer
                 };
-                ctx.data_mut(|data| data.insert_temp(id, Draft(seed.to_owned())));
+                Slot::<DraftKey>::set(&ctx, id, Draft(seed.to_owned()));
             }
         }
         Step::Revert => {
-            ctx.data_mut(|data| data.remove::<Draft>(id));
+            Slot::<DraftKey>::remove(&ctx, id);
             clear(&ctx, id);
             if escape {
                 response.surrender_focus();
             }
         }
         Step::Commit(value) => {
-            ctx.data_mut(|data| data.remove::<Draft>(id));
+            Slot::<DraftKey>::remove(&ctx, id);
             clear(&ctx, id);
             committed = Some(value);
         }
         Step::CommitClamped(value, issue) => {
-            ctx.data_mut(|data| data.remove::<Draft>(id));
+            Slot::<DraftKey>::remove(&ctx, id);
             flag(&ctx, id, issue, now, CLAMPED_SECONDS);
             committed = Some(value);
         }
         Step::Reject { issue, stay_open } => {
             if stay_open {
-                ctx.data_mut(|data| data.insert_temp(id, Draft(buffer.clone())));
+                Slot::<DraftKey>::set(&ctx, id, Draft(buffer.clone()));
                 response.request_focus();
                 if pick_blocked {
-                    ctx.data_mut(|data| data.insert_temp(id, Refocus));
+                    Slot::<RefocusKey>::set(&ctx, id, Refocus);
                 }
             } else {
-                ctx.data_mut(|data| data.remove::<Draft>(id));
+                Slot::<DraftKey>::remove(&ctx, id);
                 flag(&ctx, id, issue, now, CLAMPED_SECONDS);
             }
         }
