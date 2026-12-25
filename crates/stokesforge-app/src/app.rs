@@ -272,6 +272,7 @@ use stokesforge_core::{Node, NodeId};
 use stokesforge_render_egui::GraphView;
 use stokesforge_session::WindowGeometry;
 
+use crate::toolbar::publish_saved_colors;
 use crate::toolbar::{BarEnv, ToolbarLayout, ToolbarState};
 use stokesforge_app_state::errors;
 use stokesforge_app_state::i18n;
@@ -280,7 +281,6 @@ use stokesforge_app_state::state::{
     active_graph, Action, AppState, ImportDestination, StatusLevel, UnsavedChoice,
 };
 use stokesforge_app_state::tr;
-use stokesforge_widgets::color_picker::publish_saved_colors;
 
 /// Environment variable of the auto-close mechanism (see
 /// [`StokesForgeApp::new`]).

@@ -1,0 +1,24 @@
+[package]
+name = "stokesforge-ui-memory"
+version = "1.2.0"
+edition.workspace = true
+license.workspace = true
+description = "Typed access to egui's per-context memory (#702): the only crate allowed to touch the IdTypeMap. Slot, Mailbox and PassLocal over a private key type per entry."
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+egui = "0.36.2"
+
+[dev-dependencies]
+stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
+
+# One test file, its own binary (#683).
+[[test]]
+name = "dependencies"
+path = "tests/dependencies.rs"

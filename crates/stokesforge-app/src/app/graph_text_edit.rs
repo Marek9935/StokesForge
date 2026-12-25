@@ -23,7 +23,8 @@ use stokesforge_app_state::tr;
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::number_field::number_field;
 
-use stokesforge_widgets::color_picker::{saved_colors_id, SavedColorRequest};
+use crate::toolbar::saved_colors_id;
+use stokesforge_widgets::color_picker::SavedColorRequest;
 use stokesforge_widgets::inplace_edit;
 
 /// The in-place editor of a free text, open on a view.

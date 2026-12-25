@@ -5501,6 +5501,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "stokesforge-ui-memory"
+version = "1.2.0"
+dependencies = [
+ "egui",
+ "stokesforge-arch-guard",
+]
+
+[[package]]
 name = "stokesforge-ui-testkit"
 version = "1.2.0"
 dependencies = [
@@ -5524,9 +5532,8 @@ dependencies = [
  "stokesforge-plot",
  "stokesforge-render",
  "stokesforge-render-egui",
- "stokesforge-session",
+ "stokesforge-ui-memory",
  "stokesforge-ui-testkit",
- "tempfile",
 ]
 
 [[package]]

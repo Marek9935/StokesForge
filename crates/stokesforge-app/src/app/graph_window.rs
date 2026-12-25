@@ -41,9 +41,10 @@ use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
+use crate::toolbar::saved_colors_id;
 use stokesforge_graph_properties::plot_settings::PanelBounds;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
-use stokesforge_widgets::color_picker::{saved_colors_id, SavedColorRequest};
+use stokesforge_widgets::color_picker::SavedColorRequest;
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
 };
