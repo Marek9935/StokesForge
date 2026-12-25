@@ -16,8 +16,10 @@
 //!
 //! Only one drag at a time: a single slot, owned by the shell and lent to the
 //! Object Manager and to the series window as a parameter (no egui memory).
-//! The state is read only while a drag payload exists — Escape or a release
-//! outside the window abandon it without cleaning anything.
+//! The state is read only while a drag payload exists, and the shell empties
+//! the slot at the start of each root pass when none exists
+//! ([`forget_abandoned`], #701): Escape or a release outside the window leave
+//! nothing for a later row drag elsewhere to pick up.
 
 use std::cell::RefCell;
 
@@ -55,6 +57,14 @@ pub fn live(ctx: &egui::Context, slot: &Option<Live>) -> Option<Live> {
         return None;
     }
     slot.clone()
+}
+
+/// Empties the slot when no row drag payload exists any more (Escape, a
+/// release outside the window): called by the shell once per root pass.
+pub fn forget_abandoned(ctx: &egui::Context, slot: &mut Option<Live>) {
+    if !dragging(ctx) {
+        *slot = None;
+    }
 }
 
 /// The dragged item changes place (series window).
@@ -176,5 +186,23 @@ mod tests {
         );
         assert!(slot.is_some());
         assert!(live(&ctx, &slot).is_none());
+    }
+
+    /// A slot left behind by an abandoned drag is emptied.
+    #[test]
+    fn an_abandoned_slot_is_forgotten() {
+        let ctx = egui::Context::default();
+        let mut slot = None;
+        begin(
+            &mut slot,
+            None,
+            DragItem::Series {
+                panel: 0,
+                origin: 0,
+                current: 0,
+            },
+        );
+        forget_abandoned(&ctx, &mut slot);
+        assert!(slot.is_none());
     }
 }
