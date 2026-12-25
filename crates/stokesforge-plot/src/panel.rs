@@ -723,6 +723,81 @@ impl PanelSpec {
         Some(order)
     }
 
+    /// Places several series at once (drag of a selection, #705): `indices`
+    /// are gathered, in list order, where [`Self::place_series`] would put a
+    /// single one: alone at the slot rank `position`, or into the group
+    /// `group` at the member rank `position`, both counted once **every** moved
+    /// series is removed. The group's gradient is applied again. Returns the
+    /// order obtained (`order[new rank] = old rank`), `None` without changing
+    /// anything if `indices` is empty, outside the panel or already there.
+    pub fn place_series_block(
+        &mut self,
+        indices: &[usize],
+        group: Option<u32>,
+        position: usize,
+    ) -> Option<Vec<usize>> {
+        let mut moved = indices.to_vec();
+        moved.sort_unstable();
+        moved.dedup();
+        if moved.is_empty() || *moved.last()? >= self.series.len() {
+            return None;
+        }
+        let before = self.slots();
+        let mut slots: Vec<SeriesSlot> = before
+            .iter()
+            .filter_map(|slot| match slot {
+                SeriesSlot::Single(i) => (!moved.contains(i)).then(|| slot.clone()),
+                SeriesSlot::Group { id, members } => {
+                    let kept: Vec<usize> = members
+                        .iter()
+                        .copied()
+                        .filter(|m| !moved.contains(m))
+                        .collect();
+                    (!kept.is_empty()).then_some(SeriesSlot::Group {
+                        id: *id,
+                        members: kept,
+                    })
+                }
+            })
+            .collect();
+        let joined = group.and_then(|id| {
+            slots.iter_mut().find_map(|slot| match slot {
+                SeriesSlot::Group { id: other, members } if *other == id => Some(members),
+                _ => None,
+            })
+        });
+        match (group, joined) {
+            (Some(_), Some(members)) => {
+                let at = position.min(members.len());
+                members.splice(at..at, moved.iter().copied());
+            }
+            (Some(id), None) => slots.insert(
+                position.min(slots.len()),
+                SeriesSlot::Group {
+                    id,
+                    members: moved.clone(),
+                },
+            ),
+            (None, _) => {
+                let at = position.min(slots.len());
+                slots.splice(at..at, moved.iter().map(|i| SeriesSlot::Single(*i)));
+            }
+        }
+        if slots == before && moved.iter().all(|i| self.series[*i].group == group) {
+            return None;
+        }
+        for i in &moved {
+            self.series[*i].group = group;
+        }
+        let order = self.reorder_by_slots(&slots);
+        if let Some(id) = group {
+            if let Some(stops) = self.group_gradients.get(&id).cloned() {
+                self.apply_group_gradient(id, &stops);
+            }
+        }
+        Some(order)
+    }
+
     /// Places the group `group` at the rank `position` among the slots, counted
     /// once the group is removed (drag and drop). Returns the order obtained
     /// (`order[new rank] = old rank`), `None` if the group does not exist
@@ -1606,5 +1681,47 @@ mod color_bar_tests {
         let mut panel = panel_with_bar();
         assert!(!panel.dissolve_group(7));
         assert_eq!(groups_of_the_bar(&panel), [1, 2]);
+    }
+
+    fn block_series(n: u64) -> SeriesSpec {
+        SeriesSpec::new(stokesforge_id::NodeId::from_raw(n))
+    }
+
+    fn ys(panel: &PanelSpec) -> Vec<u64> {
+        panel.series.iter().map(|s| s.y.raw()).collect()
+    }
+
+    /// [A,B,C,D] with A and C moved before D: gathered in list order.
+    #[test]
+    fn a_block_of_two_singles_is_gathered_before_the_target() {
+        let mut panel = PanelSpec::default();
+        for n in 1..=4 {
+            panel.push_series_batch(vec![block_series(n)]);
+        }
+        let order = panel.place_series_block(&[2, 0], None, 1).unwrap();
+        assert_eq!(ys(&panel), [2, 1, 3, 4]);
+        assert_eq!(order, [1, 0, 2, 3]);
+        assert!(panel.place_series_block(&[1, 2], None, 1).is_none());
+        assert!(panel.place_series_block(&[], None, 0).is_none());
+        assert!(panel.place_series_block(&[9], None, 0).is_none());
+    }
+
+    /// The block joins a gradient group: every member is recoloured and the
+    /// block series take the group. Witness: remove the group assignment.
+    #[test]
+    fn a_block_dropped_into_a_gradient_group_takes_its_group_and_colours() {
+        let mut panel = PanelSpec::default();
+        panel.push_series_batch(vec![block_series(1)]);
+        panel.push_series_batch(vec![block_series(2)]);
+        panel.push_series_batch(vec![block_series(3), block_series(4)]);
+        let group = panel.series[2].group.unwrap();
+        assert!(panel.set_group_gradient(group, &["#ff0000", "#0000ff"]));
+        panel.place_series_block(&[0, 1], Some(group), 1).unwrap();
+        assert_eq!(ys(&panel), [3, 1, 2, 4]);
+        assert!(panel.series.iter().all(|s| s.group == Some(group)));
+        let colors: Vec<_> = panel.series.iter().map(|s| s.line.color.clone()).collect();
+        assert_eq!(colors[0], "#ff0000");
+        assert_eq!(colors[3], "#0000ff");
+        assert!(colors[1] != colors[0] && colors[1] != colors[3]);
     }
 }
