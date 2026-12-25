@@ -431,9 +431,11 @@ fn separator_menu(
                 ui.horizontal(|ui| {
                     ui.label(tr!("import-grid-other-char"));
                     let mut text = c.to_string();
-                    if ui
-                        .add(egui::TextEdit::singleline(&mut text).desired_width(40.0))
-                        .changed()
+                    if stokesforge_widgets::text_in_view::add(
+                        ui,
+                        egui::TextEdit::singleline(&mut text).desired_width(40.0),
+                    )
+                    .changed()
                     {
                         if let Some(ch) = text.chars().last() {
                             *c = ch;
@@ -448,9 +450,11 @@ fn separator_menu(
                     .map(usize::to_string)
                     .collect::<Vec<_>>()
                     .join(",");
-                if ui
-                    .add(egui::TextEdit::singleline(&mut text).desired_width(200.0))
-                    .changed()
+                if stokesforge_widgets::text_in_view::add(
+                    ui,
+                    egui::TextEdit::singleline(&mut text).desired_width(200.0),
+                )
+                .changed()
                 {
                     *widths = text
                         .split(',')
@@ -975,7 +979,8 @@ fn draft_text(ui: &mut egui::Ui, salt: &str, current: &str, width: f32) -> Optio
     } else {
         current.to_string()
     };
-    let response = ui.add(
+    let response = stokesforge_widgets::text_in_view::add(
+        ui,
         egui::TextEdit::singleline(&mut text)
             .id(id)
             .desired_width(width),

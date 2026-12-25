@@ -336,7 +336,8 @@ pub struct StokesForgeApp {
     /// (issue #60).
     toolbars: ToolbarState,
     /// The Object Manager / series window drag in progress, lent to both as a
-    /// parameter (#698); the shell owns it, egui memory does not.
+    /// parameter (#698); the shell owns it, egui memory does not, and empties
+    /// it at the start of each root pass when no row drag exists (#701).
     drag_live: Option<stokesforge_shared_pieces::object_dnd::Live>,
     om_detached: bool,
     om_collapsed: bool,
@@ -1310,6 +1311,7 @@ impl eframe::App for StokesForgeApp {
         self.follow_project_manager_active_tab(&ctx, active_tab);
 
         begin_file_drop(&ctx);
+        stokesforge_shared_pieces::object_dnd::forget_abandoned(&ctx, &mut self.drag_live);
         self.poll_background_jobs(&ctx);
         window_band::publish_dialog(&ctx, self.state.open_dialog());
         // The pick mode (#630): Esc ends it before any other key reader.

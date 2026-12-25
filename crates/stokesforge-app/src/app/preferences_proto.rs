@@ -493,7 +493,8 @@ fn folders_page(ui: &mut egui::Ui, p: &mut Proto) {
             rows.enabled(rule.fixed, |rows| {
                 rows.row("", |ui| {
                     help_beside(ui, "A full path; Browse… fills it for you.", |ui| {
-                        ui.add(
+                        stokesforge_widgets::text_in_view::add(
+                            ui,
                             egui::TextEdit::singleline(&mut rule.path)
                                 .desired_width(260.0)
                                 .hint_text("/home/…"),

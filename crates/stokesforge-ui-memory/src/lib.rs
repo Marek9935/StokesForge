@@ -67,8 +67,7 @@
 //! takes egui's own `Context`, `Id` and `PanelState` (the signatures name the real
 //! types, so rustdoc and the IDE show what to pass). The rules of the mailboxes
 //! and pass-local values (`rules.rs`, pure functions tested without a context),
-//! the debug counters (`counters.rs`, what a mailbox lost unread, read by this
-//! crate's tests) and the `Key` trait name nothing of egui. Porting to another UI
+//! and the `Key` trait name nothing of egui. Porting to another UI
 //! library means replacing `egui_store.rs` and the egui types at the call sites.
 //!
 //! # Limits knowingly accepted
@@ -86,7 +85,6 @@
 
 #![allow(clippy::disallowed_methods)] // #702: this crate is the door itself
 
-mod counters;
 mod egui_store;
 mod rules;
 
