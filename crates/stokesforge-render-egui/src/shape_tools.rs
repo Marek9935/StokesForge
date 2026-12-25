@@ -19,7 +19,9 @@
 //! These gestures go through the same view in both window types.
 
 use egui::{Color32, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind};
-use stokesforge_plot::{AxisScale, PlotSpec, SeriesAxis, ShapeKind, ShapeRef, ShapeSpec};
+use stokesforge_plot::{
+    AxisScale, ObjectRef, PlotSpec, SeriesAxis, ShapeKind, ShapeRef, ShapeSpec,
+};
 use stokesforge_render::shapes::DrawnShape;
 use stokesforge_render::{PanelTransform, PlotComponent};
 
@@ -203,6 +205,8 @@ impl GraphView {
     /// to the front, which changes its rank.
     pub fn select_shape(&mut self, target: Option<ShapeRef>) {
         self.selected_shape = target;
+        self.extra_objects.clear();
+        self.object_anchor = target.map(ObjectRef::Shape);
         if target.is_some() {
             self.selected_series = None;
         }
@@ -542,16 +546,29 @@ impl GraphView {
 
     /// The handles (and the box) of the selected object, over the figure.
     pub(crate) fn paint_shape_selection(&self, painter: &Painter) {
-        let (Some(target), Some(display), Some(scale)) =
-            (self.selected_shape, self.display_rect, self.display_scale())
-        else {
+        let (Some(display), Some(scale)) = (self.display_rect, self.display_scale()) else {
+            return;
+        };
+        let to_screen = |p: Pos2| display.min + p.to_vec2() * scale;
+        let stroke = Stroke::new(1.0, SELECTION_BLUE);
+        // A box per other member of a set of texts and shapes (#705); the
+        // handles belong to the lead alone.
+        for object in &self.extra_objects {
+            let ObjectRef::Shape(member) = object else {
+                continue;
+            };
+            if let Some(drawn) = self.drawn_shape(*member) {
+                let rect =
+                    Rect::from_two_pos(to_screen(point(drawn.p1)), to_screen(point(drawn.p2)));
+                painter.add(Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle));
+            }
+        }
+        let Some(target) = self.selected_shape else {
             return;
         };
         let Some(drawn) = self.drawn_shape(target) else {
             return;
         };
-        let to_screen = |p: Pos2| display.min + p.to_vec2() * scale;
-        let stroke = Stroke::new(1.0, SELECTION_BLUE);
         if drawn.kind.is_closed() {
             let rect = Rect::from_two_pos(to_screen(point(drawn.p1)), to_screen(point(drawn.p2)));
             painter.add(Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle));

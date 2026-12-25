@@ -97,7 +97,7 @@ use plotters::drawing::IntoDrawingArea;
 use stokesforge_core::node::NodeKind;
 use stokesforge_core::resolve::{resolve_spec, ResolvedPlot};
 use stokesforge_core::{NodeId, Tree};
-use stokesforge_plot::{FreeFrame, PlotSpec, SeriesAxis};
+use stokesforge_plot::{FreeFrame, ObjectRef, PlotSpec, SeriesAxis};
 use stokesforge_render::formula::FormulaCache;
 use stokesforge_render::interact;
 use stokesforge_render::pipeline::{self};
@@ -733,12 +733,16 @@ pub struct GraphView {
     /// The set a plain click replaced, kept for a moment: the first click of a
     /// double-click must not cost the set (#705). Clicked curve, set, anchor,
     /// time of the click.
-    set_before_click: Option<(
-        stokesforge_plot::SeriesRef,
-        Vec<stokesforge_plot::SeriesRef>,
-        Option<stokesforge_plot::SeriesRef>,
-        f64,
-    )>,
+    set_before_click: Option<(ObjectRef, Vec<ObjectRef>, Option<ObjectRef>, f64)>,
+    /// The other selected free texts and shapes, or series groups (#705), in
+    /// selection order: the lead is `selected_annotation`, `selected_shape` or
+    /// `selected_group`, never listed here. Same layer as the lead; never
+    /// holds a curve (those are `extra_series`). Interface state, never in
+    /// egui memory.
+    extra_objects: Vec<ObjectRef>,
+    /// The object a Shift range starts from, when the selection is not
+    /// curves (#705); for curves `series_anchor`.
+    object_anchor: Option<ObjectRef>,
     /// The curve a Shift range of the Object Manager starts from (#705).
     series_anchor: Option<stokesforge_plot::SeriesRef>,
     /// The selected series group (#197), with the series that designates it:
@@ -869,6 +873,8 @@ impl GraphView {
             selected_shape: None,
             selected_series: None,
             extra_series: Vec::new(),
+            extra_objects: Vec::new(),
+            object_anchor: None,
             set_before_click: None,
             series_anchor: None,
             selected_group: None,
@@ -971,6 +977,8 @@ impl GraphView {
         self.selected_shape = None;
         self.selected_series = None;
         self.extra_series.clear();
+        self.extra_objects.clear();
+        self.object_anchor = None;
         self.set_before_click = None;
         self.series_anchor = None;
         self.selected_group = None;
@@ -1025,7 +1033,8 @@ impl GraphView {
         let Some(selected) = self.selected_series else {
             return;
         };
-        // A selected group (#197) shows the handles of all its members.
+        // A selected group (#197) shows the handles of all its members; so do
+        // the other groups of a selection of groups (#705).
         let members = self.selected_group().and_then(|group| {
             spec.panels
                 .get(group.panel)
@@ -1035,6 +1044,19 @@ impl GraphView {
             Some(members) => members
                 .into_iter()
                 .map(|index| stokesforge_plot::SeriesRef::new(selected.panel, index))
+                .chain(self.extra_objects.iter().flat_map(|object| {
+                    match object {
+                        ObjectRef::Group(group) => spec
+                            .panels
+                            .get(group.panel)
+                            .map(|panel| panel.group_members(group.group))
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|index| stokesforge_plot::SeriesRef::new(group.panel, index))
+                            .collect(),
+                        _ => Vec::new(),
+                    }
+                }))
                 .collect(),
             None => std::iter::once(selected)
                 .chain(self.extra_series.iter().copied())
@@ -1173,10 +1195,15 @@ impl GraphView {
         target: stokesforge_plot::SeriesRef,
         context: &egui::Context,
     ) {
-        let set = self.selected_series_set();
+        self.remember_object_set_before_click(ObjectRef::Series(target), context);
+    }
+
+    /// [`GraphView::remember_set_before_click`] for any kind of object.
+    pub fn remember_object_set_before_click(&mut self, target: ObjectRef, context: &egui::Context) {
+        let set = self.selected_object_set();
         if set.len() > 1 && set.contains(&target) {
             let now = context.input(|i| i.time);
-            self.set_before_click = Some((target, set, self.series_anchor, now));
+            self.set_before_click = Some((target, set, self.selected_anchor(), now));
         }
     }
 
@@ -1192,6 +1219,16 @@ impl GraphView {
         context: &egui::Context,
         spec: &PlotSpec,
     ) -> bool {
+        self.restore_object_set_before_click(ObjectRef::Series(target), context, spec)
+    }
+
+    /// [`GraphView::restore_set_before_click`] for any kind of object.
+    pub fn restore_object_set_before_click(
+        &mut self,
+        target: ObjectRef,
+        context: &egui::Context,
+        spec: &PlotSpec,
+    ) -> bool {
         let Some((clicked, set, anchor, at)) = self.set_before_click.take() else {
             return false;
         };
@@ -1200,8 +1237,179 @@ impl GraphView {
         if clicked != target || now - at > within {
             return false;
         }
-        self.select_series_set(target, &set, anchor, spec);
+        self.select_object_set(target, &set, anchor, spec);
         true
+    }
+
+    /// The lead of the selection, whatever its kind: the object the
+    /// single-target readers act on.
+    pub fn selected_object(&self) -> Option<ObjectRef> {
+        if let Some(group) = self.selected_group() {
+            return Some(ObjectRef::Group(group));
+        }
+        self.selected_series
+            .map(ObjectRef::Series)
+            .or(self.selected_annotation.map(ObjectRef::Annotation))
+            .or(self.selected_shape.map(ObjectRef::Shape))
+    }
+
+    /// Every selected object (#705), the lead included, in reading order: the
+    /// curves for a selection of curves, the texts and shapes or the groups
+    /// otherwise. Empty when nothing of these kinds is selected.
+    pub fn selected_object_set(&self) -> Vec<ObjectRef> {
+        match self.selected_object() {
+            None => Vec::new(),
+            Some(ObjectRef::Series(_)) => self
+                .selected_series_set()
+                .into_iter()
+                .map(ObjectRef::Series)
+                .collect(),
+            Some(lead) => {
+                let mut set: Vec<_> = std::iter::once(lead)
+                    .chain(self.extra_objects.iter().copied())
+                    .collect();
+                set.sort_by_key(|object| object.sort_key());
+                set
+            }
+        }
+    }
+
+    /// The object a Shift range starts from, whatever the kind (#705).
+    pub fn selected_anchor(&self) -> Option<ObjectRef> {
+        match self.selected_object() {
+            Some(ObjectRef::Series(_)) => self.series_anchor.map(ObjectRef::Series),
+            _ => self.object_anchor,
+        }
+    }
+
+    /// Selects several objects of one layer (#705), whatever their kind: `lead`
+    /// is the one the single-target readers see, `others` the rest; `anchor` the
+    /// start of the next Shift range. An object outside the layer of `lead`, one
+    /// that does not exist, a curve with a lead that is not a curve and a group
+    /// with a lead that is not a group are left out. Which kinds the caller puts
+    /// together is its rule ([`stokesforge_plot::same_selection`]).
+    pub fn select_object_set(
+        &mut self,
+        lead: ObjectRef,
+        others: &[ObjectRef],
+        anchor: Option<ObjectRef>,
+        spec: &PlotSpec,
+    ) {
+        let curve = |object: &ObjectRef| match object {
+            ObjectRef::Series(series) => Some(*series),
+            _ => None,
+        };
+        if let ObjectRef::Series(lead) = lead {
+            let curves: Vec<_> = others.iter().filter_map(curve).collect();
+            self.select_series_set(lead, &curves, anchor.as_ref().and_then(curve), spec);
+            return;
+        }
+        let is_group = |object: &ObjectRef| matches!(object, ObjectRef::Group(_));
+        // The order of addition survives, as for curves.
+        let mut kept = std::mem::take(&mut self.extra_objects);
+        kept.extend(
+            self.selected_object()
+                .filter(|object| !matches!(object, ObjectRef::Series(_))),
+        );
+        self.select_lead(lead, spec);
+        if self.selected_object() != Some(lead) {
+            return;
+        }
+        for other in kept.iter().filter(|o| others.contains(o)).chain(others) {
+            if *other != lead
+                && other.panel() == lead.panel()
+                && curve(other).is_none()
+                && is_group(other) == is_group(&lead)
+                && other.exists(spec)
+                && !self.extra_objects.contains(other)
+            {
+                self.extra_objects.push(*other);
+            }
+        }
+        self.object_anchor = anchor.or(self.object_anchor);
+    }
+
+    /// Ctrl + click on a text or a shape of the figure, or a toggle from a list
+    /// (#705): adds the object to the selection, or removes it if it is in it.
+    /// The object toggled in becomes the lead; when the lead is toggled out,
+    /// the last object added before it takes over. Another layer, another kind
+    /// ([`stokesforge_plot::same_selection`]) or a selection of curves is
+    /// replaced by the object alone.
+    pub fn toggle_object(&mut self, target: ObjectRef, spec: &PlotSpec) {
+        if let ObjectRef::Series(series) = target {
+            self.toggle_series(series, spec);
+            return;
+        }
+        if !target.exists(spec) {
+            return;
+        }
+        let lead = self.selected_object().filter(|lead| {
+            !matches!(lead, ObjectRef::Series(_))
+                && self.selected_text.is_none()
+                && stokesforge_plot::same_selection(*lead, target)
+        });
+        let Some(lead) = lead else {
+            self.select_lead(target, spec);
+            return;
+        };
+        self.object_anchor = Some(target);
+        if let Some(rank) = self.extra_objects.iter().position(|o| *o == target) {
+            self.extra_objects.remove(rank);
+        } else if lead == target {
+            match self.extra_objects.pop() {
+                Some(next) => self.put_lead(next, spec),
+                None => self.clear_object_lead(),
+            }
+        } else {
+            self.extra_objects.push(lead);
+            self.put_lead(target, spec);
+        }
+    }
+
+    /// The selection becomes `target` alone.
+    fn select_lead(&mut self, target: ObjectRef, spec: &PlotSpec) {
+        match target {
+            ObjectRef::Series(series) => self.select_series(Some(series), spec),
+            ObjectRef::Annotation(annotation) => self.select_annotation(Some(annotation), spec),
+            ObjectRef::Shape(shape) => {
+                if shape.get(spec).is_some() {
+                    self.select_series(None, spec);
+                    self.tool = GraphTool::Pointer;
+                    self.select_shape(Some(shape));
+                }
+            }
+            ObjectRef::Group(group) => self.select_series_group(Some(group), spec),
+        }
+    }
+
+    /// Makes `target` the lead without touching the extras (a free object or a
+    /// group: the lead of a set of curves has its own code).
+    fn put_lead(&mut self, target: ObjectRef, spec: &PlotSpec) {
+        self.clear_object_lead();
+        match target {
+            ObjectRef::Annotation(annotation) => self.selected_annotation = Some(annotation),
+            ObjectRef::Shape(shape) => self.selected_shape = Some(shape),
+            ObjectRef::Group(group) => {
+                let first = spec
+                    .panels
+                    .get(group.panel)
+                    .and_then(|panel| panel.group_members(group.group).first().copied());
+                if let Some(index) = first {
+                    let series = stokesforge_plot::SeriesRef::new(group.panel, index);
+                    self.selected_series = Some(series);
+                    self.selected_group = Some((series, group.group));
+                }
+            }
+            ObjectRef::Series(series) => self.selected_series = Some(series),
+        }
+    }
+
+    /// Nothing is the lead any more (extras untouched).
+    fn clear_object_lead(&mut self) {
+        self.selected_annotation = None;
+        self.selected_shape = None;
+        self.selected_group = None;
+        self.selected_series = None;
     }
 
     /// The curve a Shift range starts from (#705).
@@ -1276,6 +1484,8 @@ impl GraphView {
     pub fn select_series(&mut self, target: Option<stokesforge_plot::SeriesRef>, spec: &PlotSpec) {
         self.selected_group = None;
         self.extra_series.clear();
+        self.extra_objects.clear();
+        self.object_anchor = None;
         self.series_anchor = target;
         self.selected_series = target.filter(|target| spec.series_at(*target).is_some());
         if self.selected_series.is_some() {
@@ -1314,6 +1524,7 @@ impl GraphView {
         self.select_series(first.map(|(series, _)| series), spec);
         if self.selected_series.is_some() {
             self.selected_group = first;
+            self.object_anchor = target.map(ObjectRef::Group);
         }
     }
 
@@ -1323,6 +1534,7 @@ impl GraphView {
         self.selected_shape = None;
         self.selected_text = None;
         self.selected_annotation = target.filter(|t| t.get(spec).is_some());
+        self.object_anchor = self.selected_annotation.map(ObjectRef::Annotation);
         self.tool = GraphTool::Pointer;
     }
 
@@ -1373,6 +1585,7 @@ impl GraphView {
     /// Deselects the free text (after its deletion, for example).
     pub fn clear_annotation_selection(&mut self) {
         self.selected_annotation = None;
+        self.extra_objects.clear();
     }
 
     /// The preview of a free text, if there is one.
@@ -2001,6 +2214,13 @@ impl GraphView {
         self.selected_annotation = self.selected_annotation.filter(|t| t.get(&spec).is_some());
         self.selected_shape = self.selected_shape.filter(|t| t.get(&spec).is_some());
         self.selected_text = self.selected_text.filter(|t| t.visible(&spec).is_some());
+        let lead = self
+            .selected_object()
+            .filter(|lead| !matches!(lead, ObjectRef::Series(_)) && self.selected_text.is_none());
+        self.extra_objects.retain(|object| {
+            lead.is_some_and(|lead| lead.panel() == object.panel()) && object.exists(&spec)
+        });
+        self.object_anchor = self.object_anchor.filter(|object| object.exists(&spec));
         self.follow_selection(&spec);
         if spec.layer_placement != stokesforge_plot::LayerPlacement::Free {
             self.extra_layers.clear();
@@ -2352,21 +2572,44 @@ impl GraphView {
             }
         }
         if response.clicked() {
-            // Ctrl + click on a curve toggles it in the selection (#705).
+            // Ctrl + click on a curve, a text or a shape toggles it in the
+            // selection (#705).
             let command = context.input(|i| i.modifiers.command);
+            let object_hit = pointer.and_then(|pos| {
+                self.annotation_at(pos)
+                    .map(ObjectRef::Annotation)
+                    .or_else(|| self.shape_at(pos).map(ObjectRef::Shape))
+            });
+            if command && self.tool == GraphTool::Pointer {
+                if let Some(hit) = object_hit {
+                    self.toggle_object(hit, spec);
+                    return;
+                }
+            }
             if !command {
-                if let Some(hit) = pointer.and_then(|pos| self.series_at(pos, spec)) {
-                    self.remember_set_before_click(hit, context);
+                if let Some(hit) = object_hit.or_else(|| {
+                    pointer
+                        .and_then(|pos| self.series_at(pos, spec))
+                        .map(ObjectRef::Series)
+                }) {
+                    self.remember_object_set_before_click(hit, context);
                 }
             }
             let (lead_before, extras_before) =
                 (self.selected_series, std::mem::take(&mut self.extra_series));
+            let objects_before = (
+                self.selected_annotation,
+                self.selected_shape,
+                std::mem::take(&mut self.extra_objects),
+                self.object_anchor,
+            );
             self.selected_series = None;
             self.selected_annotation = pointer.and_then(|pos| self.annotation_at(pos));
             self.selected_shape = match self.selected_annotation {
                 Some(_) => None,
                 None => pointer.and_then(|pos| self.shape_at(pos)),
             };
+            self.object_anchor = object_hit;
             // Issue #77: a title or the legend is selected on click, when
             // neither a free text nor an object is targeted.
             self.selected_text = match (self.selected_annotation, self.selected_shape) {
@@ -2388,6 +2631,12 @@ impl GraphView {
                     // Ctrl + click on empty space leaves the selection alone.
                     self.selected_series = lead_before;
                     self.extra_series = extras_before;
+                    (
+                        self.selected_annotation,
+                        self.selected_shape,
+                        self.extra_objects,
+                        self.object_anchor,
+                    ) = objects_before;
                 } else {
                     self.series_anchor = hit;
                     self.selected_series = hit;
@@ -2401,7 +2650,15 @@ impl GraphView {
             }
             match (pointer.and_then(|pos| self.annotation_at(pos)), component) {
                 (Some(target), _) => {
-                    self.selected_annotation = Some(target);
+                    // The first click of the double-click replaced a set of
+                    // texts and shapes: it comes back, `target` leading (#705).
+                    if !self.restore_object_set_before_click(
+                        ObjectRef::Annotation(target),
+                        context,
+                        spec,
+                    ) {
+                        self.selected_annotation = Some(target);
+                    }
                     self.events.push(GraphEvent::EditAnnotation(target));
                 }
                 // Issue #53: a title is edited in place, like a free text.
@@ -2438,6 +2695,11 @@ impl GraphView {
                     // framing now draws the first and last points (#529),
                     // is the thing clicked.
                     if let Some(shape) = shape {
+                        self.restore_object_set_before_click(
+                            ObjectRef::Shape(shape),
+                            context,
+                            spec,
+                        );
                         self.events.push(GraphEvent::OpenShapeProperties(shape));
                     } else if let Some(series) = series {
                         // The first click of the double-click replaced a set of
@@ -2643,6 +2905,8 @@ impl GraphView {
             self.selected_annotation = Some(target);
             self.selected_text = None;
             self.selected_shape = None;
+            // Until the drag of a set (P5): the dragged text is the selection.
+            self.extra_objects.clear();
             self.annotation_drag = Some(AnnotationDrag {
                 target,
                 original,
@@ -2758,6 +3022,7 @@ impl GraphView {
             self.selected_text = Some(target);
             self.selected_annotation = None;
             self.selected_shape = None;
+            self.extra_objects.clear();
             let (Some(drawn), Some(press)) = (
                 self.drawn_text(target).copied(),
                 self.figure_position(origin),
@@ -2873,11 +3138,20 @@ impl GraphView {
             );
         }
 
-        // The selected free text: its rotated rectangle (issue #35).
-        if let Some((center, size, rotation)) = self
-            .selected_annotation
-            .and_then(|target| self.annotation_screen_box(target))
-        {
+        // The selected free texts: their rotated rectangles (issue #35), one per
+        // member of a set (#705); the width handles (#244), at the middles of
+        // the left and right edges, on the lead only.
+        let members =
+            self.selected_annotation
+                .into_iter()
+                .chain(self.extra_objects.iter().filter_map(|object| match object {
+                    ObjectRef::Annotation(target) => Some(*target),
+                    _ => None,
+                }));
+        for target in members {
+            let Some((center, size, rotation)) = self.annotation_screen_box(target) else {
+                continue;
+            };
             let (sin, cos) = rotation.to_radians().sin_cos();
             let half = size / 2.0 + egui::vec2(3.0, 3.0);
             let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(sx, sy)| {
@@ -2889,13 +3163,10 @@ impl GraphView {
                 corners.to_vec(),
                 Stroke::new(1.0, Color32::from_rgb(90, 150, 255)),
             ));
-            // The width handles (#244), at the middles of the left and right
-            // edges.
-            if let Some(handles) = self
-                .selected_annotation
-                .and_then(|target| self.width_handles(target))
-            {
-                paint_width_handles(painter, handles);
+            if self.selected_annotation == Some(target) {
+                if let Some(handles) = self.width_handles(target) {
+                    paint_width_handles(painter, handles);
+                }
             }
         }
         if let Some(handles) = self

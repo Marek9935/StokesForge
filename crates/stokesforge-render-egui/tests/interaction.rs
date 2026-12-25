@@ -1821,3 +1821,241 @@ fn ctrl_click_on_empty_space_keeps_the_selection() {
         "a plain click clears"
     );
 }
+
+/// One layer with a curve `Y = x`, three free texts and one line, none of them
+/// near the curve.
+fn free_objects() -> (Session, NodeId) {
+    use stokesforge_plot::{AnnotationSpec, ShapeKind, ShapeSpec};
+    let mut project = Project::new("Objects").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("sheet");
+    let xs: Vec<f64> = (0..=100).map(|i| i as f64).collect();
+    let x = project
+        .add_column(sheet, None, Some("X"), numeric(&xs))
+        .expect("X");
+    let y = project
+        .add_column(sheet, None, Some("Y"), numeric(&xs))
+        .expect("Y");
+    let mut panel = PanelSpec::at(0, 0);
+    panel.series.push(SeriesSpec::new_xy(x, y));
+    panel
+        .annotations
+        .push(AnnotationSpec::new("Alpha", 20.0, 85.0));
+    panel
+        .annotations
+        .push(AnnotationSpec::new("Beta", 60.0, 85.0));
+    panel
+        .annotations
+        .push(AnnotationSpec::new("Gamma", 80.0, 35.0));
+    panel
+        .shapes
+        .push(ShapeSpec::new(ShapeKind::Line, 5.0, 40.0, 30.0, 60.0));
+    let spec = PlotSpec::empty("Objects").with_panels(panel);
+    let graph = project.add_graph(root, None, spec).expect("graph");
+    (Session::spawn(project, None).expect("session"), graph)
+}
+
+fn text_centre(view: &GraphView, index: usize) -> Pos2 {
+    view.annotation_screen_box(stokesforge_plot::AnnotationRef { panel: 0, index })
+        .expect("text drawn")
+        .0
+}
+
+fn line_middle(view: &GraphView) -> Pos2 {
+    let drawn = view
+        .drawn_shape(stokesforge_plot::ShapeRef { panel: 0, index: 0 })
+        .expect("line drawn");
+    // Figure pixels to egui points: the figure is drawn at scale one from the
+    // origin of the display rectangle in these tests.
+    let origin = view.display_rect().expect("display").min;
+    let scale = view.display_scale().expect("scale");
+    origin
+        + egui::vec2(
+            (drawn.p1.0 + drawn.p2.0) as f32 / 2.0 * scale,
+            (drawn.p1.1 + drawn.p2.1) as f32 / 2.0 * scale,
+        )
+}
+
+/// Ctrl + click on the texts and shapes of the figure builds a selection of
+/// several (#705): texts and shapes together (card K, recommended option), the
+/// object toggled in leads, toggling it out gives the lead back, a curve
+/// replaces the whole set. Witness: `toggle_object` replaced by a plain
+/// selection in the click branch: the set is [Beta] instead of [Alpha, Beta].
+#[test]
+fn ctrl_click_toggles_texts_and_shapes_in_the_selection() {
+    use stokesforge_plot::{AnnotationRef, ObjectRef, ShapeRef};
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let text = |index| ObjectRef::Annotation(AnnotationRef { panel: 0, index });
+    let line = ObjectRef::Shape(ShapeRef { panel: 0, index: 0 });
+    let (alpha, beta) = (text_centre(&view, 0), text_centre(&view, 1));
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    assert_eq!(view.selected_object_set(), vec![text(0)]);
+    click(&context, &mut view, &snapshot, graph, beta, true);
+    assert_eq!(view.selected_object_set(), vec![text(0), text(1)]);
+    assert_eq!(
+        view.selected_annotation(),
+        Some(AnnotationRef { panel: 0, index: 1 })
+    );
+    {
+        let at = line_middle(&view);
+        click(&context, &mut view, &snapshot, graph, at, true);
+    }
+    assert_eq!(view.selected_object_set(), vec![text(0), text(1), line]);
+    assert_eq!(view.selected_shape(), Some(ShapeRef { panel: 0, index: 0 }));
+    {
+        let at = line_middle(&view);
+        click(&context, &mut view, &snapshot, graph, at, true);
+    }
+    assert_eq!(view.selected_object_set(), vec![text(0), text(1)]);
+    assert_eq!(
+        view.selected_annotation(),
+        Some(AnnotationRef { panel: 0, index: 1 }),
+        "the last added before the shape leads again"
+    );
+    // A plain click on a member replaces the whole selection.
+    click(&context, &mut view, &snapshot, graph, beta, false);
+    assert_eq!(view.selected_object_set(), vec![text(1)]);
+    // A curve replaces a set of texts (C1, one kind at a time).
+    click(&context, &mut view, &snapshot, graph, alpha, true);
+    let curve = curve_point(&view, 0);
+    click(&context, &mut view, &snapshot, graph, curve, true);
+    assert_eq!(
+        view.selected_object_set(),
+        vec![ObjectRef::Series(stokesforge_plot::SeriesRef::new(0, 0))]
+    );
+    assert_eq!(view.selected_annotation(), None);
+}
+
+/// Ctrl + drag still pans (#318), also from a text of the figure: the
+/// selection is not touched. Witness: the toggle done on `drag_started`: the
+/// text joins the set (or moves).
+#[test]
+fn ctrl_drag_over_a_text_pans_and_keeps_the_selection() {
+    use stokesforge_plot::{AnnotationRef, ObjectRef};
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (alpha, beta) = (text_centre(&view, 0), text_centre(&view, 1));
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    let before = view.last_drawn().unwrap().x_range();
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        beta,
+        beta + Vec2::new(150.0, 0.0),
+        PointerButton::Primary,
+        true,
+        true,
+    );
+    assert_ne!(view.last_drawn().unwrap().x_range(), before, "it panned");
+    assert_eq!(
+        view.selected_object_set(),
+        vec![ObjectRef::Annotation(AnnotationRef { panel: 0, index: 0 })]
+    );
+}
+
+/// Ctrl + click on empty space keeps a set of texts; a plain click clears it
+/// (#705). Witness: the objects restore removed from the `else if command`
+/// branch.
+#[test]
+fn ctrl_click_on_empty_space_keeps_a_set_of_texts() {
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (alpha, beta) = (text_centre(&view, 0), text_centre(&view, 1));
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    click(&context, &mut view, &snapshot, graph, beta, true);
+    let panel = view.last_drawn().unwrap().panels[0].clone();
+    let empty = Pos2::new(
+        panel.pixel_origin.0 as f32 + panel.pixel_size.0 as f32 * 0.9,
+        panel.pixel_origin.1 as f32 + panel.pixel_size.1 as f32 * 0.9,
+    );
+    click(&context, &mut view, &snapshot, graph, empty, true);
+    assert_eq!(view.selected_object_set().len(), 2);
+    click(&context, &mut view, &snapshot, graph, empty, false);
+    assert!(view.selected_object_set().is_empty());
+}
+
+/// A double-click on a text of a set of two keeps the set, the text
+/// double-clicked leading, and asks to edit it (#705, C5). Witness: the
+/// restore removed from the double-click branch: the set is [Beta] alone.
+#[test]
+fn a_double_click_on_a_text_of_the_set_keeps_the_set() {
+    use stokesforge_plot::{AnnotationRef, ObjectRef};
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (alpha, beta) = (text_centre(&view, 0), text_centre(&view, 1));
+    click(&context, &mut view, &snapshot, graph, beta, false);
+    click(&context, &mut view, &snapshot, graph, alpha, true);
+    view.take_events();
+    settle(&context, &mut view, &snapshot, graph);
+    double_click(&context, &mut view, &snapshot, graph, beta);
+    let set = view.selected_object_set();
+    assert_eq!(set.len(), 2, "the set is kept: {set:?}");
+    assert_eq!(
+        view.selected_annotation(),
+        Some(AnnotationRef { panel: 0, index: 1 }),
+        "the double-clicked text leads"
+    );
+    assert!(set.contains(&ObjectRef::Annotation(AnnotationRef { panel: 0, index: 0 })));
+    assert!(view
+        .take_events()
+        .iter()
+        .any(|e| matches!(e, stokesforge_render_egui::GraphEvent::EditAnnotation(_))));
+}
+
+/// A set of groups is read, extended and replaced through the generic API
+/// (#705): every `select_*` clears it. Witness: `select_series` not clearing
+/// `extra_objects`.
+#[test]
+fn every_selection_call_clears_the_extra_objects() {
+    use stokesforge_plot::{AnnotationRef, ObjectRef};
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let spec = session
+        .handle()
+        .snapshot()
+        .map(|s| stokesforge_core::compose::current_plot_spec(&s.tree, graph).unwrap())
+        .unwrap();
+    let _ = (snapshot, graph);
+    let text = |index| ObjectRef::Annotation(AnnotationRef { panel: 0, index });
+    let mut view = GraphView::new();
+    view.select_object_set(text(0), &[text(1), text(2)], None, &spec);
+    assert_eq!(view.selected_object_set(), vec![text(0), text(1), text(2)]);
+    assert_eq!(view.selected_anchor(), Some(text(0)));
+    view.select_object_set(text(2), &[text(0)], None, &spec);
+    assert_eq!(view.selected_object_set(), vec![text(0), text(2)]);
+    assert_eq!(
+        view.selected_annotation(),
+        Some(AnnotationRef { panel: 0, index: 2 })
+    );
+    view.select_shape(Some(stokesforge_plot::ShapeRef { panel: 0, index: 0 }));
+    assert_eq!(view.selected_object_set().len(), 1);
+    view.select_object_set(text(0), &[text(1)], None, &spec);
+    view.select_series(None, &spec);
+    assert_eq!(
+        view.selected_object_set(),
+        vec![text(0)],
+        "the extras are gone"
+    );
+    view.select_object_set(text(0), &[text(1)], None, &spec);
+    view.select_annotation(Some(AnnotationRef { panel: 0, index: 1 }), &spec);
+    assert_eq!(view.selected_object_set(), vec![text(1)]);
+    view.select_object_set(text(0), &[text(1)], None, &spec);
+    view.select_text(Some(stokesforge_plot::TextTarget::Title), &spec);
+    assert!(view.selected_object_set().is_empty());
+}
