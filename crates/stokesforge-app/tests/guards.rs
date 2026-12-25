@@ -66,7 +66,7 @@
 //! interface crate, and the compiler refuses an `egui::` (as well as a
 //! `crate::app` — #128 — in the state).
 //!
-//! The sources read are those of both crates: `stokesforge-app` (`app.rs`,
+//! The sources read are those of all the UI crates: `stokesforge-app` (`app.rs`,
 //! `app/menus.rs`), `stokesforge-app-state` (prefix `app-state/`:
 //! `app-state/state.rs`), `stokesforge-widgets` (prefix `widgets/`:
 //! `widgets/theme.rs`) and `stokesforge-ui-testkit` (prefix `ui-testkit/`, test

@@ -187,7 +187,7 @@ pub const STATE_PREFIX: &str = "app-state/";
 /// `stokesforge-app-state` ([`STATE_PREFIX`]), those of the widget kit
 /// ([`WIDGETS_PREFIX`]), those of the shared pieces ([`SHARED_PIECES_PREFIX`]), those of the Graph Properties panel
 /// ([`GRAPH_PROPERTIES_PREFIX`]), those of the Analysis body ([`ANALYSIS_FORMS_PREFIX`]), those of the Import wizard ([`IMPORT_WIZARD_PREFIX`]), those of the grid ([`GRID_PREFIX`]) and those of the test helpers ([`TESTKIT_PREFIX`], all
-/// test code). The interface text lives in the first three.
+/// test code). The interface text lives in most of them.
 pub fn sources() -> Vec<SourceFile> {
     let mut files = read_dirs(&[
         (src_dir().as_path(), ""),
