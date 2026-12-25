@@ -566,6 +566,8 @@ fn witness_routing_dash_row_naming_a_covered_crate_is_reported() {
 #[test]
 fn witness_routing_src_scoped_rule_is_required_for_a_crate_named_whole() {
     let a = routing_tree("route-src", "| T | `d.md` | `stokesforge-b` | - | - |");
+    // A file outside `src/`: the old "all files of the crate" rule would not require c.md.
+    a.write("crates/stokesforge-b/Cargo.toml", "");
     a.write(
         ".claude/rules/c.md",
         "---\npaths:\n  - \"crates/stokesforge-b/src/**\"\n---\n",
