@@ -1,6 +1,6 @@
 # Application: the shell and the code split
 
-Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the crates (`stokesforge-app-state`, `stokesforge-widgets`, `stokesforge-shared-pieces`, `stokesforge-graph-properties` / `stokesforge-app`), the **widget kit** (#668, #669) and the module → role table of `src/app/`.
+Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the crates (`stokesforge-app-state`, `stokesforge-widgets`, `stokesforge-shared-pieces`, `stokesforge-graph-properties`, `stokesforge-analysis-forms`, `stokesforge-import-wizard`, `stokesforge-grid` / `stokesforge-app`), the **widget kit** (#668, #669) and the module → role table of `src/app/`.
 
 ## `stokesforge-app` — the UI shell
 
@@ -20,9 +20,9 @@ windows** (`egui::Area`), and Save/Load go through a real native file picker
 Toolkit: `eframe` / `egui` (layout and rendering), `rfd` (native file
 picker).
 
-### Three crates: the state, the widget kit and the shell (#263, #669)
+### The UI crates: the state, the kit, the pieces, the panels and the shell (#263, #669)
 
-The application is split into three crates, and the compiler holds the
+The application is split into UI crates, and the compiler holds the
 boundaries. **`stokesforge-app-state`** (no egui) receives everything the
 application decides without drawing it: `state.rs` + `state/` (`AppState`,
 `Action`), `selection.rs`, `preferences.rs`, `analysis.rs`,
@@ -75,7 +75,7 @@ subfolders included, and look for their functions by name (#116): see
 
 | File | Role |
 |---|---|
-| `app.rs` | orchestration: `StokesForgeApp` and its fields, `new` (initial layout, restoring the window state), `ui()` and the **panel order**, `collect_shortcuts` (global shortcuts, consumed before the widgets), deferred application of actions and openings after painting, blocking confirmations (new project, sheet deletion), draining of detached windows, capture and auto-close for verification. No module of `src/app/` borrows a helper from it: what they share lives in `tab.rs`, `window_detach.rs` or `crate::color_picker` (#128) |
+| `app.rs` | orchestration: `StokesForgeApp` and its fields, `new` (initial layout, restoring the window state), `ui()` and the **panel order**, `collect_shortcuts` (global shortcuts, consumed before the widgets), deferred application of actions and openings after painting, blocking confirmations (new project, sheet deletion), draining of detached windows, capture and auto-close for verification. No module of `src/app/` borrows a helper from it: what they share lives in `tab.rs`, `window_detach.rs` or `stokesforge-widgets` (#128) |
 | `app/menus.rs` | menu bar (`menu_bar` calls `file_menu`, `edit_menu`, `workbook_menu`, `graph_menu`, `view_menu`, `window_menu`) and status bar (`status_bar`, `status_line`) |
 | `app/status_history.rs` | read-only window of the last 50 status bar messages, timestamped in UTC (#230) |
 | `shared-pieces/analysis_menu.rs` | Analysis menu (#181, moved to the shared pieces with #700): `analysis_menu_contents` (menu bar), `analysis_open_menu` / `analysis_entry` (right-click: `Analysis ▸` submenu, one entry per category, #248), `recent_entries` (last three analyses, #249; state in `analysis_recent.rs`), `calculation_section` (Edit / Recalculate / Detach / Delete on a calculated column), `category_preset`; the shell's `app/analysis_menu.rs` keeps only the last-preset key published for the Object Manager |

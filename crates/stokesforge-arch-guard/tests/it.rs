@@ -6,6 +6,7 @@
 //! `docs/tests.md` § Integration test layout.
 
 mod config_dir;
+mod core_mutation;
 mod line_endings;
 mod no_python_binding;
 mod rule_paths;

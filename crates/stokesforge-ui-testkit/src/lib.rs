@@ -1,5 +1,6 @@
-//! Test helpers shared by the UI crates (#128, #669): `stokesforge-app` and
-//! `stokesforge-widgets` use them in their tests, never in production.
+//! Test helpers shared by the UI crates (#128, #669): the UI crates
+//! (`stokesforge-app`, `stokesforge-widgets`, the panel crates…) use them in
+//! their tests, never in production.
 //!
 //! Each surface used to write its own copies of these helpers (up to four
 //! for `painted`, three for `context`); a fix had to be redone everywhere.
