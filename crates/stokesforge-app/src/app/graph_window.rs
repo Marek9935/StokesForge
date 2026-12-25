@@ -1285,6 +1285,32 @@ pub(super) fn graph_properties_menu(ui: &mut egui::Ui, graph: NodeId, actions: &
     }
 }
 
+/// The one history entry of a set of texts and shapes moved together on the
+/// figure (`GraphEvent::FreeObjectsMoved`, #705).
+fn moved_free_objects_action(
+    graph: NodeId,
+    annotations: Vec<(
+        stokesforge_plot::AnnotationRef,
+        stokesforge_render_egui::AnnotationSpec,
+    )>,
+    shapes: Vec<(
+        stokesforge_plot::ShapeRef,
+        stokesforge_render_egui::ShapeSpec,
+    )>,
+) -> Action {
+    Action::SetFreeObjects {
+        graph,
+        annotations: annotations
+            .into_iter()
+            .map(|(target, annotation)| (target, Box::new(annotation)))
+            .collect(),
+        shapes: shapes
+            .into_iter()
+            .map(|(target, shape)| (target, Box::new(shape)))
+            .collect(),
+    }
+}
+
 fn annotation_interactions(
     ui: &egui::Ui,
     view: &mut GraphView,
@@ -1312,17 +1338,7 @@ fn annotation_interactions(
                 annotations,
                 shapes,
             } => {
-                actions.push(Action::SetFreeObjects {
-                    graph,
-                    annotations: annotations
-                        .into_iter()
-                        .map(|(target, annotation)| (target, Box::new(annotation)))
-                        .collect(),
-                    shapes: shapes
-                        .into_iter()
-                        .map(|(target, shape)| (target, Box::new(shape)))
-                        .collect(),
-                });
+                actions.push(moved_free_objects_action(graph, annotations, shapes));
             }
             stokesforge_render_egui::GraphEvent::ShapeChanged { target, shape } => {
                 actions.push(Action::SetShape {
@@ -3774,6 +3790,32 @@ pub(super) mod tests {
 
         // Witness: without a selection, Delete removes nothing.
         assert!(run(&mut GraphView::new(), false).is_empty());
+    }
+
+    /// A set of texts and shapes moved on the figure reaches the history as
+    /// ONE `SetFreeObjects` carrying every member (#705). Witness: the shapes
+    /// dropped from the mapping: the action lists the texts only.
+    #[test]
+    fn a_moved_set_of_free_objects_becomes_one_set_free_objects_action() {
+        use stokesforge_plot::{AnnotationRef, ShapeKind, ShapeRef};
+        use stokesforge_render_egui::{AnnotationSpec, ShapeSpec};
+        let graph = Project::new("Objects").unwrap().root();
+        let text = AnnotationRef { panel: 0, index: 1 };
+        let shape = ShapeRef { panel: 0, index: 0 };
+        let moved_text = AnnotationSpec::new("Beta", 3.0, 4.0);
+        let moved_shape = ShapeSpec::new(ShapeKind::Line, 1.0, 2.0, 3.0, 4.0);
+        assert_eq!(
+            moved_free_objects_action(
+                graph,
+                vec![(text, moved_text.clone())],
+                vec![(shape, moved_shape.clone())],
+            ),
+            Action::SetFreeObjects {
+                graph,
+                annotations: vec![(text, Box::new(moved_text))],
+                shapes: vec![(shape, Box::new(moved_shape))],
+            }
+        );
     }
 
     /// Delete with two texts selected on the figure is **one** action over the
