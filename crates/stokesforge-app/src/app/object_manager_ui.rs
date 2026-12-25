@@ -83,6 +83,7 @@ fn manager_header_label(
     ui: &mut egui::Ui,
     text: &str,
     target: stokesforge_app_state::object_manager::VisibilityTarget,
+    focus: egui::Id,
     requests: &mut Vec<ObjectManagerRequest>,
 ) -> egui::Response {
     let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
@@ -96,6 +97,8 @@ fn manager_header_label(
         )
     {
         requests.push(ObjectManagerRequest::Select(target));
+        // Like the other rows: the keys (Delete, arrows) now act here (#726).
+        ui.memory_mut(|memory| memory.request_focus(focus));
     }
     if response.double_clicked() {
         requests.push(ObjectManagerRequest::Properties(target));
@@ -993,7 +996,7 @@ impl ObjectManagerPaint<'_> {
             Shown::from(self.settings),
             actions,
         );
-        let response = manager_header_label(ui, text, target, requests);
+        let response = manager_header_label(ui, text, target, self.focus, requests);
         response.context_menu(|ui| {
             object_node_menu(
                 ui,
@@ -2888,6 +2891,43 @@ mod tests {
         harness.step();
         harness.hover_at(from + egui::vec2(14.0, 0.0));
         harness.step();
+    }
+
+    /// #726: a click on a layer header takes the tree focus, so Delete right
+    /// after removes that layer (#357). The click is the real one, no focus is
+    /// planted. Witness: drop the `request_focus` of `manager_header_label`:
+    /// Delete does nothing.
+    #[test]
+    fn delete_right_after_a_click_on_a_layer_header_removes_the_layer() {
+        use egui_kittest::kittest::Queryable;
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let layer = |column: usize, name: &str| {
+            let mut panel = PanelSpec::at(0, column);
+            let mut series = SeriesSpec::new(NodeId::from_raw(900));
+            series.name = name.into();
+            panel.series.push(series);
+            panel
+        };
+        let spec = PlotSpec::default().with_panels(stokesforge_plot::Panels::new([
+            layer(0, "Left"),
+            layer(1, "Right"),
+        ]));
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let model = stokesforge_app_state::object_manager::object_tree(project.tree(), graph, None)
+            .unwrap();
+        let mut harness = bench((project, graph, spec, model));
+        harness.get_by_label("Layer 2").click();
+        harness.run();
+        harness.key_press(egui::Key::Delete);
+        harness.run();
+        assert_eq!(
+            harness.state().actions,
+            vec![Action::RemovePlotObject {
+                graph,
+                target: T::Panel(1),
+            }]
+        );
     }
 
     /// The grab selects the row on its own frame (#705): the drop then keeps
