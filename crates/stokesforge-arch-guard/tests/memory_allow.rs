@@ -929,6 +929,7 @@ fn witness_a_clippy_toml_of_a_crate_without_egui_is_not_read() {
     files.insert("c/clippy.toml".to_owned(), "msrv = \"1.80\"\n".to_owned());
     files.insert(WORKSPACE_CLIPPY.to_owned(), FENCE.to_owned());
     assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+}
 
 /// #721: the list of shell files with a direct access. Witness: drop the
 /// unlisted-file check (a migrated file could go back to the map) or the stale
