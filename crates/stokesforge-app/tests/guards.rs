@@ -4926,6 +4926,8 @@ fn the_door_guard_sees_drag_state() {
         body("object_dnd::begin(slot);"),
         body("project_dnd::end(slot);"),
         body("let dnd_state = 1;"),
+        // `dnd_` inside an identifier is no drag call: the start only counts.
+        body("pre_dnd_hover(r); r.my_dnd_set(1);"),
         body("let dragged_id = x;"),
         body("// ctx.dragged_id(); egui::DragAndDrop::clear_payload(ctx);"),
         "#[cfg(test)]\nmod tests { pub fn f(ctx: &Context) { ctx.dragged_id(); } }".to_string(),
