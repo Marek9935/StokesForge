@@ -1653,6 +1653,12 @@ mod tests {
         let focused = context
             .memory(|m| m.focused())
             .expect("the new row's field has the focus");
+        // The field of the new (last) row, not another one: its id carries the row.
+        let row_key = format!("(\"reference_text\", {before})");
+        assert!(
+            format!("{focused:?}").contains(&row_key),
+            "the focus is on {focused:?}, not on the field of row {before}"
+        );
         context.memory_mut(|m| m.surrender_focus(focused));
         paint(&mut form, vec![]);
         assert_eq!(

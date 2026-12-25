@@ -31,7 +31,8 @@ use stokesforge_shared_pieces::result_table::{result_table, table_title_row};
 /// what remains (see [`analysis_contents`]).
 const FORM_WIDTH: f32 = 400.0;
 /// Test seam of #384: the content rect of the body and the rect given to the
-/// preview, in ctx data under `id.with(LAYOUT_PROBE)`.
+/// preview, in egui memory under `id.with(LAYOUT_PROBE)`, in the slot of
+/// `LayoutProbeKey`.
 #[cfg(test)]
 const LAYOUT_PROBE: &str = "layout-probe";
 #[cfg(test)]
