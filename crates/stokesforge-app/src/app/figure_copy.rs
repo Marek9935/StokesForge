@@ -36,6 +36,7 @@ use stokesforge_clipboard::{mime, ClipboardError, Representation};
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_render_egui::GraphView;
 use stokesforge_render_svg::ExportFormat;
+use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
@@ -66,6 +67,19 @@ pub(super) fn copy_event_pending(ctx: &egui::Context) -> bool {
     })
 }
 
+#[derive(Clone, Copy, Default)]
+struct Memo {
+    pass: u64,
+    now: bool,
+    before: bool,
+}
+
+/// The key of the Shift memo: private to figure copy, per viewport (#709, #719).
+struct ShiftMemoKey;
+impl Key for ShiftMemoKey {
+    type Value = Memo;
+}
+
 /// Shift held for a figure copy of this pass: held now **or** at the end of the
 /// previous pass of this viewport (#709). It forgives a Shift released a hair
 /// before the pass that carries the Copy, the same way in every window (root,
@@ -74,15 +88,9 @@ pub(super) fn copy_event_pending(ctx: &egui::Context) -> bool {
 /// pass of a viewport where figure copy is checked, whether or not a Copy is
 /// pending; a second call in the same pass reads the same answer.
 pub(super) fn held_figure_copy_shift(ctx: &egui::Context) -> bool {
-    #[derive(Clone, Copy, Default)]
-    struct Memo {
-        pass: u64,
-        now: bool,
-        before: bool,
-    }
     let id = egui::Id::new(("figure_copy_shift", ctx.viewport_id()));
     let (pass, now) = (ctx.cumulative_pass_nr(), ctx.input(|i| i.modifiers.shift));
-    let stored: Memo = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    let stored = Slot::<ShiftMemoKey>::get(ctx, id).unwrap_or_default();
     // Only the pass just before counts.
     let before = if stored.pass == pass {
         stored.before
@@ -91,7 +99,7 @@ pub(super) fn held_figure_copy_shift(ctx: &egui::Context) -> bool {
     } else {
         false
     };
-    ctx.data_mut(|d| d.insert_temp(id, Memo { pass, now, before }));
+    Slot::<ShiftMemoKey>::set(ctx, id, Memo { pass, now, before });
     now || before
 }
 

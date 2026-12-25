@@ -2488,8 +2488,8 @@ impl StokesForgeApp {
         // outlive the window they targeted. Keep the
         // preferences and panel dimensions of the application.
         forget_text_editing(ctx);
+        stokesforge_ui_memory::forget_scroll_areas(ctx);
         ctx.memory_mut(|memory| {
-            memory.data.remove_by_type::<egui::scroll_area::State>();
             if let Some(focused) = memory.focused() {
                 memory.surrender_focus(focused);
             }
@@ -3861,6 +3861,51 @@ mod tests {
         }
         assert_eq!(graph_text_edit::peek_pending_format(&context), None);
         assert_eq!(graph_text_edit::peek_pending_zone_font(&context), None);
+        session.shutdown().unwrap();
+    }
+
+    /// #719: replacing the project sends every scroll area back to its origin (the
+    /// offset of the previous project's panels must not survive). Witness: remove the
+    /// `forget_scroll_areas` call of `forget_project_views`, the area keeps its state.
+    #[test]
+    fn a_new_project_forgets_the_scroll_offsets() {
+        let (session, _graph) = plotted_graph();
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let context = egui::Context::default();
+        let mut area = None;
+        let mut pass = |context: &egui::Context| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(300.0, 200.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let output = egui::ScrollArea::vertical()
+                        .id_salt("scrolled_area")
+                        .vertical_scroll_offset(120.0)
+                        .show(ui, |ui| ui.allocate_space(egui::vec2(100.0, 2000.0)));
+                    area = Some(output.id);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        pass(&context);
+        let id = area.unwrap();
+        assert!(
+            egui::scroll_area::State::load(&context, id).is_some(),
+            "the area was scrolled, egui keeps its state"
+        );
+
+        app.forget_project_views(&context);
+
+        assert!(
+            egui::scroll_area::State::load(&context, id).is_none(),
+            "no scroll state survives the replacement of the project"
+        );
         session.shutdown().unwrap();
     }
 

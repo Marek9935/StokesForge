@@ -38,11 +38,9 @@
 //! posted). Put the viewport in the `Id` only for a [`Slot`] that must be per
 //! viewport.
 //!
-//! Items with no caller yet, kept on purpose and tied to the issue that uses
-//! them: [`Mailbox::take`] (the deferred end of the in-place edit, #708);
-//! [`Slot::update`], [`Slot::remove_all`], [`forget_scroll_areas`] and
-//! [`set_panel_state`] (the migration of the panel crates and of the shell,
-//! package #712: #713 to #719). Each carries the same note in its own doc.
+//! Item with no caller yet, kept on purpose and tied to the issue that uses it:
+//! [`Mailbox::take`] (the deferred end of the in-place edit, #708). It carries
+//! the same note in its own doc.
 //!
 //! The closures a caller gives ([`Slot::update`], [`PassLocal::update_or_default`])
 //! run outside the memory lock, so they may use the context; the entry is out of
@@ -129,15 +127,13 @@ impl<K: Key> Slot<K> {
     }
 
     /// Forgets the values of this key under every `Id` (the mailbox and the
-    /// pass-local value of the key are left). No caller yet: the migrations of
-    /// package #712 (#713 to #719) need it.
+    /// pass-local value of the key are left).
     pub fn remove_all(ctx: &Ctx) {
         egui_store::remove_all::<K, K::Value>(ctx);
     }
 
     /// Runs `f` on the value under `id`, starting from `init()` when there is
-    /// none, and stores the result. Both closures may use the context. No caller
-    /// yet: the migrations of package #712 (#713 to #719) need it.
+    /// none, and stores the result. Both closures may use the context.
     ///
     /// Limit: the entry is out of memory while the closures run, so a `get` of the
     /// same key and `Id` inside them sees `None`, and a nested `update` or `set`
@@ -258,15 +254,15 @@ impl<K: Key> PassLocal<K> {
 }
 
 /// Forgets the state egui keeps for every `ScrollArea` (offset, velocity): each
-/// one starts again from its origin. For a replacement of the whole project. No
-/// caller yet: the shell's migration (#719, package #712) replaces its direct access.
+/// one starts again from its origin. For a replacement of the whole project (the
+/// shell, #719).
 pub fn forget_scroll_areas(ctx: &Ctx) {
     egui_store::forget_scroll_areas(ctx);
 }
 
 /// Sets the state egui keeps for the panel `id` (its outer rectangle), stored the
-/// way egui stores it, as if the user had resized the panel to it. No caller yet:
-/// the shell's migration (#719, package #712) replaces its direct access.
+/// way egui stores it, as if the user had resized the panel to it (used by the shell's panel
+/// tests, #719).
 pub fn set_panel_state(ctx: &Ctx, id: Id, state: PanelState) {
     egui_store::set_panel_state(ctx, id, state);
 }
