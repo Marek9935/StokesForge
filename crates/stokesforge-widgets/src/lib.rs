@@ -26,9 +26,9 @@
 //! (`MEMORY_DOORS`) apart from the functions that keep only their own state
 //! (`OWN_STATE_DOORS`).
 //!
-//! Two functions still reach egui memory directly, each under an item-level
+//! One function still reaches egui memory directly, under an item-level
 //! `#[allow(clippy::disallowed_methods)]` listed in `stokesforge-arch-guard/tests/memory_allow.rs`:
-//! `inplace_edit::{defer_end, take_deferred}` (#708) and `keys::held_paste_modifiers` (#709).
+//! `keys::held_paste_modifiers` (#709).
 
 #![cfg_attr(
     not(test),

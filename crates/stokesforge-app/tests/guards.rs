@@ -4035,6 +4035,74 @@ struct DoorFunction {
     at: String,
 }
 
+/// The names a function binds itself: the parameters of its `signature`
+/// (`name:`), and in its body the `let` bindings and the closure parameters
+/// (`|a, b|`). Over-approximate on purpose (a type in a pattern is collected
+/// too); a bare `name(` of a bound name is no mention of a same-crate fn.
+fn bound_names(signature: &str, body: &str) -> std::collections::BTreeSet<String> {
+    let mut bound = std::collections::BTreeSet::new();
+    let sig: Vec<char> = signature.chars().collect();
+    let mut i = 0;
+    while i < sig.len() {
+        if is_ident(sig[i]) && (i == 0 || !is_ident(sig[i - 1])) {
+            let word = ident_at(&sig, i);
+            let mut after = i + word.chars().count();
+            while sig.get(after).is_some_and(|c| c.is_whitespace()) {
+                after += 1;
+            }
+            if sig.get(after) == Some(&':') && sig.get(after + 1) != Some(&':') {
+                bound.insert(word.clone());
+            }
+            i += word.chars().count();
+        } else {
+            i += 1;
+        }
+    }
+    let chars: Vec<char> = body.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if word_at(&chars, i, "let") {
+            let mut j = i + 3;
+            while j < chars.len() && !matches!(chars[j], '=' | ':' | ';') {
+                if is_ident(chars[j]) && !is_ident(chars[j - 1]) {
+                    let word = ident_at(&chars, j);
+                    j += word.chars().count();
+                    bound.insert(word);
+                } else {
+                    j += 1;
+                }
+            }
+            i = j;
+        } else if chars[i] == '|' && chars.get(i + 1) != Some(&'|') {
+            let mut k = i;
+            while k > 0 && chars[k - 1].is_whitespace() {
+                k -= 1;
+            }
+            let opens = k == 0
+                || matches!(chars[k - 1], '(' | ',' | '=' | '{' | ';')
+                || (k >= 4 && word_at(&chars, k - 4, "move"));
+            if opens {
+                let mut j = i + 1;
+                while j < chars.len() && chars[j] != '|' {
+                    if is_ident(chars[j]) && !is_ident(chars[j - 1]) {
+                        let word = ident_at(&chars, j);
+                        j += word.chars().count();
+                        bound.insert(word);
+                    } else {
+                        j += 1;
+                    }
+                }
+                i = j + 1;
+            } else {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    bound
+}
+
 /// How a function name is written in a body: `.name(` reaches methods, `name(`
 /// free functions, `X::name` (call or value) both; `.name` without `(` is a
 /// field and a bare `name` is a variable or a value: neither reaches anything.
@@ -4155,7 +4223,7 @@ fn memory_doors(
     let mut doors = Vec::new();
     for prefix in prefixes {
         let mut table: std::collections::BTreeMap<String, DoorFunction> = Default::default();
-        let mut bodies: Vec<(String, String)> = Vec::new();
+        let mut bodies: Vec<(String, String, std::collections::BTreeSet<String>)> = Vec::new();
         for file in sources.iter().filter(|f| f.path.starts_with(prefix)) {
             let source = file.production();
             for (position, qualified) in functions(&source.mask) {
@@ -4164,6 +4232,8 @@ fn memory_doors(
                 };
                 let name = short_name(&qualified).to_string();
                 let text: String = source.mask[start..=end].iter().collect();
+                let signature: String = source.mask[position..start].iter().collect();
+                let bound = bound_names(&signature, &text);
                 let entry = table.entry(name.clone()).or_default();
                 if entry.at.is_empty() {
                     entry.at = format!("src/{}:{}", file.path, line_of(&source.original, position));
@@ -4175,15 +4245,19 @@ fn memory_doors(
                     entry.free = true;
                 }
                 entry.memory |= reaches_memory(&text);
-                bodies.push((name, text));
+                bodies.push((name, text, bound));
             }
         }
         let names: std::collections::BTreeSet<String> = table.keys().cloned().collect();
-        for (name, text) in &bodies {
+        for (name, text, bound) in &bodies {
             let mentions: Vec<String> = door_mentions(text, &names)
                 .into_iter()
                 .filter(|(word, methods, free)| {
-                    word != name
+                    // A bare `word(` of a name the function binds itself (a parameter,
+                    // a `let`, a closure parameter) is that local, not the free fn.
+                    let shadowed = !*methods && *free && bound.contains(word);
+                    !shadowed
+                        && word != name
                         && table
                             .get(word)
                             .is_some_and(|f| (*methods && f.method) || (*free && f.free))
@@ -4336,12 +4410,6 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
-        "defer_end",
-        DoorKind::Write,
-        "#708, removed by it: the grid writes the end of an entry (Enter, Tab) pressed in the frame that opened a field; `finish` consumes it in the next two passes",
-    ),
-    (
-        "widgets/",
         "held_paste_modifiers",
         DoorKind::Read,
         "#709, removed by it: keeps one memo per viewport and pass of the Shift and Alt held for a paste; the shell's figure copy and the grid read the same answer",
@@ -4386,13 +4454,7 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "finish",
         DoorKind::Clear,
-        "#711: reads the text length `measured` stored, consumes the deferred end that `defer_end` wrote (the grid writes it, #708) and removes the 'seen' stamp at the end; the shell's graph text editor and the grid call it",
-    ),
-    (
-        "widgets/",
-        "show",
-        DoorKind::Clear,
-        "#708: draws an in-place edit field and calls `finish`, which consumes the deferred end the grid wrote with `defer_end` (grid.rs, three sites); the 'seen' stamp and text length it keeps are its own",
+        "#711: reads the text length `measured` stored and removes the 'seen' stamp at the end; the shell's graph text editor and the grid call it (an end the caller kept comes in as a parameter, #708)",
     ),
 ];
 
@@ -4545,13 +4607,31 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "tab_strip",
         DoorKind::Entry,
-        "a tab strip: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field goes through `inplace_edit::show` and `finish`, which consume the deferred end the grid writes with `defer_end` (#708)",
+        "a tab strip: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field is an in-place edit (`inplace_edit::show`)",
     ),
     (
         "widgets/",
         "tab_strip_with",
         DoorKind::Entry,
-        "`tab_strip` with its operations: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field goes through `inplace_edit::show` and `finish`, which consume the deferred end the grid writes with `defer_end` (#708)",
+        "`tab_strip` with its operations: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field is an in-place edit (`inplace_edit::show`)",
+    ),
+    (
+        "widgets/",
+        "show",
+        DoorKind::Entry,
+        "own state, two functions merged under this name: `inplace_edit::show` draws an in-place edit field (the 'seen' stamp and the text length under the id the caller gives, through `begin` and `finish`; the cycle itself is #711; an end the caller kept comes in as a parameter, #708) and `text_in_view::show` adds a text edit that keeps its caret in view (its memory under the field's own id plus \"caret_in_view\")",
+    ),
+    (
+        "widgets/",
+        "show_pinned",
+        DoorKind::Entry,
+        "own state: `inplace_edit::show` for a field whose scrolling parent follows its own editors (the grid, #681): the same 'seen' stamp and text length through `begin` and `finish` (#711); the kept end comes in as a parameter",
+    ),
+    (
+        "widgets/",
+        "add",
+        DoorKind::Entry,
+        "own state: `text_in_view::add` adds a `TextEdit` and keeps the page on its caret: the caret-in-view memory under the field's id plus \"caret_in_view\", a key private to the kit, read by nothing else",
     ),
 ];
 
@@ -4694,6 +4774,25 @@ fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
         format!("pub fn f(ctx: &Context) {{ hop::<Vec<u8>>(ctx) }}\nfn hop<T>(ctx: &Context) {{ {MEMORY_BODY} }}"),
         format!("struct T;\nimpl T {{ pub fn f(&self, ctx: &Context) {{ self.hop::<Vec<u8>>(ctx) }}\nfn hop<U>(&self, ctx: &Context) {{ {MEMORY_BODY} }} }}"),
         format!("struct T;\nimpl T {{ pub fn f(&self, xs: &[u8]) {{ xs.iter().map(Self::hop); }}\nfn hop(b: &u8) {{ ctx().{MEMORY_BODY} }} }}"),
+    ] {
+        assert_eq!(doors(&[grid(&code)]).len(), 1, "door missed: {code}");
+    }
+    // A name the function binds itself shadows a same-crate fn: a parameter, a
+    // `let`, a closure parameter. A free call of an unbound name, and a path call
+    // even of a bound name, are still doors.
+    let free_add = format!("fn add(ctx: &Context) {{ {MEMORY_BODY} }}");
+    for code in [
+        format!("pub fn f(add: impl FnOnce()) {{ add(); }}\n{free_add}"),
+        format!("pub fn f() {{ let add = || {{}}; add(); }}\n{free_add}"),
+        format!("pub fn f(xs: &[u8]) {{ xs.iter().for_each(|add| {{ add(); }}); }}\n{free_add}"),
+        format!("pub fn f() {{ let add = 1; run(move |x, add| add(x)); }}\n{free_add}"),
+    ] {
+        assert!(doors(&[grid(&code)]).is_empty(), "false door: {code}");
+    }
+    for code in [
+        format!("pub fn g() {{ add(); }}\n{free_add}"),
+        format!("pub fn h(add: u8) {{ m::add(); }}\n{free_add}"),
+        format!("pub fn h(other: u8) {{ let x = 1; add(x); }}\n{free_add}"),
     ] {
         assert_eq!(doors(&[grid(&code)]).len(), 1, "door missed: {code}");
     }

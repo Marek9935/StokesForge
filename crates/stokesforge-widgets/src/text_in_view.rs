@@ -17,6 +17,8 @@
 //! `TextEdit`s outside any scroll area carry `// CARET-IN-VIEW(#681): <why>`
 //! (guard `every_text_edit_goes_through_the_in_view_helper`).
 
+use stokesforge_ui_memory::{Key, Slot};
+
 /// What [`follow`] remembers of a field between frames.
 #[derive(Clone, Copy, Default)]
 struct Memory {
@@ -26,6 +28,12 @@ struct Memory {
     asked_at: u64,
     /// A request was held back (see [`follow`]) and is still owed.
     owed: bool,
+}
+
+/// The [`Memory`] of a field, under `response.id.with("caret_in_view")`.
+struct CaretInViewKey;
+impl Key for CaretInViewKey {
+    type Value = Memory;
 }
 
 /// Adds `edit` and keeps the page on its caret; the output is
@@ -81,9 +89,7 @@ pub fn add(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
 fn follow(ui: &egui::Ui, output: &egui::text_edit::TextEditOutput) {
     let response = &output.response.response;
     let key = response.id.with("caret_in_view");
-    let mut memory = ui
-        .data(|data| data.get_temp::<Memory>(key))
-        .unwrap_or_default();
+    let mut memory = Slot::<CaretInViewKey>::get(ui.ctx(), key).unwrap_or_default();
     let moved = memory.caret.is_some() && memory.caret != output.cursor_range;
     memory.caret = output.cursor_range;
     let frame = ui.ctx().cumulative_frame_nr();
@@ -102,7 +108,7 @@ fn follow(ui: &egui::Ui, output: &egui::text_edit::TextEditOutput) {
             memory.asked_at = frame;
         }
     }
-    ui.data_mut(|data| data.insert_temp(key, memory));
+    Slot::<CaretInViewKey>::set(ui.ctx(), key, memory);
 }
 
 #[cfg(test)]
