@@ -50,6 +50,8 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use stokesforge_ui_memory::{Key, Slot};
+
 use stokesforge_core::{Computed, Tree};
 use stokesforge_plot::{AxisScale, AxisSpec, AxisTransform};
 use stokesforge_render::scale::{axis_ticks, AxisDirection};
@@ -138,13 +140,13 @@ pub(crate) struct PreviewOutcome {
     /// The calculation is in progress: the values shown are those from before.
     pub(crate) pending: bool,
     /// The values of **every** series, computed in the background (#564): a
-    /// series that is not ready yet is [`Slot::Calculating`].
-    pub(crate) series: Vec<Slot>,
+    /// series that is not ready yet is [`SeriesSlot::Calculating`].
+    pub(crate) series: Vec<SeriesSlot>,
 }
 
 /// The values of one series in the results zone of the window.
 #[derive(Debug, Clone, Default)]
-pub(crate) enum Slot {
+pub(crate) enum SeriesSlot {
     #[default]
     Calculating,
     Ready(stokesforge_core::SeriesResult),
@@ -166,7 +168,7 @@ struct ValueState {
     key: Option<(AnalysisForm, u64)>,
     /// A newer request makes the older thread stop.
     generation: u64,
-    slots: Vec<Slot>,
+    slots: Vec<SeriesSlot>,
 }
 
 impl ValueJobs {
@@ -184,7 +186,7 @@ impl ValueJobs {
         tree: &Arc<Tree>,
         revision: u64,
         may_start: bool,
-    ) -> Vec<Slot> {
+    ) -> Vec<SeriesSlot> {
         let mut state = self.lock();
         let fresh = state
             .key
@@ -194,14 +196,14 @@ impl ValueJobs {
             state.generation += 1;
             let generation = state.generation;
             state.key = Some((form.clone(), revision));
-            state.slots = vec![Slot::Calculating; form.series.len()];
+            state.slots = vec![SeriesSlot::Calculating; form.series.len()];
             let (jobs, ctx, owned, tree) =
                 (self.clone(), context.clone(), form.clone(), tree.clone());
             let spawned = std::thread::Builder::new()
                 .name("stokesforge-analysis-values".into())
                 .spawn(move || jobs.work(&ctx, generation, &owned, &tree));
             if spawned.is_err() {
-                state.slots = vec![Slot::Failed; form.series.len()];
+                state.slots = vec![SeriesSlot::Failed; form.series.len()];
             }
         }
         let current = state
@@ -211,7 +213,7 @@ impl ValueJobs {
         if current {
             state.slots.clone()
         } else {
-            vec![Slot::Calculating; form.series.len()]
+            vec![SeriesSlot::Calculating; form.series.len()]
         }
     }
 
@@ -227,8 +229,8 @@ impl ValueJobs {
                     .results
                     .into_iter()
                     .next()
-                    .map_or(Slot::Failed, Slot::Ready),
-                Err(_) => Slot::Failed,
+                    .map_or(SeriesSlot::Failed, SeriesSlot::Ready),
+                Err(_) => SeriesSlot::Failed,
             };
             let mut state = self.lock();
             if state.generation != generation {
@@ -416,6 +418,34 @@ impl PreviewJobs {
     }
 }
 
+/// The entries of egui memory the preview keeps (#714), each under its own
+/// private key: the form of the previous frame with the instant of its last
+/// change and that of the last frame, the two job sets, the view and the drag.
+struct PreviewPauseKey;
+impl Key for PreviewPauseKey {
+    type Value = (AnalysisForm, f64, f64);
+}
+struct PreviewJobsKey;
+impl Key for PreviewJobsKey {
+    type Value = Arc<PreviewJobs>;
+}
+struct ValueJobsKey;
+impl Key for ValueJobsKey {
+    type Value = Arc<ValueJobs>;
+}
+struct StoredViewKey;
+impl Key for StoredViewKey {
+    type Value = StoredView;
+}
+struct DragOriginKey;
+impl Key for DragOriginKey {
+    type Value = egui::Pos2;
+}
+struct DragModeKey;
+impl Key for DragModeKey {
+    type Value = DragMode;
+}
+
 #[derive(Clone)]
 struct StoredView {
     key: (usize, u64),
@@ -518,20 +548,24 @@ const REOPEN_GAP: f64 = 1.0;
 fn settled(ui: &egui::Ui, id: egui::Id, form: &AnalysisForm) -> bool {
     let key = id.with("preview_pause");
     let now = ui.input(|input| input.time);
-    let since = ui.data_mut(|data| {
-        let (last, since, seen) = data
-            .get_temp::<(AnalysisForm, f64, f64)>(key)
-            .unwrap_or_else(|| (form.clone(), f64::NEG_INFINITY, now));
-        let since = if now - seen > REOPEN_GAP {
-            f64::NEG_INFINITY
-        } else if last.same_preview(form) {
-            since
-        } else {
-            now
-        };
-        data.insert_temp(key, (form.clone(), since, now));
-        since
-    });
+    let since = Slot::<PreviewPauseKey>::update(
+        ui.ctx(),
+        key,
+        || (form.clone(), f64::NEG_INFINITY, now),
+        |(last, since, seen)| {
+            let new_since = if now - *seen > REOPEN_GAP {
+                f64::NEG_INFINITY
+            } else if last.same_preview(form) {
+                *since
+            } else {
+                now
+            };
+            *last = form.clone();
+            *since = new_since;
+            *seen = now;
+            new_since
+        },
+    );
     let waited = now - since;
     if waited < PREVIEW_PAUSE {
         ui.ctx()
@@ -581,20 +615,20 @@ pub(crate) fn preview(
 ) -> PreviewOutcome {
     form.clamp_current();
     let jobs_id = id.with("jobs");
-    let jobs = match ui.data_mut(|d| d.get_temp::<Arc<PreviewJobs>>(jobs_id)) {
+    let jobs = match Slot::<PreviewJobsKey>::get(ui.ctx(), jobs_id) {
         Some(jobs) => jobs,
         None => {
             let jobs = Arc::new(PreviewJobs::new(compute_preview));
-            ui.data_mut(|d| d.insert_temp(jobs_id, jobs.clone()));
+            Slot::<PreviewJobsKey>::set(ui.ctx(), jobs_id, jobs.clone());
             jobs
         }
     };
     let values_id = id.with("values-jobs");
-    let values_jobs = match ui.data_mut(|d| d.get_temp::<Arc<ValueJobs>>(values_id)) {
+    let values_jobs = match Slot::<ValueJobsKey>::get(ui.ctx(), values_id) {
         Some(jobs) => jobs,
         None => {
             let jobs = Arc::new(ValueJobs::default());
-            ui.data_mut(|d| d.insert_temp(values_id, jobs.clone()));
+            Slot::<ValueJobsKey>::set(ui.ctx(), values_id, jobs.clone());
             jobs
         }
     };
@@ -648,10 +682,13 @@ pub(crate) fn preview(
         outcome.series = if form.is_global() {
             // The series are fitted together: the preview already has them all.
             match &cache.result {
-                Ok(computed) if !pending => {
-                    computed.results.iter().cloned().map(Slot::Ready).collect()
-                }
-                _ => vec![Slot::Calculating; form.series.len()],
+                Ok(computed) if !pending => computed
+                    .results
+                    .iter()
+                    .cloned()
+                    .map(SeriesSlot::Ready)
+                    .collect(),
+                _ => vec![SeriesSlot::Calculating; form.series.len()],
             }
         } else {
             values_jobs.slots(ui.ctx(), form, tree, revision, !moving)
@@ -681,8 +718,7 @@ pub(crate) fn preview(
     );
     let view_id = id.with("view");
     let key = (form.current, series.y.raw());
-    let mut frame: Frame = ui
-        .data_mut(|d| d.get_temp::<StoredView>(view_id))
+    let mut frame: Frame = Slot::<StoredViewKey>::get(ui.ctx(), view_id)
         .filter(|s| s.key == key && s.source == form.graph_source)
         .map(|s| s.frame)
         .unwrap_or_else(|| {
@@ -1066,17 +1102,17 @@ pub(crate) fn preview(
     let origin_id = id.with("drag_origin");
     let origin = match ui.input(|i| i.pointer.press_origin()) {
         Some(pos) => {
-            ui.data_mut(|d| d.insert_temp(origin_id, pos));
+            Slot::<DragOriginKey>::set(ui.ctx(), origin_id, pos);
             Some(pos)
         }
-        None => ui.data_mut(|d| d.remove_temp::<egui::Pos2>(origin_id)),
+        None => Slot::<DragOriginKey>::take(ui.ctx(), origin_id),
     };
     // What the drag in progress does, decided on its first frame: Ctrl
     // held then → move the view, otherwise draw (Zone tool); a user who
     // presses or releases Ctrl along the way does not change gesture midway.
     let mode_id = id.with("drag_mode");
     let primary = egui::PointerButton::Primary;
-    let mut mode = ui.data(|d| d.get_temp::<DragMode>(mode_id));
+    let mut mode = Slot::<DragModeKey>::get(ui.ctx(), mode_id);
     if response.dragged_by(primary) && mode.is_none() {
         let start = origin.or_else(|| {
             response
@@ -1090,7 +1126,7 @@ pub(crate) fn preview(
         } else {
             DragMode::Draw
         };
-        ui.data_mut(|d| d.insert_temp(mode_id, decided));
+        Slot::<DragModeKey>::set(ui.ctx(), mode_id, decided);
         mode = Some(decided);
     }
     if let (Some(DragMode::Pan(target)), true) = (mode, response.dragged_by(primary)) {
@@ -1114,7 +1150,7 @@ pub(crate) fn preview(
         }
     }
     if !response.dragged_by(primary) {
-        ui.data_mut(|d| d.remove_temp::<DragMode>(mode_id));
+        Slot::<DragModeKey>::remove(ui.ctx(), mode_id);
     }
     // Ctrl + click: nothing (reserved for navigation).
     if response.clicked_by(primary) && form.tool == PreviewTool::Points && !command {
@@ -1136,18 +1172,17 @@ pub(crate) fn preview(
         }
     }
     if response.double_clicked() {
-        ui.data_mut(|d| d.remove::<StoredView>(view_id));
+        Slot::<StoredViewKey>::remove(ui.ctx(), view_id);
     } else {
-        ui.data_mut(|d| {
-            d.insert_temp(
-                view_id,
-                StoredView {
-                    key,
-                    source: form.graph_source.clone(),
-                    frame,
-                },
-            )
-        });
+        Slot::<StoredViewKey>::set(
+            ui.ctx(),
+            view_id,
+            StoredView {
+                key,
+                source: form.graph_source.clone(),
+                frame,
+            },
+        );
     }
     outcome
 }
@@ -1479,8 +1514,7 @@ mod zone_tests {
                     preview(ui, id, &mut form, &tree, 0, margins);
                 });
             }
-            context
-                .data(|d| d.get_temp::<StoredView>(id.with("view")))
+            Slot::<StoredViewKey>::get(&context, id.with("view"))
                 .expect("the frame is remembered")
                 .frame
         };
@@ -1681,8 +1715,7 @@ mod zone_tests {
         }
 
         fn frame(&self) -> Frame {
-            self.context
-                .data(|d| d.get_temp::<StoredView>(self.id.with("view")))
+            Slot::<StoredViewKey>::get(&self.context, self.id.with("view"))
                 .expect("remembered frame")
                 .frame
         }
@@ -1955,6 +1988,29 @@ mod zone_tests {
                 );
             }
         }
+    }
+
+    /// Ctrl pressed after the drag started changes nothing: the gesture was
+    /// decided on its first frame, it stays a draw. Witness (#714): the mode
+    /// decided again at each pass.
+    #[test]
+    fn ctrl_pressed_after_the_drag_started_is_still_a_draw() {
+        let mut bench = Bench::new(Preset::Integrate, false);
+        let before = bench.frame();
+        let (from, to) = (egui::pos2(500.0, 400.0), egui::pos2(700.0, 400.0));
+        bench.move_pointer(from);
+        bench.set_button(true);
+        bench.move_pointer(from + (to - from) * 0.5);
+        bench.with_modifiers(CTRL);
+        bench.move_pointer(to);
+        bench.set_button(false);
+        bench.image(vec![]);
+        assert_eq!(
+            bench.form.setup.integrate.ranges.len(),
+            1,
+            "a zone is drawn"
+        );
+        assert_eq!(bench.frame(), before, "the frame did not move");
     }
 
     /// Ctrl + drag starting on an axis moves only that axis.
