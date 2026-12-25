@@ -1116,31 +1116,31 @@ mod tests {
         spec.panels[0].series.iter().map(|s| s.y.raw()).collect()
     }
 
-    // Witness: `place_series_block` replaced by `place_series` of the grabbed
-    // series alone: the companion stays where it was.
+    // Witness: `place_series_block` of `step_block` given the grabbed series
+    // alone: the companion 0 stays at the top.
     #[test]
     fn a_block_step_gathers_the_companions_at_the_grabbed_series_place() {
         let base = lone_series(5);
         let mut preview = base.clone();
-        let block = Block::new(vec![3]);
+        let block = Block::new(vec![0]);
         let (item, block) =
-            step_block(&mut preview, series_item(0), &block, over_series(2, true)).unwrap();
-        // 0 and 3 land after the hovered series 2, in list order.
-        assert_eq!(y_order(&preview), vec![21, 22, 20, 23, 24]);
+            step_block(&mut preview, series_item(4), &block, over_series(1, false)).unwrap();
+        // 0 and 4 land before the hovered series 1, in list order.
+        assert_eq!(y_order(&preview), vec![20, 24, 21, 22, 23]);
         assert_eq!(
             item,
             DragItem::Series {
                 panel: 0,
-                origin: 0,
-                current: 2
+                origin: 4,
+                current: 1
             }
         );
-        assert_eq!(block.current, vec![3]);
-        assert_eq!(block.origin, vec![3]);
+        assert_eq!(block.current, vec![0]);
+        assert_eq!(block.origin, vec![0]);
     }
 
-    // Witness: the hovered row allowed to be a companion: the step runs and
-    // the block jumps over itself.
+    // Witness: the hovered series looked up among the slots **before** the
+    // block is removed: the block jumps over itself.
     #[test]
     fn hovering_a_series_of_the_block_does_nothing() {
         let mut preview = lone_series(5);
@@ -1148,15 +1148,16 @@ mod tests {
         assert!(step_block(&mut preview, series_item(0), &block, over_series(1, false)).is_none());
     }
 
-    // Witness: `block.current.iter().fold(current, usize::min)` replaced by
-    // `current`: the destination is read from the lead, one rank too far.
+    // Witness: `block.current.iter().copied().fold(current, usize::min)`
+    // replaced by `current`: the destination is read from the lead, one rank
+    // too far, and the replay no longer gives the preview.
     #[test]
     fn the_release_of_a_block_is_one_destination_that_replays_to_the_preview() {
         let base = lone_series(5);
         let mut preview = base.clone();
-        let block = Block::new(vec![3]);
+        let block = Block::new(vec![0]);
         let (item, block) =
-            step_block(&mut preview, series_item(0), &block, over_series(2, true)).unwrap();
+            step_block(&mut preview, series_item(4), &block, over_series(1, false)).unwrap();
         let drop = finish_block(&base, &preview, item, &block).unwrap();
         let Drop::Series {
             also,
@@ -1167,13 +1168,13 @@ mod tests {
         else {
             panic!("a series drop");
         };
-        assert_eq!(also, vec![3]);
+        assert_eq!(also, vec![0]);
         let mut replayed = base.clone();
         replayed
             .panels
             .get_mut(0)
             .unwrap()
-            .place_series_block(&[0, 3], group, position)
+            .place_series_block(&[0, 4], group, position)
             .unwrap();
         assert_eq!(replayed, preview);
         // Every selected series is followed through the replay.
@@ -1183,14 +1184,10 @@ mod tests {
             Some(VisibilityTarget::Series(SeriesRef::new(3, 0))),
             "another layer is left alone"
         );
-        assert_eq!(
-            replay.map(VisibilityTarget::Series(SeriesRef::new(0, 3))),
-            Some(VisibilityTarget::Series(SeriesRef::new(0, 3)))
-        );
-        assert_eq!(
-            replay.map(VisibilityTarget::Series(SeriesRef::new(0, 0))),
-            Some(VisibilityTarget::Series(SeriesRef::new(0, 2)))
-        );
+        let at = |index| VisibilityTarget::Series(SeriesRef::new(0, index));
+        assert_eq!(replay.map(at(0)), Some(at(0)));
+        assert_eq!(replay.map(at(4)), Some(at(1)));
+        assert_eq!(replay.map(at(2)), Some(at(3)));
     }
 
     // Witness: the ascending order used for a downward move: the first series
