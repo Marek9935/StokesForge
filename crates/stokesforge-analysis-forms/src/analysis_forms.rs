@@ -1654,11 +1654,17 @@ mod tests {
             .memory(|m| m.focused())
             .expect("the new row's field has the focus");
         // The field of the new (last) row, not another one: its id carries the row.
-        let row_key = format!("(\"reference_text\", {before})");
-        assert!(
-            format!("{focused:?}").contains(&row_key),
-            "the focus is on {focused:?}, not on the field of row {before}"
-        );
+        // The field's `Id` is `ui.make_persistent_id` inside a row `Ui` the test
+        // cannot reach, so it cannot be rebuilt here; egui prints an `Id`'s source
+        // (the `("reference_text", row)` salt) only under `debug_assertions`.
+        #[cfg(debug_assertions)]
+        {
+            let row_key = format!("(\"reference_text\", {before})");
+            assert!(
+                format!("{focused:?}").contains(&row_key),
+                "the focus is on {focused:?}, not on the field of row {before}"
+            );
+        }
         context.memory_mut(|m| m.surrender_focus(focused));
         paint(&mut form, vec![]);
         assert_eq!(
