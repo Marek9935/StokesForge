@@ -3,7 +3,7 @@
 //! production code only (comments and `#[cfg(test)]` items blanked).
 //!
 //! - the logo is never `include_bytes!`-ed and `assets/logo` is never named in
-//!   code (`.claude/rules/app.md`): it is read at run time from the installed
+//!   code (`.claude/rules/app-ui.md`): it is read at run time from the installed
 //!   icon, so a build without the folder stays the same code;
 //! - no `parse::<f64>` / `parse::<f32>`: a number typed by the user goes through
 //!   `stokesforge_core::number_format::parse_input` (decimal comma, #223). Not
@@ -296,7 +296,7 @@ fn the_logo_is_never_embedded_nor_named_in_code() {
     let files = sources::sources();
     assert!(files.len() > 100, "too few sources read: {}", files.len());
     report(
-        "the logo is read at run time from the installed icon (.claude/rules/app.md, Window identity)",
+        "the logo is read at run time from the installed icon (.claude/rules/app-ui.md, Window identity)",
         logo_violations(&files),
     );
 }
@@ -304,7 +304,7 @@ fn the_logo_is_never_embedded_nor_named_in_code() {
 #[test]
 fn no_float_parse_in_production_code() {
     report(
-        "a typed number goes through stokesforge_core::number_format::parse_input (.claude/rules/app.md)",
+        "a typed number goes through stokesforge_core::number_format::parse_input (.claude/rules/app-ui.md)",
         parse_violations(&sources::sources()),
     );
 }

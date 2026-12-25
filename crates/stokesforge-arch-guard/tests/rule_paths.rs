@@ -39,8 +39,15 @@ use std::path::{Path, PathBuf};
 /// duplicates removed, procedures moved to skills, always-true rules turned
 /// into `scripts/hooks/bash-guard.py` and permissions).
 const LANDED_CLAUDE_BYTES: usize = 5_500;
-/// Size of `.claude/rules/` (bytes) when #516 landed.
-const LANDED_RULES_BYTES: usize = 70_000;
+/// Size of `.claude/rules/` (bytes) when #516 landed, raised to 72,000 by #695
+/// lot 4: splitting `app.md` by audience adds the file headers (frontmatter and
+/// heading) of three files, which carry no rule; the load of one path is held by
+/// `MAX_RULE_LOAD_BYTES` below, not by this total.
+const LANDED_RULES_BYTES: usize = 72_000;
+/// Most rule bytes any file of the repository may load (#695 lot 4): the sum of
+/// the sizes of the rule files whose `paths:` match it. Measured after the split
+/// of `app.md` (about 43,700 for `analysis-forms`), rounded up to the next 500.
+const MAX_RULE_LOAD_BYTES: usize = 44_000;
 const MAX_CLAUDE_LINES: usize = 200;
 
 fn root() -> PathBuf {
@@ -188,6 +195,47 @@ fn budget_errors(root: &Path, claude_bytes_max: usize, rules_bytes_max: usize) -
         errors.push(format!(
             ".claude/rules/ is {rules} bytes, the budget is {rules_bytes_max}"
         ));
+    }
+    errors
+}
+
+/// Errors of the load cap: a file of the repository that matches rule files
+/// totalling more than `cap` bytes. One error per file, naming the path, the
+/// total and the rule files.
+fn load_errors(root: &Path, cap: usize) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(root.join(".claude/rules")) else {
+        return vec![".claude/rules: directory missing".into()];
+    };
+    let mut rules: Vec<(String, usize, Vec<String>)> = Vec::new();
+    for path in entries.map(|e| e.expect("entry").path()) {
+        if path.extension().is_none_or(|e| e != "md") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let text = fs::read_to_string(&path).expect("rule file");
+        // A broken frontmatter is reported by `path_errors`.
+        if let Ok(globs) = parse_paths(&text) {
+            rules.push((name, text.len(), globs));
+        }
+    }
+    rules.sort();
+    let mut files = Vec::new();
+    all_files(root, root, &mut files);
+    files.sort();
+    let mut errors = Vec::new();
+    for file in &files {
+        let hit: Vec<&(String, usize, Vec<String>)> = rules
+            .iter()
+            .filter(|(_, _, globs)| globs.iter().any(|g| glob_match(g, file)))
+            .collect();
+        let total: usize = hit.iter().map(|(_, size, _)| size).sum();
+        if total > cap {
+            let names: Vec<String> = hit.iter().map(|(n, s, _)| format!("{n} ({s})")).collect();
+            errors.push(format!(
+                "{file}: loads {total} rule bytes, the cap is {cap}: {}",
+                names.join(", ")
+            ));
+        }
     }
     errors
 }
@@ -364,6 +412,17 @@ fn rule_files_have_valid_paths_that_match_files() {
 }
 
 #[test]
+fn no_path_loads_more_rule_bytes_than_the_cap() {
+    let errors = load_errors(&root(), MAX_RULE_LOAD_BYTES);
+    assert!(
+        errors.is_empty(),
+        "a file loads too many rule bytes (split the rule file by audience, or move a rule \
+         to a script, test or setting; do not raise the cap):\n{}",
+        errors.join("\n")
+    );
+}
+
+#[test]
 fn always_loaded_rules_stay_within_their_budget() {
     let errors = budget_errors(
         &root(),
@@ -489,6 +548,35 @@ fn witness_budget_refuses_a_201_line_claude_md() {
     assert!(budget_errors(&a.0, 100_000, 10)
         .iter()
         .any(|e| e.contains(".claude/rules/")));
+}
+
+#[test]
+fn witness_load_cap_names_the_path_and_the_rule_files() {
+    let a = Tree::new("load");
+    a.write(
+        ".claude/rules/one.md",
+        "---\npaths:\n  - \"crates/a/**\"\n---\n\n## One\n",
+    );
+    a.write(
+        ".claude/rules/two.md",
+        "---\npaths:\n  - \"crates/a/src/**\"\n---\n\n## Two\n",
+    );
+    a.write("crates/a/src/x.rs", "");
+    a.write("crates/a/Cargo.toml", "");
+    a.write("crates/b/y.rs", "");
+    let one = fs::read(a.0.join(".claude/rules/one.md")).unwrap().len();
+    let two = fs::read(a.0.join(".claude/rules/two.md")).unwrap().len();
+    // Over the cap: only the file matched by both rule files is reported.
+    let errors = load_errors(&a.0, one + two - 1);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("crates/a/src/x.rs:"), "{errors:?}");
+    assert!(errors[0].contains(&format!("loads {} rule bytes", one + two)));
+    assert!(errors[0].contains("one.md") && errors[0].contains("two.md"));
+    // Under the cap: nothing. A file matched by no rule never counts.
+    assert!(load_errors(&a.0, one + two).is_empty());
+    assert!(load_errors(&a.0, one.max(two) - 1)
+        .iter()
+        .all(|e| !e.starts_with("crates/b/")));
 }
 
 const ROUTING_HEAD: &str =
