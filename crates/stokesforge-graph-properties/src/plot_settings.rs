@@ -4302,7 +4302,7 @@ mod tests {
         // The handle of a row of the Series list: the button of its name.
         fn row(kit: &egui_kittest::Harness<'_, Frames>, name: &str) -> egui::Rect {
             kit.query_all_by_label(name)
-                .find(|node| format!("{:?}", node.accesskit_node().role()) == "Button")
+                .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
                 .expect("the row is in the list")
                 .rect()
         }
