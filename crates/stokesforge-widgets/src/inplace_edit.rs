@@ -138,11 +138,13 @@ struct Deferred(EditEnd, u64);
 
 /// Remembers `end` for the field that typing has just opened (see
 /// [`Deferred`]); [`finish`] applies it on the field's opening frame.
+#[allow(clippy::disallowed_methods)] // #708
 pub fn defer_end(ctx: &egui::Context, end: EditEnd) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("inplace_deferred"), Deferred(end, pass)));
 }
 
+#[allow(clippy::disallowed_methods)] // #708
 fn take_deferred(ctx: &egui::Context) -> Option<EditEnd> {
     let id = egui::Id::new("inplace_deferred");
     let pass = ctx.cumulative_pass_nr();

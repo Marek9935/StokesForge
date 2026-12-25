@@ -29,9 +29,18 @@
 //!
 //! The `Slot`, the `Mailbox` and the `PassLocal` of one key are three entries.
 //! Temporary storage only: nothing of a key reaches disk. No per-viewport keying:
-//! the pass number is the current viewport's (egui's `cumulative_pass_nr`, as in
-//! the code this crate replaces), so a caller whose entry is written in one
-//! viewport and read in another puts the viewport in the `Id`.
+//! the stamp of a [`Mailbox`] or a [`PassLocal`] is the pass counter of the
+//! viewport that posted it (egui's `cumulative_pass_nr`, as in the code this
+//! crate replaces). A read from another viewport compares the stamp with the
+//! counter of its own viewport, and the two counters are unrelated: that is kept
+//! as it is, the font return focus relies on it (#554). Put the viewport in the
+//! `Id` only for state that must be per viewport.
+//!
+//! Items with no caller yet, kept on purpose and tied to the issue that uses
+//! them: [`Mailbox::take`] (the deferred end of the in-place edit, #708);
+//! [`Slot::update`], [`Slot::remove_all`], [`forget_scroll_areas`] and
+//! [`set_panel_state`] (the migration of the panel crates and of the shell,
+//! package #712: #713 to #719). Each carries the same note in its own doc.
 //!
 //! The closures a caller gives ([`Slot::update`], [`PassLocal::update_or_default`])
 //! run outside the memory lock, so they may use the context; the entry is out of
@@ -103,13 +112,15 @@ impl<K: Key> Slot<K> {
     }
 
     /// Forgets the values of this key under every `Id` (the mailbox and the
-    /// pass-local value of the key are left).
+    /// pass-local value of the key are left). No caller yet: the migrations of
+    /// package #712 (#713 to #719) need it.
     pub fn remove_all(ctx: &Ctx) {
         egui_store::remove_all::<K, K::Value>(ctx);
     }
 
     /// Runs `f` on the value under `id`, starting from `init()` when there is
-    /// none, and stores the result. Both closures may use the context.
+    /// none, and stores the result. Both closures may use the context. No caller
+    /// yet: the migrations of package #712 (#713 to #719) need it.
     pub fn update<R>(
         ctx: &Ctx,
         id: Id,
@@ -146,7 +157,8 @@ impl<K: Key> Mailbox<K> {
     }
 
     /// Like [`Mailbox::peek`], and consumes the value: expired or not, it is gone
-    /// afterwards.
+    /// afterwards. No caller yet: the deferred end of the in-place edit (#708)
+    /// replaces `defer_end`/`take_deferred` with it.
     pub fn take(ctx: &Ctx, id: Id, within: u64) -> Option<K::Value> {
         let now = egui_store::pass(ctx);
         egui_store::edit::<K, Posted<K::Value>, _>(ctx, id, |entry| rules::take(entry, now, within))
@@ -191,13 +203,15 @@ impl<K: Key> PassLocal<K> {
 }
 
 /// Forgets the state egui keeps for every `ScrollArea` (offset, velocity): each
-/// one starts again from its origin. For a replacement of the whole project.
+/// one starts again from its origin. For a replacement of the whole project. No
+/// caller yet: the shell's migration (#719, package #712) replaces its direct access.
 pub fn forget_scroll_areas(ctx: &Ctx) {
     egui_store::forget_scroll_areas(ctx);
 }
 
 /// Sets the state egui keeps for the panel `id` (its outer rectangle), stored the
-/// way egui stores it, as if the user had resized the panel to it.
+/// way egui stores it, as if the user had resized the panel to it. No caller yet:
+/// the shell's migration (#719, package #712) replaces its direct access.
 pub fn set_panel_state(ctx: &Ctx, id: Id, state: PanelState) {
     egui_store::set_panel_state(ctx, id, state);
 }
