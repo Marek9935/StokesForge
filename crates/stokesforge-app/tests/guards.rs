@@ -3874,17 +3874,14 @@ const MEMORY_MARKERS: [&str; 9] = [
     "remove::<",
 ];
 
-/// The words that reach egui memory through `stokesforge-ui-memory` (#702), as
-/// whole identifiers: the three storage types and the two functions on egui's
-/// own state. `SlotKey` or `slot` alone is no marker. A file never renames them
+/// What reaches egui memory through `stokesforge-ui-memory` (#702): the three
+/// storage types written with their turbofish (`Slot::<K>::get`, every call site
+/// of the repo does; a bare `Slot` is also the name of a foreign enum, as in
+/// `analysis_preview::Slot`) and the two functions on egui's own state as whole
+/// identifiers. `SlotKey` or `slot` alone is no marker. A file never renames them
 /// (`every_ui_memory_import_keeps_its_names`).
-const MEMORY_WORDS: [&str; 5] = [
-    "Slot",
-    "Mailbox",
-    "PassLocal",
-    "forget_scroll_areas",
-    "set_panel_state",
-];
+const MEMORY_TURBOFISH: [&str; 3] = ["Slot", "Mailbox", "PassLocal"];
+const MEMORY_WORDS: [&str; 2] = ["forget_scroll_areas", "set_panel_state"];
 
 /// Does `text` hold `word` as a whole identifier?
 fn has_word(text: &str, word: &str) -> bool {
@@ -3892,9 +3889,17 @@ fn has_word(text: &str, word: &str) -> bool {
     (0..chars.len()).any(|i| word_at(&chars, i, word))
 }
 
+/// Does `text` hold `word` as a whole identifier followed by `::<`?
+fn has_turbofish(text: &str, word: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    (0..chars.len())
+        .any(|i| word_at(&chars, i, word) && starts_with_at(&chars, i + word.len(), "::<"))
+}
+
 /// Does the text of a function reach egui memory directly?
 fn reaches_memory(text: &str) -> bool {
     MEMORY_MARKERS.iter().any(|m| text.contains(m))
+        || MEMORY_TURBOFISH.iter().any(|w| has_turbofish(text, w))
         || MEMORY_WORDS.iter().any(|w| has_word(text, w))
 }
 
@@ -4325,37 +4330,37 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "auto_number_field",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: a number field with an Auto: keeps its list of values (presets) under a key private to the kit derived from the caller's id, read by nothing else",
+        "a number field with an Auto: the kit's own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`); its presets under a key private to the kit derived from the caller's id",
     ),
     (
         "widgets/",
         "auto_number_field_effective",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: same as `auto_number_field`, with the effective value shown: the kit's presets and draft state under the caller's id",
+        "`auto_number_field` with the effective value shown: the kit's own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`)",
     ),
     (
         "widgets/",
         "color",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: the form row of a colour: opens the picker, whose open, custom, HSV and hex state live under keys private to the kit, derived from the id the caller gives",
+        "the form row of a colour, which opens the picker: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id; its number fields take part in the #706 target-pick exchange (target scope read through `field_id`, pick frame written for `pick_allowed`)",
     ),
     (
         "widgets/",
         "color_button",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: a colour swatch: the picker's open state and its HSV and hex state under keys private to the kit, derived from the caller's id; the palette, save target and shape keys are global to the kit",
+        "a colour swatch and its picker: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id; its number fields take part in the #706 target-pick exchange (target scope read through `field_id`, pick frame written for `pick_allowed`)",
     ),
     (
         "widgets/",
         "color_field",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: label and colour swatch: the picker state of `color_button`, private to the kit",
+        "label and colour swatch: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id; its number fields take part in the #706 target-pick exchange (target scope read through `field_id`, pick frame written for `pick_allowed`)",
     ),
     (
         "widgets/",
         "color_icon_button",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: icon and colour swatch of a toolbar: the picker state of `color_button`, private to the kit",
+        "icon and colour swatch of a toolbar: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id; its number fields take part in the #706 target-pick exchange (target scope read through `field_id`, pick frame written for `pick_allowed`)",
     ),
     (
         "widgets/",
@@ -4421,13 +4426,13 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "tab_strip",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: a tab strip: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id",
+        "a tab strip: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field goes through `inplace_edit::show` and `finish`, which consume the deferred end the grid writes with `defer_end` (#708)",
     ),
     (
         "widgets/",
         "tab_strip_with",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: `tab_strip` with its operations: the same private state",
+        "`tab_strip` with its operations: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field goes through `inplace_edit::show` and `finish`, which consume the deferred end the grid writes with `defer_end` (#708)",
     ),
 ];
 
@@ -4751,7 +4756,8 @@ fn every_ui_memory_import_keeps_its_names() {
     let offenders = memory_rename_offenders(&sources::sources());
     assert!(
         offenders.is_empty(),
-        "a `use stokesforge_ui_memory::…` renames an item with `as`; the door guard reads \
+        "a `use stokesforge_ui_memory::…` renames an item with `as`, or a `type` alias \
+         names `Slot`, `Mailbox` or `PassLocal`; the door guard reads \
          `Slot`, `Mailbox`, `PassLocal`, `forget_scroll_areas` and `set_panel_state` by \
          their names: {offenders:?}"
     );
@@ -4845,6 +4851,12 @@ fn the_key_and_import_guards_see_a_pub_key_and_a_rename() {
     assert_eq!(door("stokesforge_ui_memory::forget_scroll_areas(ctx);"), 1);
     assert_eq!(door("set_panel_state(ctx, Id::NULL, state);"), 1);
     assert_eq!(door("SlotKey::new(); let slot = 1; MailboxId::get();"), 0);
+    // A foreign type called `Slot` (an enum of another module) is no storage.
+    assert_eq!(
+        door("let s = Slot::Ready; match s { Slot::Empty => {} }"),
+        0
+    );
+    assert_eq!(door("Slot::<K>::set(ctx, Id::NULL, 1);"), 1);
 }
 
 /// The egui drag-and-drop calls the payload guard reads, with the position of
