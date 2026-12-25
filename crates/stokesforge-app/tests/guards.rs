@@ -4291,13 +4291,13 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "dragging",
         DoorKind::Read,
-        "#710: reads the kit's `RowDrag` drag payload (egui drag-and-drop state, not memory) for shared-pieces `object_dnd::live`, to know a row drag is under way; the payload is set by `reorder_row` alone",
+        "#710: reads the kit's `RowDrag` drag payload (egui drag-and-drop state, not memory) for shared-pieces `object_dnd::live`, to know a row drag is under way; the payload is set by `reorder_row_with` (also called directly by the Object Manager and the series window); `object_dnd::set_item` and `end_of_frame` reach it through `object_dnd::live` and are not listed, because the door closure stops at the crate boundary",
     ),
     (
         "widgets/",
         "reorder_move",
         DoorKind::Read,
-        "#710: reads the kit's `RowDrag` drag payload to turn the hovered row into a `(from, to)` move; called by the shell (`preferences_window.rs`, `preferences_proto.rs`) on the frame of the release",
+        "#710: reads the kit's `RowDrag` drag payload to turn the hovered row into a `(from, to)` move; called by the shell (`preferences_window.rs`, `preferences_proto.rs`) on every frame of the drag, while a dragged row hovers another",
     ),
     (
         "widgets/",
@@ -4744,9 +4744,7 @@ fn memory_rename_offenders(sources: &[SourceFile]) -> Vec<String> {
             }
         }
         // A `type` alias over a storage type renames it as well.
-        if !file.text.contains("stokesforge_ui_memory") {
-            continue;
-        }
+        let names_memory = file.text.contains("stokesforge_ui_memory");
         for i in 0..mask.len() {
             if !word_at(mask, i, "type") {
                 continue;
@@ -4757,8 +4755,10 @@ fn memory_rename_offenders(sources: &[SourceFile]) -> Vec<String> {
                 .map_or(mask.len(), |e| i + e);
             let statement: String = mask[i..end].iter().collect();
             let aliases = statement.split_once('=').is_some_and(|(_, rhs)| {
-                rhs.split(|c: char| !is_ident(c))
-                    .any(|word| matches!(word, "Slot" | "Mailbox" | "PassLocal"))
+                rhs.split(|c: char| !is_ident(c)).any(|word| {
+                    word == "DragAndDrop"
+                        || (names_memory && matches!(word, "Slot" | "Mailbox" | "PassLocal"))
+                })
             });
             if aliases {
                 offenders.push(format!(
@@ -4862,6 +4862,10 @@ fn the_key_and_import_guards_see_a_pub_key_and_a_rename() {
         1
     );
     assert!(memory_rename_offenders(&[widget("use egui::DragAndDrop;")]).is_empty());
+    assert_eq!(
+        memory_rename_offenders(&[widget("type D = egui::DragAndDrop;")]).len(),
+        1
+    );
     for code in [
         "use stokesforge_ui_memory::{Key, Slot};",
         "use std::collections::HashMap as Map;",
@@ -4920,6 +4924,8 @@ fn the_door_guard_sees_drag_state() {
         1
     );
     assert_eq!(doors(&body("r.dnd_hover_payload::<P>();")), 1);
+    // `DragAndDrop` is a whole identifier.
+    assert_eq!(doors(&body("MyDragAndDropState::new();")), 0);
     assert_eq!(doors(&body("r.dnd_set_drag_payload(P {});")), 1);
     assert_eq!(doors(&body("ctx.dragged_id();")), 1);
     for code in [
