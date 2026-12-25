@@ -168,3 +168,73 @@ fn the_digits_of_the_axis_write_the_labels() {
         run(TickNotation::Automatic, 7)
     );
 }
+
+/// #696: the label band holds Scientific labels clear of the rotated axis
+/// title: the left edge of the widest label stays right of the title's inner
+/// edge (`MARGIN` + the title height, the title being flush with the outer
+/// edge of the band) by the 5 px gap, at 2 and at 4 digits. Witness: the room
+/// forced to 0 (at 4 digits the labels cross the title).
+#[test]
+fn scientific_labels_keep_clear_of_the_axis_title() {
+    let measurer = TextMeasurer::default();
+    let style = (FONT_FAMILY, TextRole::Label.built_in())
+        .into_font()
+        .color(&BLACK);
+    for digits in [2, 4] {
+        let svg = export_with(|panel| {
+            let axis = &mut panel.left;
+            axis.auto_range = false;
+            axis.range_min = Some(-2e-6);
+            axis.range_max = Some(2e-6);
+            axis.tick_label_notation = TickNotation::Scientific;
+            axis.tick_label_digits = digits;
+            axis.label = "Y".into();
+            axis.title_visible = true;
+        });
+        let title_inner = f64::from(MARGIN) + TextRole::AxisTitle.built_in();
+        let labels: Vec<(f64, String)> = texts(&svg)
+            .into_iter()
+            .filter(|(_, t)| t.contains('×'))
+            .collect();
+        assert!(!labels.is_empty(), "{digits} digits: no label");
+        for (x, text) in labels {
+            let (width, _) = estimate(&measurer, &text, &style);
+            let left = x - f64::from(width);
+            assert!(
+                left >= title_inner + 5.0 - 1.0,
+                "{digits} digits: {text} starts at {left}, title ends at {title_inner}"
+            );
+        }
+    }
+}
+
+/// #696: only Scientific asks for room; the figure of every other notation is
+/// today's, and Scientific is wider. Witness: the room for every notation.
+#[test]
+fn only_scientific_changes_the_figure_size() {
+    let size_of = |notation: Option<TickNotation>| {
+        let mut sample = sample::minimal().expect("minimal graph");
+        sample.spec.frame_widths = vec![600.0];
+        sample.spec.frame_heights = vec![300.0];
+        if let Some(notation) = notation {
+            let axis = &mut sample.spec.panels.get_mut(0).expect("panel").left;
+            axis.tick_label_notation = notation;
+            axis.tick_label_digits = 3;
+        }
+        figure_size(
+            &sample.spec,
+            &TextMeasurer::default(),
+            &FontChoice::default(),
+        )
+    };
+    let today = size_of(None);
+    for notation in [
+        TickNotation::Automatic,
+        TickNotation::Decimal,
+        TickNotation::Engineering,
+    ] {
+        assert_eq!(size_of(Some(notation)), today, "{notation:?}");
+    }
+    let scientific = size_of(Some(TickNotation::Scientific));
+    assert!(scientific.0 > today.0 && scientific.1 == today.1);
+}

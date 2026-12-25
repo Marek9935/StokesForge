@@ -26,6 +26,8 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
+- A Y axis written in Scientific notation gets extra room in its label band, set by its significant digits, so the tick labels no longer touch the axis title; the plot area keeps its size and the image grows (#696).
+
 - A logarithmic axis (Log10, Ln, Log2) that covers less than two decades (or less than two powers of e, or of 2) shows round values (2, 5, 10…) instead of a single raw 17-digit number (#680), and an axis under two decades no longer writes half decades with fifteen decimals such as 0.0316227766 (#685).
 
 ### Added

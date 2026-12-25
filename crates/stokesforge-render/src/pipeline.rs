@@ -70,6 +70,7 @@ use stokesforge_core::resolve::{ResolvedPanel, ResolvedPlot};
 use stokesforge_plot::{
     AxisSide as PlotAxisSide, AxisSpec, AxisTransform, FreeFrame, FreePage, LayerPlacement,
     PanelSpec, PlotSpec, ReferenceLine, SeriesAxis, TextAnchor, TextTarget, TickDirection,
+    TickNotation,
 };
 
 use crate::clip::{self, PixelBounds};
@@ -1181,6 +1182,10 @@ fn cell_plans<DB: DrawingBackend>(
                     probe,
                 )?,
                 spec.graph_text(),
+                ScientificRooms {
+                    left: scientific_room(&panel.left, spec.graph_text(), probe),
+                    right: scientific_room(&panel.right, spec.graph_text(), probe),
+                },
             );
         } else {
             ranks.push((0, 0));
@@ -2610,7 +2615,12 @@ pub fn place_beside<DB: DrawingBackend>(
     let frame = spec.panels[spec.cell_bases()[panel]].sanitized_free_frame();
     // The bands a new, default layer asks for around its frame.
     let mut plan = CellPlan::default();
-    plan.add(&PanelSpec::default(), (0, 0), spec.graph_text());
+    plan.add(
+        &PanelSpec::default(),
+        (0, 0),
+        spec.graph_text(),
+        ScientificRooms::default(),
+    );
     let new = plan.gutters(0);
     let (new_left, new_top) = (f64::from(new.left), f64::from(new.top));
     let (width, height) = (
@@ -2957,6 +2967,12 @@ struct CellPlan {
     grow_left: Grow,
     grow_top: Grow,
     grow_right: Grow,
+    /// Room Scientific tick labels need beside the label band (#696), the
+    /// largest of the layers whose left / right band writes them; zero for
+    /// every other notation. Never part of [`Grow`] (it follows the digits,
+    /// not the text size).
+    room_left: u32,
+    room_right: u32,
     /// Factor of the default bands under a graph scale below 100 % (#545).
     shrink: BandShrink,
 }
@@ -3052,7 +3068,7 @@ impl CellPlan {
 
     /// Width of the left axis area (same rule).
     fn left_area(&self) -> u32 {
-        self.shrink.band(Y_LABEL_AREA) + self.grow_left.total()
+        self.shrink.band(Y_LABEL_AREA) + self.grow_left.total() + self.room_left
     }
 
     /// Height of one top axis band (same rule).
@@ -3062,18 +3078,29 @@ impl CellPlan {
 
     /// Width of one right axis band (same rule).
     fn right_unit(&self) -> u32 {
-        self.shrink.band(Y_LABEL_AREA) + self.grow_right.total()
+        self.shrink.band(Y_LABEL_AREA) + self.grow_right.total() + self.room_right
     }
 
     /// The axis areas `(left, bottom)` of a default layer under the graph
     /// settings: what a "Fixed" figure reserves per side.
     fn reserve_of(graph: GraphText<'_>) -> (u32, u32) {
         let mut plan = CellPlan::default();
-        plan.add(&PanelSpec::default(), (0, 0), graph);
+        plan.add(
+            &PanelSpec::default(),
+            (0, 0),
+            graph,
+            ScientificRooms::default(),
+        );
         (plan.left_area(), plan.bottom_area())
     }
 
-    fn add(&mut self, spec: &PanelSpec, (bar_bottom, bar_right): (u32, u32), graph: GraphText<'_>) {
+    fn add(
+        &mut self,
+        spec: &PanelSpec,
+        (bar_bottom, bar_right): (u32, u32),
+        graph: GraphText<'_>,
+        rooms: ScientificRooms,
+    ) {
         self.shrink = BandShrink::of(graph);
         let shrink = self.shrink;
         let x_axis = |axis: &AxisSpec| {
@@ -3112,6 +3139,10 @@ impl CellPlan {
         self.right_title |= spec.right.title_visible && !spec.right.display_label().is_empty();
         match spec.overlay {
             Some(overlay) => {
+                // The axis of an overlaid layer at the right is its left one.
+                if overlay.y_right && spec.left.visible && spec.left.tick_labels {
+                    self.room_right = self.room_right.max(rooms.left);
+                }
                 self.top_overlay |= overlay.x_top && spec.bottom.visible;
                 self.right_overlay |= overlay.y_right && spec.left.visible;
                 self.top_levels += u32::from(overlay.x_top && spec.bottom.visible);
@@ -3135,6 +3166,13 @@ impl CellPlan {
                     self.right = true;
                     self.right_labels |= spec.right.tick_labels;
                     self.right_marks |= marks_outside(&spec.right);
+                    // A mirror writes the numbers of its source, the left axis.
+                    if spec.right.tick_labels {
+                        self.room_right = self.room_right.max(rooms.left);
+                    }
+                }
+                if spec.left.visible && spec.left.tick_labels {
+                    self.room_left = self.room_left.max(rooms.left);
                 }
                 self.bottom |= spec.bottom.visible;
                 self.left |= spec.left.visible;
@@ -3145,9 +3183,73 @@ impl CellPlan {
                         .any(|s| s.visible && s.axis == SeriesAxis::Right);
                 self.right |= data;
                 self.right_data |= data;
+                if data && spec.right.tick_labels {
+                    self.room_right = self.room_right.max(rooms.right);
+                }
             }
         }
     }
+}
+
+/// Gap kept between a tick label and its neighbours, in pixels: 5 on the
+/// frame side and 5 on the title side (#689, the fixed band holds the labels
+/// with it).
+const LABEL_GAP: u32 = 10;
+
+/// The room of the Scientific tick labels of the left and of the right axis
+/// of a layer, from [`scientific_room`]; the gating (visible, writes labels,
+/// which band) is [`CellPlan::add`]'s.
+#[derive(Debug, Clone, Copy, Default)]
+struct ScientificRooms {
+    left: u32,
+    right: u32,
+}
+
+/// Extra width the label band of a Y axis needs to write its tick labels in
+/// Scientific notation without touching the rotated axis title (#696); zero
+/// for any other notation.
+///
+/// `max(0, template + LABEL_GAP - (band - title))`, in pixels, where
+/// `template` is the width of the widest label the axis's digits setting can
+/// write, "-8." + (digits - 1) "8" + "×10⁻⁸⁸" (digits = 1: "-8×10⁻⁸⁸"),
+/// measured through the probe at the axis's label size; `band` is today's
+/// band of the axis (`Y_LABEL_AREA` under the graph scale, plus the growth
+/// of the text) and `title` the height of its rotated title, which Plotters
+/// places flush against the outer edge. It follows the digits and the font,
+/// never the data, so a graph does not move when its values change.
+fn scientific_room<DB: DrawingBackend>(
+    axis: &AxisSpec,
+    graph: GraphText<'_>,
+    probe: &DrawingArea<DB, Shift>,
+) -> u32 {
+    if axis.tick_label_notation != TickNotation::Scientific {
+        return 0;
+    }
+    let digits = axis.tick_label_digits();
+    let mantissa = if digits > 1 {
+        format!("-8.{}", "8".repeat(digits - 1))
+    } else {
+        "-8".to_owned()
+    };
+    let template = format!("{mantissa}×10⁻⁸⁸");
+    let style = tick_style(graph, axis.tick_label_size, (0, 0, 0, 255));
+    let width = probe
+        .estimate_text_size(&template, &style)
+        .map_or(0, |size| size.0);
+    let shrink = BandShrink::of(graph);
+    let grow = Grow::of(
+        axis,
+        graph,
+        shrink,
+        Y_TICKS_DEPTH,
+        Y_LABEL_AREA - Y_TICKS_DEPTH,
+    );
+    let band = f64::from(shrink.band(Y_LABEL_AREA) + grow.total());
+    let title = axis
+        .title_font
+        .resolved_size(graph, graph.base_size(TextRole::AxisTitle));
+    let available = band - title;
+    (f64::from(width + LABEL_GAP) - available).ceil().max(0.0) as u32
 }
 
 /// The mirror axis draws tick marks outside the frame.
@@ -3173,7 +3275,9 @@ impl CellPlan {
     fn tuck_right(&self, area: u32) -> u32 {
         if self.bar_right > 0 && self.right && !self.right_title && area == self.right_unit() {
             self.right_unit()
-                .saturating_sub(self.shrink.band(Y_TICKS_DEPTH) + self.grow_right.ticks)
+                .saturating_sub(
+                    self.shrink.band(Y_TICKS_DEPTH) + self.grow_right.ticks + self.room_right,
+                )
                 .min(area)
         } else {
             0
