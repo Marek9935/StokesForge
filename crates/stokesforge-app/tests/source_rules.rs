@@ -122,14 +122,18 @@ fn logo_violations(files: &[SourceFile]) -> Vec<String> {
                 ));
             }
         }
-        for i in positions_of_word(mask, "include_bytes") {
-            let Some(open) = seq_at(mask, i + "include_bytes".len(), &["!", "("]) else {
+        for i in 0..mask.len() {
+            if !sources::starts_with_at(mask, i, "include_") || (i > 0 && is_ident(mask[i - 1])) {
+                continue;
+            }
+            let name = sources::ident_at(mask, i);
+            let Some(open) = seq_at(mask, i + name.chars().count(), &["!", "("]) else {
                 continue;
             };
             let end = sources::closing(mask, open - 1).unwrap_or(open);
             let argument: String = code[open..end].iter().collect::<String>().to_lowercase();
             if argument.contains("logo") {
-                found.push((i, "include_bytes! of the logo"));
+                found.push((i, "include_*! of the logo"));
             }
         }
         found
@@ -201,12 +205,27 @@ fn missing_text_violations(files: &[SourceFile]) -> Vec<String> {
 // Coverage of the sources
 // ---------------------------------------------------------------------------
 
-/// The `[dependencies]`-like keys of a manifest that are egui crates.
+/// Whether a manifest has an egui crate among its dependencies: `egui = …`,
+/// `egui.workspace = true`, or a `[dependencies.egui]` table (any dependency
+/// section, target-specific ones included).
 fn depends_on_egui(manifest: &str) -> bool {
-    manifest.lines().any(|line| {
-        let key = line.split('=').next().unwrap_or("").trim();
-        line.contains('=') && EGUI_KEYS.contains(&key)
-    })
+    let mut in_dependencies = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if let Some(header) = line.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+            let last = header.rsplit('.').next().unwrap_or("");
+            if header.contains("dependencies.") && EGUI_KEYS.contains(&last) {
+                return true;
+            }
+            in_dependencies = header.ends_with("dependencies");
+        } else if in_dependencies {
+            let key = line.split_once('=').map_or("", |(k, _)| k.trim());
+            if EGUI_KEYS.contains(&key.split('.').next().unwrap_or("")) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Whether `paths` (those of `sources()`) hold files of `krate`: `stokesforge-X`
@@ -340,13 +359,16 @@ fn witness_the_logo_is_reported_but_a_comment_naming_it_is_not() {
         format!("const L: &[u8] = include_bytes!(\"../../../{LOGO_FOLDER}/00-final/logo.png\");\n");
     let v = logo_violations(&fake("grid/x.rs", &planted));
     assert!(
-        v.iter().any(|m| m.contains("include_bytes! of the logo")),
+        v.iter().any(|m| m.contains("include_*! of the logo")),
         "{v:?}"
     );
     assert!(v.iter().any(|m| m.starts_with("grid/x.rs:1")), "{v:?}");
     // Built piece by piece, the argument still names the logo.
     let split = "const L: &[u8] = include_bytes!(concat!(\"../\", \"logo/a.png\"));\n";
     assert!(!logo_violations(&fake("grid/x.rs", split)).is_empty());
+    // Any include_*! macro counts.
+    let other = "const S: &str = include_str!(\"../../../logo/a.svg\");\nstatic D: Dir = include_dir!(\"$CARGO_MANIFEST_DIR/logo\");\n";
+    assert_eq!(logo_violations(&fake("grid/x.rs", other)).len(), 2);
     // The comment of about_window.rs and an icon are fine.
     let ok = format!(
         "    /// Without a logo (build without `{LOGO_FOLDER}/`), no image is painted.\n\
@@ -381,6 +403,23 @@ fn witness_replacing_the_display_constant_is_reported_in_every_form() {
                 // s.replace(MISSING_TEXT_DISPLAY, \"\")\n\
                 #[cfg(test)]\nmod t { fn d(s: String) -> String { s.replace(MISSING_TEXT_DISPLAY, \"\") } }\n";
     assert!(missing_text_violations(&fake("app-state/x.rs", fine)).is_empty());
+}
+
+#[test]
+fn witness_every_way_to_depend_on_egui_is_seen() {
+    assert!(depends_on_egui("[dependencies]\negui = \"0.36\"\n"));
+    assert!(depends_on_egui("[dependencies]\negui.workspace = true\n"));
+    assert!(depends_on_egui(
+        "[dependencies]\neframe = { version = \"1\" }\n"
+    ));
+    assert!(depends_on_egui("[dependencies.egui]\nversion = \"0.36\"\n"));
+    assert!(depends_on_egui(
+        "[target.'cfg(unix)'.dev-dependencies.egui_extras]\nversion = \"1\"\n"
+    ));
+    assert!(!depends_on_egui("[package]\ndescription = \"egui backend\"\n[dependencies]\negui_plotter_x = \"1\"\n# egui = 1\n"));
+    assert!(!depends_on_egui(
+        "[features]\negui = []\n[dependencies.serde]\nversion = \"1\"\n"
+    ));
 }
 
 #[test]
