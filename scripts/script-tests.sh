@@ -25,6 +25,7 @@ TESTS=(
     "python3 scripts/libreoffice-module-test.py"
     "python3 scripts/time-report-test.py"
     "python3 scripts/hooks/bash-guard-test.py"
+    "python3 scripts/hooks/read-only-guard-test.py"
 )
 
 red=()

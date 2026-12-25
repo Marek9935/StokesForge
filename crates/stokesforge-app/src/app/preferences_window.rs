@@ -1069,7 +1069,8 @@ fn default_folder_field(
     let buffer_id = egui::Id::new(("preferences_folder_buffer", kind));
     let mut text: String =
         Slot::<FolderBuffer>::get(ctx, buffer_id).unwrap_or_else(|| saved.to_owned());
-    let response = ui.add(
+    let response = stokesforge_widgets::text_in_view::add(
+        ui,
         egui::TextEdit::singleline(&mut text)
             .id_salt(("preferences_folder_field", kind))
             .desired_width(220.0),

@@ -3,16 +3,13 @@
 //! involved, tested without a context. `lib.rs` runs them inside one write
 //! access to the memory (`egui_store::edit`).
 
-use crate::counters;
-
 /// A mailbox entry: the value, the viewport and the pass of that viewport that
-/// posted it, whether anybody read it. `W` is the viewport's identifier.
+/// posted it. `W` is the viewport's identifier.
 #[derive(Clone)]
 pub(crate) struct Posted<V, W> {
     value: V,
     viewport: W,
     pass: u64,
-    read: bool,
 }
 
 impl<V, W: Copy> Posted<V, W> {
@@ -30,33 +27,27 @@ pub(crate) fn is_live(now: u64, posted: u64, within: u64) -> bool {
 }
 
 /// Posts `value` from `viewport` at its pass `now` over whatever the entry held.
-/// An earlier value that nobody read is counted as lost (debug builds).
 pub(crate) fn post<V, W>(entry: &mut Option<Posted<V, W>>, value: V, viewport: W, now: u64) {
-    if entry.as_ref().is_some_and(|old| !old.read) {
-        counters::overwritten_unread();
-    }
     *entry = Some(Posted {
         value,
         viewport,
         pass: now,
-        read: false,
     });
 }
 
 /// The posted value if it is live within `within` passes, `now` being the current
-/// pass counter of the viewport that posted it; marked read and kept; an expired
-/// one is removed (and counted when nobody read it).
+/// pass counter of the viewport that posted it, and kept; an expired one is
+/// removed.
 pub(crate) fn peek<V: Clone, W>(
     entry: &mut Option<Posted<V, W>>,
     now: u64,
     within: u64,
 ) -> Option<V> {
-    let posted = entry.as_mut()?;
+    let posted = entry.as_ref()?;
     if is_live(now, posted.pass, within) {
-        posted.read = true;
         Some(posted.value.clone())
     } else {
-        expire(entry);
+        *entry = None;
         None
     }
 }
@@ -68,14 +59,8 @@ pub(crate) fn take<V, W>(entry: &mut Option<Posted<V, W>>, now: u64, within: u64
         Some(posted.value)
     } else {
         *entry = Some(posted);
-        expire(entry);
+        *entry = None;
         None
-    }
-}
-
-fn expire<V, W>(entry: &mut Option<Posted<V, W>>) {
-    if entry.take().is_some_and(|posted| !posted.read) {
-        counters::expired_unread();
     }
 }
 
@@ -119,8 +104,6 @@ pub(crate) fn current_or_default<V: Default, W: PartialEq>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(debug_assertions)]
-    use crate::counters::{read, reset, DebugCounters};
 
     fn posted(value: u32, pass: u64) -> Option<Posted<u32, u8>> {
         let mut entry = None;
@@ -167,45 +150,6 @@ mod tests {
         let mut entry = posted(1, 10);
         post(&mut entry, 2, 0_u8, 12);
         assert_eq!(peek(&mut entry, 14, 2), Some(2));
-    }
-
-    #[cfg(debug_assertions)]
-    #[test]
-    fn what_is_lost_unread_is_counted() {
-        reset();
-        let mut entry = posted(1, 10);
-        post(&mut entry, 2, 0_u8, 10);
-        assert_eq!(
-            read(),
-            DebugCounters {
-                overwritten_unread: 1,
-                expired_unread: 0
-            }
-        );
-        assert_eq!(peek(&mut entry, 13, 2), None);
-        let mut other = posted(5, 10);
-        assert_eq!(take(&mut other, 13, 2), None);
-        assert_eq!(
-            read(),
-            DebugCounters {
-                overwritten_unread: 1,
-                expired_unread: 2
-            }
-        );
-    }
-
-    #[cfg(debug_assertions)]
-    #[test]
-    fn a_value_that_was_read_is_not_counted_when_it_goes() {
-        reset();
-        let mut entry = posted(1, 10);
-        assert_eq!(peek(&mut entry, 10, 2), Some(1));
-        post(&mut entry, 2, 0_u8, 10);
-        assert_eq!(take(&mut entry, 10, 2), Some(2));
-        post(&mut entry, 3, 0_u8, 10);
-        assert_eq!(peek(&mut entry, 10, 2), Some(3));
-        assert_eq!(peek(&mut entry, 13, 2), None);
-        assert_eq!(read(), DebugCounters::default());
     }
 
     #[test]

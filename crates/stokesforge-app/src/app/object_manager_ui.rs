@@ -2445,6 +2445,9 @@ mod tests {
         settings: ObjectManagerSettings,
         drag: Option<object_dnd::Live>,
         actions: Vec<Action>,
+        /// Foreign reorderable rows painted under the Object Manager (like
+        /// Preferences), 0 for none.
+        foreign: usize,
     }
 
     type Fixture = (
@@ -2466,15 +2469,34 @@ mod tests {
             .with_size(egui::vec2(420.0, 420.0))
             .build_ui_state(
                 |ui, bench: &mut Bench| {
-                    object_manager_contents(
-                        ui,
-                        bench.project.tree(),
-                        Some(&bench.model),
-                        Some(&bench.spec),
-                        bench.settings,
-                        &mut bench.drag,
-                        &mut bench.actions,
-                    );
+                    object_dnd::forget_abandoned(ui.ctx(), &mut bench.drag);
+                    let paint = |ui: &mut egui::Ui, bench: &mut Bench| {
+                        object_manager_contents(
+                            ui,
+                            bench.project.tree(),
+                            Some(&bench.model),
+                            Some(&bench.spec),
+                            bench.settings,
+                            &mut bench.drag,
+                            &mut bench.actions,
+                        );
+                    };
+                    if bench.foreign == 0 {
+                        paint(ui, bench);
+                        return;
+                    }
+                    ui.allocate_ui(egui::vec2(400.0, 250.0), |ui| paint(ui, bench));
+                    for index in 0..bench.foreign {
+                        stokesforge_widgets::reorder_list::reorder_row(
+                            ui,
+                            egui::Id::new(("foreign-row", index)),
+                            format!("foreign-grip-{index}"),
+                            "drag",
+                            |ui| {
+                                ui.label(format!("Foreign {index}"));
+                            },
+                        );
+                    }
                 },
                 Bench {
                     project,
@@ -2483,6 +2505,7 @@ mod tests {
                     settings,
                     drag: None,
                     actions: Vec::new(),
+                    foreign: 0,
                 },
             );
         harness
@@ -2599,6 +2622,86 @@ mod tests {
         harness.drop_at(to);
         harness.run();
         assert!(harness.state().actions.is_empty());
+    }
+
+    /// An Object Manager drag abandoned with Escape leaves no trace: a later
+    /// row drag elsewhere (Preferences, same payload type) neither repaints
+    /// the old preview nor pushes the old placement (#701).
+    #[test]
+    fn an_escaped_drag_does_not_come_back_with_a_foreign_row_drag() {
+        let mut harness = bench(three_series());
+        harness.state_mut().foreign = 3;
+        harness.run();
+        let from = handle(&harness, "First").center();
+        harness.hover_at(from);
+        harness.step();
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from + egui::vec2(14.0, 0.0));
+        harness.step();
+        let to = handle(&harness, "Last").center();
+        for _ in 0..3 {
+            harness.hover_at(to);
+            harness.step();
+        }
+        assert!(
+            harness
+                .state()
+                .drag
+                .as_ref()
+                .is_some_and(|l| l.preview.is_some()),
+            "the preview exists before Escape"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.step();
+        harness.drop_at(to);
+        harness.run();
+        // A foreign row drag, over several frames.
+        let grip = harness.get_by_label("foreign-grip-1").rect().center();
+        harness.hover_at(grip);
+        harness.step();
+        harness.drag_at(grip);
+        harness.step();
+        for dy in [6.0, 14.0, 22.0] {
+            harness.hover_at(grip + egui::vec2(0.0, dy));
+            harness.step();
+        }
+        assert!(
+            handle(&harness, "First").top() < handle(&harness, "Last").top(),
+            "the Object Manager still paints the real order"
+        );
+        assert!(
+            harness.query_by_label(&tr!("object-drag-end")).is_none(),
+            "no end zone from an abandoned drag"
+        );
+        harness.drop_at(grip + egui::vec2(0.0, 22.0));
+        harness.run();
+        assert!(
+            harness.state().actions.is_empty(),
+            "the abandoned drag pushes nothing: {:?}",
+            harness.state().actions
+        );
+    }
+
+    /// The shell empties a stale slot at the start of a root pass when no row
+    /// drag payload exists (#701). Witness: remove the call from `ui`.
+    #[test]
+    fn a_root_pass_without_a_row_drag_empties_the_drag_slot() {
+        use crate::app::test_support::bench::{Bench, Pass};
+        let mut bench = Bench::new();
+        bench.start();
+        let (_project, graph, spec, _model) = three_series();
+        bench.app.drag_live = Some(object_dnd::Live {
+            graph: Some(graph),
+            item: DragItem::Series {
+                panel: 0,
+                origin: 0,
+                current: 0,
+            },
+            preview: Some(spec),
+        });
+        bench.root(Pass::root());
+        assert!(bench.app.drag_live.is_none(), "the stale slot is emptied");
     }
 
     /// Drag "First" onto "Last": a single action, on release, with the final
