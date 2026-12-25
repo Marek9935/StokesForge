@@ -18,6 +18,7 @@ stokesforge-widgets = { path = "../stokesforge-widgets" }
 stokesforge-shared-pieces = { path = "../stokesforge-shared-pieces" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-plot = { path = "../stokesforge-plot" }
+stokesforge-ui-memory = { path = "../stokesforge-ui-memory" }
 # Same version as eframe (the shell's), which re-exports egui.
 egui = "0.36.2"
 # The tables of the grid.

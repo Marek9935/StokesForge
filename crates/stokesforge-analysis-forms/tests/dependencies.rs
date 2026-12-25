@@ -15,6 +15,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "stokesforge-render",        // the geometry and ticks of the preview
     "stokesforge-render-egui",   // the formula label
     "stokesforge-analysis",      // the operations the forms edit and compute
+    "stokesforge-ui-memory",     // typed access to egui memory (#714)
     "egui",                      // the drawing library (never eframe or winit)
     "i18n-embed-fl",             // `tr!` expands to `fl!`
 ];
