@@ -1641,12 +1641,14 @@ mod tests {
             ctx
         };
         let mut visited = 0;
-        for (bar, first, second) in &bars {
+        // The Text bar draws the font and the size, the Tools bar the thickness.
+        for ((bar, first, second), expected) in bars.iter().zip([2, 1]) {
             let probe = context();
             for _ in 0..3 {
                 bar_frame(&probe, *bar, first, Vec::new());
             }
             let fields = bar_inputs(&bar_frame(&probe, *bar, first, Vec::new()).0);
+            assert_eq!(fields.len(), expected, "{bar:?}: fields found");
             for index in 0..fields.len() {
                 for typed in ["abc", "15"] {
                     for leave_first in [true, false] {
@@ -1699,6 +1701,6 @@ mod tests {
                 }
             }
         }
-        assert!(visited >= 12, "only {visited} cases visited");
+        assert_eq!(visited, 12, "cases visited");
     }
 }

@@ -5921,7 +5921,7 @@ mod tests {
     /// other target: returns the number of fields visited and what broke the
     /// rule of #498 (pick dropped and the draft kept, or pick applied and
     /// the old target changed, never the new one).
-    fn sweep_page(page: &Page) -> (usize, Vec<String>) {
+    fn sweep_page(page: &Page) -> Vec<String> {
         let context = fresh_context();
         let mut harness = prepared(page, &context);
         let fields = fields_of(page, &context, &mut harness);
@@ -6045,7 +6045,7 @@ mod tests {
                 }
                 if !restore(page, &context, &mut harness, &original) {
                     failures.push(format!("{who}: the graph could not be restored, stopping"));
-                    return (fields.len(), failures);
+                    return failures;
                 }
                 break;
             }
@@ -6058,7 +6058,7 @@ mod tests {
                 page.fields
             ));
         }
-        (fields.len(), failures)
+        failures
     }
 
     fn fresh_context() -> egui::Context {
@@ -6120,8 +6120,7 @@ mod tests {
     fn assert_clean(pages: &[Page]) {
         let mut failures = Vec::new();
         for page in pages {
-            let (count, broken) = sweep_page(page);
-            assert_eq!(count, page.fields, "{}: fields found", page.name);
+            let broken = sweep_page(page);
             failures.extend(broken);
         }
         assert!(
