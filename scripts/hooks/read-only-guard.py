@@ -105,7 +105,7 @@ def check_git(args):
 
 def check_glab(args):
     if args[:2] not in (["issue", "view"], ["issue", "list"]) or any(
-        a in ("-w", "--web") for a in args
+        re.fullmatch(r"-[^-].*w.*|--web(=.*)?", a) for a in args
     ):
         refuse("glab: only issue view|list")
 
@@ -175,6 +175,8 @@ def tokenize(command):
                 if d in "\r\n":
                     refuse("newlines are refused")
                 if d == "\\" and j + 1 < len(command):
+                    if command[j + 1] in "\r\n":
+                        refuse("a backslash before a newline (line continuation) is refused")
                     j += 1
                     d = command[j]
                 word.append(d)
@@ -183,6 +185,8 @@ def tokenize(command):
         elif c == "\\":
             if i + 1 >= len(command):
                 refuse("trailing backslash")
+            if command[i + 1] in "\r\n":
+                refuse("a backslash before a newline (line continuation) is refused")
             word.append(command[i + 1])
             in_word, i = True, i + 1
         elif c in "$`{}":

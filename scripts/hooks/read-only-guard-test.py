@@ -141,6 +141,12 @@ DENIED = [
     "git grep --open-files-in-pager=sh x",
     "git grep --open x",
     'cargo metadata --no-deps --config "build.rustc=\'/p/prog\'"',
+    "sort -\\\no f g",
+    "git diff --out\\\nput=f",
+    'git diff "--out\\\nput=f"',
+    "sort -\\\ro f g",
+    "glab issue view 1 -cw",
+    "glab issue view 1 --web=true",
     "cargo metadata",
     "cargo metadata -Z unstable-options --no-deps",
 ]
