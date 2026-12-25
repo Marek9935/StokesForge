@@ -46,11 +46,7 @@ const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[
 
 /// The functions of a migrated crate that still reach egui memory:
 /// `(file, function, issue)`. Remove the entry in the commit that migrates it.
-const ITEM_MEMORY_ALLOWS: &[(&str, &str, &str)] = &[(
-    "stokesforge-widgets/src/keys.rs",
-    "held_paste_modifiers",
-    "#709",
-)];
+const ITEM_MEMORY_ALLOWS: &[(&str, &str, &str)] = &[];
 
 /// The key of the workspace root `Cargo.toml` in the map of files.
 const WORKSPACE_MANIFEST: &str = "workspace/Cargo.toml";

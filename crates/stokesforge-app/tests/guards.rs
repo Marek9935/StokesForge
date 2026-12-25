@@ -3811,7 +3811,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 306),
+    ("widgets/", 305),
     ("shared-pieces/", 44),
     ("graph-properties/", 18),
     ("analysis-forms/", 11),
@@ -4717,12 +4717,6 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "take_return_focus",
         DoorKind::Read,
         "#707: reads the return-focus mailbox the font field posts after a pick or an Escape (global key, three passes); the shell's text editor (graph_text_edit.rs) calls it to take the focus back",
-    ),
-    (
-        "widgets/",
-        "held_paste_modifiers",
-        DoorKind::Read,
-        "#709, removed by it: keeps one memo per viewport and pass of the Shift and Alt held for a paste; the shell's figure copy and the grid read the same answer",
     ),
     (
         "widgets/",

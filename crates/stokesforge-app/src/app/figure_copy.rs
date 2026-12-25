@@ -44,7 +44,6 @@ use super::object_manager_ui::selected_manager_target;
 use super::tab::Tab;
 use super::StokesForgeApp;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
-use stokesforge_widgets::keys::held_paste_modifiers;
 
 /// What the Copy Graph with Data entry does here: a picture that carries its
 /// data, or on Windows (#579) an object Word and PowerPoint reopen.
@@ -67,10 +66,40 @@ pub(super) fn copy_event_pending(ctx: &egui::Context) -> bool {
     })
 }
 
+/// Shift held for a figure copy of this pass: held now **or** at the end of the
+/// previous pass of this viewport (#709). It forgives a Shift released a hair
+/// before the pass that carries the Copy, the same way in every window (root,
+/// with or without a workbook, and detached graphs). Remembered once per pass in
+/// a key private to figure copy (not the grid's), so it must be called on every
+/// pass of a viewport where figure copy is checked, whether or not a Copy is
+/// pending; a second call in the same pass reads the same answer.
+pub(super) fn held_figure_copy_shift(ctx: &egui::Context) -> bool {
+    #[derive(Clone, Copy, Default)]
+    struct Memo {
+        pass: u64,
+        now: bool,
+        before: bool,
+    }
+    let id = egui::Id::new(("figure_copy_shift", ctx.viewport_id()));
+    let (pass, now) = (ctx.cumulative_pass_nr(), ctx.input(|i| i.modifiers.shift));
+    let stored: Memo = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    // Only the pass just before counts.
+    let before = if stored.pass == pass {
+        stored.before
+    } else if stored.pass + 1 == pass {
+        stored.now
+    } else {
+        false
+    };
+    ctx.data_mut(|d| d.insert_temp(id, Memo { pass, now, before }));
+    now || before
+}
+
 /// Is this the "copy the figure" gesture? If so, it **removes** the
 /// `Event::Copy` so that nobody else handles it, and says whether Shift was
-/// held: Ctrl+Shift+C is Copy Graph with Data (#661), told apart from Ctrl+C
-/// the way the grid does (`egui-winit` sends the same `Event::Copy`).
+/// held ([`held_figure_copy_shift`]): Ctrl+Shift+C is Copy Graph with Data
+/// (#661), told apart from Ctrl+C by the Shift (`egui-winit` sends the same
+/// `Event::Copy`).
 ///
 /// `view` is the view of the graph that the gesture would target: its selection decides.
 pub(super) fn take_figure_copy_gesture(ctx: &egui::Context, view: &GraphView) -> Option<bool> {
@@ -80,7 +109,7 @@ pub(super) fn take_figure_copy_gesture(ctx: &egui::Context, view: &GraphView) ->
     {
         return None;
     }
-    let with_data = held_paste_modifiers(ctx).shift;
+    let with_data = held_figure_copy_shift(ctx);
     let taken = ctx.input_mut(|input| {
         let before = input.events.len();
         input
@@ -101,6 +130,8 @@ pub(super) fn request_figure_copy(
     graph: NodeId,
     actions: &mut Vec<Action>,
 ) {
+    // First, so that no early return skips the memo of this pass.
+    held_figure_copy_shift(ctx);
     if !copy_event_pending(ctx) {
         return;
     }
@@ -127,6 +158,8 @@ impl StokesForgeApp {
         active_tab: Option<Tab>,
         actions: &mut Vec<Action>,
     ) {
+        // Every pass of the root, before any early return (#709).
+        held_figure_copy_shift(ctx);
         let Some(tab @ Tab::Graph(graph)) = active_tab else {
             return;
         };
@@ -299,7 +332,7 @@ mod tests {
     use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
     use stokesforge_app_state::state::AppState;
     use stokesforge_session::Session;
-    use stokesforge_ui_testkit::{click, context, frame_of, image};
+    use stokesforge_ui_testkit::{click, context, frame_in_after, frame_of, image};
 
     /// Each offered export format has its MIME type, distinct from the others
     /// (witness: two formats sharing a type would be indistinguishable
@@ -660,14 +693,111 @@ mod tests {
             "{actions:?}"
         );
         assert!(!is_copy(&remaining), "the event must be consumed");
-        // A pass without the gesture in between: the Shift of the previous
-        // pass only helps a slow clipboard read, never a later press.
+        // A pass without the gesture in between: the memo is one pass old only.
         input(&ctx, Vec::new(), |_| {});
         let (actions, _) = frame(&mut app, false);
         assert!(
             matches!(actions[..], [Action::CopyGraphFigure { graph: g, .. }] if g == graph),
             "{actions:?}"
         );
+        session.shutdown().unwrap();
+    }
+
+    fn mods(shift: bool) -> egui::Event {
+        egui::Event::ModifiersChanged(egui::Modifiers {
+            shift,
+            ..egui::Modifiers::COMMAND
+        })
+    }
+
+    fn is_with_data(actions: &[Action], graph: NodeId) -> bool {
+        matches!(actions, [Action::CopyGraphWithData { graph: g, .. }] if *g == graph)
+    }
+
+    fn is_plain(actions: &[Action], graph: NodeId) -> bool {
+        matches!(actions, [Action::CopyGraphFigure { graph: g, .. }] if *g == graph)
+    }
+
+    /// #709: Shift released a hair before the pass that carries the Copy is
+    /// still Copy Graph with Data (witness: no previous-pass `||` in
+    /// `held_figure_copy_shift`).
+    #[test]
+    fn shift_released_in_the_copy_pass_is_still_copy_graph_with_data() {
+        let (session, mut app, graph) = bench();
+        let ctx = context();
+        let tab = Some(Tab::Graph(graph));
+        paint_app(&mut app, &ctx, tab, vec![mods(true)]);
+        let (actions, _) = paint_app(
+            &mut app,
+            &ctx,
+            tab,
+            [vec![mods(false)], copy_events()].concat(),
+        );
+        assert!(is_with_data(&actions, graph), "{actions:?}");
+        session.shutdown().unwrap();
+    }
+
+    /// The same in a detached graph's viewport, through `request_figure_copy`
+    /// alone, and the memo is per viewport: the root's pass does not see it
+    /// (witness: the memo written only on the root path; a key without the
+    /// viewport id).
+    #[test]
+    fn shift_released_in_the_copy_pass_of_a_detached_graph_is_copy_graph_with_data() {
+        let (session, app, graph) = bench();
+        let ctx = context();
+        let tree = app.state.snapshot().tree.clone();
+        let view = GraphView::new();
+        let window = egui::ViewportId::from_hash_of("detached graph");
+        let run = |viewport: egui::ViewportId, events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            frame_in_after(
+                &ctx,
+                viewport,
+                egui::vec2(900.0, 700.0),
+                events,
+                None,
+                |ui| request_figure_copy(ui.ctx(), &view, &tree, graph, &mut actions),
+            );
+            actions
+        };
+        run(window, vec![mods(true)]);
+        let actions = run(window, [vec![mods(false)], copy_events()].concat());
+        assert!(is_with_data(&actions, graph), "{actions:?}");
+        run(window, vec![mods(true)]);
+        // `cumulative_pass_nr` is per viewport: three empty root passes make
+        // the root's Copy pass number 3, the one right after the window's memo
+        // (stamped 2), so a key shared between viewports would be read.
+        // They do not read the memo, so they do not overwrite a shared key.
+        for _ in 0..3 {
+            frame_in_after(
+                &ctx,
+                egui::ViewportId::ROOT,
+                egui::vec2(900.0, 700.0),
+                Vec::new(),
+                None,
+                |_| {},
+            );
+        }
+        let actions = run(
+            egui::ViewportId::ROOT,
+            [vec![mods(false)], copy_events()].concat(),
+        );
+        assert!(is_plain(&actions, graph), "{actions:?}");
+        session.shutdown().unwrap();
+    }
+
+    /// The memo is one pass old only: Shift, then a pass without it, then a
+    /// Copy with Ctrl alone is plain (witness: never overwrite the memo when
+    /// Shift is false).
+    #[test]
+    fn a_shift_two_passes_old_does_not_turn_a_copy_into_copy_with_data() {
+        let (session, mut app, graph) = bench();
+        let ctx = context();
+        let tab = Some(Tab::Graph(graph));
+        paint_app(&mut app, &ctx, tab, vec![mods(true)]);
+        paint_app(&mut app, &ctx, tab, vec![mods(false)]);
+        let (actions, _) = paint_app(&mut app, &ctx, tab, copy_events());
+        assert!(is_plain(&actions, graph), "{actions:?}");
         session.shutdown().unwrap();
     }
 
