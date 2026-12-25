@@ -54,5 +54,6 @@ pub mod reorder_list;
 pub mod slider_field;
 pub mod state_toggle;
 pub mod tab_strip;
+pub mod text_in_view;
 pub mod theme;
 pub mod tree_lines;

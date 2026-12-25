@@ -247,6 +247,7 @@ fn file_list(
         .unwrap_or_default();
     ui.set_width(380.0);
     let edit = ui.add(
+        // CARET-IN-VIEW(#681): filter field of the column header strip, outside the page scroll area
         egui::TextEdit::singleline(&mut filter)
             .hint_text(tr!("import-files-filter"))
             .desired_width(f32::INFINITY),
