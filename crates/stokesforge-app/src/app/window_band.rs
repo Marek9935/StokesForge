@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use stokesforge_app_state::state::open_dialog::OpenDialog;
+use stokesforge_ui_memory::{Key, Slot};
 
 /// How long a band stays.
 pub(super) const BAND_LIFETIME: Duration = Duration::from_secs(5);
@@ -54,6 +55,25 @@ struct Band {
 #[derive(Debug, Clone, Default)]
 struct Bands(HashMap<egui::ViewportId, Band>);
 
+/// Key of the bands of every viewport (#724): private to this module. One
+/// entry under a constant `Id`, read across viewports.
+struct BandsKey;
+impl Key for BandsKey {
+    type Value = Bands;
+}
+
+/// Key of the dialog open in the main window, as the root published it.
+struct DialogSignal;
+impl Key for DialogSignal {
+    type Value = Option<OpenDialog>;
+}
+
+/// Key of the viewports that noted a refusal since the root's last pass.
+struct Refusals;
+impl Key for Refusals {
+    type Value = Vec<egui::ViewportId>;
+}
+
 fn bands_id() -> egui::Id {
     egui::Id::new("stokesforge_window_bands")
 }
@@ -65,7 +85,7 @@ fn dialog_signal_id() -> egui::Id {
 /// Publishes the dialog open in the main window (`None`: no dialog). Called by
 /// the root only.
 pub(super) fn publish_dialog(ctx: &egui::Context, dialog: Option<OpenDialog>) {
-    ctx.data_mut(|data| data.insert_temp(dialog_signal_id(), dialog));
+    Slot::<DialogSignal>::set(ctx, dialog_signal_id(), dialog);
 }
 
 /// The dialog open in the main window, seen from a viewport other than the
@@ -75,8 +95,7 @@ pub(super) fn main_dialog(ctx: &egui::Context) -> Option<OpenDialog> {
     if ctx.viewport_id() == egui::ViewportId::ROOT {
         return None;
     }
-    ctx.data(|data| data.get_temp::<Option<OpenDialog>>(dialog_signal_id()))
-        .flatten()
+    Slot::<DialogSignal>::get(ctx, dialog_signal_id()).flatten()
 }
 
 fn refusals_id() -> egui::Id {
@@ -91,8 +110,7 @@ pub(super) fn note_refusal(ctx: &egui::Context) {
     if viewport == egui::ViewportId::ROOT {
         return;
     }
-    ctx.data_mut(|data| {
-        let list = data.get_temp_mut_or_default::<Vec<egui::ViewportId>>(refusals_id());
+    Slot::<Refusals>::update(ctx, refusals_id(), Vec::new, |list| {
         if !list.contains(&viewport) {
             list.push(viewport);
         }
@@ -102,8 +120,7 @@ pub(super) fn note_refusal(ctx: &egui::Context) {
 
 /// The viewports that noted a refusal since the last call.
 pub(super) fn take_refusals(ctx: &egui::Context) -> Vec<egui::ViewportId> {
-    ctx.data_mut(|data| data.remove_temp::<Vec<egui::ViewportId>>(refusals_id()))
-        .unwrap_or_default()
+    Slot::<Refusals>::take(ctx, refusals_id()).unwrap_or_default()
 }
 
 /// Is a typed value refused right now? In a detached window with a dialog open
@@ -182,10 +199,8 @@ pub(super) fn post_at(
         level,
         until: now + BAND_LIFETIME,
     };
-    ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<Bands>(bands_id())
-            .0
-            .insert(viewport, band);
+    Slot::<BandsKey>::update(ctx, bands_id(), Bands::default, |bands| {
+        bands.0.insert(viewport, band);
     });
     ctx.request_repaint_of(viewport);
 }
@@ -202,17 +217,15 @@ pub(super) fn post(
 
 /// Drops the band of a window that closed or went back to the main window.
 pub(super) fn clear(ctx: &egui::Context, viewport: egui::ViewportId) {
-    ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<Bands>(bands_id())
-            .0
-            .remove(&viewport);
+    Slot::<BandsKey>::update(ctx, bands_id(), Bands::default, |bands| {
+        bands.0.remove(&viewport);
     });
 }
 
 /// The band of `viewport` still alive at `now`; an expired one is dropped.
 fn live_band(ctx: &egui::Context, viewport: egui::ViewportId, now: Instant) -> Option<Band> {
-    ctx.data_mut(|data| {
-        let bands = &mut data.get_temp_mut_or_default::<Bands>(bands_id()).0;
+    Slot::<BandsKey>::update(ctx, bands_id(), Bands::default, |bands| {
+        let bands = &mut bands.0;
         match bands.get(&viewport) {
             Some(band) if band.until > now => Some(band.clone()),
             Some(_) => {

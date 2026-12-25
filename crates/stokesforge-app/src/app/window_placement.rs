@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use eframe::egui;
 use stokesforge_core::NodeId;
 use stokesforge_session::WindowGeometry;
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::window_chrome::{
     floating_resize_handles, WindowHeaderActions, MIN_CONTENT_WINDOW_SIZE, WINDOW_HEADER_HEIGHT,
@@ -22,6 +23,12 @@ use super::window_chrome::{
 /// module's top doc, § Confined floating windows. Trimmed to the available
 /// work area if that is smaller.
 pub(super) const FLOATING_WINDOW_SIZE: egui::Vec2 = egui::vec2(560.0, 420.0);
+
+/// Key of the point a title drag holds (#724): private to this module.
+struct GrabKey;
+impl Key for GrabKey {
+    type Value = egui::Vec2;
+}
 
 /// Default size of a graph window: the reference figure (`480×360`), its
 /// return to the initial framing, the header and the margins all fit in it
@@ -248,10 +255,10 @@ pub(super) fn drag_by_title(
         // The point held, from the position before this frame's move.
         if let Some(pointer) = pointer {
             let grab = pointer.to_vec2() - header.drag_delta - position.to_vec2();
-            ctx.data_mut(|data| data.insert_temp(grab_id, grab));
+            Slot::<GrabKey>::set(ctx, grab_id, grab);
         }
     }
-    let grab: Option<egui::Vec2> = ctx.data(|data| data.get_temp(grab_id));
+    let grab = Slot::<GrabKey>::get(ctx, grab_id);
     *position = match (pointer, grab) {
         // The point held under the pointer stays in the visible area (#582, W3).
         (Some(pointer), Some(grab)) => bound_drag(

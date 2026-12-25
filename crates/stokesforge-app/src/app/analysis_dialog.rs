@@ -23,7 +23,15 @@ use stokesforge_analysis_forms::analysis_body::{analysis_contents, BodyInputs};
 use stokesforge_app_state::analysis::{issue_message, kind_title, Category};
 use stokesforge_app_state::state::{Action, AppState, CalculationDelete};
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::theme;
+
+/// Key of "the last body pass failed", one per dialog (#724): private to this
+/// module.
+struct FailedKey;
+impl Key for FailedKey {
+    type Value = bool;
+}
 
 /// Height reserved for the computed values below the preview.
 const VALUES_HEIGHT: f32 = 170.0;
@@ -94,9 +102,7 @@ pub(super) fn analysis_window(
         tr!("analysis-apply-create", "hint")
     };
     let failed_id = id.with("failed");
-    let failed = ctx
-        .data(|data| data.get_temp::<bool>(failed_id))
-        .unwrap_or(false);
+    let failed = Slot::<FailedKey>::get(ctx, failed_id).unwrap_or(false);
     let issues = form.issues();
     let accept_enabled = issues.is_empty() && !failed;
     // Grayed out, the button says why (S-G1, S-F10): in the footer and in its
@@ -134,7 +140,7 @@ pub(super) fn analysis_window(
                 },
                 actions,
             );
-            ui.data_mut(|data| data.insert_temp(failed_id, body.failed));
+            Slot::<FailedKey>::set(ui.ctx(), failed_id, body.failed);
             pick = body.pick;
         },
     );
@@ -641,6 +647,53 @@ mod tests {
             analysis_window(ui.ctx(), &mut state, &mut actions);
         });
         assert!(!actions.contains(&Action::ApplyAnalysis), "{actions:?}");
+        session.shutdown().unwrap();
+    }
+
+    /// A preview whose computation fails while the form has no missing item
+    /// (a column of nothing but NaN): the body reports it in one frame, and the
+    /// next frame's footer greys Create with its reason (#724: the flag lives in
+    /// one `Slot` between the two frames). Witness: the body's flag never set.
+    #[test]
+    fn a_failed_preview_greys_create_in_the_next_frame() {
+        let ctx = context();
+        let mut project = Project::new("Failing").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let xs: Vec<f64> = (0..21).map(f64::from).collect();
+        let nothing = vec![f64::NAN; 21];
+        let mut ids = Vec::new();
+        for (name, data) in [("A", &xs), ("B", &nothing)] {
+            ids.push(
+                project
+                    .add_column(sheet, None, Some(name), Column::from_f64(data))
+                    .unwrap(),
+            );
+        }
+        project
+            .set_column_meta(
+                ids[0],
+                ColumnMeta {
+                    role: ColumnRole::X,
+                    ..ColumnMeta::default()
+                },
+            )
+            .unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Fit(Model::Linear),
+            sheet,
+            columns: vec![ids[0], ids[1]],
+        });
+        let mut output = frame(&ctx, &mut state).0;
+        for _ in 0..4 {
+            output = frame(&ctx, &mut state).0;
+        }
+        assert!(
+            painted(&output, &tr!("disabled-analysis-issues")),
+            "the footer says why Create is greyed"
+        );
         session.shutdown().unwrap();
     }
 

@@ -57,19 +57,8 @@ const SHELL_CRATE: &str = "stokesforge-app";
 /// migrated file does not go back); a listed file without a marker fails as stale.
 const SHELL_FILES_WITH_ACCESS: &[&str] = &[
     "src/app.rs",
-    "src/app/analysis_dialog.rs",
-    "src/app/analysis_menu.rs",
-    "src/app/apply_theme_window.rs",
-    "src/app/dialogs.rs",
-    "src/app/extension_panel.rs",
     "src/app/figure_copy.rs",
-    "src/app/file_drop.rs",
     "src/app/panel_tests.rs",
-    "src/app/preferences_window.rs",
-    "src/app/settings_contents.rs",
-    "src/app/theme_menu.rs",
-    "src/app/window_band.rs",
-    "src/app/window_placement.rs",
 ];
 
 /// The crate that is the door itself.

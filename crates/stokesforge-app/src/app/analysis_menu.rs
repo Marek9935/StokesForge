@@ -9,6 +9,13 @@ use eframe::egui;
 use stokesforge_app_state::analysis::{Category, Preset};
 use stokesforge_app_state::state::AppState;
 use stokesforge_shared_pieces::analysis_menu::category_preset;
+use stokesforge_ui_memory::{Key, Slot};
+
+/// Key of the last method run of a category (#724): private to this module.
+struct LastPreset;
+impl Key for LastPreset {
+    type Value = Preset;
+}
 
 fn last_preset_id(category: Category) -> egui::Id {
     egui::Id::new(("stokesforge_analysis_last_preset", category))
@@ -19,17 +26,19 @@ fn last_preset_id(category: Category) -> egui::Id {
 /// the right-click of curves and that of the graph, which do not have the
 /// state at hand.
 pub(super) fn publish_last_presets(ctx: &egui::Context, state: &AppState) {
-    ctx.data_mut(|data| {
-        for category in Category::ALL {
-            data.insert_temp(last_preset_id(category), category_preset(state, category));
-        }
-    });
+    for category in Category::ALL {
+        Slot::<LastPreset>::set(
+            ctx,
+            last_preset_id(category),
+            category_preset(state, category),
+        );
+    }
 }
 
 /// The same choice as [`category_preset`], read from what the shell published
 /// (for a menu that has no state at hand).
 pub(super) fn published_category_preset(ctx: &egui::Context, category: Category) -> Preset {
-    ctx.data(|data| data.get_temp::<Preset>(last_preset_id(category)))
+    Slot::<LastPreset>::get(ctx, last_preset_id(category))
         .unwrap_or_else(|| category.default_preset())
 }
 

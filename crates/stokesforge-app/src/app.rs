@@ -3188,11 +3188,8 @@ mod tests {
         assert!(!commands.contains(&egui::ViewportCommand::Close));
         assert!(app.state.unsaved_pending().is_none(), "no question");
         assert!(app.state.plot_settings().is_some(), "Properties stays open");
-        let flash_start = egui::Id::new("stokesforge_plot_settings").with("flash_start");
         assert!(
-            context
-                .data(|data| data.get_temp::<f64>(flash_start))
-                .is_some(),
+            dialogs::flash_start(&context, egui::Id::new("stokesforge_plot_settings")).is_some(),
             "the cross flashes the dialog, like a click outside it"
         );
         app.state.cancel_plot_settings();

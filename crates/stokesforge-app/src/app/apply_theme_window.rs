@@ -12,6 +12,7 @@ use stokesforge_app_state::themes::{part_name, parts_list, ThemeItem, ThemeKey, 
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_plot::{ThemePart, ThemeParts};
+use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_shared_pieces::theme_picker::{
     curve_swatches, theme_picker, DrawKey, Drawings, PickerData, ThemePicker,
@@ -314,6 +315,13 @@ fn preview(
     }
 }
 
+/// Key of the height of the block under the preview (#724): private to this
+/// module.
+struct BlockHeight;
+impl Key for BlockHeight {
+    type Value = f32;
+}
+
 fn middle(
     ui: &mut egui::Ui,
     state: &AppState,
@@ -332,7 +340,7 @@ fn middle(
     // The block under the preview keeps its place: its height of the previous
     // frame is taken off the room of the preview.
     let id = ui.id().with("theme_block_height");
-    let block: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(120.0);
+    let block = Slot::<BlockHeight>::get(ui.ctx(), id).unwrap_or(120.0);
     let region = (ui.available_height() - block - theme::SPACE_SECTION).max(60.0);
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), region),
@@ -345,7 +353,7 @@ fn middle(
         .rect
         .height();
     if (used - block).abs() > 0.5 {
-        ui.data_mut(|d| d.insert_temp(id, used));
+        Slot::<BlockHeight>::set(ui.ctx(), id, used);
         ui.ctx().request_repaint();
     }
 }
