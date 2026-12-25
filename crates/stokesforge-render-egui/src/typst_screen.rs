@@ -25,6 +25,7 @@ use egui::{Color32, ColorImage, TextureHandle, TextureOptions};
 use plotters_backend::{text_anchor::Pos, FontTransform};
 use stokesforge_render::formula::{self, Compiled, FormulaCache, Ink};
 use stokesforge_render::FontChoice;
+use stokesforge_ui_memory::{Key, Slot};
 use typst::text::Font;
 use typst::utils::Scalar;
 use typst_render::RenderOptions;
@@ -365,6 +366,35 @@ struct LabelEnv {
     fonts: Option<(Font, Font)>,
 }
 
+/// The memory entry of the label environment: private to this crate.
+struct LabelEnvKey;
+
+impl Key for LabelEnvKey {
+    type Value = Arc<LabelEnv>;
+}
+
+/// The `Id` of the label environment (one per context).
+fn label_env_id() -> egui::Id {
+    egui::Id::new("stokesforge-formula-label-env")
+}
+
+/// The environment shared by every label of the context, built on first use
+/// (get, then set: the font resolution runs outside the memory lock).
+fn label_env(ctx: &egui::Context) -> Arc<LabelEnv> {
+    let id = label_env_id();
+    if let Some(env) = Slot::<LabelEnvKey>::get(ctx, id) {
+        return env;
+    }
+    let choice = FontChoice::default();
+    let env = Arc::new(LabelEnv {
+        fonts: formula::resolve_fonts(&choice).ok(),
+        cache: FormulaCache::new(),
+        choice,
+    });
+    Slot::<LabelEnvKey>::set(ctx, id, Arc::clone(&env));
+    env
+}
+
 /// Cap on the formulas kept: a window shows only a few of them, the cache
 /// only serves to avoid recompiling at every frame.
 const LABEL_CACHE_LIMIT: usize = 64;
@@ -379,20 +409,7 @@ pub fn formula_label(
     size_pt: f32,
     color: Color32,
 ) -> Option<egui::Response> {
-    let id = egui::Id::new("stokesforge-formula-label-env");
-    let env: Arc<LabelEnv> = match ui.data(|d| d.get_temp::<Arc<LabelEnv>>(id)) {
-        Some(env) => env,
-        None => {
-            let choice = FontChoice::default();
-            let env = Arc::new(LabelEnv {
-                fonts: formula::resolve_fonts(&choice).ok(),
-                cache: FormulaCache::new(),
-                choice,
-            });
-            ui.data_mut(|d| d.insert_temp(id, Arc::clone(&env)));
-            env
-        }
-    };
+    let env = label_env(ui.ctx());
     if env.cache.len() > LABEL_CACHE_LIMIT {
         env.cache.evict_unshared();
     }
@@ -609,5 +626,26 @@ mod tests {
             !invalid_painted,
             "witness: an invalid source paints nothing"
         );
+    }
+
+    /// Two passes on one context share one environment: the second pass finds
+    /// the one the first stored, and the cache keeps one entry for one source.
+    /// Witness: the `Slot::set` of `label_env` removed.
+    #[test]
+    fn two_passes_of_a_label_share_one_environment() {
+        let ctx = context();
+        let paint = |ctx: &egui::Context| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                formula_label(ui, "$ y = a + b x $", 14.0, Color32::BLACK);
+            });
+            output.textures_delta.clear();
+        };
+        let id = label_env_id();
+        paint(&ctx);
+        let first = Slot::<LabelEnvKey>::get(&ctx, id).expect("the first pass stores it");
+        paint(&ctx);
+        let second = Slot::<LabelEnvKey>::get(&ctx, id).expect("still stored");
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(second.cache.len(), 1);
     }
 }
