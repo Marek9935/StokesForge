@@ -735,7 +735,8 @@ fn group_editor(
         .data(|d| d.get_temp(name_id))
         .unwrap_or_else(|| panel.group_label(group).unwrap_or_default().to_string());
     f.row(tr!("curve-group-name-field"), |ui| {
-        let field = ui.add(
+        let field = stokesforge_widgets::text_in_view::add(
+            ui,
             egui::TextEdit::singleline(&mut name)
                 .id(name_field_id)
                 .hint_text(tr!("curve-group-name", number = group))
@@ -1021,7 +1022,8 @@ fn gradient_editor(
                     custom.remove(index);
                 }
                 f.row(tr!("curve-gradient-name-field"), |ui| {
-                    ui.add(
+                    stokesforge_widgets::text_in_view::add(
+                        ui,
                         egui::TextEdit::singleline(&mut name)
                             .hint_text(tr!("curve-gradient-name-field", "hint"))
                             .desired_width(theme::FieldWidth::Short.points(ui)),

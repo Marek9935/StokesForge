@@ -217,6 +217,7 @@ fn data_rows(
                 }
                 // Read only: the text is what the extension was given.
                 let mut shown = input.text.as_str();
+                // CARET-IN-VIEW(#681): read-only field, the caret never moves
                 ui.add(egui::TextEdit::singleline(&mut shown).desired_width(ui.available_width()));
             });
         });
