@@ -142,7 +142,7 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
     let again = ctx
         .data_mut(|data| data.remove_temp::<Refocus>(field.with("refocus")))
         .is_some();
-    if stokesforge_widgets::font_list::take_return_focus(ctx, field) || again {
+    if crate::toolbar::return_focus_asked(ctx, field) || again {
         let kept = ctx.data(|data| data.get_temp::<SelectionKept>(field.with("selection_kept")));
         if let Some(SelectionKept(range)) = kept {
             let length = buffer.chars().count();
