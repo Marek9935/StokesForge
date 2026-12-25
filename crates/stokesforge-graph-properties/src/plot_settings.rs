@@ -319,8 +319,9 @@ fn metadata_text(lines: &[stokesforge_core::MetaLine]) -> String {
 
 /// Body of `plot_settings_window`: the tab strip, then the page of the
 /// chosen tab. What the graph published (layout, `bounds` of its layers), the
-/// formula help preference and the shell's slots come in as one [`BodyInputs`]; the Series
-/// list row and the written range go out in the returned [`BodyOutcome`].
+/// formula help preference and the shell's slots come in as one
+/// [`BodyInputs`]; the Series list row and the written range go out in the
+/// returned [`BodyOutcome`].
 pub fn plot_settings_contents(
     ui: &mut egui::Ui,
     state: &mut AppState,

@@ -102,7 +102,7 @@ impl<'a> TargetPage<'a> {
 
     /// The identifier of a draft field placed under `id_salt` on this page:
     /// `(id_salt, hash(key))`.
-    pub fn field_id(&self, ui: &egui::Ui, id_salt: impl Hash + std::fmt::Debug) -> egui::Id {
+    pub(crate) fn field_id(&self, ui: &egui::Ui, id_salt: impl Hash + std::fmt::Debug) -> egui::Id {
         ui.make_persistent_id((id_salt, self.key))
     }
 
@@ -335,19 +335,17 @@ mod tests {
         }
     }
 
-    /// One frame with the field `"field"` (shown value "1") on `page`, the
-    /// pick noted first when `click` says so. `focus` gives or takes away the
-    /// field's focus before it is placed. Returns the painted frame and the
-    /// value the field committed.
+    /// One frame with the field `"field"` (shown value "1") on `page`. `focus`
+    /// gives or takes away the field's focus before it is placed. Returns the
+    /// painted frame and the value the field committed. A pick is noted by the
+    /// caller, on the `Pick` the page was made with, before the frame.
     fn frame(
         ctx: &egui::Context,
         time: f64,
         events: Vec<egui::Event>,
-        (key, click): (&str, bool),
+        page: &TargetPage<'_>,
         focus: Option<bool>,
-    ) -> (egui::FullOutput, Option<f64>, bool) {
-        let pick = Pick::default();
-        let page = TargetPage::new(key, &pick);
+    ) -> (egui::FullOutput, Option<f64>) {
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -366,16 +364,13 @@ mod tests {
                 Some(false) => ui.memory_mut(|memory| memory.surrender_focus(id)),
                 None => {}
             }
-            if click {
-                pick.note();
-            }
             let edited = field_state::edit_text_with_arrow(
                 ui,
-                Some(&page),
+                Some(page),
                 "field",
-                80.0,
+                (80.0, 0.0),
                 ("1", "1"),
-                ("", 0.0),
+                "",
                 read,
             );
             if let Some(value) = edited.value {
@@ -383,7 +378,7 @@ mod tests {
             }
         });
         output.textures_delta.clear();
-        (output, committed, pick.refused())
+        (output, committed)
     }
 
     fn painted(output: &egui::FullOutput, needle: &str) -> bool {
@@ -404,17 +399,11 @@ mod tests {
             .count()
     }
 
-    /// Focus the field of page `key`, then type an unreadable text in it.
-    fn type_unreadable(ctx: &egui::Context, key: &str) {
-        frame(ctx, 0.0, vec![], (key, false), Some(true));
-        frame(ctx, 0.1, vec![], (key, false), None);
-        frame(
-            ctx,
-            0.2,
-            vec![egui::Event::Text("abc".into())],
-            (key, false),
-            None,
-        );
+    /// Focus the field of `page`, then type an unreadable text in it.
+    fn type_unreadable(ctx: &egui::Context, page: &TargetPage<'_>) {
+        frame(ctx, 0.0, vec![], page, Some(true));
+        frame(ctx, 0.1, vec![], page, None);
+        frame(ctx, 0.2, vec![egui::Event::Text("abc".into())], page, None);
     }
 
     /// A pick is pending on the page and the field is left with an unreadable
@@ -424,11 +413,14 @@ mod tests {
     #[test]
     fn a_refused_leave_with_a_pending_pick_stays_open_and_refuses_the_pick() {
         let ctx = context();
-        type_unreadable(&ctx, "a");
-        let (left, committed, refused) = frame(&ctx, 0.3, vec![], ("a", true), Some(false));
-        assert!(refused, "the pick is refused");
+        let pick = Pick::default();
+        let page = TargetPage::new("a", &pick);
+        type_unreadable(&ctx, &page);
+        pick.note();
+        let (left, committed) = frame(&ctx, 0.3, vec![], &page, Some(false));
+        assert!(pick.refused(), "the pick is refused");
         assert_eq!(committed, None);
-        let (after, _, _) = frame(&ctx, 0.4, vec![], ("a", false), None);
+        let (after, _) = frame(&ctx, 0.4, vec![], &page, None);
         assert!(
             painted(&left, "abc") && painted(&after, "abc"),
             "stays open"
@@ -442,56 +434,27 @@ mod tests {
     #[test]
     fn a_refused_leave_without_a_pending_pick_reverts() {
         let ctx = context();
-        type_unreadable(&ctx, "a");
-        let (_, committed, refused) = frame(&ctx, 0.3, vec![], ("a", false), Some(false));
-        assert!(!refused, "no pick was pending");
+        let pick = Pick::default();
+        let page = TargetPage::new("a", &pick);
+        type_unreadable(&ctx, &page);
+        let (_, committed) = frame(&ctx, 0.3, vec![], &page, Some(false));
+        assert!(!pick.refused(), "no pick was pending");
         assert_eq!(committed, None);
-        let (after, _, _) = frame(&ctx, 0.4, vec![], ("a", false), None);
+        let (after, _) = frame(&ctx, 0.4, vec![], &page, None);
         assert!(!painted(&after, "abc"), "the old value is back");
         assert_eq!(red_frames(&after), 1, "flagged for a moment");
     }
 
-    /// Same with a page that has no pick (the bar, a Page Layout box).
+    /// A page with no pick (the bar, a Page Layout box) never blocks: the
+    /// refused leave reverts. Witness: `blocks_pick` true for a page without
+    /// pick.
     #[test]
     fn a_page_without_a_pick_never_blocks() {
         let ctx = context();
         let page = TargetPage::keyed("a");
-        let run = |time: f64, events: Vec<egui::Event>, focus: Option<bool>| {
-            let mut input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(400.0, 200.0),
-                )),
-                events,
-                time: Some(time),
-                ..Default::default()
-            };
-            input.focused = true;
-            let mut output = ctx.run_ui(input, |ui| {
-                let id = page.field_id(ui, "field");
-                match focus {
-                    Some(true) => ui.memory_mut(|memory| memory.request_focus(id)),
-                    Some(false) => ui.memory_mut(|memory| memory.surrender_focus(id)),
-                    None => {}
-                }
-                field_state::edit_text_with_arrow(
-                    ui,
-                    Some(&page),
-                    "field",
-                    80.0,
-                    ("1", "1"),
-                    ("", 0.0),
-                    read,
-                );
-            });
-            output.textures_delta.clear();
-            output
-        };
-        run(0.0, vec![], Some(true));
-        run(0.1, vec![], None);
-        run(0.2, vec![egui::Event::Text("abc".into())], None);
-        run(0.3, vec![], Some(false));
-        let after = run(0.4, vec![], None);
+        type_unreadable(&ctx, &page);
+        frame(&ctx, 0.3, vec![], &page, Some(false));
+        let (after, _) = frame(&ctx, 0.4, vec![], &page, None);
         assert!(!painted(&after, "abc"), "reverted");
         assert!(!page.blocks_pick());
     }
@@ -522,8 +485,8 @@ mod tests {
         assert_ne!(ids[0], ids[3], "an ordinary page has another one");
         assert_ne!(ids[0], ids[4]);
 
-        type_unreadable(&ctx, "a");
-        let (other, committed, _) = frame(&ctx, 0.3, vec![], ("b", false), Some(false));
+        type_unreadable(&ctx, &TargetPage::keyed("a"));
+        let (other, committed) = frame(&ctx, 0.3, vec![], &TargetPage::keyed("b"), Some(false));
         assert_eq!(committed, None);
         assert!(
             !painted(&other, "abc"),

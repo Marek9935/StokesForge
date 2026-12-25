@@ -337,16 +337,17 @@ pub fn edit_text_hinted<T>(
         ui,
         None,
         id_salt,
-        width,
+        (width, 0.0),
         (current, current),
-        (hint, 0.0),
+        hint,
         parse,
     )
 }
 
 /// [`edit_text_hinted`] with free points to the right of the text, for the arrow
-/// of a list field painted in the frame (#234); `look` is `(hint, arrow_room)`. `page` is the page of the target the field belongs to
-/// (`None`: an ordinary page), see [`TargetPage`].
+/// of a list field painted in the frame (#234); `size` is `(width, arrow_room)`.
+/// `page` is the page of the target the field belongs to (`None`: an ordinary
+/// page), see [`TargetPage`].
 ///
 /// `texts` is `(current, opened)`: the text shown outside input, and the text
 /// the open field starts from and is compared with (#655). They differ for a
@@ -357,13 +358,13 @@ pub(crate) fn edit_text_with_arrow<T>(
     ui: &mut egui::Ui,
     page: Option<&TargetPage>,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
-    width: f32,
+    size: (f32, f32),
     texts: (&str, &str),
-    look: (&str, f32),
+    hint: &str,
     parse: impl Fn(&str) -> Verdict<T>,
 ) -> Edited<T> {
     let (shown, opened) = texts;
-    let (hint, arrow_room) = look;
+    let (width, arrow_room) = size;
     let id = field_id_in(ui, page, id_salt);
     let ctx = ui.ctx().clone();
     let now = ui.input(|input| input.time);

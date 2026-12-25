@@ -556,9 +556,9 @@ fn curve_page(
     let hint = (color_reason.is_none()
         && group.is_some_and(|group| panel.group_gradient(group).is_some()))
     .then(|| tr!("curve-color-overrides-gradient"));
-    // The membership page may have moved the series: the key is read again.
     commit |= series_style_editor(
         ui,
+        // The membership page may have moved the series: the key is read again.
         &TargetPage::new((layer, false, *index), pick),
         &mut panel.series[*index],
         env,

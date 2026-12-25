@@ -340,9 +340,9 @@ pub(crate) fn number_field_core<T: Number>(
         ui,
         page,
         id_salt,
-        width,
+        (width, arrow_room),
         (&shown, &opened),
-        (auto_hint.unwrap_or(""), arrow_room),
+        auto_hint.unwrap_or(""),
         |text| {
             let verdict = read(quantity, text);
             match (&verdict, check) {
