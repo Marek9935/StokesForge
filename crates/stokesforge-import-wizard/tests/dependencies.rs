@@ -10,6 +10,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "stokesforge-app-state", // state, texts, the decisions of the import
     "stokesforge-widgets",   // the kit the screens are drawn with
     "stokesforge-import",    // the recipe, the sniffer and the Origin types
+    "stokesforge-ui-memory", // typed access to egui memory (#716)
     "egui",                  // the drawing library (never eframe or winit)
     "i18n-embed-fl",         // `tr!` expands to `fl!`
 ];

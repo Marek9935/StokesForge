@@ -28,8 +28,12 @@ stokesforge-commands  stokesforge-persistence  stokesforge-render ← stokesforg
 stokesforge-session       the actor: the session's &mut Project
 (commands, persistence, core)
    ↑            ↑
-stokesforge-script   stokesforge-render-egui (core, plot, render, session)
+stokesforge-script   stokesforge-render-egui (core, plot, render, session, ui-memory)
 (analysis, commands, core, extensions, import, importer, plot, render-svg, session)
+
+stokesforge-ui-memory (egui only, no workspace dependency) — a leaf below the screen backend (render-egui) and the UI crates: the typed door to egui memory
+               (#702): `Slot`, `Mailbox`, `PassLocal`; the only crate allowed to touch the
+               `IdTypeMap` (clippy `disallowed-methods`, root `clippy.toml`)
 
 stokesforge-extensions (id, session) — the process of an extension (#616) and of
                the script runner (#639): framed protocol over the child's
@@ -50,13 +54,10 @@ stokesforge-app-state (analysis, commands, core, import, importer, persistence, 
                render, render-svg, session, script) — the state of
                the application WITHOUT an interface: AppState, selection, preferences,
                analysis forms, texts (Fluent) and errors put into sentences
-stokesforge-ui-memory (egui only, no workspace dependency) — the typed door to egui memory
-               (#702): `Slot`, `Mailbox`, `PassLocal`; the only crate allowed to touch the
-               `IdTypeMap` (clippy `disallowed-methods`, root `clippy.toml`)
 stokesforge-widgets (app-state, core, plot, render-egui, ui-memory; egui, no eframe/winit; dev:
                analysis, render, ui-testkit) — the widget kit (#669): theme, fields,
                lists, tabs, icons, the registry of keys; never the shell
-stokesforge-shared-pieces (app-state, widgets, analysis, core, plot, render, render-egui; egui, no
+stokesforge-shared-pieces (app-state, widgets, analysis, core, plot, render, render-egui, ui-memory; egui, no
                eframe/winit; dev: ui-testkit) — the pieces two surfaces draw (#670): the
                theme picker, the object drag, the legend template field, the formula help,
                the table of computed values (#672), the Analysis menu (#700)
@@ -67,7 +68,7 @@ stokesforge-graph-properties (app-state, widgets, shared-pieces, core, plot, ren
 stokesforge-analysis-forms (app-state, widgets, shared-pieces, analysis, core, plot,
                render, render-egui, ui-memory; egui, no eframe/winit; dev: ui-testkit) — the body of
                the Analysis window (#672): settings forms, live preview, values and warnings
-stokesforge-import-wizard (app-state, widgets, import; egui, no eframe/winit; dev:
+stokesforge-import-wizard (app-state, widgets, import, ui-memory; egui, no eframe/winit; dev:
                ui-testkit, core, session) — the body of the Import window and of the
                Origin chooser (#671): the one-screen import grid and the To:/Folder: menus
 stokesforge-grid (app-state, widgets, shared-pieces, core, plot; egui, egui_extras, no
@@ -107,7 +108,7 @@ guards.
 | `stokesforge-extensions` | runs a Python extension as a **separate process** (#616): framed protocol (`frame`, `message`, `handshake`) over the child's stdin and stdout, `launch` (the one place a process starts), `environment` (the uv-managed Python, shared by extensions and scripts), `host` (reader and writer threads, mailbox, status, stop), `child` (the Rust half of the child), `client` (a result becomes one `apply_extension_write`, with the retry rules); no Python, no UI, nothing on the wire names a project node. Guarded by `tests/no_ui_dependency.rs` | [python](python-and-scripting.md) |
 | `stokesforge-script` | the host side of the script runner (#639): the engine thread, the Rust logic of every `pyst` operation, the messages (`wire`), and the Python half (`python/pyst/`, embedded and written to disk); no Python in the process | [python](python-and-scripting.md) |
 | `stokesforge-app-state` | the application state **without egui** (#263): `AppState` and its `Action`s, selection, preferences, analysis forms, Object Manager, interface text (`tr!`, Fluent catalogs `en`/`fr`) and errors turned into sentences; testable without a window (`tests/shell.rs`). No `egui`, no `eframe`, no `winit`, no `wgpu`: the compiler holds the boundary | [application](application/state-and-console.md) |
-| `stokesforge-ui-memory` | typed access to egui's per-context memory (#702): a private unit type per entry implements `Key`, and `Slot` (per-`Id` state), `Mailbox` (a value read within a number of passes) and `PassLocal` (a value valid in one pass) store it under a wrapper whose `TypeId` is the key's, so no other crate can name the entry; egui's own state is reached only through named functions, one per egui type and gesture (`forget_scroll_areas`, `set_panel_state`). The only crate allowed to call the `IdTypeMap` methods: the root `clippy.toml` (`disallowed-methods`) refuses them elsewhere, and a crate not migrated yet carries `#![allow(clippy::disallowed_methods)]` at its root, listed in `UNMIGRATED_MEMORY_CRATES` (`stokesforge-arch-guard/tests/memory_allow.rs`). Egui only. Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 on its `pub` items | [application](application/shell-and-code.md) |
+| `stokesforge-ui-memory` | typed access to egui's per-context memory (#702), used by the screen backend (`stokesforge-render-egui`) and the UI crates: a private unit type per entry implements `Key`, and `Slot` (per-`Id` state), `Mailbox` (a value read within a number of passes) and `PassLocal` (a value valid in one pass) store it under a wrapper whose `TypeId` is the key's, so no other crate can name the entry; egui's own state is reached only through named functions, one per egui type and gesture (`forget_scroll_areas`, `set_panel_state`). The only crate allowed to call the `IdTypeMap` methods: the root `clippy.toml` (`disallowed-methods`) refuses them elsewhere, and a crate not migrated yet carries `#![allow(clippy::disallowed_methods)]` at its root, listed in `UNMIGRATED_MEMORY_CRATES` (`stokesforge-arch-guard/tests/memory_allow.rs`). Egui only. Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 on its `pub` items | [application](application/shell-and-code.md) |
 | `stokesforge-widgets` | the widget kit (#668, #669): `theme`, `icons` (with `assets/icons/`), `keys` (registry of keys), `cursors`, `form`, `number_field`, `slider_field`, `font_list`, `color_picker`, `field_state`, `tab_strip`, `list_row`, `reorder_list`, `inplace_edit`, `menu_sections`…; egui only (no eframe, no winit), never `stokesforge-app`: Cargo refuses the cycle. Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 on its `pub` items (`stokesforge-app/tests/guards.rs`) | [application](application/shell-and-code.md) |
 | `stokesforge-shared-pieces` | the pieces two surfaces draw (#670): `theme_picker` (Graph Properties' Theme tab and the Apply Theme window), `object_dnd` (Object Manager and series window), `legend_template` (legend Template field of Graph Properties and the Preferences, the Typst formula help), `result_table` (the table of computed values, drawn by the Analysis window, the Results pane and the column results window, #672), `analysis_menu` (the Analysis menu: the menu bar, the right-click of a column and that of a curve, #700); egui only, between the widget kit and the shell, never `stokesforge-app`. Reads no egui memory of another side, and keeps no egui-memory key except the theme picker's fold state (guard `no_egui_memory_key_lives_in_a_shared_piece`; the drag state of `object_dnd` is a slot the shell lends, #698; every `pub fn` that reaches memory is listed by `every_memory_door_of_a_panel_crate_is_listed`). Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 on its `pub` items | [application](application/shell-and-code.md) |
 | `stokesforge-graph-properties` | the Graph Properties panel (#670): `plot_settings` (the tab strip, the pages and editors per family, the formula fields, the body of the column note window), `curve_settings` (Series page), `color_bar_settings` (color bar section), `theme_manager` (Theme tab). Public surface: the two entry functions `plot_settings_contents` and `column_metadata_contents` and the types they take and return (`Published`, `PanelBounds`, `BodyOutcome`). The shell owns the modal window and exchanges with the panel through parameters and returns only; no egui memory key is shared with it (`no_egui_memory_key_is_shared_with_a_panel_crate`), and no panel crate depends on another (`no_panel_crate_depends_on_another_panel`). Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 | [application](application/shell-and-code.md) |
