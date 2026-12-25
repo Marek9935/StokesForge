@@ -1549,6 +1549,43 @@ mod tests {
         );
     }
 
+    /// #715: the custom stops kept while a preset is the group's gradient come
+    /// back when "Custom" is picked again. Witness: the write of the stops at the
+    /// end of `gradient_editor` removed gives the group the default custom stops.
+    #[test]
+    fn the_custom_stops_come_back_when_custom_is_picked_after_a_preset() {
+        let ctx = stokesforge_ui_testkit::context();
+        let mut panel = layer_with_group();
+        let mine = vec!["#102030".to_owned(), "#a0b0c0".to_owned()];
+        assert!(panel.set_group_gradient(1, &mine));
+        let mut selected = 1;
+        let mut group: Option<u32> = Some(1);
+        // Two passes on the custom gradient: its stops are remembered.
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        // A preset becomes the group's gradient (as picking it would do).
+        let preset: Vec<String> = GRADIENT_PRESETS[0]
+            .stops
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert!(panel.set_group_gradient(1, &preset));
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let combo = center_of(&output, &tr!("curve-gradient-blue-red"));
+        click_at(&ctx, &mut panel, (&mut selected, &mut group), combo);
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let custom = center_of(&output, &tr!("curve-gradient-custom"));
+        click_at(&ctx, &mut panel, (&mut selected, &mut group), custom);
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        assert_eq!(
+            panel.group_gradient(1).map(<[String]>::to_vec),
+            Some(mine),
+            "Custom gives back the stops kept before the preset"
+        );
+    }
+
     /// #197: joining a group places the series after its members, and
     /// the selection follows the series.
     #[test]
