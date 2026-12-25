@@ -294,7 +294,7 @@ mod tests {
         let ctx = kit::context();
         let id = egui::Id::new("w");
         let key = grid_width_id(id);
-        let mut call = |width: f32| {
+        let call = |width: f32| {
             let mut asked = false;
             // The first pass of a frame may itself ask for one: settle it.
             kit::image(&ctx, vec![], |_| {});
