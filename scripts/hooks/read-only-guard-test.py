@@ -58,6 +58,11 @@ ALLOWED = [
     "echo hello",
     "sort -u -k2 f",
     "uniq f",
+    "rg 'a{2}$' f",
+    "echo 'a;b' | head",
+    'echo "a|b"',
+    "cargo metadata --offline --format-version 1",
+    "cargo metadata --locked",
 ]
 
 DENIED = [
@@ -120,6 +125,24 @@ DENIED = [
     "ls && ",
     "/bin/ls",
     "'unterminated",
+    # review fixes (lot 3)
+    "sed -n 1p -i f",
+    "sed -n 1p --expression='w out' f",
+    "sort -o/tmp/x f",
+    "sort -o./f g",
+    "sort -T/tmp f",
+    "sort $'-o' f g",
+    "sort $U-o f g",
+    "sort -{o,u} f",
+    "sed -n 1p {-i,f}",
+    "sort ';' echo -o f",
+    "sort '|' -o f",
+    "git grep -nOsh x",
+    "git grep --open-files-in-pager=sh x",
+    "git grep --open x",
+    'cargo metadata --no-deps --config "build.rustc=\'/p/prog\'"',
+    "cargo metadata",
+    "cargo metadata -Z unstable-options --no-deps",
 ]
 
 UNPARSABLE = ["", "not json", "{}", '{"tool_input": {}}', '{"tool_input": {"command": 5}}', "[]"]

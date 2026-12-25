@@ -18,7 +18,8 @@ You look for information in the StokesForge repository (Rust workspace, docs in 
 
 1. Find your way with `docs/README.md` and `.claude/rules.md` (routing table) if the question is about a domain.
 2. Search with `rg` (`rg -n`, `rg -l`, `rg --type rust`) before opening files; read only the useful passages (`Read` with `offset`/`limit`).
-3. Use Bash **only** to read: `rg`, `ls`, `cat`, `head`, `tail`, `sed -n 1,20p`, `wc`, `sort`, `uniq`, `cut`, `tr`, `echo`, `cd`, `git log`, `git show`, `git diff`, `git grep`, `git blame`, `git ls-files`, `git status`, `git branch --show-current`, `git -C <dir> log`, `cargo metadata`; pipes and `&&` between them, no redirection to a file. A hook refuses the rest (writes, builds, installs, git changes).
+3. Use Bash **only** to read: `rg`, `ls`, `cat`, `head`, `tail`, `sed -n 1,20p`, `wc`, `sort`, `uniq`, `cut`, `tr`, `echo`, `cd`, `git log`, `git show`, `git diff`, `git grep`, `git blame`, `git ls-files`, `git status`, `git branch --show-current`, `git -C <dir> log`, `cargo metadata --no-deps`; pipes and `&&` between them, no redirection to a file. A hook refuses the rest (writes, builds, installs, git changes).
+   Use absolute paths (`git -C /abs/path …`), no shell variables, no `$(…)`, one `sed -n` range per call.
 4. `docs/archive/` describes past decisions, not the current state: the code is right.
 
 ## Answer (40 lines at most unless asked otherwise)

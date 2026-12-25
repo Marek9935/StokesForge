@@ -17,21 +17,19 @@ Tested by `scripts/hooks/read-only-guard-test.py` (in `scripts/script-tests.sh`)
 """
 import json
 import re
-import shlex
 import sys
 
 GIT_READ = {"log", "show", "diff", "grep", "blame", "ls-files", "status"}
 # Options that write a file or run a program, whatever the command.
-GIT_BAD = re.compile(r"-O.+")
+GIT_BAD = re.compile(r"-[A-Za-z0-9]*O.*")  # a short cluster with -O (git grep --open-files-in-pager)
 # Long options may be abbreviated (`--out=f`): a prefix of one of these, 3 characters or more, counts.
 GIT_BAD_LONG = ("--output", "--ext-diff", "--paginate", "--open-files-in-pager", "--exec")
 SORT_BAD_LONG = ("--output", "--compress-program", "--temporary-directory")
 RG_BAD = re.compile(r"--pre(-glob)?(=.*)?|--hostname-bin(=.*)?|--search-zip|-[A-Za-z]*z[A-Za-z]*")
-SORT_BAD = re.compile(r"-[A-Za-z]*[oT][A-Za-z]*")
+SORT_BAD = re.compile(r"-[^-].*")  # a short cluster: refused when it holds o or T, see check_sort
 SED_ADDRESS = r"(\d+|\$|/[^/\\]*/)"
 SED_SCRIPT = re.compile(rf"{SED_ADDRESS}(,{SED_ADDRESS})?[p=]")
 SED_OPTION = re.compile(r"-[nErs]+|--quiet|--silent|--regexp-extended|--separate")
-REDIRECT_TOKENS = {">", ">>", ">&", "<", "<<", "<<<", "<&", "&>", "&>>", "<(", ">(", "<>"}
 SEPARATORS = {"|", "&&", ";"}
 SIMPLE = {"ls", "cat", "head", "tail", "wc", "cut", "tr", "echo", "cd"}
 
@@ -55,7 +53,7 @@ def abbreviates(arg, longs):
 
 def check_sort(args):
     for a in args:
-        if SORT_BAD.fullmatch(a) or abbreviates(a, SORT_BAD_LONG):
+        if (SORT_BAD.fullmatch(a) and re.search("[oT]", a)) or abbreviates(a, SORT_BAD_LONG):
             refuse(f"sort {a}: writes a file or runs a program")
 
 
@@ -75,6 +73,10 @@ def check_sed(args):
             if not SED_SCRIPT.fullmatch(a):
                 refuse("sed: only a print script like 1,20p or /re/p is allowed")
             script = a
+        elif a == "--":
+            break
+        elif a.startswith("-"):  # GNU sed takes options after the script too
+            refuse(f"sed {a}: options after the script are refused")
     if not quiet or script is None:
         refuse("sed: needs -n and a print script (1,20p, /re/p)")
 
@@ -111,6 +113,11 @@ def check_glab(args):
 def check_cargo(args):
     if args[:1] != ["metadata"]:
         refuse("cargo: only metadata")
+    for a in args:
+        if a == "--config" or a.startswith(("--config=", "-Z")):
+            refuse(f"cargo metadata {a}: can run a program")
+    if not {"--no-deps", "--offline", "--locked"} & set(args):
+        refuse("cargo metadata: add --no-deps (or --offline / --locked), it may rewrite Cargo.lock")
 
 
 def check_command(words):
@@ -133,28 +140,89 @@ def check_command(words):
         refuse(f"{name}: not in the read allowlist")
 
 
+def tokenize(command):
+    """Splits like the shell, keeping the quoting: ("op", text) only for unquoted `|&;<>()`, ("word", text)
+    otherwise. An unquoted `$`, backtick, `{`, `}` or newline is refused: the shell rewrites words after
+    this guard reads them (`$'-o'`, `$U-o`, `-{o,u}`). Inside single quotes everything is literal."""
+    tokens, word, in_word, i = [], [], False, 0
+
+    def flush():
+        nonlocal word, in_word
+        if in_word:
+            tokens.append(("word", "".join(word)))
+        word, in_word = [], False
+
+    while i < len(command):
+        c = command[i]
+        if c in "\n\r":
+            refuse("newlines are refused")
+        if c == "'":
+            end = command.find("'", i + 1)
+            if end < 0:
+                refuse("unterminated quote")
+            word.append(command[i + 1 : end])
+            in_word, i = True, end
+        elif c == '"':
+            j, in_word = i + 1, True
+            while True:
+                if j >= len(command):
+                    refuse("unterminated quote")
+                d = command[j]
+                if d == '"':
+                    break
+                if d in "$`":
+                    refuse("$ and backticks are refused, even in double quotes")
+                if d in "\r\n":
+                    refuse("newlines are refused")
+                if d == "\\" and j + 1 < len(command):
+                    j += 1
+                    d = command[j]
+                word.append(d)
+                j += 1
+            i = j
+        elif c == "\\":
+            if i + 1 >= len(command):
+                refuse("trailing backslash")
+            word.append(command[i + 1])
+            in_word, i = True, i + 1
+        elif c in "$`{}":
+            refuse(f"an unquoted {c} is refused (the shell would rewrite the word)")
+        elif c in " \t":
+            flush()
+        elif c in "|&;<>()":
+            flush()
+            j = i
+            while j + 1 < len(command) and command[j + 1] in "|&;<>()":
+                j += 1
+            tokens.append(("op", command[i : j + 1]))
+            i = j
+        else:
+            word.append(c)
+            in_word = True
+        i += 1
+    flush()
+    return tokens
+
+
 def check(command):
-    if re.search(r"\$\(|`|\n|\r|\$\{|<\(|>\(", command):
-        refuse("command substitution, backticks, process substitution and newlines are refused")
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    tokens = list(lexer)
+    tokens = tokenize(command)
     words, segments, i = [], [], 0
     while i < len(tokens):
-        t = tokens[i]
-        if t in SEPARATORS:
+        kind, t = tokens[i]
+        nxt = [w for k, w in tokens[i + 1 : i + 2] if k == "word"]
+        if kind == "word":
+            words.append(t)
+        elif t in SEPARATORS:
             segments.append(words)
             words = []
-        elif t == ">&" and tokens[i + 1 : i + 2] in (["1"], ["2"]):
+        elif t == ">&" and nxt in (["1"], ["2"]):
             words = words[:-1] if words[-1:] in (["1"], ["2"]) else words
             i += 1
-        elif t in (">", ">>") and tokens[i + 1 : i + 2] == ["/dev/null"]:
+        elif t in (">", ">>") and nxt == ["/dev/null"]:
             words = words[:-1] if words[-1:] in (["1"], ["2"]) else words
             i += 1
-        elif t in REDIRECT_TOKENS or re.fullmatch(r"[();&|<>]+", t):
-            refuse(f"{t}: only 2>&1, > /dev/null and 2> /dev/null are allowed")
         else:
-            words.append(t)
+            refuse(f"{t}: only 2>&1, > /dev/null and 2> /dev/null are allowed")
         i += 1
     segments.append(words)
     for words in segments:
@@ -175,7 +243,7 @@ def main():
         reason = (
             "This agent only reads: allowed are rg, ls, cat, head, tail, sed -n, wc, sort, uniq, cut, tr, "
             "echo, cd, git log|show|diff|grep|blame|ls-files|status, git branch --show-current, "
-            "git -C <dir> <those>, glab issue view|list, cargo metadata, joined by | && ; with 2>&1 or "
+            "git -C <dir> <those>, glab issue view|list, cargo metadata --no-deps, joined by | && ; with 2>&1 or "
             f"> /dev/null as the only redirections. Refused: {err}"
         )
     json.dump(

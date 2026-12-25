@@ -17,7 +17,8 @@ You set the **scope** of a task in the StokesForge repository (Rust workspace, d
 ## Method
 
 1. Read the issue or the request, then `docs/invariants.md`, `docs/tests.md` (the witness principle) and the matching `.claude/rules/<domain>.md` for the domain (routing in `.claude/rules.md`, column "Rules file"). **Read it with the Read tool**: path-scoped rules load only through Read, Edit or Write, never through `rg` or `cat` in Bash.
-2. Check in the code every location you cite (`rg -n`, `Read` with `offset`/`limit`). Use Bash **only** to read: `rg`, `ls`, `cat`, `head`, `tail`, `sed -n 1,20p`, `wc`, `sort`, `uniq`, `cut`, `tr`, `echo`, `cd`, `git log`, `git show`, `git diff` (the review), `git grep`, `git blame`, `git ls-files`, `git status`, `git branch --show-current`, `git -C <dir> log`, `glab issue view` / `glab issue list` (the issue and its siblings), `cargo metadata`; pipes and `&&` between them, no redirection to a file. A hook refuses the rest.
+2. Check in the code every location you cite (`rg -n`, `Read` with `offset`/`limit`). Use Bash **only** to read: `rg`, `ls`, `cat`, `head`, `tail`, `sed -n 1,20p`, `wc`, `sort`, `uniq`, `cut`, `tr`, `echo`, `cd`, `git log`, `git show`, `git diff` (the review), `git grep`, `git blame`, `git ls-files`, `git status`, `git branch --show-current`, `git -C <dir> log`, `glab issue view` / `glab issue list` (the issue and its siblings), `cargo metadata --no-deps`; pipes and `&&` between them, no redirection to a file. A hook refuses the rest.
+   Use absolute paths (`git -C /abs/path …`), no shell variables, no `$(…)`, one `sed -n` range per call.
 3. A search that needs reading many files is no reason for a long answer: summarize.
 
 ## Answer (40 lines at most, lists only, no prose and no code)
