@@ -84,6 +84,7 @@ pub mod feathering;
 mod handle_follow;
 mod layout_mode;
 pub mod scaled;
+mod set_drag;
 mod shape_tools;
 pub mod typst_screen;
 
@@ -173,6 +174,16 @@ pub enum GraphEvent {
         target: AnnotationRef,
         /// Its moved version.
         annotation: AnnotationSpec,
+    },
+    /// A selection of several free texts and shapes was dragged then released
+    /// (#705): the new version of every member, to commit as **one** change of
+    /// the model. The preview stays displayed until the model changes
+    /// ([`GraphView::hold_preview`]).
+    FreeObjectsMoved {
+        /// The moved texts.
+        annotations: Vec<(AnnotationRef, AnnotationSpec)>,
+        /// The moved shapes.
+        shapes: Vec<(ShapeRef, ShapeSpec)>,
     },
     /// A graphic object was drawn, moved or resized (issue #76): its new
     /// version, to commit as **one** change of the model (`target.index`
@@ -696,6 +707,10 @@ pub struct GraphView {
     /// position between the commit and the update of the model.
     preview_until: Option<Revision>,
     annotation_drag: Option<AnnotationDrag>,
+    /// Drag of a set of texts and shapes (#705) and its preview, on the same
+    /// principle as `annotation_preview`.
+    set_drag: Option<set_drag::SetDrag>,
+    set_preview: Vec<set_drag::Moved>,
     /// Preview of a title or legend being dragged (issue #53), on the same
     /// principle as `annotation_preview`.
     text_preview: Option<(TextTarget, TextAnchor)>,
@@ -857,6 +872,8 @@ impl GraphView {
             figure_texts: FigureTexts::default(),
             preview_until: None,
             annotation_drag: None,
+            set_drag: None,
+            set_preview: Vec::new(),
             text_preview: None,
             legend_preview: None,
             text_width_preview: None,
@@ -989,6 +1006,8 @@ impl GraphView {
         self.hover = None;
         self.annotation_drag = None;
         self.annotation_preview = None;
+        self.set_drag = None;
+        self.set_preview = Vec::new();
         self.text_drag = None;
         self.text_preview = None;
         self.legend_preview = None;
@@ -1644,6 +1663,7 @@ impl GraphView {
     /// Clears the previews (free text and moved title).
     fn clear_previews(&mut self) {
         self.set_annotation_preview(None);
+        self.set_set_preview(Vec::new());
         self.set_text_preview(None);
         self.set_legend_preview(None);
         self.set_text_width_preview(None);
@@ -2242,6 +2262,7 @@ impl GraphView {
                 || self.drag_box.is_some()
                 || self.shape_drag.is_some()
                 || self.annotation_drag.is_some()
+                || self.set_drag.is_some()
                 || self.bar_drag.is_some()
                 || self.text_drag.is_some());
         feathering::apply(&context, Feathering::during_drag(real_gesture));
@@ -2263,6 +2284,7 @@ impl GraphView {
         let width_preview = self.text_width_preview;
         let bar_preview = self.bar_size_preview;
         let shape_preview = &self.shape_preview;
+        let set_preview = &self.set_preview;
         let frame_preview = &self.frame_preview;
         let formulas = &self.formulas;
         let font_choice = &self.font_choice;
@@ -2281,6 +2303,9 @@ impl GraphView {
             }
             if let Some((target, shape)) = shape_preview {
                 target.set(&mut framed, shape.clone());
+            }
+            for moved in set_preview {
+                moved.apply(&mut framed);
             }
             if let Some((target, anchor)) = text_preview {
                 target.set_anchor(&mut framed, Some(*anchor));
@@ -2719,7 +2744,8 @@ impl GraphView {
         }
         if self.tool == GraphTool::Pointer
             && !pan
-            && (self.handle_annotation_drag(response, spec)
+            && (self.handle_set_drag(response, spec)
+                || self.handle_annotation_drag(response, spec)
                 || self.handle_shape_drag(response, spec)
                 || self.handle_bar_resize(response, spec)
                 || self.handle_text_drag(response, spec))
@@ -2905,8 +2931,11 @@ impl GraphView {
             self.selected_annotation = Some(target);
             self.selected_text = None;
             self.selected_shape = None;
-            // Until the drag of a set (P5): the dragged text is the selection.
-            self.extra_objects.clear();
+            // A width handle resizes the lead and keeps the set (card H); a
+            // drag of a text outside the set selects it alone.
+            if handle.is_none() {
+                self.extra_objects.clear();
+            }
             self.annotation_drag = Some(AnnotationDrag {
                 target,
                 original,

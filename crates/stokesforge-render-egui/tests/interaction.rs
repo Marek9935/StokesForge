@@ -1825,12 +1825,20 @@ fn ctrl_click_on_empty_space_keeps_the_selection() {
 /// One layer with a curve `Y = x`, three free texts and one line, none of them
 /// near the curve.
 fn free_objects() -> (Session, NodeId) {
-    use stokesforge_plot::{AnnotationSpec, ShapeKind, ShapeSpec};
+    free_objects_on(false)
+}
+
+/// The same figure with a base-10 logarithmic X axis (`log_x`), the abscissae
+/// then running from 1.
+fn free_objects_on(log_x: bool) -> (Session, NodeId) {
+    use stokesforge_plot::{AnnotationSpec, AxisScale, ShapeKind, ShapeSpec};
     let mut project = Project::new("Objects").expect("project");
     let root = project.root();
     let book = project.add_empty_workbook(root, None).expect("workbook");
     let sheet = project.add_worksheet(book, None).expect("sheet");
-    let xs: Vec<f64> = (0..=100).map(|i| i as f64).collect();
+    let xs: Vec<f64> = (if log_x { 1..=100 } else { 0..=100 })
+        .map(|i| i as f64)
+        .collect();
     let x = project
         .add_column(sheet, None, Some("X"), numeric(&xs))
         .expect("X");
@@ -1838,6 +1846,9 @@ fn free_objects() -> (Session, NodeId) {
         .add_column(sheet, None, Some("Y"), numeric(&xs))
         .expect("Y");
     let mut panel = PanelSpec::at(0, 0);
+    if log_x {
+        panel.bottom.scale = AxisScale::Log;
+    }
     panel.series.push(SeriesSpec::new_xy(x, y));
     panel
         .annotations
@@ -2058,4 +2069,148 @@ fn every_selection_call_clears_the_extra_objects() {
     view.select_object_set(text(0), &[text(1)], None, &spec);
     view.select_text(Some(stokesforge_plot::TextTarget::Title), &spec);
     assert!(view.selected_object_set().is_empty());
+}
+
+/// Dragging a text of a set of texts moves the whole set (#705, P5): ONE event
+/// with both, each moved by the same pixel gap on a logarithmic X axis (a
+/// data gap would move them by different pixels). Witness: the gap applied in
+/// data to every member: the moved centres are not both 20 px away.
+#[test]
+fn dragging_a_member_of_a_set_moves_all_by_the_same_pixels_on_a_log_axis() {
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = free_objects_on(true);
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (alpha, beta) = (text_centre(&view, 0), text_centre(&view, 1));
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    click(&context, &mut view, &snapshot, graph, beta, true);
+    settle(&context, &mut view, &snapshot, graph);
+    view.take_events();
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        beta,
+        beta + Vec2::new(20.0, 0.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    assert_eq!(events.len(), 1, "one event for the gesture: {events:?}");
+    let GraphEvent::FreeObjectsMoved {
+        annotations,
+        shapes,
+    } = &events[0]
+    else {
+        panic!("expected FreeObjectsMoved: {events:?}");
+    };
+    assert_eq!(annotations.len(), 2);
+    assert!(shapes.is_empty());
+    // The figure shows the preview until the model changes.
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    for (index, before) in [(0, alpha), (1, beta)] {
+        let after = text_centre(&view, index);
+        assert!(
+            (after.x - before.x - 20.0).abs() < 0.6 && (after.y - before.y).abs() < 0.6,
+            "text {index} moved from {before:?} to {after:?}"
+        );
+    }
+    assert_eq!(view.selected_object_set().len(), 2, "the set stays");
+}
+
+/// A shape moved together with a text keeps its exact size on linear axes
+/// (#705, P5): its gap is carried in data. Witness: the shape moved through
+/// the rounded drawn points: its size drifts by a fraction of a pixel.
+#[test]
+fn a_shape_moved_with_a_text_keeps_its_size() {
+    use stokesforge_plot::{ObjectRef, ShapeRef};
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let alpha = text_centre(&view, 0);
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    let at = line_middle(&view);
+    click(&context, &mut view, &snapshot, graph, at, true);
+    settle(&context, &mut view, &snapshot, graph);
+    view.take_events();
+    assert_eq!(view.selected_object_set().len(), 2);
+    let at = line_middle(&view);
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        at,
+        at + Vec2::new(17.0, 11.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    let [GraphEvent::FreeObjectsMoved {
+        annotations,
+        shapes,
+    }] = events.as_slice()
+    else {
+        panic!("one FreeObjectsMoved expected: {events:?}");
+    };
+    assert_eq!(annotations.len(), 1);
+    let [(target, shape)] = shapes.as_slice() else {
+        panic!("one shape expected");
+    };
+    assert_eq!(*target, ShapeRef { panel: 0, index: 0 });
+    assert!(((shape.x2 - shape.x1) - 25.0).abs() < 1e-9, "{shape:?}");
+    assert!(((shape.y2 - shape.y1) - 20.0).abs() < 1e-9, "{shape:?}");
+    assert!(shape.x1 > 5.0, "it moved");
+    let _ = ObjectRef::Shape(*target);
+}
+
+/// Dragging a text that is not in the selection moves that text alone and it
+/// becomes the selection (#705, P5). Witness: the set kept moving: two events
+/// of texts, or the old set still selected.
+#[test]
+fn dragging_a_text_outside_the_set_moves_it_alone() {
+    use stokesforge_plot::{AnnotationRef, ObjectRef};
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (alpha, beta, gamma) = (
+        text_centre(&view, 0),
+        text_centre(&view, 1),
+        text_centre(&view, 2),
+    );
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    click(&context, &mut view, &snapshot, graph, beta, true);
+    settle(&context, &mut view, &snapshot, graph);
+    view.take_events();
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        gamma,
+        gamma + Vec2::new(0.0, 30.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    let [GraphEvent::AnnotationMoved { target, .. }] = events.as_slice() else {
+        panic!("Gamma alone expected: {events:?}");
+    };
+    assert_eq!(*target, AnnotationRef { panel: 0, index: 2 });
+    assert_eq!(
+        view.selected_object_set(),
+        vec![ObjectRef::Annotation(AnnotationRef { panel: 0, index: 2 })]
+    );
 }

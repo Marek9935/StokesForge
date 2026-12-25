@@ -260,7 +260,7 @@ impl GraphView {
     }
 
     /// Carries two figure points into data in a copy of `shape`.
-    fn moved_shape(
+    pub(crate) fn moved_shape(
         &self,
         target: ShapeRef,
         shape: &ShapeSpec,
@@ -282,22 +282,33 @@ impl GraphView {
     /// `drag.original` shifted by the pointer gap, computed in data; `None`
     /// if an axis is not linear (the gap is not constant there).
     fn shifted_shape(&self, drag: &ShapeDrag, current: Pos2) -> Option<ShapeSpec> {
+        self.shifted_shape_of(drag.target, &drag.original, drag.press, current)
+    }
+
+    /// `original` of `target` shifted by the gap between the figure points
+    /// `press` and `current`, computed in data (see [`Self::shifted_shape`]).
+    pub(crate) fn shifted_shape_of(
+        &self,
+        target: ShapeRef,
+        original: &ShapeSpec,
+        press: Pos2,
+        current: Pos2,
+    ) -> Option<ShapeSpec> {
         let panel = self
             .last
             .as_ref()?
             .panels
             .iter()
-            .find(|panel| panel.index == drag.target.panel)?;
-        let right = drag.original.axis == SeriesAxis::Right;
+            .find(|panel| panel.index == target.panel)?;
+        let right = original.axis == SeriesAxis::Right;
         let y_scale = if right { panel.y2_scale } else { panel.y_scale };
         if panel.x_scale != AxisScale::Linear || y_scale != AxisScale::Linear {
             return None;
         }
         let transform = PanelTransform::of_axis(panel, right)?;
-        let (x0, y0) = transform.pixel_to_data(drag.press.x as f64, drag.press.y as f64)?;
+        let (x0, y0) = transform.pixel_to_data(press.x as f64, press.y as f64)?;
         let (x1, y1) = transform.pixel_to_data(current.x as f64, current.y as f64)?;
         let (dx, dy) = (x1 - x0, y1 - y0);
-        let original = &drag.original;
         Some(ShapeSpec {
             x1: original.x1 + dx,
             y1: original.y1 + dy,
@@ -502,7 +513,10 @@ impl GraphView {
             else {
                 return false;
             };
-            self.select_shape(Some(target));
+            // A handle resizes the lead and keeps the set (card H).
+            if !matches!(mode, DragMode::Resize(_)) {
+                self.select_shape(Some(target));
+            }
             self.shape_drag = Some(ShapeDrag {
                 target,
                 original,
@@ -542,6 +556,21 @@ impl GraphView {
             self.set_shape_preview(Some((drag.target, shape)));
         }
         true
+    }
+
+    /// True if the egui point `origin` is on a handle of the selected shape.
+    pub(crate) fn shape_handle_at(&self, origin: Pos2) -> bool {
+        let (Some(press), Some(scale)) = (self.figure_position(origin), self.display_scale())
+        else {
+            return false;
+        };
+        self.selected_shape
+            .and_then(|selected| self.drawn_shape(selected))
+            .is_some_and(|drawn| {
+                handles(drawn)
+                    .into_iter()
+                    .any(|(_, at)| (at - press).length() * scale <= HANDLE_GRAB)
+            })
     }
 
     /// The handles (and the box) of the selected object, over the figure.

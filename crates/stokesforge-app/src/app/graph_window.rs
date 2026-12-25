@@ -1300,6 +1300,22 @@ fn annotation_interactions(
                     annotation: Box::new(annotation),
                 });
             }
+            stokesforge_render_egui::GraphEvent::FreeObjectsMoved {
+                annotations,
+                shapes,
+            } => {
+                actions.push(Action::SetFreeObjects {
+                    graph,
+                    annotations: annotations
+                        .into_iter()
+                        .map(|(target, annotation)| (target, Box::new(annotation)))
+                        .collect(),
+                    shapes: shapes
+                        .into_iter()
+                        .map(|(target, shape)| (target, Box::new(shape)))
+                        .collect(),
+                });
+            }
             stokesforge_render_egui::GraphEvent::ShapeChanged { target, shape } => {
                 actions.push(Action::SetShape {
                     graph,
