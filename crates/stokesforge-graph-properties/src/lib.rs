@@ -4,7 +4,7 @@
 //! - `plot_settings`: the entry points [`plot_settings::plot_settings_contents`]
 //!   and [`plot_settings::column_metadata_contents`], the tab strip, the pages
 //!   and the editors per family, the Typst formula fields; its public types are
-//!   what the shell hands in ([`plot_settings::Published`],
+//!   what the shell hands in ([`plot_settings::BodyInputs`],
 //!   [`plot_settings::PanelBounds`]) and what it takes back
 //!   ([`plot_settings::BodyOutcome`]);
 //! - `curve_settings`: the Series page (list and editor side by side);

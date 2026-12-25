@@ -28,6 +28,7 @@ use stokesforge_grid::grid::keyboard_focus_outside_grid;
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
+use stokesforge_widgets::target_page::{DraftFields, TargetPage};
 
 /// Width of the rulers, in screen points.
 pub(super) const RULER_WIDTH: f32 = 18.0;
@@ -765,10 +766,7 @@ fn measures_row(
     figure_size_controls(ui, view, spec, graph, image, unit, model, session);
     ui.separator();
     if let Some(selected) = selected {
-        // The box is the target of the number fields (#498).
-        stokesforge_widgets::field_state::for_target(ui, (graph, selected.base), |ui| {
-            box_controls(ui, spec, layout, graph, image, &selected, unit, model);
-        });
+        box_controls(ui, spec, layout, graph, image, &selected, unit, model);
     }
 }
 
@@ -903,6 +901,8 @@ fn box_controls(
     unit: LengthUnit,
     model: &mut Vec<Action>,
 ) {
+    // The box is the target of the number fields (#498).
+    let page = TargetPage::keyed((graph, selected.base));
     let free = spec.layer_placement == LayerPlacement::Free;
     let trade = layout
         .and_then(|layout| regular_cell(layout, spec, selected))
@@ -950,11 +950,13 @@ fn box_controls(
         }
         ui.label(label);
         if enabled {
-            edited[index] =
-                number_field(ui, ("layout_box", index), &mut fields[index], quantity).changed;
+            edited[index] = page
+                .number_field(ui, ("layout_box", index), &mut fields[index], quantity)
+                .changed;
         } else {
             ui.add_enabled_ui(false, |ui| {
-                number_field(ui, ("layout_box", index), &mut fields[index], quantity).response
+                page.number_field(ui, ("layout_box", index), &mut fields[index], quantity)
+                    .response
             })
             .inner
             .on_disabled_hover_text(reason);
@@ -2043,5 +2045,159 @@ mod tests {
         bench.frame(vec![key(egui::Key::Escape)]);
         assert!(!bench.view.layout_mode(), "the second Esc leaves the mode");
         bench.session.shutdown().unwrap();
+    }
+
+    /// #498, #706: in every number field of the strip (the page size and the
+    /// four of the selected box), a text typed and another box taking over
+    /// (clicked on the canvas, or made the active layer while the field is
+    /// open): an unreadable text writes nothing anywhere, a readable number
+    /// typed in a box field is written into the box it was typed for, never
+    /// into the other one, and the other box shows its own numbers.
+    /// Witness: the page key of `box_controls` removed (two boxes share
+    /// one field identifier, the other box inherits the open field).
+    #[test]
+    fn a_draft_typed_for_one_box_never_reaches_the_next_box() {
+        let fields_of = |bench: &mut Bench| {
+            let (output, _) = bench.frame(Vec::new());
+            let texts = stokesforge_ui_testkit::texts(&output.shapes);
+            let label = texts
+                .iter()
+                .find(|t| t.text == tr!("layout-mode-left"))
+                .expect("the label")
+                .center;
+            let update = output
+                .platform_output
+                .accesskit_update
+                .expect("accesskit enabled");
+            let mut found: Vec<(egui::accesskit::NodeId, egui::Rect)> = update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == egui::accesskit::Role::TextInput)
+                .filter(|(_, node)| !node.is_disabled())
+                .filter_map(|(id, node)| {
+                    let b = node.bounds()?;
+                    Some((
+                        *id,
+                        egui::Rect::from_min_max(
+                            egui::pos2(b.x0 as f32, b.y0 as f32),
+                            egui::pos2(b.x1 as f32, b.y1 as f32),
+                        ),
+                    ))
+                })
+                .collect();
+            found.sort_by(|a, b| {
+                (a.1.min.y, a.1.min.x)
+                    .partial_cmp(&(b.1.min.y, b.1.min.x))
+                    .unwrap()
+            });
+            // The box fields follow the "Left" label, the page size precedes it.
+            let boxed: Vec<bool> = found
+                .iter()
+                .map(|(_, rect)| rect.min.y > label.y + 8.0 || rect.min.x > label.x)
+                .collect();
+            (found, boxed)
+        };
+        let mut bench = Bench::new(2, true);
+        bench.ctx.enable_accesskit();
+        let (fields, boxed) = fields_of(&mut bench);
+        bench.session.shutdown().unwrap();
+        assert_eq!(fields.len(), 6, "two for the page, four for the box");
+        assert_eq!(boxed.iter().filter(|boxed| **boxed).count(), 4);
+        let mut visited = 0;
+        for (index, (node, _)) in fields.iter().enumerate() {
+            for typed in ["abc", "3"] {
+                for by_click in [true, false] {
+                    if typed == "3" && !boxed[index] {
+                        continue;
+                    }
+                    let who = format!("field #{index} typed {typed:?} by click {by_click}");
+                    let mut bench = Bench::new(2, true);
+                    bench.ctx.enable_accesskit();
+                    let selected = bench.view.selected_box().expect("selected");
+                    let other = bench
+                        .view
+                        .layout_boxes()
+                        .into_iter()
+                        .find(|candidate| candidate.base != selected.base)
+                        .expect("a second box");
+                    bench.frame(vec![egui::Event::AccessKitActionRequest(
+                        egui::accesskit::ActionRequest {
+                            action: egui::accesskit::Action::Focus,
+                            target_tree: egui::accesskit::TreeId::ROOT,
+                            target_node: *node,
+                            data: None,
+                        },
+                    )]);
+                    bench.frame(Vec::new());
+                    assert_eq!(
+                        bench
+                            .ctx
+                            .memory(|m| m.focused())
+                            .map(|id| id.accesskit_id()),
+                        Some(*node),
+                        "{who}: focus"
+                    );
+                    bench.frame(vec![egui::Event::Text(typed.into())]);
+                    bench.frame(Vec::new());
+                    let mut sent = Vec::new();
+                    if by_click {
+                        let o = other.outer;
+                        let at = bench
+                            .view
+                            .stored_to_screen(o.left + o.width / 2.0, o.top + o.height / 2.0)
+                            .expect("on screen");
+                        sent.extend(bench.click_text_at(at));
+                    } else {
+                        // The other layer becomes the active one under the open field.
+                        let spec = bench.spec();
+                        bench.view.set_active_panel(other.base, &spec);
+                    }
+                    for _ in 0..3 {
+                        sent.extend(bench.frame(Vec::new()).1);
+                    }
+                    assert_eq!(
+                        bench.view.selected_box().map(|b| b.base),
+                        Some(other.base),
+                        "{who}: the other box is selected"
+                    );
+                    let (output, _) = bench.frame(Vec::new());
+                    // A page size field is no box's: it stays open under a change of box.
+                    assert!(
+                        !boxed[index] && !by_click || !painted(&output, "abc"),
+                        "{who}: the other box shows the draft"
+                    );
+                    // Leaving the field now, if it is still open, writes nothing
+                    // into the other box either.
+                    let away = egui::pos2(bench.width - 8.0, 690.0);
+                    sent.extend(bench.click_text_at(away));
+                    let written: Vec<usize> = sent
+                        .iter()
+                        .filter_map(|action| match action {
+                            Action::SetFreeLayout { frames, .. } => {
+                                Some(frames.iter().map(|f| f.0))
+                            }
+                            _ => None,
+                        })
+                        .flatten()
+                        .collect();
+                    assert!(
+                        !written.contains(&other.base),
+                        "{who}: the other box was written {written:?}"
+                    );
+                    if typed == "abc" {
+                        assert!(
+                            written.is_empty(),
+                            "{who}: an unreadable text wrote {written:?}"
+                        );
+                    }
+                    visited += 1;
+                    bench.session.shutdown().unwrap();
+                }
+            }
+        }
+        assert_eq!(
+            visited, 20,
+            "6 fields with an unreadable text, 4 with a number, twice"
+        );
     }
 }
