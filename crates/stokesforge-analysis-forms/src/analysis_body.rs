@@ -16,11 +16,13 @@ use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_render::AutoMargins;
+#[cfg(test)]
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::form::{toggle_texts, ChoiceOption};
 use stokesforge_widgets::theme;
 
 use crate::analysis_forms::{form_body, take_pick_request};
-use crate::analysis_preview::{preview, PreviewOutcome, Slot};
+use crate::analysis_preview::{preview, PreviewOutcome, SeriesSlot};
 use stokesforge_shared_pieces::result_table::{result_table, table_title_row};
 
 /// Width of the settings column. It holds the widest form (Peak
@@ -32,6 +34,12 @@ const FORM_WIDTH: f32 = 400.0;
 /// preview, in ctx data under `id.with(LAYOUT_PROBE)`.
 #[cfg(test)]
 const LAYOUT_PROBE: &str = "layout-probe";
+#[cfg(test)]
+struct LayoutProbeKey;
+#[cfg(test)]
+impl Key for LayoutProbeKey {
+    type Value = (egui::Rect, egui::Rect);
+}
 
 /// What the body reads from the shell.
 pub struct BodyInputs<'a> {
@@ -123,9 +131,9 @@ fn values_panel(
                 .series
                 .iter()
                 .map(|slot| match slot {
-                    Slot::Ready(result) => SeriesValues::Ready(result),
-                    Slot::Calculating => SeriesValues::Calculating,
-                    Slot::Failed => SeriesValues::Failed,
+                    SeriesSlot::Ready(result) => SeriesValues::Ready(result),
+                    SeriesSlot::Calculating => SeriesValues::Calculating,
+                    SeriesSlot::Failed => SeriesValues::Failed,
                 })
                 .collect();
             if values.is_empty() {
@@ -246,12 +254,11 @@ pub fn analysis_contents(
             },
         );
         #[cfg(test)]
-        ui.ctx().data_mut(|data| {
-            data.insert_temp(
-                id.with(LAYOUT_PROBE),
-                (content_rect, _preview.response.rect),
-            );
-        });
+        Slot::<LayoutProbeKey>::set(
+            ui.ctx(),
+            id.with(LAYOUT_PROBE),
+            (content_rect, _preview.response.rect),
+        );
     });
     BodyOutcome {
         failed,
@@ -381,7 +388,7 @@ mod tests {
         };
         PreviewOutcome {
             warnings,
-            series: vec![Slot::Ready(result)],
+            series: vec![SeriesSlot::Ready(result)],
             ..PreviewOutcome::default()
         }
     }
@@ -445,7 +452,7 @@ mod tests {
         let (tree, ids) = bench();
         let fit = form_of(&ids, &Preset::Integrate);
         let waiting = PreviewOutcome {
-            series: vec![Slot::Calculating],
+            series: vec![SeriesSlot::Calculating],
             ..PreviewOutcome::default()
         };
         let (shown, _) = zone(&ctx, &tree, &fit, &waiting, Vec::new());
@@ -676,6 +683,10 @@ mod tests {
             pick = pick.take().or(outcome.pick);
         });
         assert_eq!(pick, Some(Action::StartAuxPick));
+        // Taken once: the pass after the click finds no request left.
+        // Witness (#714): reading the request without removing it.
+        let (_, outcome) = body(&ctx, &mut form, &tree, Vec::new());
+        assert_eq!(outcome.pick, None, "the request is consumed by its pass");
 
         // A smoothing has no auxiliary column, so no button.
         let ctx = context();
@@ -751,9 +762,9 @@ mod tests {
                 ));
             }
             let output = output.expect("two frames");
-            let (content, preview): (egui::Rect, egui::Rect) = ctx
-                .data(|data| data.get_temp(id.with(LAYOUT_PROBE)))
-                .expect("the body records its layout");
+            let (content, preview): (egui::Rect, egui::Rect) =
+                Slot::<LayoutProbeKey>::get(&ctx, id.with(LAYOUT_PROBE))
+                    .expect("the body records its layout");
             assert!(
                 preview.right() <= content.right() + 0.5,
                 "{preset:?}: preview right edge {} beyond the body {}",

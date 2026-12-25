@@ -32,6 +32,35 @@ use stokesforge_widgets::number_field::{number_field, NumberResponse};
 use stokesforge_widgets::theme;
 use stokesforge_widgets::theme::FieldWidth;
 
+use stokesforge_ui_memory::{Key, Slot};
+
+/// The entries of egui memory the forms keep (#714), each under its own private
+/// key. The two pending-range entries are two keys: another value type each.
+struct NumberDraftKey;
+impl Key for NumberDraftKey {
+    type Value = (Option<f64>, String);
+}
+struct RangePendingKey;
+impl Key for RangePendingKey {
+    type Value = (Option<f64>, Option<f64>, (f64, f64));
+}
+struct OptionalRangePendingKey;
+impl Key for OptionalRangePendingKey {
+    type Value = (Option<f64>, Option<f64>, Option<(f64, f64)>);
+}
+struct PickRequestKey;
+impl Key for PickRequestKey {
+    type Value = PickRequest;
+}
+struct ReferenceFocusKey;
+impl Key for ReferenceFocusKey {
+    type Value = usize;
+}
+struct ModelEditingKey;
+impl Key for ModelEditingKey {
+    type Value = bool;
+}
+
 /// An editable real number, without bounds but **finite** (the building block
 /// refuses "inf" and "nan": they would become `null` in the file and lose the
 /// calculation on reload). Its identifier is that of its place in the row.
@@ -83,8 +112,7 @@ fn optional_number_response(
     id: egui::Id,
     value: &mut Option<f64>,
 ) -> (bool, egui::Response) {
-    let mut text = ui
-        .data_mut(|d| d.get_temp::<(Option<f64>, String)>(id))
+    let mut text = Slot::<NumberDraftKey>::get(ui.ctx(), id)
         .filter(|(shown, _)| shown == value)
         .map(|(_, text)| text)
         .unwrap_or_else(|| value.map(|v| v.to_string()).unwrap_or_default());
@@ -121,7 +149,7 @@ fn optional_number_response(
         changed = value.is_some();
         *value = None;
     }
-    ui.data_mut(|d| d.insert_temp(id, (*value, text)));
+    Slot::<NumberDraftKey>::set(ui.ctx(), id, (*value, text));
     (changed, response)
 }
 
@@ -137,14 +165,13 @@ fn range_rows(
     ranges: &mut Vec<(f64, f64)>,
     extent: Option<(f64, f64)>,
 ) {
-    type Pending = (Option<f64>, Option<f64>, (f64, f64));
     let mut remove = None;
     for (i, row) in ranges.iter_mut().enumerate() {
         ui.horizontal(|ui| {
             let state_id = id.with(("pending", i));
             // `committed`: the range this field wrote itself; if the model
             // differs from it (drawn with the mouse), the model prevails.
-            let (mut a, mut b) = match ui.data(|d| d.get_temp::<Pending>(state_id)) {
+            let (mut a, mut b) = match Slot::<RangePendingKey>::get(ui.ctx(), state_id) {
                 Some((a, b, committed)) if committed == *row => (a, b),
                 _ => (Some(row.0), Some(row.1)),
             };
@@ -169,7 +196,7 @@ fn range_rows(
                 let hi = b.or(extent.map(|e| e.1)).unwrap_or(row.1);
                 *row = (lo.min(hi), lo.max(hi));
             }
-            ui.data_mut(|d| d.insert_temp::<Pending>(state_id, (a, b, *row)));
+            Slot::<RangePendingKey>::set(ui.ctx(), state_id, (a, b, *row));
             if icon_button(
                 ui,
                 Icon::Delete,
@@ -193,12 +220,7 @@ fn range_rows(
         // A new row covers the whole series ("auto" bounds).
         ranges.push(extent.unwrap_or((0.0, 0.0)));
         let i = ranges.len() - 1;
-        ui.data_mut(|d| {
-            d.insert_temp::<(Option<f64>, Option<f64>, (f64, f64))>(
-                id.with(("pending", i)),
-                (None, None, ranges[i]),
-            )
-        });
+        Slot::<RangePendingKey>::set(ui.ctx(), id.with(("pending", i)), (None, None, ranges[i]));
     }
 }
 
@@ -242,13 +264,12 @@ fn optional_range(
     range: &mut Option<(f64, f64)>,
     extent: Option<(f64, f64)>,
 ) {
-    type Pending = (Option<f64>, Option<f64>, Option<(f64, f64)>);
     ui.horizontal(|ui| {
         let state_id = id.with("pending");
         // `committed`: the range this field wrote itself. If the model
         // differs from it (drawn with the mouse, remove button, another form),
         // the model prevails.
-        let (mut a, mut b) = match ui.data(|d| d.get_temp::<Pending>(state_id)) {
+        let (mut a, mut b) = match Slot::<OptionalRangePendingKey>::get(ui.ctx(), state_id) {
             Some((a, b, committed)) if committed == *range => (a, b),
             _ => (range.map(|r| r.0), range.map(|r| r.1)),
         };
@@ -278,7 +299,7 @@ fn optional_range(
                 _ => None,
             };
         }
-        ui.data_mut(|d| d.insert_temp::<Pending>(state_id, (a, b, *range)));
+        Slot::<OptionalRangePendingKey>::set(ui.ctx(), state_id, (a, b, *range));
         if range.is_some()
             && icon_button(
                 ui,
@@ -380,12 +401,12 @@ struct PickRequest(Option<usize>);
 /// The button of the auxiliary-column field asks for the pick mode; the window
 /// turns it into [`Action::StartAuxPick`] once its form is no longer borrowed.
 fn request_pick(ctx: &egui::Context, row: Option<usize>) {
-    ctx.data_mut(|data| data.insert_temp(pick_request_id(), PickRequest(row)));
+    Slot::<PickRequestKey>::set(ctx, pick_request_id(), PickRequest(row));
 }
 
 /// Takes the request of [`request_pick`], once, as the action it stands for.
 pub(crate) fn take_pick_request(ctx: &egui::Context) -> Option<Action> {
-    ctx.data_mut(|data| data.remove_temp::<PickRequest>(pick_request_id()))
+    Slot::<PickRequestKey>::take(ctx, pick_request_id())
         .map(|PickRequest(row)| row.map_or(Action::StartAuxPick, Action::StartReferencePick))
 }
 
@@ -507,9 +528,9 @@ fn references_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, 
             if let Some(aux) = edited.value {
                 picked.push((row, aux));
             }
-            if ui.data(|d| d.get_temp::<usize>(focus_id)) == Some(row) {
+            if Slot::<ReferenceFocusKey>::get(ui.ctx(), focus_id) == Some(row) {
                 edited.response.request_focus();
-                ui.data_mut(|d| d.remove::<usize>(focus_id));
+                Slot::<ReferenceFocusKey>::remove(ui.ctx(), focus_id);
             }
             if !shown.is_empty() && !edited.response.has_focus() {
                 edited.response.on_hover_text(&shown);
@@ -570,7 +591,7 @@ fn references_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, 
     });
     if add {
         if let Some(row) = form.add_reference_row() {
-            rows.ui().data_mut(|d| d.insert_temp(focus_id, row));
+            Slot::<ReferenceFocusKey>::set(rows.ui().ctx(), focus_id, row);
         }
     }
     if candidates.is_empty() {
@@ -825,13 +846,13 @@ fn custom_model_field(ui: &mut egui::Ui, formula: &mut String, issue: Option<&st
     );
     let id = response.id.with("model_editing");
     let user_input = ui.input(|i| i.pointer.any_pressed() || i.key_pressed(egui::Key::Tab));
-    let mut editing = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let mut editing = Slot::<ModelEditingKey>::get(ui.ctx(), id).unwrap_or(false);
     if !response.has_focus() {
         editing = false;
     } else if response.changed() || response.clicked() || (response.gained_focus() && user_input) {
         editing = true;
     }
-    ui.data_mut(|d| d.insert_temp(id, editing));
+    Slot::<ModelEditingKey>::set(ui.ctx(), id, editing);
     if let (Some(message), false) = (issue, editing) {
         field_state::show_issue(ui, &response, &FieldIssue::refused(message));
     }
@@ -1566,6 +1587,78 @@ mod tests {
         assert!(
             texts(&shapes).iter().any(|t| t.text == "30"),
             "the typed bound stays displayed"
+        );
+    }
+
+    /// "Add range" appends a row that covers the whole extent and shows two
+    /// empty ("auto") bounds, not the two numbers of the extent. Witness (#714):
+    /// the write of the pending bounds on the click removed.
+    #[test]
+    fn a_new_range_row_shows_two_auto_bounds_over_the_whole_extent() {
+        let context = context();
+        let mut ranges: Vec<(f64, f64)> = Vec::new();
+        let id = egui::Id::new("add-range");
+        let extent = Some((0.0, 100.0));
+        let paint = |ranges: &mut Vec<(f64, f64)>| {
+            image(&context, vec![], |ui| {
+                range_rows(ui, id, ranges, extent);
+            })
+        };
+        paint(&mut ranges);
+        let shapes = paint(&mut ranges);
+        let button = text_exact(&texts(&shapes), &tr!("analysis-field-add-range")).center;
+        click(&context, button, egui::PointerButton::Primary, |ui| {
+            range_rows(ui, id, &mut ranges, extent);
+        });
+        assert_eq!(ranges, vec![(0.0, 100.0)]);
+        paint(&mut ranges);
+        let shapes = paint(&mut ranges);
+        let painted = texts(&shapes);
+        let hints = painted.iter().filter(|t| t.text == "auto").count();
+        assert_eq!(hints, 2, "two auto bounds: {painted:?}");
+        assert!(!painted.iter().any(|t| t.text == "100"), "{painted:?}");
+    }
+
+    /// "Add Reference" asks the focus for the new row's field once: the next
+    /// pass gives it the focus, and a focus the user moves away is not pulled
+    /// back on the pass after. Witness (#714): the removal of the request on
+    /// reading it dropped.
+    #[test]
+    fn add_reference_asks_the_focus_for_the_new_row_once() {
+        use stokesforge_app_state::analysis::{AnalysisForm, Preset};
+        let context = context();
+        let project = stokesforge_core::Project::new("trial").unwrap();
+        let tree = project.tree().clone();
+        let mut form = AnalysisForm::new(&Preset::Combination, vec![]);
+        let before = form.references.len();
+        let id = egui::Id::new("add-reference");
+        let paint = |form: &mut AnalysisForm, events: Vec<egui::Event>| {
+            image(&context, events, |ui| {
+                stokesforge_widgets::form::form(ui, "refs", |rows| {
+                    super::references_block(rows, id, form, &tree);
+                });
+            })
+        };
+        paint(&mut form, vec![]);
+        let shapes = paint(&mut form, vec![]);
+        let button = text_exact(&texts(&shapes), &tr!("analysis-combination-add")).center;
+        click(&context, button, egui::PointerButton::Primary, |ui| {
+            stokesforge_widgets::form::form(ui, "refs", |rows| {
+                super::references_block(rows, id, &mut form, &tree);
+            });
+        });
+        assert_eq!(form.references.len(), before + 1, "a row was added");
+        paint(&mut form, vec![]);
+        paint(&mut form, vec![]);
+        let focused = context
+            .memory(|m| m.focused())
+            .expect("the new row's field has the focus");
+        context.memory_mut(|m| m.surrender_focus(focused));
+        paint(&mut form, vec![]);
+        assert_eq!(
+            context.memory(|m| m.focused()),
+            None,
+            "the focus is not asked again"
         );
     }
 

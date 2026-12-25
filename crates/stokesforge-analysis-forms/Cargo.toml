@@ -22,6 +22,7 @@ stokesforge-render = { path = "../stokesforge-render" }
 stokesforge-render-egui = { path = "../stokesforge-render-egui" }
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 # Same version as eframe (the shell's), which re-exports egui.
+stokesforge-ui-memory = { path = "../stokesforge-ui-memory" }
 egui = "0.36.2"
 # `tr!` of `stokesforge-app-state` expands to `i18n_embed_fl::fl!`, which reads
 # the `i18n.toml` of the calling crate (the catalog stays in app-state).

@@ -5079,6 +5079,7 @@ dependencies = [
  "stokesforge-render",
  "stokesforge-render-egui",
  "stokesforge-shared-pieces",
+ "stokesforge-ui-memory",
  "stokesforge-ui-testkit",
  "stokesforge-widgets",
 ]
