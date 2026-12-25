@@ -390,7 +390,8 @@ pub(crate) fn edit_text_with_arrow<T>(
     // neither revalidate nor erase the state the first one set.
     let editing = draft.is_some();
     let mut buffer = draft.map_or_else(|| shown.to_owned(), |draft| draft.0);
-    let response = ui.add(
+    let response = crate::text_in_view::add(
+        ui,
         egui::TextEdit::singleline(&mut buffer)
             .id(id)
             .hint_text(hint)
@@ -832,5 +833,19 @@ mod tests {
             "max(A, 1, 5)\nReason"
         );
         assert_eq!(bubble_text(&issue, None), "Reason");
+    }
+
+    /// A field of a scrolling page (every Graph Properties and analysis form
+    /// field is one) follows its caret when the page was scrolled away (#681).
+    #[test]
+    fn a_text_field_scrolled_out_of_view_follows_typing() {
+        let (field, clip) = stokesforge_ui_testkit::typed_below_the_view(|ui| {
+            edit_text(ui, "caret_follow", 120.0, "abc", |text| {
+                Verdict::Valid(text.to_owned())
+            })
+            .response
+        });
+        let gap = field.bottom() - clip.bottom();
+        assert!(gap.abs() <= 6.0, "the field ends on the bottom edge: {gap}");
     }
 }

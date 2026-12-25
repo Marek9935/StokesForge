@@ -1355,6 +1355,65 @@ fn the_screen_and_the_export_size_the_figure_the_same_from_its_frames() {
     assert_eq!(svg_layout.size, (788, 386 + svg_layout.title_band));
 }
 
+/// #696: Scientific tick labels widen the image by a room that the screen and
+/// the export compute alike, and the figure differs from the Automatic one.
+/// Witness: the room read on one backend only (the layouts differ).
+#[test]
+fn the_screen_and_the_export_give_scientific_labels_the_same_room() {
+    use plotters::drawing::IntoDrawingArea;
+    let mut fixture = minimal();
+    fixture.spec.frame_widths = vec![700.0];
+    fixture.spec.frame_heights = vec![310.0];
+    let automatic = stokesforge_render_svg::figure_layout(
+        &fixture.spec,
+        &TextMeasurer::default(),
+        &stokesforge_render_svg::FontChoice::default(),
+    )
+    .expect("automatic");
+    let axis = &mut fixture.spec.panels.get_mut(0).expect("panel").left;
+    axis.tick_label_notation = stokesforge_plot::TickNotation::Scientific;
+    axis.tick_label_digits = 3;
+
+    let measurer = TextMeasurer::default();
+    let choice = stokesforge_render_svg::FontChoice::default();
+    let svg_layout =
+        stokesforge_render_svg::figure_layout(&fixture.spec, &measurer, &choice).expect("SVG");
+    let ctx = egui::Context::default();
+    ctx.set_fonts(stokesforge_render::font_definitions());
+    let cache = stokesforge_render::formula::FormulaCache::new();
+    let mut egui_layout = None;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |_ui| {
+        let text = stokesforge_render_egui::ScreenText::new(&ctx, &measurer);
+        let typst =
+            stokesforge_render_egui::TypstScreen::new(&ctx, &cache, &choice).expect("fonts");
+        let mut shapes = Vec::new();
+        let probe = stokesforge_render_egui::EguiBackend::in_rect(
+            &mut shapes,
+            Rect::from_min_size(Pos2::ZERO, egui::vec2(1.0, 1.0)),
+            &text,
+        )
+        .with_typst(typst)
+        .into_drawing_area();
+        egui_layout = Some(pipeline::figure_layout(&fixture.spec, &probe).expect("egui"));
+    });
+    output.textures_delta.clear();
+
+    assert_eq!(
+        egui_layout,
+        Some(svg_layout.clone()),
+        "one layout per backend"
+    );
+    assert!(svg_layout.size.0 > automatic.size.0, "the room is there");
+    assert_eq!(svg_layout.size.1, automatic.size.1);
+    // The drawn figures agree primitive by primitive at that size.
+    agree(
+        fixture.project.tree(),
+        &fixture.spec,
+        svg_layout.size,
+        "scientific room",
+    );
+}
+
 /// Drawn at the size of its layout, a figure without a title has exactly the
 /// stored frame as plot area, on both backends, primitive by primitive.
 #[test]

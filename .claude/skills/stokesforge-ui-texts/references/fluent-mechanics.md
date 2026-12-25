@@ -14,7 +14,7 @@ Read from `stokesforge-ui-texts` when writing a key. Overview and the *why*: `do
 
 ## What the compiler checks, and what it does not
 
-`fl!` reads the `en` catalogue at compile time (through the calling crate's `i18n.toml`; both crates set `domain = "stokesforge_app"`): **an unknown key or an undeclared argument does not compile**. It does not see a key present in one language only, different arguments between languages (the `i18n.rs` tests), nor a hard-coded literal (the guard below).
+`fl!` reads the `en` catalogue at compile time (through the calling crate's `i18n.toml`; every UI crate sets `domain = "stokesforge_app"`): **an unknown key or an undeclared argument does not compile**. It does not see a key present in one language only, different arguments between languages (the `i18n.rs` tests), nor a hard-coded literal (the guard below).
 
 ## Language choice
 

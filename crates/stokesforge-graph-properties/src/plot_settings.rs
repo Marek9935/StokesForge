@@ -191,6 +191,7 @@ pub fn column_metadata_contents(
             scroll_while_selecting(ui);
             // SCROLL-BAR-EDIT(#675): read-only metadata text, there is no edit to keep.
             ui.add(
+                // CARET-IN-VIEW(#681): read-only field, the caret never moves
                 egui::TextEdit::multiline(&mut text)
                     .font(egui::TextStyle::Monospace)
                     .desired_width(f32::INFINITY)
@@ -231,6 +232,7 @@ pub fn column_metadata_contents(
     // a press on the page bar applies it like any form field (S-N3).
     let response = ui.add_sized(
         [ui.available_width(), 80.0],
+        // CARET-IN-VIEW(#681): no scrolling parent: a fixed 80 pt field in a dialog that does not scroll
         egui::TextEdit::multiline(&mut text_draft),
     );
     if response.changed() {
@@ -1754,7 +1756,10 @@ pub(super) fn formula_field(
 ) -> bool {
     form.row(label, |ui| {
         let width = FieldWidth::Full.points(ui) - ICON_SIZE - ui.spacing().item_spacing.x;
-        let response = ui.add(egui::TextEdit::singleline(value).desired_width(width));
+        let response = stokesforge_widgets::text_in_view::add(
+            ui,
+            egui::TextEdit::singleline(value).desired_width(width),
+        );
         // S-T3: once the text is committed (field left), the Typst error is painted
         // on the field; the graph, for its part, falls back to the raw text. No red
         // while typing, where the markup is necessarily unfinished.
@@ -1889,6 +1894,7 @@ fn derived_unit_rows(
     if enabled && axis.derived.is_none() {
         let mut shown = axis.label.clone();
         form.row(tr!("plot-axes-top-title"), |ui| {
+            // CARET-IN-VIEW(#681): disabled field, the caret never moves
             ui.add_enabled(false, egui::TextEdit::singleline(&mut shown))
                 .on_disabled_hover_text(tr!("disabled-top-title-no-unit"));
             false
