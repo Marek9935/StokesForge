@@ -431,7 +431,7 @@ select a graph in the foreground with nothing selected in it, Ctrl+C, then
 after "Copy Graph"; both entries show their shortcut (Ctrl+C, and Ctrl+Shift+C
 for this one, #661, `SHORTCUT_COPY_GRAPH_WITH_DATA`, decorative). Ctrl+Shift+C
 on a graph (docked or detached) is this copy: `egui-winit` sends the same
-`Event::Copy`, the Shift is read like the grid does (`held_paste_modifiers`);
+`Event::Copy`, the Shift is the one held in this pass **or** at the end of the previous pass of the viewport (`held_figure_copy_shift`, #709: it forgives a Shift released a hair early, the same in the root with or without a workbook and in every detached graph; its key is private to figure copy and written on every pass, the grid's paste memo is another key);
 in a workbook it stays the grid's Copy Full Columns.
 `Action::CopyGraphWithData { graph, spec }`
 runs the same chain, including the question about an out-of-date calculation,
