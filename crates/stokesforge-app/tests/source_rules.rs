@@ -20,9 +20,9 @@
 //! sources. The mutation proof of each is in `docs/tests.md` § Guards not to
 //! break.
 
-#[path = "support/sources.rs"]
-mod sources;
-
+// `labels.rs` mounts `support/sources.rs` once for the binary (mounting it twice
+// is refused by clippy::duplicate_mod).
+use crate::labels::sources;
 use sources::{is_ident, line_of, SourceFile};
 use std::path::Path;
 

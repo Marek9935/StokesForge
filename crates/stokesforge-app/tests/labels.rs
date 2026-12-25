@@ -39,7 +39,7 @@
 use std::path::Path;
 
 #[path = "support/sources.rs"]
-mod sources;
+pub(crate) mod sources;
 
 use sources::{
     body, closing, functions, functions_named, ident_at, is_ident, line_of, short_name,
