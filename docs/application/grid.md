@@ -569,9 +569,12 @@ columns keeps its "No columns" empty state and has no entry row.
   Shift does nothing. A plain click selects the entry cell alone (to type).
 - **Fast Enter** (#440): an Enter, Tab or Escape pressed in the same input batch
   as the character that opens the edit, or in the field's opening frame, ends it
-  like a later one. `start_grid_typing` hands a same-batch Enter/Tab to
-  `inplace_edit::defer_end` (the grid shortcuts of that frame are skipped), and
-  `inplace_edit::finish` applies it on the opening frame; for a field opened by
+  like a later one. `start_grid_typing` keeps a same-batch Enter/Tab in the edit it
+  just opened (`CellEdit::deferred_end`, `HeaderEdit::deferred_end`; the grid
+  shortcuts of that frame are skipped, #708); the grid takes it out of the edit
+  when it paints the field and passes it to `inplace_edit::show_pinned`, whose
+  `finish` applies it on the paint that receives it. It dies with the edit: another field
+  never receives it. For a field opened by
   typing (`Opening::KeepCursor`) that frame also reads Enter/Tab/Escape directly.
   Other fields (`SelectAll`) still ignore keys on the opening frame, so the Enter
   that opened them cannot close them. A same-batch Escape is consumed earlier by

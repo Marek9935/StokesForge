@@ -715,6 +715,7 @@ pub(super) fn annotation_editor_ui(
                 inplace_edit::Opening::SelectAll,
                 inplace_edit::FocusLoss::Ignored,
                 None,
+                None,
             );
             editor.focus = false;
             match end {
