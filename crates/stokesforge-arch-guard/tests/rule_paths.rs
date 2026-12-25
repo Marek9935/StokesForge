@@ -24,6 +24,9 @@
 //! no `stokesforge-…` item (the Behaviour row names modules of `src/app/` only),
 //! are not checked.
 //!
+//! The routing check is proven by mutation: `formulas.md` removed from the
+//! "Undo/redo" row fails it (`docs/tests.md` § Guards not to break).
+//!
 //! The checks take a root and return their errors; the witnesses (fake trees in
 //! the temp directory) prove that they ring.
 
