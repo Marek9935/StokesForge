@@ -3354,6 +3354,8 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// The draft fields a target page draws through its own methods
 /// (`stokesforge_widgets::target_page::DraftFields`): called as a free function
 /// they would give the field an identifier without the target (#498).
+/// `slider_field` is absent on purpose: it is the extension parameter slider,
+/// whose number field is `number_field` (listed) and which no target page draws.
 const ORDINARY_DRAFT_FIELDS: [&str; 7] = [
     "number_field",
     "number_field_checked",
@@ -3453,7 +3455,9 @@ fn crate_of(path: &str) -> &'static str {
 /// that draws a field would hand the target page a field without its target).
 /// `src/path:line (fn name)` with the reason; short-name matches may overreach,
 /// never miss. Not seen: a page that never creates its `TargetPage`, a raw
-/// `TextEdit`, a closure handed to another crate.
+/// `TextEdit`, a closure handed to another crate, and a holder calling a
+/// function of another crate (the kit, the shared pieces) that draws an
+/// ordinary draft field: rule 2 stops at the crate boundary.
 fn ordinary_fields_in_target_pages(sources: &[SourceFile]) -> Vec<String> {
     let mut by_crate: std::collections::BTreeMap<&'static str, Vec<PageFunction>> =
         Default::default();
@@ -3581,6 +3585,14 @@ fn the_target_page_guard_sees_an_ordinary_field_in_a_holder() {
     for (what, code) in [
         ("a free call", holder("number_field(ui, \"a\", &mut v, &q);")),
         (
+            "a free text field",
+            holder("edit_text(ui, \"a\", 80.0, \"1\", read);"),
+        ),
+        (
+            "a free hinted text field",
+            holder("edit_text_hinted(ui, \"a\", 80.0, \"1\", \"\", read);"),
+        ),
+        (
             "a free call to the checked field",
             holder("number_field_checked(ui, \"a\", &mut v, &q, &c);"),
         ),
@@ -3683,7 +3695,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 304),
+    ("widgets/", 303),
     ("shared-pieces/", 43),
     ("graph-properties/", 18),
     ("analysis-forms/", 11),
