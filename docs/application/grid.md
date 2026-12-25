@@ -568,9 +568,12 @@ columns keeps its "No columns" empty state and has no entry row.
   Shift does nothing. A plain click selects the entry cell alone (to type).
 - **Fast Enter** (#440): an Enter, Tab or Escape pressed in the same input batch
   as the character that opens the edit, or in the field's opening frame, ends it
-  like a later one. `start_grid_typing` hands a same-batch Enter/Tab to
-  `inplace_edit::defer_end` (the grid shortcuts of that frame are skipped), and
-  `inplace_edit::finish` applies it on the opening frame; for a field opened by
+  like a later one. `start_grid_typing` keeps a same-batch Enter/Tab in the edit it
+  just opened (`CellEdit::deferred_end`, `HeaderEdit::deferred_end`; the grid
+  shortcuts of that frame are skipped, #708); the grid takes it out of the edit
+  when it paints the field and passes it to `inplace_edit::show_pinned`, whose
+  `finish` applies it on the paint that receives it. It dies with the edit: another field
+  never receives it. For a field opened by
   typing (`Opening::KeepCursor`) that frame also reads Enter/Tab/Escape directly.
   Other fields (`SelectAll`) still ignore keys on the opening frame, so the Enter
   that opened them cannot close them. A same-batch Escape is consumed earlier by
@@ -678,7 +681,13 @@ open editor anyway when the table did not (`mark_edit_painted` tells), by the
 **same** code (`cell_widget` / `header_field_widget`, so one text-editing
 implementation), in a child `Ui` whose clip is empty: nothing is drawn, no
 tint or bubble, and the `TextEdit` skips its scroll-to-cursor (it only does so
-for a visible rectangle), so **typing never moves the grid**. Characters,
+for a visible rectangle), so the editor itself never scrolls anything: the grid
+follows it (#681, S-T8, like Excel): `follow_edit`, next to `follow_cursor`, asks
+the same smallest scroll when the edit buffer or the caret of the open editor
+moves, and when an editor opens, however it opens (a keystroke, F2 on a cell
+scrolled out of view, a double click on a cell half hidden at an edge), on
+both axes for a cell and on x only for a header field; a visible editor moves
+nothing, and scrolling without typing stays free. Characters,
 Backspace, Enter, Tab, Shift+Enter/Tab and Escape act as in a visible editor; Enter,
 Tab and the other cursor moves then scroll to the new cell through the follow
 above (Escape moves nothing and does not scroll). A click elsewhere ends the

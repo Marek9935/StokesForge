@@ -66,11 +66,8 @@
 //! interface crate, and the compiler refuses an `egui::` (as well as a
 //! `crate::app` — #128 — in the state).
 //!
-//! The sources read are those of both crates: `stokesforge-app` (`app.rs`,
-//! `app/menus.rs`), `stokesforge-app-state` (prefix `app-state/`:
-//! `app-state/state.rs`), `stokesforge-widgets` (prefix `widgets/`:
-//! `widgets/theme.rs`) and `stokesforge-ui-testkit` (prefix `ui-testkit/`, test
-//! code).
+//! The sources read are those of all the UI crates, listed with their path
+//! prefixes in `support/sources.rs`.
 //!
 //! Each guard has its **witness**: the forbidden pattern, placed in a file
 //! other than `app.rs`, is indeed refused — without it, a guard that sees
@@ -2506,7 +2503,7 @@ fn block_end(mask: &[char], from: usize) -> usize {
 /// The production `TextEdit::multiline(` whose enclosing `fn` also holds a
 /// scroll area and a `lost_focus(`, and that neither calls
 /// `keeps_edit_on_scroll_bar_press(` and adds the edit through
-/// `multiline_edit_in_scroll_area(` (the view follows the caret with the
+/// `text_in_view::add(` (the view follows the caret with the
 /// smallest scroll), nor carries a justified marker, `path:line: reason`. The enclosing `fn` is the nearest `fn ` before the
 /// call whose body spans it.
 fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String> {
@@ -2526,16 +2523,14 @@ fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String>
                 .collect();
             let scrolls = body.contains("page_scroll_area(") || body.contains("ScrollArea::");
             let bar = body.contains("keeps_edit_on_scroll_bar_press(");
-            let caret = body.contains("multiline_edit_in_scroll_area(");
+            let caret = body.contains("text_in_view::add(") || body.contains("text_in_view::show(");
             if !scrolls || !body.contains("lost_focus(") || (bar && caret) {
                 continue;
             }
             let missing = match (bar, caret) {
-                (false, false) => {
-                    "keeps_edit_on_scroll_bar_press and multiline_edit_in_scroll_area"
-                }
+                (false, false) => "keeps_edit_on_scroll_bar_press and text_in_view::add",
                 (false, true) => "keeps_edit_on_scroll_bar_press",
-                _ => "multiline_edit_in_scroll_area",
+                _ => "text_in_view::add",
             };
             let line = line_of(&source.original, i);
             let place = format!("src/{}:{line}", file.path);
@@ -2552,9 +2547,8 @@ fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String>
 }
 
 /// S-T7 (#675): an editable multi-line field in a scroll area keeps its edit on
-/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`, and
-/// brings the caret back into view with the smallest scroll when the user
-/// types, through `multiline_edit_in_scroll_area`.
+/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`, and is
+/// added through `text_in_view::add` (the caret follow, S-T8).
 #[test]
 fn multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar() {
     let sources = sources::sources();
@@ -2562,7 +2556,7 @@ fn multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar() {
     assert!(
         offenders.is_empty(),
         "multi-line edit in a scroll area without `keeps_edit_on_scroll_bar_press` and \
-         `multiline_edit_in_scroll_area` — call them or write `// {BAR_EDIT_MARKER} <justification>` right before \
+         `text_in_view::add` — call them or write `// {BAR_EDIT_MARKER} <justification>` right before \
          (docs/interface-standard.md S-T7): {offenders:?}"
     );
 }
@@ -2608,17 +2602,13 @@ fn the_scroll_bar_edit_guard_sees_a_missing_helper() {
         "missing caret helper"
     );
     assert_eq!(
-        seen(body(
-            "if r.lost_focus() {}",
-            "multiline_edit_in_scroll_area(a);\n"
-        ))
-        .len(),
+        seen(body("if r.lost_focus() {}", "text_in_view::add(a);\n")).len(),
         1,
         "missing bar helper"
     );
     assert!(seen(body(
         "if r.lost_focus() { keeps_edit_on_scroll_bar_press(a); }",
-        "multiline_edit_in_scroll_area(a);\n"
+        "text_in_view::add(a);\n"
     ))
     .is_empty());
     assert!(seen(body(
@@ -2632,6 +2622,132 @@ fn the_scroll_bar_edit_guard_sees_a_missing_helper() {
     let in_test = "fn f() {}\n#[cfg(test)]\nmod tests { fn g() { page_scroll_area(); \
                    TextEdit::multiline(&mut b); r.lost_focus(); } }";
     assert!(seen(in_test.to_string()).is_empty(), "test code");
+}
+
+// ---------------------------------------------------------------------------
+// Every text edit keeps its caret in view (#681, S-T8)
+// ---------------------------------------------------------------------------
+
+/// The marker of a text edit that needs no caret follow:
+/// `// CARET-IN-VIEW(#681): <why>`.
+const CARET_MARKER: &str = "CARET-IN-VIEW(#681):";
+
+/// The calls whose argument a text edit must be: the helper of the widget kit
+/// (`text_in_view`) and the in-place edit block, which goes through it.
+const CARET_HELPERS: [&str; 4] = [
+    "inplace_edit::show_pinned",
+    "text_in_view::add",
+    "text_in_view::show",
+    "inplace_edit::show",
+];
+
+/// The name of the call whose argument list holds the position `at` of
+/// `mask`, `None` outside a call (a statement or a block comes first).
+fn enclosing_call(mask: &[char], at: usize) -> Option<String> {
+    let mut depth = 0usize;
+    for i in (0..at).rev() {
+        match mask[i] {
+            ')' | ']' => depth += 1,
+            '(' | '[' if depth > 0 => depth -= 1,
+            '(' => {
+                let mut start = i;
+                while start > 0 && (is_ident(mask[start - 1]) || mask[start - 1] == ':') {
+                    start -= 1;
+                }
+                return Some(mask[start..i].iter().collect());
+            }
+            ';' | '{' | '}' if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The production `TextEdit::singleline(` / `::multiline(` that is neither an
+/// argument of a [`CARET_HELPERS`] call nor justified by a [`CARET_MARKER`],
+/// `path:line: reason`.
+fn text_edits_outside_the_in_view_helper(sources: &[SourceFile]) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in sources {
+        let source = file.production();
+        let text: String = source.mask.iter().collect();
+        for call in ["TextEdit::singleline(", "TextEdit::multiline("] {
+            for (byte, _) in text.match_indices(call) {
+                let at = text[..byte].chars().count();
+                let through = enclosing_call(&source.mask, at)
+                    .is_some_and(|name| CARET_HELPERS.iter().any(|helper| name.ends_with(helper)));
+                if through {
+                    continue;
+                }
+                let line = line_of(&source.original, at);
+                let place = format!("src/{}:{line}", file.path);
+                match marker_justification(&source.original, line, CARET_MARKER) {
+                    None => found.push(format!("{place}: no helper, no marker")),
+                    Some(text) if text.chars().count() < MINIMUM_JUSTIFICATION => {
+                        found.push(format!("{place}: empty or too short justification"));
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+    }
+    found
+}
+
+/// #681: a text edit is added through `text_in_view::add` / `::show` (or
+/// `inplace_edit::show`, which calls it), so that a page scrolled away follows
+/// the caret; one outside any scrolling page carries
+/// `// CARET-IN-VIEW(#681): <why>`.
+#[test]
+fn every_text_edit_goes_through_the_in_view_helper() {
+    let sources = sources::sources();
+    for needed in [
+        "widgets/text_in_view.rs",
+        "graph-properties/plot_settings.rs",
+    ] {
+        assert!(
+            sources.iter().any(|f| f.path == needed),
+            "{needed} not read: the guard would see nothing"
+        );
+    }
+    let offenders = text_edits_outside_the_in_view_helper(&sources);
+    assert!(
+        offenders.is_empty(),
+        "a TextEdit outside `text_in_view::add` / `text_in_view::show` / `inplace_edit::show` — add it through \
+         the helper or write `// {CARET_MARKER} <why>` right before (docs/interface-standard.md S-T8): {offenders:?}"
+    );
+}
+
+/// The witnesses: a bare `ui.add(TextEdit)`, a short marker and a marker of
+/// another rule are seen; the helpers, the in-place block, a justified marker
+/// and test code pass.
+#[test]
+fn the_in_view_guard_sees_a_bare_text_edit() {
+    let seen = |code: &str| text_edits_outside_the_in_view_helper(&[file("app/w.rs", code)]);
+    let bare = "fn f() { ui.add(egui::TextEdit::singleline(&mut a)); }";
+    assert_eq!(seen(bare).len(), 1, "bare ui.add");
+    let multiline = "fn f() { ui.add(TextEdit::multiline(&mut a)); }";
+    assert_eq!(seen(multiline).len(), 1, "bare multiline");
+    let short = "fn f() {\n// CARET-IN-VIEW(#681): ok\nui.add(TextEdit::singleline(&mut a)); }";
+    assert_eq!(seen(short).len(), 1, "short marker");
+    let other = "fn f() {\n// SCROLL-BAR-EDIT(#675): another rule entirely\nui.add(TextEdit::singleline(&mut a)); }";
+    assert_eq!(seen(other).len(), 1, "marker of another rule");
+    let statement = "fn f() { text_in_view::add(ui, a); ui.add(TextEdit::singleline(&mut a)); }";
+    assert_eq!(seen(statement).len(), 1, "the helper is another statement");
+    let via = "fn f() { stokesforge_widgets::text_in_view::add(ui, egui::TextEdit::singleline(&mut a).id(x)); }";
+    assert!(seen(via).is_empty(), "through the helper");
+    let shown = "fn f() { crate::text_in_view::show(ui, TextEdit::multiline(&mut a)); }";
+    assert!(seen(shown).is_empty(), "through show");
+    let inplace =
+        "fn f() { inplace_edit::show(\nui,\nid,\negui::TextEdit::singleline(&mut a),\nx); }";
+    assert!(seen(inplace).is_empty(), "through the in-place block");
+    let pinned = "fn f() { inplace_edit::show_pinned(ui, id, egui::TextEdit::singleline(&mut a), o, l, None); }";
+    assert!(seen(pinned).is_empty(), "through the pinned in-place block");
+    let marked = "fn f() {\n// CARET-IN-VIEW(#681): a popup, no scrolling page\nui.add(TextEdit::singleline(&mut a)); }";
+    assert!(seen(marked).is_empty(), "justified marker");
+    let in_test =
+        "fn f() {}\n#[cfg(test)]\nmod tests { fn g() { ui.add(TextEdit::singleline(&mut a)); } }";
+    assert!(seen(in_test).is_empty(), "test code");
 }
 
 // ---------------------------------------------------------------------------
@@ -3358,13 +3474,13 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 296),
-    ("shared-pieces/", 43),
+    ("widgets/", 299),
+    ("shared-pieces/", 44),
     ("graph-properties/", 16),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
     ("grid/", 25),
-    ("ui-testkit/", 18),
+    ("ui-testkit/", 19),
     ("ui-memory/", 19),
 ];
 
@@ -3946,6 +4062,74 @@ struct DoorFunction {
     at: String,
 }
 
+/// The names a function binds itself: the parameters of its `signature`
+/// (`name:`), and in its body the `let` bindings and the closure parameters
+/// (`|a, b|`). Over-approximate on purpose (a type in a pattern is collected
+/// too); a bare `name(` of a bound name is no mention of a same-crate fn.
+fn bound_names(signature: &str, body: &str) -> std::collections::BTreeSet<String> {
+    let mut bound = std::collections::BTreeSet::new();
+    let sig: Vec<char> = signature.chars().collect();
+    let mut i = 0;
+    while i < sig.len() {
+        if is_ident(sig[i]) && (i == 0 || !is_ident(sig[i - 1])) {
+            let word = ident_at(&sig, i);
+            let mut after = i + word.chars().count();
+            while sig.get(after).is_some_and(|c| c.is_whitespace()) {
+                after += 1;
+            }
+            if sig.get(after) == Some(&':') && sig.get(after + 1) != Some(&':') {
+                bound.insert(word.clone());
+            }
+            i += word.chars().count();
+        } else {
+            i += 1;
+        }
+    }
+    let chars: Vec<char> = body.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if word_at(&chars, i, "let") {
+            let mut j = i + 3;
+            while j < chars.len() && !matches!(chars[j], '=' | ':' | ';') {
+                if is_ident(chars[j]) && !is_ident(chars[j - 1]) {
+                    let word = ident_at(&chars, j);
+                    j += word.chars().count();
+                    bound.insert(word);
+                } else {
+                    j += 1;
+                }
+            }
+            i = j;
+        } else if chars[i] == '|' && chars.get(i + 1) != Some(&'|') {
+            let mut k = i;
+            while k > 0 && chars[k - 1].is_whitespace() {
+                k -= 1;
+            }
+            let opens = k == 0
+                || matches!(chars[k - 1], '(' | ',' | '=' | '{' | ';')
+                || (k >= 4 && word_at(&chars, k - 4, "move"));
+            if opens {
+                let mut j = i + 1;
+                while j < chars.len() && chars[j] != '|' {
+                    if is_ident(chars[j]) && !is_ident(chars[j - 1]) {
+                        let word = ident_at(&chars, j);
+                        j += word.chars().count();
+                        bound.insert(word);
+                    } else {
+                        j += 1;
+                    }
+                }
+                i = j + 1;
+            } else {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    bound
+}
+
 /// How a function name is written in a body: `.name(` reaches methods, `name(`
 /// free functions, `X::name` (call or value) both; `.name` without `(` is a
 /// field and a bare `name` is a variable or a value: neither reaches anything.
@@ -4066,7 +4250,7 @@ fn memory_doors(
     let mut doors = Vec::new();
     for prefix in prefixes {
         let mut table: std::collections::BTreeMap<String, DoorFunction> = Default::default();
-        let mut bodies: Vec<(String, String)> = Vec::new();
+        let mut bodies: Vec<(String, String, std::collections::BTreeSet<String>)> = Vec::new();
         for file in sources.iter().filter(|f| f.path.starts_with(prefix)) {
             let source = file.production();
             for (position, qualified) in functions(&source.mask) {
@@ -4075,6 +4259,8 @@ fn memory_doors(
                 };
                 let name = short_name(&qualified).to_string();
                 let text: String = source.mask[start..=end].iter().collect();
+                let signature: String = source.mask[position..start].iter().collect();
+                let bound = bound_names(&signature, &text);
                 let entry = table.entry(name.clone()).or_default();
                 if entry.at.is_empty() {
                     entry.at = format!("src/{}:{}", file.path, line_of(&source.original, position));
@@ -4086,15 +4272,19 @@ fn memory_doors(
                     entry.free = true;
                 }
                 entry.memory |= reaches_memory(&text);
-                bodies.push((name, text));
+                bodies.push((name, text, bound));
             }
         }
         let names: std::collections::BTreeSet<String> = table.keys().cloned().collect();
-        for (name, text) in &bodies {
+        for (name, text, bound) in &bodies {
             let mentions: Vec<String> = door_mentions(text, &names)
                 .into_iter()
                 .filter(|(word, methods, free)| {
-                    word != name
+                    // A bare `word(` of a name the function binds itself (a parameter,
+                    // a `let`, a closure parameter) is that local, not the free fn.
+                    let shadowed = !*methods && *free && bound.contains(word);
+                    !shadowed
+                        && word != name
                         && table
                             .get(word)
                             .is_some_and(|f| (*methods && f.method) || (*free && f.free))
@@ -4241,12 +4431,6 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
-        "defer_end",
-        DoorKind::Write,
-        "#708, removed by it: the grid writes the end of an entry (Enter, Tab) pressed in the frame that opened a field; `finish` consumes it in the next two passes",
-    ),
-    (
-        "widgets/",
         "flag",
         DoorKind::Write,
         "#711: writes the remembered issue of a field under the field's id; the grid and graph-properties write their own refusals, `active` reads them",
@@ -4285,7 +4469,7 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "finish",
         DoorKind::Clear,
-        "#711: reads the text length `measured` stored, consumes the deferred end that `defer_end` wrote (the grid writes it, #708) and removes the 'seen' stamp at the end; the shell's graph text editor and the grid call it",
+        "#711: reads the text length `measured` stored and removes the 'seen' stamp at the end; the shell's graph text editor and the grid call it (an end the caller kept comes in as a parameter, #708)",
     ),
     (
         "widgets/",
@@ -4298,12 +4482,6 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "reorder_move",
         DoorKind::Read,
         "#710: reads the kit's `RowDrag` drag payload to turn the hovered row into a `(from, to)` move; called by the shell (`preferences_window.rs`, `preferences_proto.rs`) on every frame of the drag, while a dragged row hovers another",
-    ),
-    (
-        "widgets/",
-        "show",
-        DoorKind::Clear,
-        "#708: draws an in-place edit field and calls `finish`, which consumes the deferred end the grid wrote with `defer_end` (grid.rs, three sites); the 'seen' stamp and text length it keeps are its own",
     ),
 ];
 
@@ -4456,13 +4634,31 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "tab_strip",
         DoorKind::Entry,
-        "a tab strip: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field goes through `inplace_edit::show` and `finish`, which consume the deferred end the grid writes with `defer_end` (#708)",
+        "a tab strip: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field is an in-place edit (`inplace_edit::show`)",
     ),
     (
         "widgets/",
         "tab_strip_with",
         DoorKind::Entry,
-        "`tab_strip` with its operations: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field goes through `inplace_edit::show` and `finish`, which consume the deferred end the grid writes with `defer_end` (#708)",
+        "`tab_strip` with its operations: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field is an in-place edit (`inplace_edit::show`)",
+    ),
+    (
+        "widgets/",
+        "show",
+        DoorKind::Entry,
+        "own state, two functions merged under this name: `inplace_edit::show` draws an in-place edit field (the 'seen' stamp and the text length under the id the caller gives, through `begin` and `finish`; the cycle itself is #711; an end the caller kept comes in as a parameter, #708) and `text_in_view::show` adds a text edit that keeps its caret in view (its memory under the field's own id plus \"caret_in_view\")",
+    ),
+    (
+        "widgets/",
+        "show_pinned",
+        DoorKind::Entry,
+        "own state: `inplace_edit::show` for a field whose scrolling parent follows its own editors (the grid, #681): the same 'seen' stamp and text length through `begin` and `finish` (#711); the kept end comes in as a parameter",
+    ),
+    (
+        "widgets/",
+        "add",
+        DoorKind::Entry,
+        "own state: `text_in_view::add` adds a `TextEdit` and keeps the page on its caret: the caret-in-view memory under the field's id plus \"caret_in_view\", a key private to the kit, read by nothing else",
     ),
 ];
 
@@ -4607,6 +4803,25 @@ fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
         format!("pub fn f(ctx: &Context) {{ hop::<Vec<u8>>(ctx) }}\nfn hop<T>(ctx: &Context) {{ {MEMORY_BODY} }}"),
         format!("struct T;\nimpl T {{ pub fn f(&self, ctx: &Context) {{ self.hop::<Vec<u8>>(ctx) }}\nfn hop<U>(&self, ctx: &Context) {{ {MEMORY_BODY} }} }}"),
         format!("struct T;\nimpl T {{ pub fn f(&self, xs: &[u8]) {{ xs.iter().map(Self::hop); }}\nfn hop(b: &u8) {{ ctx().{MEMORY_BODY} }} }}"),
+    ] {
+        assert_eq!(doors(&[grid(&code)]).len(), 1, "door missed: {code}");
+    }
+    // A name the function binds itself shadows a same-crate fn: a parameter, a
+    // `let`, a closure parameter. A free call of an unbound name, and a path call
+    // even of a bound name, are still doors.
+    let free_add = format!("fn add(ctx: &Context) {{ {MEMORY_BODY} }}");
+    for code in [
+        format!("pub fn f(add: impl FnOnce()) {{ add(); }}\n{free_add}"),
+        format!("pub fn f() {{ let add = || {{}}; add(); }}\n{free_add}"),
+        format!("pub fn f(xs: &[u8]) {{ xs.iter().for_each(|add| {{ add(); }}); }}\n{free_add}"),
+        format!("pub fn f() {{ let add = 1; run(move |x, add| add(x)); }}\n{free_add}"),
+    ] {
+        assert!(doors(&[grid(&code)]).is_empty(), "false door: {code}");
+    }
+    for code in [
+        format!("pub fn g() {{ add(); }}\n{free_add}"),
+        format!("pub fn h(add: u8) {{ m::add(); }}\n{free_add}"),
+        format!("pub fn h(other: u8) {{ let x = 1; add(x); }}\n{free_add}"),
     ] {
         assert_eq!(doors(&[grid(&code)]).len(), 1, "door missed: {code}");
     }

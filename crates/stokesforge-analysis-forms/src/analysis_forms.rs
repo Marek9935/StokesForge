@@ -116,10 +116,12 @@ fn optional_number_response(
         .filter(|(shown, _)| shown == value)
         .map(|(_, text)| text)
         .unwrap_or_else(|| value.map(|v| v.to_string()).unwrap_or_default());
-    let output = egui::TextEdit::singleline(&mut text)
-        .desired_width(theme::FIELD_WIDTH_SHORT)
-        .hint_text(tr!("analysis-field-auto"))
-        .show(ui);
+    let output = stokesforge_widgets::text_in_view::show(
+        ui,
+        egui::TextEdit::singleline(&mut text)
+            .desired_width(theme::FIELD_WIDTH_SHORT)
+            .hint_text(tr!("analysis-field-auto")),
+    );
     let response = output.response.response;
     // Like `number_field`: taking focus selects all the text.
     if response.gained_focus() {
@@ -838,7 +840,8 @@ fn x_extent(form: &AnalysisForm, tree: &Tree) -> Option<(f64, f64)> {
 /// bad model shows its frame at once.
 fn custom_model_field(ui: &mut egui::Ui, formula: &mut String, issue: Option<&str>) -> bool {
     let width = FieldWidth::Full.points(ui);
-    let response = ui.add(
+    let response = stokesforge_widgets::text_in_view::add(
+        ui,
         egui::TextEdit::singleline(formula)
             .id(ui.id().with("custom_model"))
             .desired_width(width)
@@ -1927,5 +1930,17 @@ mod tests {
             custom_model_field(ui, &mut text, None);
         });
         assert_eq!(red_frames(&shapes), 0);
+    }
+
+    /// The optional number field of an analysis form follows its caret when
+    /// the page was scrolled away (#681).
+    #[test]
+    fn an_analysis_number_field_scrolled_out_of_view_follows_typing() {
+        let mut value = Some(1.0);
+        let (field, clip) = stokesforge_ui_testkit::typed_below_the_view(|ui| {
+            optional_number_response(ui, egui::Id::new("caret_follow"), &mut value).1
+        });
+        let gap = field.bottom() - clip.bottom();
+        assert!(gap.abs() <= 6.0, "the field ends on the bottom edge: {gap}");
     }
 }

@@ -74,6 +74,7 @@ pub(super) fn save_theme_window(
             ui.horizontal(|ui| {
                 ui.label(tr!("themes-save-field"));
                 ui.add(
+                    // CARET-IN-VIEW(#681): small dialog that does not scroll
                     egui::TextEdit::singleline(&mut window.name)
                         .hint_text(tr!("themes-save-field-hint"))
                         .desired_width(theme::FieldWidth::Medium.points(ui)),
