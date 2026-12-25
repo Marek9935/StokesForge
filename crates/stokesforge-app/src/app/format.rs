@@ -2680,8 +2680,7 @@ mod tests {
     }
 
     /// With several shapes selected the line and fill formats apply to all of
-    /// them, in one history entry (#705, coded as the natural extension of
-    /// the text bar; pending the user's confirmation at the trial). Witness:
+    /// them, in one history entry, like the text bar for texts (#705). Witness:
     /// `format_object` acting on the lead alone: a single `SetShape`.
     #[test]
     fn the_object_format_applies_to_every_selected_shape_in_one_entry() {
