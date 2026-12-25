@@ -5396,6 +5396,7 @@ dependencies = [
  "stokesforge-render",
  "stokesforge-render-svg",
  "stokesforge-session",
+ "stokesforge-ui-memory",
  "typst",
  "typst-render",
 ]
