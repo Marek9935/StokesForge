@@ -1530,4 +1530,177 @@ mod tests {
         assert_eq!(project.get(ColorUsage::Text), ["#0000cc"], "republished");
         assert_eq!(read_user, user);
     }
+
+    /// What the bar `bar` draws in one frame for `env`, with the requests it
+    /// pushed and the painted texts.
+    fn bar_frame(
+        ctx: &egui::Context,
+        bar: ToolbarId,
+        env: &BarEnv,
+        events: Vec<egui::Event>,
+    ) -> (egui::FullOutput, usize) {
+        let mut requests = Vec::new();
+        let output =
+            stokesforge_ui_testkit::frame_of(ctx, egui::vec2(1400.0, 900.0), events, |ui| {
+                ui.horizontal(|ui| bar_contents(ui, bar, env, &mut requests));
+            });
+        (output, requests.len())
+    }
+
+    /// A click of the first button at `pos`, spread over three frames; the
+    /// requests pushed over them.
+    fn click_away(ctx: &egui::Context, bar: ToolbarId, env: &BarEnv, pos: Pos2) -> usize {
+        let mut count = 0;
+        for event in [
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ] {
+            count += bar_frame(ctx, bar, env, vec![event]).1;
+        }
+        count
+    }
+
+    fn text_bar_env(source: &str, size: f64) -> BarEnv {
+        BarEnv {
+            text_format: FormatTarget::Block,
+            text_style: TextFormatState {
+                source: Some(egui::Id::new(source)),
+                family: Some("DejaVu Sans".into()),
+                size: Some(size),
+                color: Some(String::new()),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn object_bar_env(rank: usize, width: f64) -> BarEnv {
+        BarEnv {
+            object_format: Some(ObjectFormatState {
+                target: (1, 0, rank),
+                closed: true,
+                line_color: "#000000".into(),
+                fill_color: String::new(),
+                line_width: width,
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn bar_inputs(output: &egui::FullOutput) -> Vec<egui::accesskit::NodeId> {
+        let update = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("accesskit enabled");
+        let mut found: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::TextInput)
+            .filter(|(_, node)| !node.is_disabled())
+            .filter_map(|(id, node)| Some((*id, node.bounds()?)))
+            .collect();
+        found.sort_by(|a, b| a.1.x0.total_cmp(&b.1.x0));
+        found.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// #498, #706: a text typed in a field of the text format bar (font, size)
+    /// or of the Tools bar (thickness of the selected object), then another
+    /// text or object selected: whether the field was left first or the
+    /// selection moved under it, the typed text is never committed (nothing
+    /// is pushed when it is unreadable, nothing at all once the other target
+    /// is shown) and the other target shows its own value.
+    /// Witness: the `for_target` of one of the three fields removed.
+    #[test]
+    fn a_draft_typed_in_the_bar_for_one_target_never_reaches_the_next() {
+        let bars: [(ToolbarId, BarEnv, BarEnv); 2] = [
+            (
+                ToolbarId::Text,
+                text_bar_env("a", 12.0),
+                text_bar_env("b", 20.0),
+            ),
+            (
+                ToolbarId::Tools,
+                object_bar_env(0, 1.5),
+                object_bar_env(1, 4.0),
+            ),
+        ];
+        let context = || {
+            let ctx = stokesforge_ui_testkit::context();
+            egui_extras::install_image_loaders(&ctx);
+            ctx.enable_accesskit();
+            ctx
+        };
+        let mut visited = 0;
+        for (bar, first, second) in &bars {
+            let probe = context();
+            for _ in 0..3 {
+                bar_frame(&probe, *bar, first, Vec::new());
+            }
+            let fields = bar_inputs(&bar_frame(&probe, *bar, first, Vec::new()).0);
+            for index in 0..fields.len() {
+                for typed in ["abc", "15"] {
+                    for leave_first in [true, false] {
+                        let who = format!(
+                            "{bar:?} field #{index} typed {typed:?} leave first {leave_first}"
+                        );
+                        let ctx = context();
+                        for _ in 0..3 {
+                            bar_frame(&ctx, *bar, first, Vec::new());
+                        }
+                        let node = bar_inputs(&bar_frame(&ctx, *bar, first, Vec::new()).0)[index];
+                        let focus =
+                            egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                                action: egui::accesskit::Action::Focus,
+                                target_tree: egui::accesskit::TreeId::ROOT,
+                                target_node: node,
+                                data: None,
+                            });
+                        bar_frame(&ctx, *bar, first, vec![focus]);
+                        bar_frame(&ctx, *bar, first, Vec::new());
+                        assert_eq!(
+                            ctx.memory(|m| m.focused()).map(|id| id.accesskit_id()),
+                            Some(node),
+                            "{who}: focus"
+                        );
+                        bar_frame(&ctx, *bar, first, vec![egui::Event::Text(typed.into())]);
+                        bar_frame(&ctx, *bar, first, Vec::new());
+                        let away = Pos2::new(1200.0, 700.0);
+                        let mut pushed_for_first = 0;
+                        if leave_first {
+                            pushed_for_first += click_away(&ctx, *bar, first, away);
+                        }
+                        // The other target is shown from here on.
+                        let mut pushed_for_second = 0;
+                        for _ in 0..3 {
+                            let (output, count) = bar_frame(&ctx, *bar, second, Vec::new());
+                            pushed_for_second += count;
+                            assert!(
+                                !stokesforge_ui_testkit::painted(&output, typed),
+                                "{who}: the other target shows the draft"
+                            );
+                        }
+                        pushed_for_second += click_away(&ctx, *bar, second, away);
+                        assert_eq!(pushed_for_second, 0, "{who}: the other target was written");
+                        if typed == "abc" {
+                            assert_eq!(pushed_for_first, 0, "{who}: an unreadable text was pushed");
+                        }
+                        visited += 1;
+                    }
+                }
+            }
+        }
+        assert!(visited >= 12, "only {visited} cases visited");
+    }
 }
