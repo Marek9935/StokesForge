@@ -429,19 +429,9 @@ impl StokesForgeApp {
             if let Some(target) = zone {
                 return self.set_zone_font(graph, target, actions, |font| font.align = align);
             }
-            if let Some(target) = selected_annotation {
-                let Some(mut annotation) =
-                    stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-                        .and_then(|spec| target.get(&spec).cloned())
-                else {
-                    return true;
-                };
-                annotation.align = align;
-                actions.push(Action::SetAnnotation {
-                    graph,
-                    target,
-                    annotation: Box::new(annotation),
-                });
+            if selected_annotation.is_some() {
+                let targets = self.selected_annotations(graph);
+                self.edit_selected_annotations(graph, &targets, actions, |a| a.align = align);
                 return true;
             }
             return false;
@@ -455,19 +445,9 @@ impl StokesForgeApp {
             if let Some(target) = zone {
                 return self.set_zone_font(graph, target, actions, |font| font.family = name);
             }
-            if let Some(target) = selected_annotation {
-                let Some(mut annotation) =
-                    stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-                        .and_then(|spec| target.get(&spec).cloned())
-                else {
-                    return true;
-                };
-                annotation.font = name;
-                actions.push(Action::SetAnnotation {
-                    graph,
-                    target,
-                    annotation: Box::new(annotation),
-                });
+            if selected_annotation.is_some() {
+                let targets = self.selected_annotations(graph);
+                self.edit_selected_annotations(graph, &targets, actions, |a| a.font = name.clone());
                 return true;
             }
             return false;
@@ -660,49 +640,109 @@ impl StokesForgeApp {
                 let Some(graph) = active_graph(active_tab_kind(active_tab)) else {
                     return;
                 };
-                let Some(target) = self
-                    .read_graph_view(graph, GraphView::selected_annotation)
-                    .flatten()
-                else {
+                let targets = self.selected_annotations(graph);
+                let Some(target) = targets.first().copied() else {
                     return;
                 };
-                let Some(mut annotation) =
+                // The warning about a missing face is about the lead.
+                if let Some(lead) =
                     stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
                         .and_then(|spec| target.get(&spec).cloned())
-                else {
-                    return;
-                };
-                // Color and size of a free text are model fields.
-                match &format {
-                    TextFormat::Color(color) => annotation.color = color.clone(),
-                    TextFormat::Size(size) => {
-                        annotation.size = *size;
-                        // Set by hand: no longer follows the graph (#545).
-                        annotation.follows_graph_size = false;
-                    }
-                    TextFormat::AutoSize => {
-                        annotation.size = stokesforge_plot::AnnotationSpec::DEFAULT_SIZE;
-                        annotation.follows_graph_size = true;
-                    }
-                    _ => {
-                        let length = annotation.text.chars().count();
+                {
+                    if !matches!(
+                        format,
+                        TextFormat::Color(_) | TextFormat::Size(_) | TextFormat::AutoSize
+                    ) {
+                        let length = lead.text.chars().count();
                         self.warn_if_face_missing(
                             ctx,
                             active_tab,
-                            &annotation.text,
+                            &lead.text,
                             0..length,
                             &format,
                             true,
                         );
-                        annotation.text = apply(&annotation.text, 0..length, &format).text;
                     }
                 }
+                // Color and size of a free text are model fields; the other
+                // formats wrap the whole text. Every selected text is edited,
+                // in one action (#705).
+                self.edit_selected_annotations(graph, &targets, actions, |annotation| {
+                    match &format {
+                        TextFormat::Color(color) => annotation.color = color.clone(),
+                        TextFormat::Size(size) => {
+                            annotation.size = *size;
+                            // Set by hand: no longer follows the graph (#545).
+                            annotation.follows_graph_size = false;
+                        }
+                        TextFormat::AutoSize => {
+                            annotation.size = stokesforge_plot::AnnotationSpec::DEFAULT_SIZE;
+                            annotation.follows_graph_size = true;
+                        }
+                        _ => {
+                            let length = annotation.text.chars().count();
+                            annotation.text = apply(&annotation.text, 0..length, &format).text;
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    /// The selected free texts, the lead first (#705).
+    fn selected_annotations(&self, graph: NodeId) -> Vec<stokesforge_plot::AnnotationRef> {
+        self.read_graph_view(graph, |view| {
+            let lead = view.selected_annotation();
+            let mut all: Vec<stokesforge_plot::AnnotationRef> = view
+                .selected_object_set()
+                .into_iter()
+                .filter_map(|object| match object {
+                    stokesforge_plot::ObjectRef::Annotation(a) => Some(a),
+                    _ => None,
+                })
+                .collect();
+            all.sort_by_key(|a| Some(*a) != lead);
+            all
+        })
+        .unwrap_or_default()
+    }
+
+    /// Edits every free text of `targets` with `edit` in ONE action: a single
+    /// `SetAnnotation` for one text, `SetFreeObjects` for several (#705).
+    fn edit_selected_annotations(
+        &self,
+        graph: NodeId,
+        targets: &[stokesforge_plot::AnnotationRef],
+        actions: &mut Vec<Action>,
+        mut edit: impl FnMut(&mut stokesforge_plot::AnnotationSpec),
+    ) {
+        let Some(spec) = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+        else {
+            return;
+        };
+        let mut edited: Vec<_> = targets
+            .iter()
+            .filter_map(|target| {
+                let mut annotation = target.get(&spec).cloned()?;
+                edit(&mut annotation);
+                Some((*target, Box::new(annotation)))
+            })
+            .collect();
+        match edited.len() {
+            0 => {}
+            1 => {
+                let (target, annotation) = edited.remove(0);
                 actions.push(Action::SetAnnotation {
                     graph,
                     target,
-                    annotation: Box::new(annotation),
+                    annotation,
                 });
             }
+            _ => actions.push(Action::SetFreeObjects {
+                graph,
+                annotations: edited,
+                shapes: Vec::new(),
+            }),
         }
     }
 
@@ -1916,6 +1956,70 @@ mod tests {
             actions.as_slice(),
             [Action::SetAnnotation { annotation, .. }] if annotation.text == "Text"
         ));
+        session.shutdown().unwrap();
+    }
+
+    /// Several free texts selected: Bold, a colour or an alignment applies to all
+    /// of them in ONE action, the bar showing the state of the lead (#705).
+    /// Witness: the format applied to the lead alone (the `targets` of
+    /// `edit_selected_annotations` cut to one): a single `SetAnnotation`.
+    #[test]
+    fn a_format_click_applies_to_every_selected_free_text_in_one_entry() {
+        let (session, mut app, graph, ctx) = setup();
+        let mut second = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph)
+            .unwrap()
+            .panels[0]
+            .annotations[0]
+            .clone();
+        second.text = "Other".into();
+        let other = AnnotationRef { panel: 0, index: 1 };
+        app.state.dispatch(Action::SetAnnotation {
+            graph,
+            target: other,
+            annotation: Box::new(second),
+        });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_plot::ObjectRef::Annotation(other),
+                &[stokesforge_plot::ObjectRef::Annotation(FREE_TEXT)],
+                None,
+                &spec,
+            )
+        });
+        for (format, check) in [
+            (
+                TextFormat::Bold,
+                (|a: &AnnotationSpec| a.text.contains("#strong")) as fn(&AnnotationSpec) -> bool,
+            ),
+            (TextFormat::Color("#ff0000".into()), |a| {
+                a.color == "#ff0000"
+            }),
+            (TextFormat::Align(stokesforge_plot::TextAlign::Right), |a| {
+                a.align == stokesforge_plot::TextAlign::Right
+            }),
+        ] {
+            let actions = request_format(&mut app, &ctx, graph, format);
+            let [Action::SetFreeObjects {
+                annotations,
+                shapes,
+                ..
+            }] = actions.as_slice()
+            else {
+                panic!("one SetFreeObjects expected, not {actions:?}");
+            };
+            assert!(shapes.is_empty());
+            assert_eq!(annotations.len(), 2);
+            assert!(annotations.iter().all(|(_, a)| check(a)));
+            app.state.dispatch(actions.into_iter().next().unwrap());
+            let now =
+                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+            assert!(now.panels[0].annotations.iter().all(check));
+            app.state.dispatch(Action::Undo);
+            let back =
+                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+            assert!(!back.panels[0].annotations.iter().any(check), "one Undo");
+        }
         session.shutdown().unwrap();
     }
 
