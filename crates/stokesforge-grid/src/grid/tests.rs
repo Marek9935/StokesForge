@@ -2655,3 +2655,34 @@ fn a_layout_change_after_a_handle_drag_computes_the_column_window_again() {
         after.len()
     );
 }
+
+/// While a resize handle of the table is dragged, the window of the previous
+/// frame is kept even though the view moved: the stored window is really read.
+/// Without a drag the window follows the view. Witness: the
+/// `Slot::<ColumnWindowKey>::set` of `visible_column_window` removed (nothing
+/// stored, the window follows the view during the drag).
+#[test]
+fn the_column_window_of_the_previous_frame_is_kept_while_a_handle_is_dragged() {
+    let bench = Bench::with_shape(100, 2, |c, r| f64::from(c * 100 + r));
+    let ids = bench.columns.clone();
+    let widths = vec![54.0_f32; ids.len()];
+    let context = egui::Context::default();
+    frame_of(&context, egui::vec2(400.0, 300.0), Vec::new(), |ui| {
+        let first = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (0.0, 600.0));
+        let moved = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (2000.0, 2600.0));
+        assert_ne!(
+            first.start, moved.start,
+            "no drag: the window follows the view"
+        );
+        // Store the first window again, then drag one of its handles.
+        visible_column_window(ui, &ids, &widths, 8.0, 90.0, (0.0, 600.0));
+        ui.ctx()
+            .set_dragged_id(resize_handle_id(table_state_id(ui), 1));
+        let kept = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (2000.0, 2600.0));
+        assert_eq!(
+            (kept.start, kept.end),
+            (first.start, first.end),
+            "kept during the drag"
+        );
+    });
+}
