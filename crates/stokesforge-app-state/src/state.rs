@@ -1990,6 +1990,17 @@ pub enum Action {
         /// Where to put it.
         order: ShapeOrder,
     },
+    /// Changes the stacking rank of several graphic objects of one layer at
+    /// once (#705): they go to the front or to the back together, their
+    /// relative order kept, one history entry.
+    ReorderShapes {
+        /// Target graph.
+        graph: NodeId,
+        /// Addresses of the objects, all in the same layer.
+        targets: Vec<ShapeRef>,
+        /// Where to put them.
+        order: ShapeOrder,
+    },
     /// Sets the position of a title or of the legend (issue #53): the drag
     /// that ends, or, with `anchor: None`, "Reset Position". A
     /// model change ([`Command::SetPlotSpec`]), like
@@ -8354,6 +8365,30 @@ impl AppState {
             } => self.edit_plot_object(graph, PlotEditKind::ReorderObject, |spec| match order {
                 ShapeOrder::ToFront => target.bring_to_front(spec).is_some(),
                 ShapeOrder::ToBack => target.send_to_back(spec).is_some(),
+            }),
+            Action::ReorderShapes {
+                graph,
+                targets,
+                order,
+            } => self.edit_plot_object(graph, PlotEditKind::ReorderObject, |spec| {
+                let Some((first, rest)) = targets.split_first() else {
+                    return false;
+                };
+                let also: Vec<usize> = rest
+                    .iter()
+                    .filter(|shape| shape.panel == first.panel)
+                    .map(|shape| shape.index)
+                    .collect();
+                let index = match order {
+                    ShapeOrder::ToFront => usize::MAX,
+                    ShapeOrder::ToBack => 0,
+                };
+                crate::object_drag::reorder_objects(
+                    spec,
+                    crate::object_manager::VisibilityTarget::Shape(*first),
+                    &also,
+                    index,
+                )
             }),
             Action::SetTextAnchor {
                 graph,

@@ -980,6 +980,34 @@ pub fn replay_step(
     })
 }
 
+/// What bringing the shapes `lead` and `also` of a layer to the front (or the
+/// back) does to the order of its shapes (#705): the exact new ranks, the
+/// relative order kept. `None` if they are already there.
+pub fn replay_shapes_stack(
+    previous: &PlotSpec,
+    panel: usize,
+    lead: usize,
+    also: &[usize],
+    front: bool,
+) -> Option<Replay> {
+    let len = previous.panels.get(panel)?.shapes.len();
+    let mut all = also.to_vec();
+    all.push(lead);
+    all.sort_unstable();
+    all.dedup();
+    let order = gather_order(len, &all, if front { usize::MAX } else { 0 });
+    if order.iter().enumerate().all(|(new, old)| new == *old) {
+        return None;
+    }
+    let index = order.iter().position(|old| *old == lead)?;
+    Some(Replay {
+        panel,
+        list: ReplayList::Shapes,
+        order,
+        moved: VisibilityTarget::Shape(stokesforge_plot::ShapeRef { panel, index }),
+    })
+}
+
 /// The order (`order[new rank] = old rank`) a move of series groups gave,
 /// read from the layer before and after: a group keeps its members, the lone
 /// series keep their relative order.

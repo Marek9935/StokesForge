@@ -637,6 +637,17 @@ pub(super) fn object_node_menu(
                 }
             }
             if let T::Shape(object) = target {
+                // Several shapes selected: they go to the front or the back
+                // together (#705).
+                let mut shapes: Vec<stokesforge_plot::ShapeRef> = chosen
+                    .iter()
+                    .filter_map(|t| match t {
+                        T::Shape(s) if s.panel == object.panel => Some(*s),
+                        _ => None,
+                    })
+                    .collect();
+                // The clicked one leads the replay.
+                shapes.sort_by_key(|s| *s != object);
                 let count = spec
                     .panels
                     .get(object.panel)
@@ -663,15 +674,24 @@ pub(super) fn object_node_menu(
                         .on_disabled_hover_text(tr!("disabled-object-gone"))
                         .clicked()
                     {
-                        actions.push(Action::ReorderShape {
-                            graph,
-                            target: object,
-                            order,
-                        });
-                        // The rank changes: the selection follows the object.
-                        requests.push(ObjectManagerRequest::Select(T::Shape(
-                            stokesforge_plot::ShapeRef { index, ..object },
-                        )));
+                        if shapes.len() > 1 {
+                            // The selection follows by the replayed order.
+                            actions.push(Action::ReorderShapes {
+                                graph,
+                                targets: shapes.clone(),
+                                order,
+                            });
+                        } else {
+                            actions.push(Action::ReorderShape {
+                                graph,
+                                target: object,
+                                order,
+                            });
+                            // The rank changes: the selection follows the object.
+                            requests.push(ObjectManagerRequest::Select(T::Shape(
+                                stokesforge_plot::ShapeRef { index, ..object },
+                            )));
+                        }
                         ui.close();
                     }
                 }
@@ -5681,6 +5701,64 @@ mod tests {
         );
     }
 
+    /// Two shapes of three brought to the front together: one entry, the two
+    /// on top in their order, both still selected at their new ranks, through
+    /// Undo (#705). Witness: `ReorderShapes` leaving out the `ReorderShapes`
+    /// arm of `moved_selection`: the selection keeps the old ranks.
+    #[test]
+    fn bringing_two_shapes_to_the_front_keeps_them_selected() {
+        use stokesforge_render_egui::ObjectRef;
+        let (session, mut app, graph, ctx) = shell_with_objects();
+        let rect = |x: f64| ShapeSpec::new(ShapeKind::Rectangle, x, 0.0, x + 1.0, 1.0);
+        for (index, x) in [(1, 1.0), (2, 2.0)] {
+            app.dispatch_action(
+                &ctx,
+                Action::SetShape {
+                    graph,
+                    target: ShapeRef { panel: 0, index },
+                    shape: Box::new(rect(x)),
+                },
+            );
+        }
+        let at = |index| ShapeRef { panel: 0, index };
+        let spec = spec_of(&app, graph);
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                ObjectRef::Shape(at(0)),
+                &[ObjectRef::Shape(at(1))],
+                None,
+                &spec,
+            )
+        });
+        app.dispatch_action(
+            &ctx,
+            Action::ReorderShapes {
+                graph,
+                targets: vec![at(0), at(1)],
+                order: stokesforge_app_state::state::ShapeOrder::ToFront,
+            },
+        );
+        let xs = |app: &crate::app::StokesForgeApp| -> Vec<f64> {
+            spec_of(app, graph).panels[0]
+                .shapes
+                .iter()
+                .map(|s| s.x1)
+                .collect()
+        };
+        assert_eq!(xs(&app), [2.0, 0.0, 1.0]);
+        assert_eq!(
+            object_set(&app, graph),
+            vec![ObjectRef::Shape(at(1)), ObjectRef::Shape(at(2))]
+        );
+        app.dispatch_action(&ctx, Action::Undo);
+        assert_eq!(xs(&app), [0.0, 1.0, 2.0]);
+        assert_eq!(
+            object_set(&app, graph),
+            vec![ObjectRef::Shape(at(0)), ObjectRef::Shape(at(1))]
+        );
+        session.shutdown().unwrap();
+    }
+
     /// The group ids of the first layer, in order.
     fn group_ids(spec: &PlotSpec) -> Vec<u32> {
         spec.panels[0]
@@ -5778,5 +5856,59 @@ mod tests {
             "a row group with a column group"
         );
         assert!(!analysis_sources_of_groups(&spec, &[group(1)]).is_empty());
+    }
+
+    /// The menu of a shape inside a selection of two shapes sends Bring to
+    /// Front as ONE `ReorderShapes`, the clicked shape leading (#705). Witness: the `shapes.len() > 1` branch of the Shape
+    /// section of `object_node_menu` removed: a single `ReorderShape` of the
+    /// clicked shape.
+    #[test]
+    fn the_menu_of_a_selected_shape_brings_every_selected_shape_to_the_front() {
+        let mut project = Project::new("Objects").unwrap();
+        let mut panel = PanelSpec::default();
+        panel
+            .shapes
+            .push(ShapeSpec::new(ShapeKind::Line, 0.0, 0.0, 1.0, 1.0));
+        panel
+            .shapes
+            .push(ShapeSpec::new(ShapeKind::Rectangle, 0.0, 0.0, 1.0, 1.0));
+        panel
+            .shapes
+            .push(ShapeSpec::new(ShapeKind::Ellipse, 0.0, 0.0, 1.0, 1.0));
+        let spec = PlotSpec::default().with_panels(panel);
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        let mut model = stokesforge_app_state::object_manager::object_tree_of_spec(
+            project.tree(),
+            graph,
+            "Objects",
+            &spec,
+            None,
+            false,
+            true,
+        );
+        let shape = |index| T::Shape(ShapeRef { panel: 0, index });
+        model.mark(shape(0), &[shape(0), shape(1)]);
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image_open(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        let row = text_center(&output, &tr!("tool-rectangle"));
+        click_menu(&paint, row, egui::PointerButton::Secondary);
+        let (output, _, _) = paint(Vec::new());
+        let at = text_center(&output, &tr!("action-bring-to-front"));
+        let (_, actions, _) = click_menu(&paint, at, egui::PointerButton::Primary);
+        assert_eq!(
+            actions,
+            vec![Action::ReorderShapes {
+                graph,
+                targets: vec![
+                    ShapeRef { panel: 0, index: 1 },
+                    ShapeRef { panel: 0, index: 0 }
+                ],
+                order: stokesforge_app_state::state::ShapeOrder::ToFront,
+            }]
+        );
     }
 }
