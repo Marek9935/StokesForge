@@ -102,13 +102,13 @@ is ignored on reading. The `//!` of the module says why the panel is an
   pure). The **font** is no longer a tag (#78): it is a field of the
   whole zone (`TextFont`, `AnnotationSpec::font`), set by `StokesForgeApp::format_zone`
   (`app/format.rs`) — editor draft for a free text being edited
-  (`pending_zone_font_id`), `Action::SetTextFont` for a title or the legend,
+  (`graph_text_edit::post_pending_zone_font`), `Action::SetTextFont` for a title or the legend,
   `Action::SetAnnotation` for a selected free text. A **selected** title, axis
   title or legend (`FormatTarget::Zone`, #77) takes only the
   font, the size and the **color of the whole zone** (`Action::SetTextColor`, #90;
   the other buttons are disabled). Target (`FormatTarget`, `StokesForgeApp::format_target`): a field being
   edited in place (free text, title, axis title, legend) → the request
-  waits in the egui memory (`pending_format_id`) and the field applies it at
+  waits in the egui memory (`graph_text_edit::post_pending_format`) and the field applies it at
   its next paint on the highlight that egui kept, or inserts the tags
   at the cursor (`apply_pending_format`); otherwise a selected free text →
   the whole text, in **one** `Action::SetAnnotation` (color and size are

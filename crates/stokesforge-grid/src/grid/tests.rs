@@ -54,6 +54,9 @@ struct Bench {
     step: Option<f64>,
     /// The time of the last timed frame.
     clock: f64,
+    /// Paint the next frames as a measuring pass (`Ui::is_sizing_pass`), as the
+    /// first frame of an `egui::Window` is (#337).
+    sizing_pass: bool,
 }
 
 impl Bench {
@@ -125,6 +128,7 @@ impl Bench {
             viewport: egui::ViewportId::ROOT,
             step: None,
             clock: 0.0,
+            sizing_pass: false,
         };
         for _ in 0..3 {
             bench.image(Vec::new());
@@ -136,6 +140,7 @@ impl Bench {
         self.actions.clear();
         let (state, actions, sheet) = (&mut self.state, &mut self.actions, self.sheet);
         let mut neighbor = false;
+        let sizing_pass = self.sizing_pass;
         let clipboard = self.clipboard.clone();
         let inputs = GridInputs {
             keyboard_elsewhere: self.keyboard_elsewhere,
@@ -156,7 +161,13 @@ impl Bench {
             time,
             |ui| {
                 neighbor = ui.button("before").has_focus();
-                paint_grid(ui, state, actions, sheet, &inputs);
+                let mut builder = egui::UiBuilder::new();
+                if sizing_pass {
+                    builder = builder.sizing_pass();
+                }
+                ui.scope_builder(builder, |ui| {
+                    paint_grid(ui, state, actions, sheet, &inputs);
+                });
             },
         );
         self.neighbor_focused = neighbor;
@@ -2538,4 +2549,140 @@ fn two_reads_in_one_pass_give_the_same_alt() {
     paste_modifiers_pass(&context, alt, 1);
     let read = paste_modifiers_pass(&context, egui::Modifiers::COMMAND, 2);
     assert!(read[0].alt && read[1].alt, "{read:?}");
+}
+
+// --- Memory entries (#713) --------------------------------------------
+
+/// #337: the frame after a measuring pass forgets the table's state, and the
+/// stored widths come back. A measuring pass shrinks the columns; the next
+/// normal frame paints the stored width again. Witness: the sizing-pass flag
+/// never written (`Slot::<SizingPassKey>::set` removed): the shrunk width stays.
+#[test]
+fn the_frame_after_a_sizing_pass_gives_the_stored_widths_back() {
+    let mut bench = Bench::new();
+    let column = bench.columns[1];
+    bench.state.dispatch(Action::SetColumnWidth {
+        column,
+        width: 120.0,
+    });
+    let_frames_pass(&mut bench);
+    assert!(nearly_equal(painted_width(&bench, 1), 120.0));
+    bench.sizing_pass = true;
+    bench.image(Vec::new());
+    bench.sizing_pass = false;
+    let_frames_pass(&mut bench);
+    assert!(
+        nearly_equal(painted_width(&bench, 1), 120.0),
+        "after the measuring pass: {:?}",
+        painted_widths(&bench, 3)
+    );
+}
+
+/// `forget_gutter_width` forgets the width of its sheet only. Witness: a key
+/// without the sheet (the two sheets share one width, A's reset takes B's).
+#[test]
+fn forgetting_the_gutter_width_of_one_sheet_leaves_the_other() {
+    let mut project = Project::new("Gutters").unwrap();
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).unwrap();
+    let (a, b) = (
+        project.add_worksheet(book, None).unwrap(),
+        project.add_worksheet(book, None).unwrap(),
+    );
+    let context = egui::Context::default();
+    Slot::<GutterWidthKey>::set(&context, gutter_width_id(a), 120.0);
+    Slot::<GutterWidthKey>::set(&context, gutter_width_id(b), 140.0);
+    forget_gutter_width(&context, a);
+    assert_eq!(
+        Slot::<GutterWidthKey>::get(&context, gutter_width_id(a)),
+        None
+    );
+    assert_eq!(
+        Slot::<GutterWidthKey>::get(&context, gutter_width_id(b)),
+        Some(140.0)
+    );
+}
+
+/// An autoscroll in the pass of a keyboard follow keeps both axes: the axis the
+/// autoscroll gives replaces the kept one, the other stays. Witness: a plain
+/// `set` instead of the merge in `add_follow_scroll` (the kept axis is lost).
+#[test]
+fn an_autoscroll_and_a_keyboard_follow_in_one_pass_keep_both_axes() {
+    let mut project = Project::new("Follow").unwrap();
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).unwrap();
+    let sheet = project.add_worksheet(book, None).unwrap();
+    let context = egui::Context::default();
+    let id = follow_scroll_id(sheet);
+    Slot::<FollowScrollKey>::set(&context, id, (Some(10.0), None));
+    add_follow_scroll(&context, sheet, None, Some(20.0));
+    assert_eq!(
+        Slot::<FollowScrollKey>::get(&context, id),
+        Some((Some(10.0), Some(20.0)))
+    );
+    add_follow_scroll(&context, sheet, Some(30.0), None);
+    assert_eq!(
+        take_follow_scroll(&context, sheet),
+        (Some(30.0), Some(20.0))
+    );
+    assert_eq!(
+        take_follow_scroll(&context, sheet),
+        (None, None),
+        "taken once"
+    );
+}
+
+/// The columns hidden by the horizontal scroll: a handle dragged in a scrolled
+/// sheet, then released, sends a width that changes the layout, and the next
+/// frames compute the column window again (fewer columns fit) instead of
+/// keeping the one of the drag. Witness: `visible_column_window` keeping the
+/// stored window whenever its columns are the same (the `dragged_id` and
+/// `on_a_handle` conditions removed): the list of painted columns stays as before.
+#[test]
+fn a_layout_change_after_a_handle_drag_computes_the_column_window_again() {
+    let mut bench = wide_bench(1000, false);
+    scroll_right_by(&mut bench, 20000.0);
+    let before = painted_letters(&bench);
+    assert!(before[0] > 100, "scrolled: {before:?}");
+    let (_, sent) = resize(&mut bench, before[3], 400.0);
+    assert!(!sent.is_empty(), "the width is sent on release");
+    let_frames_pass(&mut bench);
+    let after = painted_letters(&bench);
+    assert!(
+        after.len() < before.len(),
+        "a wider column leaves room for fewer: {} then {}",
+        before.len(),
+        after.len()
+    );
+}
+
+/// While a resize handle of the table is dragged, the window of the previous
+/// frame is kept even though the view moved: the stored window is really read.
+/// Without a drag the window follows the view. Witness: the
+/// `Slot::<ColumnWindowKey>::set` of `visible_column_window` removed (nothing
+/// stored, the window follows the view during the drag).
+#[test]
+fn the_column_window_of_the_previous_frame_is_kept_while_a_handle_is_dragged() {
+    let bench = Bench::with_shape(100, 2, |c, r| f64::from(c * 100 + r));
+    let ids = bench.columns.clone();
+    let widths = vec![54.0_f32; ids.len()];
+    let context = egui::Context::default();
+    frame_of(&context, egui::vec2(400.0, 300.0), Vec::new(), |ui| {
+        let first = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (0.0, 600.0));
+        let moved = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (2000.0, 2600.0));
+        assert_ne!(
+            first.start, moved.start,
+            "no drag: the window follows the view"
+        );
+        // Store the first window again, then drag one of its handles.
+        visible_column_window(ui, &ids, &widths, 8.0, 90.0, (0.0, 600.0));
+        ui.ctx()
+            .set_dragged_id(resize_handle_id(table_state_id(ui), 1));
+        let kept = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (2000.0, 2600.0));
+        assert_eq!(
+            (kept.start, kept.end),
+            (first.start, first.end),
+            "kept during the drag"
+        );
+    });
 }

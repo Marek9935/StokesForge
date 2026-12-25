@@ -16,6 +16,7 @@
 //! of `stokesforge-import-wizard` (Check All) and `stale_export.rs` (nature).
 
 use eframe::egui;
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, PlainSize, SizeClass,
@@ -41,6 +42,11 @@ struct Thumbnails {
     textures: Vec<Option<egui::TextureHandle>>,
 }
 
+struct ThumbnailsKey;
+impl Key for ThumbnailsKey {
+    type Value = Thumbnails;
+}
+
 fn thumbnails_id() -> egui::Id {
     egui::Id::new("stokesforge_document_graphs_thumbnails")
 }
@@ -60,7 +66,7 @@ pub(super) fn document_graphs_window(
     };
     let Some(view) = view else {
         if !state.document_graphs_open() {
-            ctx.data_mut(|data| data.remove::<Thumbnails>(thumbnails_id()));
+            Slot::<ThumbnailsKey>::remove(ctx, thumbnails_id());
         }
         return;
     };
@@ -180,7 +186,7 @@ fn thumbnail_textures(
     ctx: &egui::Context,
     view: &DocumentGraphsView<'_>,
 ) -> Vec<Option<egui::TextureHandle>> {
-    let kept = ctx.data(|data| data.get_temp::<Thumbnails>(thumbnails_id()));
+    let kept = Slot::<ThumbnailsKey>::get(ctx, thumbnails_id());
     if let Some(kept) = kept.filter(|kept| kept.serial == view.serial) {
         return kept.textures;
     }
@@ -197,15 +203,14 @@ fn thumbnail_textures(
             ))
         })
         .collect();
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            thumbnails_id(),
-            Thumbnails {
-                serial: view.serial,
-                textures: textures.clone(),
-            },
-        );
-    });
+    Slot::<ThumbnailsKey>::set(
+        ctx,
+        thumbnails_id(),
+        Thumbnails {
+            serial: view.serial,
+            textures: textures.clone(),
+        },
+    );
     textures
 }
 
@@ -609,14 +614,10 @@ mod tests {
         let ctx = context();
         let mut actions = Vec::new();
         paint(&ctx, &state, Vec::new(), &mut actions);
-        assert!(ctx
-            .data(|data| data.get_temp::<Thumbnails>(thumbnails_id()))
-            .is_some());
+        assert!(Slot::<ThumbnailsKey>::get(&ctx, thumbnails_id()).is_some());
         state.dispatch(Action::CloseDocumentGraphs);
         let output = paint(&ctx, &state, Vec::new(), &mut actions);
         assert!(texts(&output.shapes).is_empty());
-        assert!(ctx
-            .data(|data| data.get_temp::<Thumbnails>(thumbnails_id()))
-            .is_none());
+        assert!(Slot::<ThumbnailsKey>::get(&ctx, thumbnails_id()).is_none());
     }
 }

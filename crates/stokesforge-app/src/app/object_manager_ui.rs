@@ -3168,14 +3168,17 @@ mod tests {
         (project, graph, spec, model)
     }
 
-    /// Clicks the row of layer 2 in the tree, then presses Delete (#357, #723).
-    /// A click on a layer header takes the focus for the header itself, so the
-    /// test hands the focus back to the tree's key anchor before Delete, as a
-    /// click on the tree's background does.
-    fn click_layer_then_delete(selected: Option<SeriesRef>) -> (NodeId, Vec<Action>) {
-        let (project, graph, spec, model) = two_layers(selected);
+    /// Clicks the row of layer 2 in the tree, optionally shows a frame where
+    /// `selected_meanwhile` is selected in the figure, then presses Delete with
+    /// nothing selected (#357, #723). The focus is planted by the test before
+    /// the frames after the click: a click on a layer header does not give the
+    /// tree the focus (bug #726), so without it Delete would never be read.
+    fn click_layer_then_delete(selected_meanwhile: Option<SeriesRef>) -> (NodeId, Vec<Action>) {
+        let (project, graph, spec, model) = two_layers(None);
+        let (_, _, _, selected_model) = two_layers(selected_meanwhile);
         let ctx = stokesforge_ui_testkit::context();
         let refocus = std::cell::Cell::new(false);
+        let with_selection = std::cell::Cell::new(false);
         let paint = |events| {
             let mut actions = Vec::new();
             let mut requests = Vec::new();
@@ -3184,10 +3187,15 @@ mod tests {
                     let anchor = ui.make_persistent_id(("object_manager_keys", graph));
                     ui.memory_mut(|memory| memory.request_focus(anchor));
                 }
+                let shown = if with_selection.get() {
+                    &selected_model
+                } else {
+                    &model
+                };
                 requests = object_manager_contents(
                     ui,
                     project.tree(),
-                    Some(&model),
+                    Some(shown),
                     Some(&spec),
                     ObjectManagerSettings::default(),
                     &mut None,
@@ -3207,6 +3215,11 @@ mod tests {
             "the click chooses the layer node"
         );
         refocus.set(true);
+        if selected_meanwhile.is_some() {
+            with_selection.set(true);
+            paint(Vec::new());
+            with_selection.set(false);
+        }
         paint(Vec::new());
         refocus.set(false);
         let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
@@ -3228,19 +3241,14 @@ mod tests {
         );
     }
 
-    /// With a series selected in the figure, Delete targets the series even
-    /// though a layer row was clicked. Witness (#723): not removing the layer
-    /// node when a selection exists makes Delete remove the layer too.
+    /// A series selected in the figure for one frame makes the tree forget the
+    /// layer chosen: once the selection is cleared, Delete has no target, it does
+    /// not remove the layer. Witness (#723): dropping the removal of the layer
+    /// chosen when a selection exists makes Delete remove the layer.
     #[test]
-    fn delete_with_a_series_selected_targets_the_series_not_the_layer() {
-        let (graph, actions) = click_layer_then_delete(Some(SeriesRef::new(0, 0)));
-        assert_eq!(
-            actions,
-            vec![Action::RemovePlotObject {
-                graph,
-                target: T::Series(SeriesRef::new(0, 0)),
-            }]
-        );
+    fn a_series_selected_for_a_frame_makes_the_tree_forget_the_layer_chosen() {
+        let (_, actions) = click_layer_then_delete(Some(SeriesRef::new(0, 0)));
+        assert!(actions.is_empty(), "{actions:?}");
     }
 
     #[test]

@@ -16,6 +16,7 @@ default = []
 stokesforge-app-state = { path = "../stokesforge-app-state" }
 stokesforge-widgets = { path = "../stokesforge-widgets" }
 stokesforge-import = { path = "../stokesforge-import" }
+stokesforge-ui-memory = { path = "../stokesforge-ui-memory" }
 # Same version as eframe (the shell's), which re-exports egui.
 egui = "0.36.2"
 # `tr!` of `stokesforge-app-state` expands to `i18n_embed_fl::fl!`, which reads
