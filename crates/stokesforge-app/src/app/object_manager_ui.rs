@@ -785,8 +785,11 @@ pub(super) fn object_manager_contents(
                         .chain(live.block.current.iter().copied())
                         .map(|index| stokesforge_plot::SeriesRef::new(panel, index))
                         .collect();
-                    preview_model
-                        .mark_series(stokesforge_plot::SeriesRef::new(panel, current), &set);
+                    let set: Vec<T> = set.into_iter().map(T::Series).collect();
+                    preview_model.mark(
+                        T::Series(stokesforge_plot::SeriesRef::new(panel, current)),
+                        &set,
+                    );
                 }
             }
             (&preview_model, preview)
@@ -814,7 +817,7 @@ pub(super) fn object_manager_contents(
         hover: Hover::default(),
         grabbed: std::cell::Cell::new(None),
         grabbed_block: std::cell::RefCell::new(Default::default()),
-        set: model.series_set.clone(),
+        set: model.series_set(),
         visible: std::cell::RefCell::new(Vec::new()),
         has_focus: ui.memory(|m| m.focused()) == Some(focus),
     };
@@ -838,8 +841,8 @@ pub(super) fn object_manager_contents(
     );
     // The lead of a selection of several curves is the one last clicked, not the
     // last row painted (#705).
-    if let Some(lead) = model.series_lead {
-        selected = Some(T::Series(lead));
+    if let Some(lead) = model.lead {
+        selected = Some(lead);
     }
     // The layer node last chosen (#357), the target of Delete.
     let layer_flag = ui.id().with(("om_layer_chosen", model.graph));
@@ -1874,7 +1877,8 @@ impl StokesForgeApp {
                 .read_graph_view(graph, |view| view.selected_series_set())
                 .unwrap_or_default();
             if set.len() > 1 {
-                model.mark_series(lead, &set);
+                let set: Vec<T> = set.into_iter().map(T::Series).collect();
+                model.mark(T::Series(lead), &set);
             }
         }
         let requests = object_manager_contents(
@@ -3746,9 +3750,12 @@ mod tests {
     #[test]
     fn the_menu_of_a_selected_curve_acts_on_the_whole_selection() {
         let (project, graph, spec, mut model) = three_series();
-        model.mark_series(
-            SeriesRef::new(0, 0),
-            &[SeriesRef::new(0, 0), SeriesRef::new(0, 1)],
+        model.mark(
+            T::Series(SeriesRef::new(0, 0)),
+            &[
+                T::Series(SeriesRef::new(0, 0)),
+                T::Series(SeriesRef::new(0, 1)),
+            ],
         );
         let ctx = stokesforge_ui_testkit::context();
         let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
@@ -4452,9 +4459,12 @@ mod tests {
     #[test]
     fn grabbing_a_selected_row_drags_the_whole_selection() {
         let (project, graph, spec, mut model) = three_series();
-        model.mark_series(
-            SeriesRef::new(0, 0),
-            &[SeriesRef::new(0, 0), SeriesRef::new(0, 2)],
+        model.mark(
+            T::Series(SeriesRef::new(0, 0)),
+            &[
+                T::Series(SeriesRef::new(0, 0)),
+                T::Series(SeriesRef::new(0, 2)),
+            ],
         );
         let mut harness = bench((project, graph, spec, model));
         let actions = drag(&mut harness, "First", top_of("Second"));
@@ -4487,9 +4497,12 @@ mod tests {
     #[test]
     fn grabbing_an_unselected_row_goes_alone_and_becomes_the_selection() {
         let (project, graph, spec, mut model) = three_series();
-        model.mark_series(
-            SeriesRef::new(0, 0),
-            &[SeriesRef::new(0, 0), SeriesRef::new(0, 2)],
+        model.mark(
+            T::Series(SeriesRef::new(0, 0)),
+            &[
+                T::Series(SeriesRef::new(0, 0)),
+                T::Series(SeriesRef::new(0, 2)),
+            ],
         );
         let mut harness = bench((project, graph, spec, model));
         let actions = drag(&mut harness, "Second", top_of("First"));

@@ -177,6 +177,7 @@ fn action_of(graph: NodeId, drop: Drop) -> Action {
         Drop::Group { group, position } => Action::PlaceSeriesGroup {
             graph,
             group,
+            also: Vec::new(),
             position,
         },
         Drop::Object { target, index } => Action::ReorderObject {

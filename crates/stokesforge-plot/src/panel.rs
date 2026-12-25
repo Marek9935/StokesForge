@@ -828,6 +828,57 @@ impl PanelSpec {
         Some(self.reorder_by_slots(&slots))
     }
 
+    /// Places several groups at once (drag of a selection, #705): the slots
+    /// of `groups` are gathered, in list order, at the slot rank `position`,
+    /// counted once **all** of them are removed. Returns the order obtained
+    /// (`order[new rank] = old rank`), `None` without changing anything if no
+    /// listed group exists or if they are already there.
+    pub fn place_groups_block(&mut self, groups: &[u32], position: usize) -> Option<Vec<usize>> {
+        let before = self.slots();
+        let is_moved =
+            |slot: &SeriesSlot| matches!(slot, SeriesSlot::Group { id, .. } if groups.contains(id));
+        let moved: Vec<SeriesSlot> = before.iter().filter(|s| is_moved(s)).cloned().collect();
+        if moved.is_empty() {
+            return None;
+        }
+        let mut slots: Vec<SeriesSlot> = before.iter().filter(|s| !is_moved(s)).cloned().collect();
+        let at = position.min(slots.len());
+        slots.splice(at..at, moved);
+        if slots == before {
+            return None;
+        }
+        Some(self.reorder_by_slots(&slots))
+    }
+
+    /// Moves several groups up or down by one slot together (#705), each as
+    /// [`PanelSpec::move_group`] would; nothing moves, and `false` is
+    /// returned, if one of them cannot.
+    pub fn move_groups_block(&mut self, groups: &[u32], up: bool) -> bool {
+        let slots = self.slots();
+        let mut ranked: Vec<(usize, u32)> = slots
+            .iter()
+            .enumerate()
+            .filter_map(|(rank, slot)| match slot {
+                SeriesSlot::Group { id, .. } if groups.contains(id) => Some((rank, *id)),
+                _ => None,
+            })
+            .collect();
+        if ranked.is_empty() {
+            return false;
+        }
+        if !up {
+            ranked.reverse();
+        }
+        let mut work = self.clone();
+        for (_, id) in ranked {
+            if !work.move_group(id, up) {
+                return false;
+            }
+        }
+        *self = work;
+        true
+    }
+
     /// Gathers the series `indices` (distinct ranks, in the wanted order)
     /// into a new group, which takes the place of the first one met in
     /// the list (#196). A group they come from and empty
@@ -1735,5 +1786,45 @@ mod color_bar_tests {
         assert_eq!(colors[0], "#ff0000");
         assert_eq!(colors[3], "#0000ff");
         assert!(colors[1] != colors[0] && colors[1] != colors[3]);
+    }
+
+    /// [G1,A,G2,B] with both groups sent to the end: gathered in list order.
+    /// Witness: place them one by one (the second lands before the first).
+    #[test]
+    fn a_block_of_two_groups_is_gathered_at_the_end() {
+        let mut panel = PanelSpec::default();
+        panel.push_series_batch(vec![block_series(1), block_series(2)]);
+        panel.push_series_batch(vec![block_series(3)]);
+        panel.push_series_batch(vec![block_series(4), block_series(5)]);
+        panel.push_series_batch(vec![block_series(6)]);
+        let (g1, g2) = (
+            panel.series[0].group.unwrap(),
+            panel.series[3].group.unwrap(),
+        );
+        let order = panel.place_groups_block(&[g2, g1], 2).unwrap();
+        assert_eq!(ys(&panel), [3, 6, 1, 2, 4, 5]);
+        assert_eq!(order, [2, 5, 0, 1, 3, 4]);
+        assert!(panel.place_groups_block(&[g1, g2], 2).is_none());
+        assert!(panel.place_groups_block(&[77], 0).is_none());
+    }
+
+    /// Two groups step down together; a group at the limit blocks the block.
+    /// Witness: move them one at a time from the top (the first jumps the second).
+    #[test]
+    fn a_block_of_groups_steps_together_or_not_at_all() {
+        let mut panel = PanelSpec::default();
+        panel.push_series_batch(vec![block_series(1), block_series(2)]);
+        panel.push_series_batch(vec![block_series(3), block_series(4)]);
+        panel.push_series_batch(vec![block_series(5)]);
+        let (g1, g2) = (
+            panel.series[0].group.unwrap(),
+            panel.series[2].group.unwrap(),
+        );
+        assert!(panel.move_groups_block(&[g1, g2], false));
+        assert_eq!(ys(&panel), [5, 1, 2, 3, 4]);
+        assert!(!panel.move_groups_block(&[g1, g2], false));
+        assert!(panel.move_groups_block(&[g1, g2], true));
+        assert_eq!(ys(&panel), [1, 2, 3, 4, 5]);
+        assert!(!panel.move_groups_block(&[g1, g2], true));
     }
 }

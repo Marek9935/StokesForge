@@ -2519,6 +2519,7 @@ impl StokesForgeApp {
                 graph,
                 group,
                 position,
+                ..
             } => (
                 *graph,
                 Drop::Group {

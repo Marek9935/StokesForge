@@ -28,7 +28,7 @@
 use crate::cell_sides::{displayed_place, place_of, side_use, SideUse};
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::{
-    AnnotationRef, AxisSide, PanelSpec, PlotSpec, SeriesGroupRef, SeriesRef, SeriesSlot,
+    AnnotationRef, AxisSide, ObjectRef, PanelSpec, PlotSpec, SeriesGroupRef, SeriesRef, SeriesSlot,
     SeriesSpec, ShapeKind, ShapeRef, TextTarget,
 };
 
@@ -48,6 +48,38 @@ pub enum VisibilityTarget {
     Axis(AxisRef),
     /// The group of a layer's four axes: it controls only those axes.
     Axes(usize),
+}
+
+/// The object of a multi-selection a target stands for, `None` for what is
+/// never multi-selected (graph, layer, axes, linked texts). The kind rule
+/// itself (one kind, one layer; texts and shapes together, card K) is the one
+/// of [`stokesforge_plot::ObjectRef::kind`].
+pub fn object_ref_of(target: VisibilityTarget) -> Option<ObjectRef> {
+    match target {
+        VisibilityTarget::Series(s) => Some(ObjectRef::Series(s)),
+        VisibilityTarget::Annotation(a) => Some(ObjectRef::Annotation(a)),
+        VisibilityTarget::Shape(s) => Some(ObjectRef::Shape(s)),
+        VisibilityTarget::SeriesGroup(g) => Some(ObjectRef::Group(g)),
+        _ => None,
+    }
+}
+
+/// The target of an object of a selection.
+pub fn target_of(object: ObjectRef) -> VisibilityTarget {
+    match object {
+        ObjectRef::Series(s) => VisibilityTarget::Series(s),
+        ObjectRef::Annotation(a) => VisibilityTarget::Annotation(a),
+        ObjectRef::Shape(s) => VisibilityTarget::Shape(s),
+        ObjectRef::Group(g) => VisibilityTarget::SeriesGroup(g),
+    }
+}
+
+/// True if `a` and `b` can sit in one selection (same kind, same layer).
+pub fn same_selection(a: VisibilityTarget, b: VisibilityTarget) -> bool {
+    match (object_ref_of(a), object_ref_of(b)) {
+        (Some(a), Some(b)) => stokesforge_plot::same_selection(a, b),
+        _ => false,
+    }
 }
 
 /// An axis of a layer, addressed by the layer's index in `PlotSpec::panels`.
@@ -580,27 +612,107 @@ pub struct ObjectTree {
     pub graph: NodeId,
     pub title: String,
     pub layers: Vec<LayerRow>,
-    /// Every selected curve, the lead included (#705): filled by
-    /// [`ObjectTree::mark_series`], empty when the selection is not curves.
-    pub series_set: Vec<SeriesRef>,
-    /// The lead of that set: the curve the single-target readers act on.
-    pub series_lead: Option<SeriesRef>,
+    /// Every selected target, the lead included (#705): filled by
+    /// [`ObjectTree::mark`], empty for a selection of one. One kind and one
+    /// layer, see [`same_selection`].
+    pub set: Vec<VisibilityTarget>,
+    /// The lead of that set: the target the single-target readers act on.
+    pub lead: Option<VisibilityTarget>,
 }
 
 impl ObjectTree {
-    /// Marks the curves of `set` as selected rows (the lead is already) and
-    /// remembers the set and its lead.
-    pub fn mark_series(&mut self, lead: SeriesRef, set: &[SeriesRef]) {
-        self.series_lead = Some(lead);
+    /// Marks the targets of `set` as selected rows (the lead is already) and
+    /// remembers the set and its lead, whatever their kind (#705).
+    pub fn mark(&mut self, lead: VisibilityTarget, set: &[VisibilityTarget]) {
+        self.lead = Some(lead);
         for layer in &mut self.layers {
             for row in &mut layer.series {
-                if set.contains(&row.target) {
-                    row.selected = true;
+                row.selected |= set.contains(&VisibilityTarget::Series(row.target));
+            }
+            for row in &mut layer.objects {
+                row.selected |= set.contains(&row.target);
+            }
+            for slot in &mut layer.slots {
+                if let LayerSlot::Group(group) = slot {
+                    group.selected |= set.contains(&VisibilityTarget::SeriesGroup(group.target));
                 }
             }
         }
-        self.series_set = set.to_vec();
+        self.set = set.to_vec();
     }
+
+    /// The selected curves of the set, in the set's order (#705).
+    pub fn series_set(&self) -> Vec<SeriesRef> {
+        self.set
+            .iter()
+            .filter_map(|target| match target {
+                VisibilityTarget::Series(series) => Some(*series),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// The history entry of the removal of `targets`: that of their common kind,
+/// "Delete Object" when they differ (#705).
+pub fn removal_kind(targets: &[VisibilityTarget]) -> stokesforge_commands::PlotEditKind {
+    use stokesforge_commands::PlotEditKind as K;
+    let kind = |target: &VisibilityTarget| match target {
+        VisibilityTarget::Series(_) => K::RemoveSeries,
+        VisibilityTarget::SeriesGroup(_) => K::RemoveGroup,
+        VisibilityTarget::Annotation(_) => K::RemoveText,
+        _ => K::RemoveObject,
+    };
+    match targets.split_first() {
+        Some((first, rest)) if rest.iter().all(|t| kind(t) == kind(first)) => kind(first),
+        _ => K::RemoveObject,
+    }
+}
+
+/// Removes the contents `targets` from `spec` (#705): texts and shapes from the
+/// highest index of their list down, series likewise, then the series groups
+/// by id (a number never shifts). Layers, axes and the other targets are left
+/// alone. False if nothing was removed.
+pub fn remove_targets(spec: &mut PlotSpec, targets: &[VisibilityTarget]) -> bool {
+    let mut changed = false;
+    let mut annotations: Vec<AnnotationRef> = Vec::new();
+    let mut shapes: Vec<ShapeRef> = Vec::new();
+    let mut series: Vec<SeriesRef> = Vec::new();
+    let mut groups: Vec<SeriesGroupRef> = Vec::new();
+    for target in targets {
+        match target {
+            VisibilityTarget::Annotation(a) => annotations.push(*a),
+            VisibilityTarget::Shape(s) => shapes.push(*s),
+            VisibilityTarget::Series(s) => series.push(*s),
+            VisibilityTarget::SeriesGroup(g) => groups.push(*g),
+            _ => {}
+        }
+    }
+    annotations.sort_by_key(|a| (a.panel, a.index));
+    annotations.dedup();
+    for target in annotations.iter().rev() {
+        changed |= target.remove(spec);
+    }
+    shapes.sort_by_key(|s| (s.panel, s.index));
+    shapes.dedup();
+    for target in shapes.iter().rev() {
+        changed |= target.remove(spec);
+    }
+    series.sort_by_key(|s| (s.panel, s.index));
+    series.dedup();
+    for target in series.iter().rev() {
+        changed |= spec
+            .panels
+            .get_mut(target.panel)
+            .is_some_and(|panel| panel.remove_series(target.index));
+    }
+    for target in &groups {
+        changed |= spec
+            .panels
+            .get_mut(target.panel)
+            .is_some_and(|panel| panel.remove_group(target.group));
+    }
+    changed
 }
 
 /// The name of an axis **where it is displayed**: the X axis of an overlaid
@@ -681,8 +793,8 @@ pub fn object_tree_of_spec(
     ObjectTree {
         graph,
         title: title.to_string(),
-        series_set: Vec::new(),
-        series_lead: None,
+        set: Vec::new(),
+        lead: None,
         layers: spec
             .panels
             .iter()

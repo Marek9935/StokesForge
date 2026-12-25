@@ -1363,6 +1363,29 @@ pub enum Action {
         graph: NodeId,
         target: crate::object_manager::VisibilityTarget,
     },
+    /// Removes several contents of one kind at once (#705): free texts,
+    /// shapes, series groups or series, one history entry whatever their
+    /// number. Each list is emptied from its highest index down, groups by
+    /// id, so that a removal never shifts a target still to remove.
+    RemovePlotObjects {
+        graph: NodeId,
+        targets: Vec<crate::object_manager::VisibilityTarget>,
+    },
+    /// Shows or hides several contents at once (#705): one history entry,
+    /// every target gets the same state.
+    SetPlotVisibilitySet {
+        graph: NodeId,
+        targets: Vec<crate::object_manager::VisibilityTarget>,
+        visible: bool,
+    },
+    /// Sets several free texts and shapes in one model change (#705): the
+    /// drag of a selection of objects, **one** history entry whatever their
+    /// number, like [`Action::SetAnnotation`] for one.
+    SetFreeObjects {
+        graph: NodeId,
+        annotations: Vec<(AnnotationRef, Box<AnnotationSpec>)>,
+        shapes: Vec<(ShapeRef, Box<ShapeSpec>)>,
+    },
     /// Places a series in a container (drag and drop): alone (`group`
     /// `None`) or in a group, at this rank of this container — see
     /// `PanelSpec::place_series`. A single history entry per gesture,
@@ -1382,7 +1405,19 @@ pub enum Action {
     PlaceSeriesGroup {
         graph: NodeId,
         group: stokesforge_plot::SeriesGroupRef,
+        /// The other groups of the block dragged with `group` (#705), of the
+        /// same layer: all are gathered in list order at the same slot,
+        /// `position` counted without any of them. Empty: `group` alone.
+        also: Vec<u32>,
         position: usize,
+    },
+    /// Moves several series groups of a layer up or down one slot together
+    /// (#705), one history entry; nothing moves if one of them cannot.
+    MoveGroupsBlock {
+        graph: NodeId,
+        panel: usize,
+        groups: Vec<u32>,
+        up: bool,
     },
     /// Puts a free text or a shape back at rank `index` of its category, in
     /// its layer (drag and drop): the order of the objects is the
@@ -7994,11 +8029,62 @@ impl AppState {
             Action::PlaceSeriesGroup {
                 graph,
                 group,
+                also,
                 position,
             } => self.edit_plot_object(graph, PlotEditKind::ReorderGroup, |spec| {
+                spec.panels.get_mut(group.panel).is_some_and(|panel| {
+                    if also.is_empty() {
+                        panel.place_group(group.group, position).is_some()
+                    } else {
+                        let mut all = also.clone();
+                        all.push(group.group);
+                        panel.place_groups_block(&all, position).is_some()
+                    }
+                })
+            }),
+            Action::MoveGroupsBlock {
+                graph,
+                panel,
+                groups,
+                up,
+            } => self.edit_plot_object(graph, PlotEditKind::ReorderGroup, |spec| {
                 spec.panels
-                    .get_mut(group.panel)
-                    .is_some_and(|panel| panel.place_group(group.group, position).is_some())
+                    .get_mut(panel)
+                    .is_some_and(|panel| panel.move_groups_block(&groups, up))
+            }),
+            Action::RemovePlotObjects { graph, targets } => {
+                let kind = crate::object_manager::removal_kind(&targets);
+                self.edit_plot_object(graph, kind, |spec| {
+                    crate::object_manager::remove_targets(spec, &targets)
+                })
+            }
+            Action::SetPlotVisibilitySet {
+                graph,
+                targets,
+                visible,
+            } => {
+                let shown = crate::object_manager::Shown::from(self.object_manager_settings());
+                self.edit_plot_object(graph, PlotEditKind::Visibility, |spec| {
+                    let mut changed = false;
+                    for target in &targets {
+                        changed |= target.set_shown(spec, visible, shown);
+                    }
+                    changed
+                })
+            }
+            Action::SetFreeObjects {
+                graph,
+                annotations,
+                shapes,
+            } => self.edit_annotations(graph, |spec| {
+                let mut changed = false;
+                for (target, annotation) in annotations {
+                    changed |= target.set(spec, *annotation);
+                }
+                for (target, shape) in shapes {
+                    changed |= target.set(spec, *shape);
+                }
+                changed
             }),
             Action::ReorderObject {
                 graph,
