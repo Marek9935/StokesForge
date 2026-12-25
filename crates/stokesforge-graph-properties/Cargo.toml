@@ -23,6 +23,8 @@ stokesforge-render-egui = { path = "../stokesforge-render-egui" }
 # `Revision` only (the memo of `dialog_layout`, which re-measures the page when
 # the model moves); never re-exported.
 stokesforge-session = { path = "../stokesforge-session" }
+# Typed access to egui memory (#715).
+stokesforge-ui-memory = { path = "../stokesforge-ui-memory" }
 # Same version as eframe (the shell's), which re-exports egui.
 egui = "0.36.2"
 # `tr!` of `stokesforge-app-state` expands to `i18n_embed_fl::fl!`, which reads

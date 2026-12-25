@@ -5,7 +5,9 @@
 //! is one of two kinds, each listed here with the issue that removes it:
 //!
 //! - a crate that has not been migrated yet carries `#![allow(clippy::disallowed_methods)]`
-//!   at its root (`src/lib.rs`, `src/main.rs`), listed in `UNMIGRATED_MEMORY_CRATES`;
+//!   at its root (`src/lib.rs`, `src/main.rs`), listed in `UNMIGRATED_MEMORY_CRATES`
+//!   (empty since #715: every crate is migrated; the list stays as the place to
+//!   declare a crate that cannot migrate at once);
 //! - a function of a migrated crate that still reaches the map carries
 //!   `#[allow(clippy::disallowed_methods)]` on the function, listed in
 //!   `ITEM_MEMORY_ALLOWS` as `(file, function, issue)`.
@@ -34,7 +36,7 @@ use std::path::Path;
 
 /// The crates that still reach egui memory directly, each with the issue that
 /// migrates it. Remove the entry in the commit that migrates the crate.
-const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[("stokesforge-graph-properties", "#715")];
+const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[];
 
 /// The functions of a migrated crate that still reach egui memory:
 /// `(file, function, issue)`. Remove the entry in the commit that migrates it.

@@ -22,8 +22,11 @@
 //! the sources (the cap on the `pub` items `A5`, the egui memory keys, the panel
 //! dependencies) live in `stokesforge-app/tests/guards.rs`; the allow list of
 //! dependencies in `tests/dependencies.rs`.
+//!
+//! The state the panel keeps between frames (its own, never shared) reaches egui
+//! memory only through `stokesforge-ui-memory`, one private key type per entry
+//! (#715); the crate carries no `disallowed_methods` allow.
 
-#![allow(clippy::disallowed_methods)] // #715: not migrated to stokesforge-ui-memory yet
 #![cfg_attr(
     not(test),
     warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)

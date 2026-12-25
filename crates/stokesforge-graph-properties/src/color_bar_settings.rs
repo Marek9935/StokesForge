@@ -22,10 +22,17 @@ use stokesforge_plot::{
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::number_field::{auto_number_field, auto_number_field_effective};
 
 use super::plot_settings::formula_field;
 use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
+
+/// Whether the color bar was shown the previous pass (#715).
+struct BarWasShownKey;
+impl Key for BarWasShownKey {
+    type Value = bool;
+}
 
 /// What the page asks of the panel once the form is painted.
 #[derive(Default)]
@@ -135,8 +142,8 @@ pub(super) fn color_bar_section(
 ) -> bool {
     let shown = panel.color_bar.as_ref().is_some_and(|bar| bar.visible);
     let was_shown_id = ui.make_persistent_id("color_bar_section_was_shown");
-    let was_shown = ui.data(|data| data.get_temp::<bool>(was_shown_id));
-    ui.data_mut(|data| data.insert_temp(was_shown_id, shown));
+    let was_shown = Slot::<BarWasShownKey>::get(ui.ctx(), was_shown_id);
+    Slot::<BarWasShownKey>::set(ui.ctx(), was_shown_id, shown);
     ui.add_space(ui.spacing().item_spacing.y * 2.0);
     let mut header = egui::CollapsingHeader::new(tr!("plot-color-bar-section"))
         .id_salt("color_bar_section")
