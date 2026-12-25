@@ -39,7 +39,7 @@
 use std::path::Path;
 
 #[path = "support/sources.rs"]
-mod sources;
+pub(crate) mod sources;
 
 use sources::{
     body, closing, functions, functions_named, ident_at, is_ident, line_of, short_name,
@@ -801,11 +801,11 @@ fn translation_dependencies_stay_in_stokesforge_app() {
 }
 
 // ---------------------------------------------------------------------------
-// The catalog and its keys (#48, #46): read with the sources of BOTH crates
+// The catalog and its keys (#48, #46): read with the sources of ALL the UI crates
 // ---------------------------------------------------------------------------
 
 /// The `en` catalog, which lives in `stokesforge-app-state` (#263); its keys
-/// are used in the sources of both crates.
+/// are used in the sources of all the UI crates.
 const EN: &str = include_str!("../../stokesforge-app-state/i18n/en/stokesforge_app.ftl");
 
 /// The keys of the messages of `catalog` (one per line that starts an entry;
@@ -832,7 +832,7 @@ fn dead_keys<'c>(catalog: &'c str, sources: &[SourceFile]) -> Vec<&'c str> {
 /// A key of the `en` catalog that the code uses nowhere is a dead key
 /// (a text believed visible, or the remains of a conversion): it makes this
 /// test fail (#48). A key is used when its name, between quotes,
-/// appears in a source of `src/` — the recursive list, of both crates,
+/// appears in a source of `src/` — the recursive list, of all the UI crates,
 /// shared by all the guards that read the code (#116, #263).
 #[test]
 fn no_catalog_key_is_dead() {
