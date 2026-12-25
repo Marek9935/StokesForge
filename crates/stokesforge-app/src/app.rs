@@ -245,7 +245,7 @@ use graph_text_edit::{
 use graph_window::request_graph_export;
 use import_wizard::import_window;
 use keyboard_shortcuts_window::keyboard_shortcuts_window;
-use object_manager_ui::{select_manager_target, selected_manager_target};
+use object_manager_ui::{object_ref_of, select_manager_target, selected_manager_target};
 use origin_formulas::origin_formulas_window;
 use origin_import::origin_import_window;
 use plot_settings::{column_metadata_window, plot_settings_window};
@@ -1113,8 +1113,8 @@ impl StokesForgeApp {
         (graph, target, others, anchor): (
             NodeId,
             stokesforge_app_state::object_manager::VisibilityTarget,
-            Vec<usize>,
-            Option<usize>,
+            Vec<stokesforge_app_state::object_manager::VisibilityTarget>,
+            Option<stokesforge_app_state::object_manager::VisibilityTarget>,
         ),
     ) {
         let Some(spec) = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
@@ -1123,16 +1123,9 @@ impl StokesForgeApp {
         };
         self.with_graph_view(graph, |view| {
             select_manager_target(view, Some(target), &spec);
-            if let stokesforge_app_state::object_manager::VisibilityTarget::Series(lead) = target {
-                let others: Vec<_> = others
-                    .iter()
-                    .map(|index| stokesforge_plot::SeriesRef::new(lead.panel, *index))
-                    .collect();
-                if !others.is_empty() {
-                    let anchor =
-                        anchor.map(|index| stokesforge_plot::SeriesRef::new(lead.panel, index));
-                    view.select_series_set(lead, &others, anchor, &spec);
-                }
+            let others: Vec<_> = others.into_iter().filter_map(object_ref_of).collect();
+            if let (Some(lead), false) = (object_ref_of(target), others.is_empty()) {
+                view.select_object_set(lead, &others, anchor.and_then(object_ref_of), &spec);
             }
         });
     }
@@ -2272,7 +2265,32 @@ impl StokesForgeApp {
             } => Some((*graph, *lead)),
             _ => None,
         };
+        let opened_on_group = match &action {
+            Action::OpenObjectProperties {
+                graph,
+                target: stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(lead),
+            } => Some((*graph, *lead)),
+            _ => None,
+        };
         self.state.dispatch(action);
+        if let Some((graph, lead)) = opened_on_group {
+            let others: Vec<u32> = self
+                .read_graph_view(graph, GraphView::selected_object_set)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|object| match object {
+                    stokesforge_render_egui::ObjectRef::Group(group)
+                        if group.panel == lead.panel && group != lead =>
+                    {
+                        Some(group.group)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !others.is_empty() {
+                self.state.seed_group_selection(graph, lead.group, &others);
+            }
+        }
         if let Some((graph, lead)) = opened_on_curve {
             let others: Vec<usize> = self
                 .read_graph_view(graph, GraphView::selected_series_set)

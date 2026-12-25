@@ -20,8 +20,14 @@
 //! from the anchor). The set lives in `PlotEdit::series_click` (never in egui
 //! memory); the lead, the curve last clicked, is `selected`, and the pages edit
 //! it alone. A selected row drags the whole set, an unselected row goes alone
-//! and becomes the selection; Move Up / Move Down move the set as a block; the
-//! group header stays single-select.
+//! and becomes the selection; Move Up / Move Down move the set as a block.
+//! **Group headers** are selected the same way (`PlotEdit::group_click`, one
+//! kind at a time: a header click on a curve page replaces the curves), drag
+//! as a block and move one step together. The pure rules (click rule, grab,
+//! block placement, group order) are those of the Object Manager
+//! (`click_select`, `object_drag`); the two lists differ only in what they act
+//! on, the model through actions there, this draft here, and the gesture table
+//! of `stokesforge-ui-testkit` runs on both.
 //!
 //! Color gradients (#178): built in, saved in the project or for the user
 //! (same pattern as colors, `SavedColors::gradients`), or custom; they are
@@ -36,7 +42,8 @@ use stokesforge_plot::{
 
 use stokesforge_app_state::click_select::{self, Click, ClickState};
 use stokesforge_app_state::object_drag::{
-    move_block, step_block_panel, step_panel, Block, DragItem, DropOver,
+    group_order, groups_can_move, move_block, step_block_panel, step_panel, Block, DragItem,
+    DropOver,
 };
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::state::{series_list_entry, Action, SaveTarget};
@@ -93,6 +100,7 @@ pub(super) fn curve_settings_page(
     selected: &mut usize,
     selected_group: &mut Option<u32>,
     click: &mut ClickState<usize>,
+    group_click: &mut ClickState<u32>,
     env: &mut PickerEnv,
     drag: &mut Option<Live>,
     actions: &mut Vec<Action>,
@@ -102,12 +110,17 @@ pub(super) fn curve_settings_page(
         return false;
     }
     *selected = (*selected).min(panel.series.len() - 1);
-    normalise_selection(click, *selected, *selected_group, panel.series.len());
     // A group that is gone (deleted, or taken away by an Undo under the draft)
     // leaves the page to a curve that exists.
     if selected_group.is_some_and(|group| panel.group_members(group).is_empty()) {
         *selected_group = None;
     }
+    normalise_selection(
+        (click, group_click),
+        *selected,
+        *selected_group,
+        (panel.series.len(), &group_order(panel)),
+    );
     let mut commit = false;
     // A click in the list is applied after the page is drawn (#498): a
     // draft being typed is validated on the series it was typed for.
@@ -124,6 +137,7 @@ pub(super) fn curve_settings_page(
                     lead: &mut *selected,
                     group: &mut *selected_group,
                     click: &mut *click,
+                    group_click: &mut *group_click,
                 },
                 &mut pick,
                 drag,
@@ -158,10 +172,12 @@ pub(super) fn curve_settings_page(
                     *selected_group = None;
                     pick_curve(panel, click, selected, index, gesture);
                 }
-                PagePick::Group(group) => {
-                    *selected_group = Some(group);
-                    if let Some(first) = panel.group_members(group).first() {
-                        *selected = *first;
+                PagePick::Group(group, gesture) => {
+                    pick_group(panel, group_click, selected_group, group, gesture);
+                    if let Some(first) =
+                        selected_group.and_then(|lead| panel.group_members(lead).first().copied())
+                    {
+                        *selected = first;
                     }
                 }
             }
@@ -176,8 +192,8 @@ pub(super) fn curve_settings_page(
 enum PagePick {
     /// The page of the series of this rank, chosen with this gesture (#705).
     Curve(usize, Click),
-    /// The page of this group.
-    Group(u32),
+    /// The page of this group, chosen with this gesture (#705).
+    Group(u32, Click),
 }
 
 /// What the list selects: the lead (`selected`), the group page if any and the
@@ -186,28 +202,49 @@ struct ListSel<'a> {
     lead: &'a mut usize,
     group: &'a mut Option<u32>,
     click: &'a mut ClickState<usize>,
+    /// The headers selected together, on a group page (#705).
+    group_click: &'a mut ClickState<u32>,
 }
 
 /// A row clicked in the list, applied once the page is drawn (#498).
 type ListPick = Option<PagePick>;
 
-/// Keeps the set of the list consistent with the lead (#705): ranks that no
-/// longer exist leave it, a lead outside it (changed from elsewhere: Object
-/// Manager, a series that changed rank) starts it again alone, and a group page
-/// has no set.
-fn normalise_selection(click: &mut ClickState<usize>, lead: usize, group: Option<u32>, len: usize) {
-    if group.is_some() {
-        click.selection.clear();
-        click.added.clear();
-        click.anchor = None;
+/// Keeps the sets of the list consistent with the lead (#705): ranks that no
+/// longer exist leave the curve set, a lead outside it (changed from
+/// elsewhere: Object Manager, a series that changed rank) starts it again
+/// alone. One kind at a time: a group page has no curve set, a curve page no
+/// group set; on a group page the headers that vanished leave the group set
+/// and the lead header is always in it. `len` is the number of series and
+/// `groups` the group numbers, in list order.
+fn normalise_selection(
+    (click, group_click): (&mut ClickState<usize>, &mut ClickState<u32>),
+    lead: usize,
+    group: Option<u32>,
+    (len, groups): (usize, &[u32]),
+) {
+    let Some(lead_group) = group else {
+        group_click.selection.clear();
+        group_click.added.clear();
+        group_click.anchor = None;
+        click.selection.retain(|rank| *rank < len);
+        click.added.retain(|rank| click.selection.contains(rank));
+        if !click.selection.contains(&lead) {
+            click.reset_to(lead);
+        }
+        click.anchor = click.anchor.filter(|anchor| *anchor < len);
         return;
+    };
+    click.selection.clear();
+    click.added.clear();
+    click.anchor = None;
+    group_click.selection.retain(|id| groups.contains(id));
+    group_click
+        .added
+        .retain(|id| group_click.selection.contains(id));
+    if !group_click.selection.contains(&lead_group) {
+        group_click.reset_to(lead_group);
     }
-    click.selection.retain(|rank| *rank < len);
-    click.added.retain(|rank| click.selection.contains(rank));
-    if !click.selection.contains(&lead) {
-        click.reset_to(lead);
-    }
-    click.anchor = click.anchor.filter(|anchor| *anchor < len);
+    group_click.anchor = group_click.anchor.filter(|id| groups.contains(id));
 }
 
 /// The curves selected in the list, in list order, the lead included.
@@ -225,6 +262,53 @@ pub(super) fn selected_set(
     }
     set.sort_unstable();
     set
+}
+
+/// The headers selected in the list, in list order, the lead header included;
+/// empty on a curve page.
+pub(super) fn selected_group_set(
+    group_click: &ClickState<u32>,
+    group: Option<u32>,
+    order: &[u32],
+) -> Vec<u32> {
+    let Some(lead) = group else {
+        return Vec::new();
+    };
+    let mut set: Vec<u32> = group_click.selection.iter().copied().collect();
+    if !set.contains(&lead) {
+        set.push(lead);
+    }
+    set.sort_by_key(|id| order.iter().position(|o| o == id).unwrap_or(usize::MAX));
+    set
+}
+
+/// A click on the header `group` (#705), by the same rule as a curve row.
+/// On a curve page the curves are replaced by the header alone (one kind at
+/// a time). The lead is the header clicked; when Ctrl takes the lead out, the
+/// header added last before it takes over, and the set is never empty.
+fn pick_group(
+    panel: &PanelSpec,
+    group_click: &mut ClickState<u32>,
+    lead: &mut Option<u32>,
+    group: u32,
+    gesture: Click,
+) {
+    if lead.is_none() {
+        group_click.reset_to(group);
+        *lead = Some(group);
+        return;
+    }
+    click_select::apply(group_click, &group_order(panel), group, gesture);
+    if group_click.selection.is_empty() {
+        group_click.reset_to(group);
+    }
+    if group_click.selection.contains(&group) {
+        *lead = Some(group);
+    } else if lead.is_none_or(|current| !group_click.selection.contains(&current)) {
+        *lead = group_click
+            .last_added()
+            .or_else(|| group_click.selection.iter().next().copied());
+    }
 }
 
 /// A click on the row `index` (#705): the shared rule of the Project Manager
@@ -386,20 +470,11 @@ fn series_row(
     if outcome.grabbed {
         // A selected row takes the whole selection with it, an unselected one
         // goes alone and becomes the selection (#705).
-        let together = sel.group.is_none()
-            && sel.click.selection.len() > 1
-            && sel.click.selection.contains(&index);
+        let set = selected_set(sel.click, *sel.lead, *sel.group);
+        let together = click_select::grab_block(&set, index);
         let mut block = Block::default();
-        if together {
-            let mut others: Vec<usize> = sel
-                .click
-                .selection
-                .iter()
-                .copied()
-                .filter(|rank| *rank != index)
-                .collect();
-            others.sort_unstable();
-            block = Block::new(others);
+        if together.len() > 1 {
+            block = Block::new(together.into_iter().filter(|rank| *rank != index).collect());
         } else {
             sel.click.reset_to(index);
         }
@@ -484,7 +559,9 @@ fn series_list(
                                 // As in the Object Manager (#208): the header is
                                 // highlighted when the group page is shown, and a
                                 // click chooses that page.
-                                let on_group = *sel.group == Some(id);
+                                let on_group = sel.group.is_some()
+                                    && (*sel.group == Some(id)
+                                        || sel.group_click.selection.contains(&id));
                                 let title = group_title(panel, id);
                                 let mut clicked = false;
                                 let outcome = reorder_row_with(
@@ -501,26 +578,53 @@ fn series_list(
                                     },
                                 );
                                 // A click waits for the page (#498); a grab starts
-                                // a drag, the draft is let go.
+                                // a drag, the draft is let go. A selected header
+                                // takes the selected headers with it, an
+                                // unselected one goes alone and becomes the
+                                // selection (#705).
+                                let mut block = Block::default();
                                 if outcome.grabbed {
+                                    let order = group_order(panel);
+                                    let set =
+                                        selected_group_set(sel.group_click, *sel.group, &order);
+                                    let together = click_select::grab_block(&set, id);
+                                    if together.len() > 1 {
+                                        block = Block::new(
+                                            together
+                                                .iter()
+                                                .filter(|group| **group != id)
+                                                .map(|group| *group as usize)
+                                                .collect(),
+                                        );
+                                    } else {
+                                        sel.group_click.reset_to(id);
+                                    }
                                     if let Some(first) = members.first() {
                                         *sel.lead = *first;
                                     }
                                     *sel.group = Some(id);
                                 } else if clicked {
-                                    if !on_group {
+                                    let gesture = ui.input(|input| Click {
+                                        secondary: false,
+                                        shift: input.modifiers.shift,
+                                        command: input.modifiers.command,
+                                    });
+                                    let plain = !gesture.shift && !gesture.command;
+                                    if !(plain && on_group && sel.group_click.selection.len() <= 1)
+                                    {
                                         stokesforge_widgets::field_state::pick_pending(ui.ctx());
                                     }
-                                    *pick = Some(PagePick::Group(id));
+                                    *pick = Some(PagePick::Group(id, gesture));
                                 }
                                 if outcome.grabbed {
-                                    object_dnd::begin(
+                                    object_dnd::begin_block(
                                         drag,
                                         None,
                                         DragItem::Group {
                                             panel: layer,
                                             group: id,
                                         },
+                                        block,
                                     );
                                 }
                                 if let Some(rect) = outcome.hover {
@@ -609,7 +713,9 @@ fn series_list(
             // the series on a curve page.
             // Several curves selected move together, one step (#705).
             let set = selected_set(sel.click, *sel.lead, *sel.group);
+            let groups = selected_group_set(sel.group_click, *sel.group, &group_order(panel));
             let movable = match *sel.group {
+                Some(_) if groups.len() > 1 => groups_can_move(panel, &groups, up),
                 Some(group) => panel.can_move_group(group, up),
                 None if set.len() > 1 => move_block(&mut panel.clone(), &set, up).is_some(),
                 None => panel.can_move_series(*sel.lead, up),
@@ -624,6 +730,14 @@ fn series_list(
                 .clicked()
             {
                 match *sel.group {
+                    Some(group) if groups.len() > 1 => {
+                        if panel.move_groups_block(&groups, up) {
+                            if let Some(first) = panel.group_members(group).first() {
+                                *sel.lead = *first;
+                            }
+                            commit = true;
+                        }
+                    }
                     Some(group) => {
                         if panel.move_group(group, up) {
                             if let Some(first) = panel.group_members(group).first() {
@@ -1417,6 +1531,23 @@ mod tests {
         click: &mut ClickState<usize>,
         events: Vec<egui::Event>,
     ) -> (egui::FullOutput, bool) {
+        page_full(
+            ctx,
+            panel,
+            (selected, group),
+            (click, &mut ClickState::default()),
+            events,
+        )
+    }
+
+    /// [`page_with`] with the set of the headers kept by the caller too.
+    fn page_full(
+        ctx: &egui::Context,
+        panel: &mut PanelSpec,
+        (selected, group): (&mut usize, &mut Option<u32>),
+        (click, group_click): (&mut ClickState<usize>, &mut ClickState<u32>),
+        events: Vec<egui::Event>,
+    ) -> (egui::FullOutput, bool) {
         let project = stokesforge_core::Project::new("Series").unwrap();
         let mut env = PickerEnv::default();
         let mut actions = Vec::new();
@@ -1431,6 +1562,7 @@ mod tests {
                     selected,
                     group,
                     click,
+                    group_click,
                     &mut env,
                     &mut None,
                     &mut actions,
@@ -2308,6 +2440,7 @@ mod tests {
         selected: usize,
         group: Option<u32>,
         click: ClickState<usize>,
+        group_click: ClickState<u32>,
         committed: bool,
         drag: Option<Live>,
     }
@@ -2327,6 +2460,7 @@ mod tests {
                         &mut bench.selected,
                         &mut bench.group,
                         &mut bench.click,
+                        &mut bench.group_click,
                         &mut env,
                         &mut bench.drag,
                         &mut actions,
@@ -2338,6 +2472,7 @@ mod tests {
                     selected,
                     group: None,
                     click: ClickState::default(),
+                    group_click: ClickState::default(),
                     committed: false,
                     drag: None,
                 },
@@ -2507,6 +2642,118 @@ mod tests {
         assert_eq!(names(&bench.panel), ["A", "C", "D", "E", "B"]);
         assert_eq!(sorted(&bench.click), [4]);
         assert_eq!(bench.selected, 4);
+    }
+
+    /// A, then group 1 "G1" [B, C], group 2 "G2" [D, E], then F.
+    fn two_groups() -> PanelSpec {
+        let mut panel = PanelSpec::default();
+        for (n, name) in [(1, "A"), (2, "B"), (3, "C"), (4, "D"), (5, "E"), (6, "F")] {
+            let mut series = SeriesSpec::new(NodeId::from_raw(n));
+            series.name = name.into();
+            panel.series.push(series);
+        }
+        for series in &mut panel.series[1..=2] {
+            series.group = Some(1);
+        }
+        for series in &mut panel.series[3..=4] {
+            series.group = Some(2);
+        }
+        assert!(panel.rename_group(1, "G1"));
+        assert!(panel.rename_group(2, "G2"));
+        panel
+    }
+
+    /// The bench of [`two_groups`] on the group page of group 1, with both
+    /// headers selected.
+    fn two_headers_selected() -> egui_kittest::Harness<'static, Bench> {
+        let mut harness = bench(two_groups(), 1);
+        let state = harness.state_mut();
+        state.group = Some(1);
+        state.group_click.selection = [1, 2].into_iter().collect();
+        state.group_click.added = vec![2, 1];
+        state.group_click.anchor = Some(1);
+        harness.run();
+        harness
+    }
+
+    /// #705: a selected header grabbed takes the selected headers with it: both
+    /// groups are gathered at the drop, the set keeps both. Witness: the block
+    /// of the header grab removed: G1 alone moves.
+    #[test]
+    fn dragging_a_selected_header_drags_every_selected_header() {
+        let mut harness = two_headers_selected();
+        drag(&mut harness, "G1", "A");
+        let bench = harness.state();
+        assert_eq!(names(&bench.panel), ["B", "C", "D", "E", "A", "F"]);
+        assert_eq!(bench.group, Some(1), "the lead header stays the page");
+        assert_eq!(
+            bench.group_click.selection,
+            [1, 2].into_iter().collect(),
+            "both headers stay selected"
+        );
+        assert!(bench.committed);
+    }
+
+    /// #705: an unselected header dragged goes alone and becomes the selection.
+    /// Witness: the `reset_to` of the header grab removed: the old set stays.
+    #[test]
+    fn dragging_an_unselected_header_moves_it_alone_and_selects_it() {
+        let mut harness = bench(two_groups(), 0);
+        harness.state_mut().group = Some(1);
+        harness.state_mut().group_click.selection = [1].into_iter().collect();
+        harness.run();
+        drag(&mut harness, "G2", "A");
+        let bench = harness.state();
+        assert_eq!(names(&bench.panel), ["D", "E", "A", "B", "C", "F"]);
+        assert_eq!(bench.group, Some(2));
+        assert_eq!(bench.group_click.selection, [2].into_iter().collect());
+    }
+
+    /// #705: Move Down with two headers selected moves both one step, in one
+    /// draft commit; the page stays on the group page. Witness: the
+    /// `groups.len() > 1` arm removed (the lead alone moves, G1 past G2).
+    #[test]
+    fn the_list_buttons_move_the_selected_headers_one_step() {
+        let ctx = stokesforge_ui_testkit::context();
+        let mut panel = two_groups();
+        let (mut selected, mut group) = (1, Some(1));
+        let (mut click, mut group_click) = (ClickState::default(), ClickState::default());
+        group_click.selection = [1, 2].into_iter().collect();
+        group_click.anchor = Some(1);
+        let (output, _) = page_full(
+            &ctx,
+            &mut panel,
+            (&mut selected, &mut group),
+            (&mut click, &mut group_click),
+            Vec::new(),
+        );
+        let down = center_of(&output, &tr!("action-move-series-down"));
+        let events = vec![
+            egui::Event::PointerMoved(down),
+            egui::Event::PointerButton {
+                pos: down,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos: down,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let (_, commit) = page_full(
+            &ctx,
+            &mut panel,
+            (&mut selected, &mut group),
+            (&mut click, &mut group_click),
+            events,
+        );
+        assert!(commit, "one draft commit");
+        assert_eq!(names(&panel), ["A", "F", "B", "C", "D", "E"]);
+        assert_eq!(group, Some(1), "the group page stays");
+        assert_eq!(group_click.selection, [1, 2].into_iter().collect());
     }
 
     /// #705: a single-row drag moves the set with the row at once, not one

@@ -78,11 +78,11 @@ pub struct Published<'a> {
 pub struct BodyOutcome {
     /// The target of the row the Series list shows, while that page is drawn.
     pub list_target: Option<stokesforge_app_state::object_manager::VisibilityTarget>,
-    /// The other curves selected with the lead `list_target` (#705), their
-    /// ranks in list order; empty on a group page or a single selection.
-    pub list_others: Vec<usize>,
+    /// The other rows selected with the lead `list_target` (#705), curves or
+    /// group headers, in the order of addition; empty on a single selection.
+    pub list_others: Vec<stokesforge_app_state::object_manager::VisibilityTarget>,
     /// The start of the next Shift range in the list (#705).
-    pub list_anchor: Option<usize>,
+    pub list_anchor: Option<stokesforge_app_state::object_manager::VisibilityTarget>,
     /// The layer and the field whose range was typed or asked for this frame.
     pub range_write: Option<(usize, AxisSide)>,
 }
@@ -456,6 +456,7 @@ pub fn plot_settings_contents(
                     &mut edit.selected_series,
                     &mut edit.selected_group,
                     &mut edit.series_click,
+                    &mut edit.group_click,
                     &mut env,
                     drag,
                     &mut gradient_actions,
@@ -475,21 +476,58 @@ pub fn plot_settings_contents(
                 }),
             };
             outcome.list_target = Some(target);
-            outcome.list_others = super::curve_settings::selected_set(
-                &edit.series_click,
-                edit.selected_series,
-                edit.selected_group,
-            )
-            .into_iter()
-            .filter(|rank| *rank != edit.selected_series)
-            .collect();
-            // In the order of addition (not list order), so that the figure
-            // keeps "the curve added last before the lead" (#705).
-            let added = &edit.series_click.added;
-            outcome
-                .list_others
-                .sort_by_key(|rank| added.iter().position(|a| a == rank).unwrap_or(usize::MAX));
-            outcome.list_anchor = edit.series_click.anchor;
+            let layer = edit.selected_panel;
+            let as_group = |group: u32| {
+                T::SeriesGroup(stokesforge_plot::SeriesGroupRef {
+                    panel: layer,
+                    group,
+                })
+            };
+            let as_curve = |index: usize| {
+                T::Series(stokesforge_plot::SeriesRef {
+                    panel: layer,
+                    index,
+                })
+            };
+            if let Some(lead) = edit.selected_group {
+                // In the order of addition, as for curves.
+                let added = &edit.group_click.added;
+                let mut others: Vec<u32> = edit
+                    .group_click
+                    .selection
+                    .iter()
+                    .copied()
+                    .filter(|group| *group != lead)
+                    .collect();
+                others.sort_by_key(|group| {
+                    added.iter().position(|a| a == group).unwrap_or(usize::MAX)
+                });
+                outcome.list_others = others.into_iter().map(as_group).collect();
+                outcome.list_anchor = edit.group_click.anchor.map(as_group);
+            } else {
+                outcome.list_others = super::curve_settings::selected_set(
+                    &edit.series_click,
+                    edit.selected_series,
+                    edit.selected_group,
+                )
+                .into_iter()
+                .filter(|rank| *rank != edit.selected_series)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(as_curve)
+                .collect();
+                // In the order of addition (not list order), so that the figure
+                // keeps "the curve added last before the lead" (#705).
+                let added = &edit.series_click.added;
+                outcome.list_others.sort_by_key(|target| match target {
+                    T::Series(series) => added
+                        .iter()
+                        .position(|a| *a == series.index)
+                        .unwrap_or(usize::MAX),
+                    _ => usize::MAX,
+                });
+                outcome.list_anchor = edit.series_click.anchor.map(as_curve);
+            }
         } else if chosen_tab == PlotSettingsTab::Theme {
             // The picker scrolls and the controls stay in view at the foot of
             // the page (#542): no common scrolling.

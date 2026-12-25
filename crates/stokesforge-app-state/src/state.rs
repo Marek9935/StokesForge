@@ -3755,6 +3755,11 @@ pub struct PlotEdit {
     /// curve page only; the list keeps it consistent with the lead. UI state,
     /// never sent to the model.
     pub series_click: crate::click_select::ClickState<usize>,
+    /// The group headers selected together in the list (#705), by group
+    /// number, with the anchor of the next Shift range; `selected_group` is
+    /// the lead. Meaningful on a group page only (one kind at a time). UI
+    /// state, never sent to the model.
+    pub group_click: crate::click_select::ClickState<u32>,
     /// Layer shown by the properties; independent of its series rank.
     pub selected_panel: usize,
     /// True once `selected_panel` has been set from the graph's active layer
@@ -6831,6 +6836,24 @@ impl AppState {
         }
     }
 
+    /// The Series list opens on the headers the graph has selected (#705): the
+    /// lead group `lead` and the `others` of its layer. Nothing if the draft is
+    /// not that graph's, or not on that group's page.
+    pub fn seed_group_selection(&mut self, graph: NodeId, lead: u32, others: &[u32]) {
+        let Some(edit) = self
+            .plot_edit
+            .as_mut()
+            .filter(|edit| edit.graph == graph && edit.selected_group == Some(lead))
+        else {
+            return;
+        };
+        edit.group_click.reset_to(lead);
+        for other in others.iter().filter(|other| **other != lead) {
+            edit.group_click.selection.insert(*other);
+            edit.group_click.added.insert(0, *other);
+        }
+    }
+
     /// Opens (or keeps) the editing draft of graph `graph`. To be
     /// called every frame by the properties window, *before* painting
     /// anything: resets the draft only if there is none yet,
@@ -6862,6 +6885,7 @@ impl AppState {
             selected_series: 0,
             selected_group: None,
             series_click: Default::default(),
+            group_click: Default::default(),
             selected_panel: 0,
             panel_initialized: false,
             base: model,

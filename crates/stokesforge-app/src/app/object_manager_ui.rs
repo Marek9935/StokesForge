@@ -3704,7 +3704,12 @@ mod tests {
     #[test]
     fn the_series_list_set_becomes_the_selection_of_the_graph() {
         let (session, mut app, graph, _ctx) = shell_with_series(&[11, 12, 13], 0);
-        app.select_from_series_list((graph, T::Series(SeriesRef::new(0, 2)), vec![0], Some(0)));
+        app.select_from_series_list((
+            graph,
+            T::Series(SeriesRef::new(0, 2)),
+            vec![T::Series(SeriesRef::new(0, 0))],
+            Some(T::Series(SeriesRef::new(0, 0))),
+        ));
         assert_eq!(
             selection_set(&app, graph),
             vec![SeriesRef::new(0, 0), SeriesRef::new(0, 2)]
@@ -3714,6 +3719,88 @@ mod tests {
             .read_graph_view(graph, |view| view.series_anchor())
             .unwrap();
         assert_eq!(anchor, Some(SeriesRef::new(0, 0)), "the list's own anchor");
+        session.shutdown().unwrap();
+    }
+
+    /// The headers chosen in the Series list become the graph's set of groups,
+    /// the lead leading (#705). Witness: `select_from_series_list` handing the
+    /// set over for curves only: the graph holds the lead group alone.
+    #[test]
+    fn the_series_list_headers_become_the_selection_of_the_graph() {
+        use stokesforge_render_egui::ObjectRef;
+        let (session, mut app, graph, _ctx) = shell_with_objects();
+        let spec = spec_of(&app, graph);
+        let ids = stokesforge_app_state::object_drag::group_order(&spec.panels[0]);
+        let group = |i: usize| stokesforge_plot::SeriesGroupRef::new(0, ids[i]);
+        app.select_from_series_list((
+            graph,
+            T::SeriesGroup(group(2)),
+            vec![T::SeriesGroup(group(0))],
+            Some(T::SeriesGroup(group(0))),
+        ));
+        let mut set = object_set(&app, graph);
+        set.sort_by_key(|object| match object {
+            ObjectRef::Group(group) => group.group,
+            _ => u32::MAX,
+        });
+        assert_eq!(
+            set,
+            vec![ObjectRef::Group(group(0)), ObjectRef::Group(group(2))]
+        );
+        assert_eq!(
+            app.read_graph_view(graph, |view| view.selected_group())
+                .flatten(),
+            Some(group(2)),
+            "the lead leads"
+        );
+        session.shutdown().unwrap();
+    }
+
+    /// Properties of a group of a selection opens the Series window on its
+    /// page with the headers selected in its list (#705). Witness:
+    /// `seed_group_selection` not called after the dispatch: the list holds
+    /// the lead header alone.
+    #[test]
+    fn properties_inside_a_selection_of_groups_open_the_window_with_the_set() {
+        use stokesforge_render_egui::ObjectRef;
+        let (session, mut app, graph, ctx) = shell_with_objects();
+        let spec = spec_of(&app, graph);
+        let ids = stokesforge_app_state::object_drag::group_order(&spec.panels[0]);
+        let group = |i: usize| stokesforge_plot::SeriesGroupRef::new(0, ids[i]);
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                ObjectRef::Group(group(0)),
+                &[ObjectRef::Group(group(2))],
+                None,
+                &spec,
+            )
+        });
+        let tree = app.state.tree().clone();
+        let mut actions = Vec::new();
+        app.with_graph_view(graph, |view| {
+            apply_object_request(
+                &ctx,
+                view,
+                &tree,
+                graph,
+                ObjectManagerRequest::Properties(T::SeriesGroup(group(2))),
+                &mut actions,
+            )
+        });
+        for action in actions {
+            app.dispatch_action(&ctx, action);
+        }
+        let edit = app.state.plot_edit().unwrap();
+        assert_eq!(
+            edit.selected_group,
+            Some(ids[2]),
+            "the window opens on the lead"
+        );
+        assert_eq!(
+            edit.group_click.selection,
+            [ids[0], ids[2]].into_iter().collect(),
+            "the list shows the set"
+        );
         session.shutdown().unwrap();
     }
 
