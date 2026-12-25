@@ -39,7 +39,6 @@ const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[
     ("stokesforge-grid", "#713"),
     ("stokesforge-analysis-forms", "#714"),
     ("stokesforge-graph-properties", "#715"),
-    ("stokesforge-import-wizard", "#716"),
 ];
 
 /// The functions of a migrated crate that still reach egui memory:
