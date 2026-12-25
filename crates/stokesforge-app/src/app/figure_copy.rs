@@ -764,6 +764,20 @@ mod tests {
         let actions = run(window, [vec![mods(false)], copy_events()].concat());
         assert!(is_with_data(&actions, graph), "{actions:?}");
         run(window, vec![mods(true)]);
+        // `cumulative_pass_nr` is per viewport: three empty root passes make
+        // the root's Copy pass number 3, the one right after the window's memo
+        // (stamped 2), so a key shared between viewports would be read.
+        // They do not read the memo, so they do not overwrite a shared key.
+        for _ in 0..3 {
+            frame_in_after(
+                &ctx,
+                egui::ViewportId::ROOT,
+                egui::vec2(900.0, 700.0),
+                Vec::new(),
+                None,
+                |_| {},
+            );
+        }
         let actions = run(
             egui::ViewportId::ROOT,
             [vec![mods(false)], copy_events()].concat(),
