@@ -3378,6 +3378,33 @@ mod tests {
         );
     }
 
+    /// #705: the Series list hands its others over in the order they were
+    /// added, not in list order, so that the figure gives the lead to the curve
+    /// added last. Witness: the sort of `list_others` by `added` removed: the
+    /// ranks come back as [0, 2].
+    #[test]
+    fn the_series_list_hands_its_set_over_in_the_order_of_addition() {
+        let mut harness = harness(|spec| {
+            let panel = first_panel(spec);
+            let model = panel.series[0].clone();
+            panel.series.clear();
+            panel.push_series_batch(vec![model.clone(), model.clone(), model]);
+        });
+        let context = stokesforge_ui_testkit::context();
+        harness.open(PlotSettingsTab::Series, None);
+        {
+            let edit = harness.state.plot_edit_mut().unwrap();
+            edit.selected_series = 1;
+            edit.selected_group = None;
+            edit.series_click.selection = [0, 1, 2].into_iter().collect();
+            edit.series_click.anchor = Some(1);
+            edit.series_click.added = vec![2, 0, 1];
+        }
+        paint_window(&context, &mut harness.state, Vec::new());
+        let (_, _, others, _) = take_list_selection().expect("handed over");
+        assert_eq!(others, vec![2, 0]);
+    }
+
     /// #177–#179: the series have their window — the graph's strip no longer
     /// offers them — whose group page (#510) shows the group of the chosen
     /// header; choosing a color gradient spreads it at once over its own

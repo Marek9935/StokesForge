@@ -1170,11 +1170,16 @@ impl GraphView {
         anchor: Option<stokesforge_plot::SeriesRef>,
         spec: &PlotSpec,
     ) {
+        // The order of addition survives: the curves already in the selection
+        // keep their places (the previous lead was added last), new ones follow
+        // in the order given (#705).
+        let mut kept = std::mem::take(&mut self.extra_series);
+        kept.extend(self.selected_series);
         self.select_series(Some(lead), spec);
         if self.selected_series.is_none() {
             return;
         }
-        for other in others {
+        for other in kept.iter().filter(|s| others.contains(s)).chain(others) {
             if other.panel == lead.panel
                 && *other != lead
                 && spec.series_at(*other).is_some()

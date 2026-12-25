@@ -483,6 +483,12 @@ pub fn plot_settings_contents(
             .into_iter()
             .filter(|rank| *rank != edit.selected_series)
             .collect();
+            // In the order of addition (not list order), so that the figure
+            // keeps "the curve added last before the lead" (#705).
+            let added = &edit.series_click.added;
+            outcome
+                .list_others
+                .sort_by_key(|rank| added.iter().position(|a| a == rank).unwrap_or(usize::MAX));
             outcome.list_anchor = edit.series_click.anchor;
         } else if chosen_tab == PlotSettingsTab::Theme {
             // The picker scrolls and the controls stay in view at the foot of

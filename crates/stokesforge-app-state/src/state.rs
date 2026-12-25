@@ -11505,7 +11505,7 @@ impl AppState {
     }
 
     /// Makes the given data workbooks visible and opens them: each book once,
-    /// and several books revealed together are one history entry (#705).
+    /// and the books revealed together are one history entry, "Show Data" (#705).
     fn reveal_books(&mut self, books: Vec<NodeId>) {
         let mut seen = Vec::new();
         let mut commands = Vec::new();
@@ -11525,10 +11525,10 @@ impl AppState {
             }
             self.copied_objects.push((book, book, false));
         }
-        match commands.len() {
-            0 => {}
-            1 => self.execute(commands.remove(0)),
-            _ => self.execute_object_group(MacroKind::ShowData, commands),
+        // Always one `ShowData` entry, so the history label does not depend
+        // on how many hidden books the gesture reveals.
+        if !commands.is_empty() {
+            self.execute_object_group(MacroKind::ShowData, commands);
         }
     }
 

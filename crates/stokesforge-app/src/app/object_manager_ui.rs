@@ -3297,6 +3297,31 @@ mod tests {
         assert_eq!(view.selected_series(), Some(c));
     }
 
+    /// The order of addition survives a right click inside the set (#705):
+    /// C, B, A added in that order; right click on B, then Ctrl+click B off:
+    /// the lead goes to A, the curve added last. Witness: `select_series_set`
+    /// rebuilding the extras in list order: the lead goes to C.
+    #[test]
+    fn a_right_click_inside_the_set_keeps_the_order_of_addition() {
+        let (_project, _graph, spec, _model) = three_series();
+        let (a, b, c) = (
+            SeriesRef::new(0, 0),
+            SeriesRef::new(0, 1),
+            SeriesRef::new(0, 2),
+        );
+        let mut view = GraphView::new();
+        view.select_series(Some(c), &spec);
+        view.toggle_series(b, &spec);
+        view.toggle_series(a, &spec);
+        let right = stokesforge_app_state::click_select::Click {
+            secondary: true,
+            ..Default::default()
+        };
+        select_series_by_click(&mut view, b, right, &spec);
+        view.toggle_series(b, &spec);
+        assert_eq!(view.selected_series(), Some(a));
+    }
+
     /// A block move replays with the view's lead, not the first source (#705).
     /// Witness: `sources.first()` passed as the lead: the moved item is rank 2.
     #[test]

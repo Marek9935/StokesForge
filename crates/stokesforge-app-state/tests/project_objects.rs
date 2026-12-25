@@ -1454,3 +1454,45 @@ fn show_data_of_several_curves_reveals_each_book_once_in_one_entry() {
     state.dispatch(Action::Undo);
     assert_eq!(state.tree(), &before, "one Undo hides both books again");
 }
+
+/// #705: Show Data of a graph whose data sits in ONE hidden book writes the
+/// same history entry as with several books. Witness: `reveal_books` runs a
+/// lone command bare (a `SetWindowMeta`), so the label reads "Edit Properties
+/// of ..." instead of "Show Data".
+#[test]
+fn show_data_of_one_hidden_book_is_labelled_show_data() {
+    let mut project = Project::new("Test").unwrap();
+    let root = project.root();
+    let book = project.add_workbook(root, Some("Book1")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    let x = project
+        .add_column(sheet, None, Some("A"), Column::from_f64(&[1., 2.]))
+        .unwrap();
+    let y = project
+        .add_column(sheet, None, Some("B"), Column::from_f64(&[3., 4.]))
+        .unwrap();
+    let mut meta = match project.tree().node(book).unwrap().kind() {
+        NodeKind::Workbook { meta, .. } => meta.clone(),
+        _ => unreachable!(),
+    };
+    meta.hidden = true;
+    project.set_window_meta(book, meta).unwrap();
+    let mut panel = PanelSpec::default();
+    panel.series.push(SeriesSpec::new_xy(x, y));
+    let graph = project
+        .add_graph(
+            root,
+            Some("Graph1"),
+            PlotSpec::default().with_panels(stokesforge_plot::Panels::one(panel)),
+        )
+        .unwrap();
+    let session = Session::spawn(project, None).unwrap();
+    let mut state = AppState::new_with_preferences(
+        session.handle(),
+        String::new(),
+        stokesforge_app_state::preferences::Preferences::load_from(None),
+    )
+    .unwrap();
+    state.dispatch(Action::ShowGraphData { graph });
+    assert_eq!(state.undo_label().as_deref(), Some("Undo Show Data"));
+}
