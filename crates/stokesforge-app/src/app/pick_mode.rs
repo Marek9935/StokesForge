@@ -28,6 +28,7 @@
 
 use eframe::egui;
 use stokesforge_app_state::state::{Action, AppState};
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::{dialogs, StokesForgeApp};
 use stokesforge_app_state::tr;
@@ -38,6 +39,24 @@ use stokesforge_widgets::theme;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PickView {
     refusals: u64,
+}
+
+/// The mode as the root published it, for every viewport.
+struct PickViewKey;
+impl Key for PickViewKey {
+    type Value = Option<PickView>;
+}
+
+/// When the frame of a viewport started to flash.
+struct FlashKey;
+impl Key for FlashKey {
+    type Value = f64;
+}
+
+/// The refusal count a viewport last saw.
+struct SeenKey;
+impl Key for SeenKey {
+    type Value = u64;
 }
 
 fn view_id() -> egui::Id {
@@ -57,18 +76,17 @@ pub(super) fn publish(ctx: &egui::Context, state: &AppState) {
     let view = state.picking().then(|| PickView {
         refusals: state.pick_refusal_count(),
     });
-    ctx.data_mut(|data| data.insert_temp(view_id(), view));
+    Slot::<PickViewKey>::set(ctx, view_id(), view);
 }
 
 /// For the tests of the windows: the mode is on for this context.
 #[cfg(test)]
 pub(super) fn publish_for_test(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.insert_temp(view_id(), Some(PickView { refusals: 0 })));
+    Slot::<PickViewKey>::set(ctx, view_id(), Some(PickView { refusals: 0 }));
 }
 
 fn view(ctx: &egui::Context) -> Option<PickView> {
-    ctx.data(|data| data.get_temp::<Option<PickView>>(view_id()))
-        .flatten()
+    Slot::<PickViewKey>::get(ctx, view_id()).flatten()
 }
 
 /// Is the mode on, as this viewport last read it?
@@ -93,24 +111,19 @@ pub(super) fn paint_frame(ctx: &egui::Context, state: &AppState) {
     publish(ctx, state);
     let viewport = ctx.viewport_id();
     let Some(view) = view(ctx) else {
-        ctx.data_mut(|data| {
-            data.remove::<f64>(flash_id(viewport));
-            data.remove::<u64>(seen_id(viewport));
-        });
+        Slot::<FlashKey>::remove(ctx, flash_id(viewport));
+        Slot::<SeenKey>::remove(ctx, seen_id(viewport));
         return;
     };
     let now = ctx.input(|input| input.time);
-    let seen = ctx.data(|data| data.get_temp::<u64>(seen_id(viewport)));
-    ctx.data_mut(|data| {
-        // The first paint of a window only learns the count: nothing was refused
-        // in it yet.
-        if seen.is_some_and(|seen| seen != view.refusals) {
-            data.insert_temp(flash_id(viewport), now);
-        }
-        data.insert_temp(seen_id(viewport), view.refusals);
-    });
-    let flash = ctx
-        .data(|data| data.get_temp::<f64>(flash_id(viewport)))
+    let seen = Slot::<SeenKey>::get(ctx, seen_id(viewport));
+    // The first paint of a window only learns the count: nothing was refused
+    // in it yet.
+    if seen.is_some_and(|seen| seen != view.refusals) {
+        Slot::<FlashKey>::set(ctx, flash_id(viewport), now);
+    }
+    Slot::<SeenKey>::set(ctx, seen_id(viewport), view.refusals);
+    let flash = Slot::<FlashKey>::get(ctx, flash_id(viewport))
         .and_then(|start| dialogs::flash_intensity(now - start));
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,

@@ -49,17 +49,37 @@ use stokesforge_widgets::number_field::{auto_number_field_effective, number_fiel
 /// The saved colors, published every frame by the root so that
 /// the color picker of the in-place editor also offers them from
 /// a detached window (which has no `AppState`).
-pub(crate) fn saved_colors_id() -> egui::Id {
+struct SavedColorsKey;
+impl stokesforge_ui_memory::Key for SavedColorsKey {
+    type Value = (stokesforge_plot::SavedColors, stokesforge_plot::SavedColors);
+}
+
+fn saved_colors_id() -> egui::Id {
     egui::Id::new("stokesforge_saved_colors_for_graphs")
 }
 
-/// Publishes `(project, user)` saved colors into egui's memory, under [`saved_colors_id`].
+/// Publishes `(project, user)` saved colors into egui's memory, under the key
+/// [`saved_colors`] reads.
 pub(crate) fn publish_saved_colors(ctx: &egui::Context, state: &AppState) {
     let colors = (
         state.saved_colors(SaveTarget::Project),
         state.saved_colors(SaveTarget::User),
     );
-    ctx.data_mut(|data| data.insert_temp(saved_colors_id(), colors));
+    stokesforge_ui_memory::Slot::<SavedColorsKey>::set(ctx, saved_colors_id(), colors);
+}
+
+/// The `(project, user)` saved colors the root published, if it did.
+pub(crate) fn saved_colors(
+    ctx: &egui::Context,
+) -> Option<(stokesforge_plot::SavedColors, stokesforge_plot::SavedColors)> {
+    stokesforge_ui_memory::Slot::<SavedColorsKey>::get(ctx, saved_colors_id())
+}
+
+/// The color draft of the Format bar while a field is edited (until the end of
+/// the gesture): the source it belongs to and the color.
+struct ColorDraftKey;
+impl stokesforge_ui_memory::Key for ColorDraftKey {
+    type Value = (Option<egui::Id>, String);
 }
 
 /// The editor that gets the focus back after a pick or an Escape in the font
@@ -872,9 +892,7 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
             }
             response.on_hover_text(tooltip)
         };
-        let (project, user) = ctx
-            .data(|data| data.get_temp(saved_colors_id()))
-            .unwrap_or_default();
+        let (project, user) = saved_colors(&ctx).unwrap_or_default();
         let mut picker = PickerEnv {
             project,
             user,
@@ -958,6 +976,11 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
     });
 }
 
+struct FormatBarRectKey;
+impl stokesforge_ui_memory::Key for FormatBarRectKey {
+    type Value = Rect;
+}
+
 /// Where the format bar was painted on the previous frame: a click on it does not
 /// close the in-place editor, otherwise the button would never act.
 fn format_bar_id() -> egui::Id {
@@ -966,7 +989,7 @@ fn format_bar_id() -> egui::Id {
 
 /// Is the pointer on the format bar? (frame rectangle of the previous frame)
 pub fn over_format_bar(ctx: &egui::Context, pos: Pos2) -> bool {
-    ctx.data(|data| data.get_temp::<Rect>(format_bar_id()))
+    stokesforge_ui_memory::Slot::<FormatBarRectKey>::get(ctx, format_bar_id())
         .is_some_and(|rect| rect.contains(pos))
 }
 
@@ -1124,19 +1147,17 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         let mut color = env.text_style.color.clone().unwrap_or_default();
         if env.text_format == FormatTarget::Field {
             if let Some((source, draft)) =
-                ctx.data(|data| data.get_temp::<(Option<egui::Id>, String)>(draft_id))
+                stokesforge_ui_memory::Slot::<ColorDraftKey>::get(&ctx, draft_id)
             {
                 if source == env.text_style.source {
                     color = draft;
                 }
             }
         } else {
-            ctx.data_mut(|data| data.remove::<(Option<egui::Id>, String)>(draft_id));
+            stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
         }
         let before = color.clone();
-        let (project, user) = ctx
-            .data(|data| data.get_temp(saved_colors_id()))
-            .unwrap_or_default();
+        let (project, user) = saved_colors(&ctx).unwrap_or_default();
         let mut picker = PickerEnv {
             project,
             user,
@@ -1162,13 +1183,15 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         }
         let field = env.text_format == FormatTarget::Field;
         if field {
-            ctx.data_mut(|data| {
-                if committed {
-                    data.remove::<(Option<egui::Id>, String)>(draft_id);
-                } else {
-                    data.insert_temp(draft_id, (env.text_style.source, color.clone()));
-                }
-            });
+            if committed {
+                stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
+            } else {
+                stokesforge_ui_memory::Slot::<ColorDraftKey>::set(
+                    &ctx,
+                    draft_id,
+                    (env.text_style.source, color.clone()),
+                );
+            }
         }
         if (field && committed)
             || (!field && (color != before || (committed && env.text_style.color.is_none())))
@@ -1294,7 +1317,7 @@ impl ToolbarState {
 
 fn remember_format_bar(ctx: &egui::Context, id: ToolbarId, rect: Rect) {
     if id == ToolbarId::Text {
-        ctx.data_mut(|data| data.insert_temp(format_bar_id(), rect));
+        stokesforge_ui_memory::Slot::<FormatBarRectKey>::set(ctx, format_bar_id(), rect);
     }
 }
 
@@ -1358,8 +1381,7 @@ mod tests {
             );
             output.textures_delta.clear();
         }
-        let rect = ctx
-            .data(|data| data.get_temp::<Rect>(format_bar_id()))
+        let rect = stokesforge_ui_memory::Slot::<FormatBarRectKey>::get(&ctx, format_bar_id())
             .expect("the Text bar was not painted");
         assert!(rect.width() > 0.0 && rect.height() > 0.0);
         assert!(over_format_bar(&ctx, rect.center()));
@@ -1536,7 +1558,7 @@ mod tests {
     }
 
     /// The saved colors published by the root into egui's memory
-    /// are read back, under [`saved_colors_id`], as the detached
+    /// are read back, by [`saved_colors`], as the detached
     /// windows read them (`(project, user)`): the project stays the
     /// project, the user the user. The witness: the two sets
     /// differ (one color each), a swap would show. A
@@ -1572,7 +1594,7 @@ mod tests {
         let read_back = |context: &egui::Context| -> Option<(
             stokesforge_plot::SavedColors,
             stokesforge_plot::SavedColors,
-        )> { context.data(|data| data.get_temp(saved_colors_id())) };
+        )> { saved_colors(context) };
         assert_eq!(read_back(&context), None, "nothing before the publication");
         publish_saved_colors(&context, &state);
         assert_eq!(read_back(&context), Some((project, user.clone())));

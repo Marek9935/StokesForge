@@ -14,9 +14,12 @@
 //! strings masked:
 //!
 //! - any other `disallowed_methods` attribute (a module, a test file, an item that
-//!   is not listed, `warn`, `expect`) fails; so do `allow(clippy::style)` and
-//!   `allow(clippy::all)`, which contain the lint, and a manifest
-//!   `[lints.clippy]` that sets `disallowed_methods`, `style` or `all` to `allow`;
+//!   is not listed, `warn`, `expect`) fails; so do `allow(clippy::style)`,
+//!   `allow(clippy::all)` and `allow(warnings)`, which contain the lint, and a
+//!   crate or workspace manifest lint table that sets `disallowed_methods`,
+//!   `style`, `all` or `warnings` to `allow`;
+//! - a `clippy.toml` in a crate that names egui repeats the whole `disallowed-methods`
+//!   list of the root file (clippy takes the nearest file and does not merge);
 //! - a listed entry that no longer holds (no allow, or no access left under it)
 //!   is stale: remove the allow and the entry;
 //! - an entry cites an issue that is still open, never `#702` (closed by this
@@ -33,12 +36,7 @@ use std::path::Path;
 /// migrates it. Remove the entry in the commit that migrates the crate.
 const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[
     ("stokesforge-app", "#719"),
-    ("stokesforge-grid", "#713"),
-    ("stokesforge-analysis-forms", "#714"),
     ("stokesforge-graph-properties", "#715"),
-    ("stokesforge-import-wizard", "#716"),
-    ("stokesforge-shared-pieces", "#717"),
-    ("stokesforge-render-egui", "#718"),
 ];
 
 /// The functions of a migrated crate that still reach egui memory:
@@ -54,6 +52,38 @@ const ITEM_MEMORY_ALLOWS: &[(&str, &str, &str)] = &[
         "take_deferred",
         "#708",
     ),
+];
+
+/// The key of the workspace root `Cargo.toml` in the map of files.
+const WORKSPACE_MANIFEST: &str = "workspace/Cargo.toml";
+/// The key of the root `clippy.toml`, which holds the fence.
+const WORKSPACE_CLIPPY: &str = "workspace/clippy.toml";
+
+/// The shell crate, whose files are migrated one step at a time (package #712).
+const SHELL_CRATE: &str = "stokesforge-app";
+
+/// The files of the shell that still hold a direct access marker (test code
+/// included), each removed by the step that migrates it; #719 deletes the list
+/// together with the crate-root allow. A marker in an unlisted file fails (a
+/// migrated file does not go back); a listed file without a marker fails as stale.
+const SHELL_FILES_WITH_ACCESS: &[&str] = &[
+    "src/app.rs",
+    "src/app/analysis_dialog.rs",
+    "src/app/analysis_menu.rs",
+    "src/app/apply_theme_window.rs",
+    "src/app/dialogs.rs",
+    "src/app/extension_panel.rs",
+    "src/app/figure_copy.rs",
+    "src/app/file_drop.rs",
+    "src/app/object_manager_ui.rs",
+    "src/app/panel_tests.rs",
+    "src/app/preferences_window.rs",
+    "src/app/project_manager.rs",
+    "src/app/results_pane.rs",
+    "src/app/settings_contents.rs",
+    "src/app/theme_menu.rs",
+    "src/app/window_band.rs",
+    "src/app/window_placement.rs",
 ];
 
 /// The crate that is the door itself.
@@ -215,7 +245,9 @@ fn attributes(masked: &str) -> Vec<(usize, String, usize)> {
 fn is_memory_lint_attribute(attribute: &str) -> bool {
     attribute.contains("disallowed_methods")
         || ((attribute.contains("allow(") || attribute.contains("expect("))
-            && (attribute.contains("clippy::style") || attribute.contains("clippy::all")))
+            && (attribute.contains("clippy::style")
+                || attribute.contains("clippy::all")
+                || attribute.contains("warnings")))
 }
 
 /// The function an attribute ending at `after` is placed on, with its body.
@@ -247,7 +279,9 @@ fn function_after(masked: &str, after: usize) -> Option<(&str, &str)> {
     Some((name, &tail[open..]))
 }
 
-/// Manifest lines that put `disallowed_methods`, `style` or `all` to `allow`.
+/// Manifest lines that put `disallowed_methods`, `style`, `all` or `warnings` to
+/// `allow` (a crate's `[lints.clippy]`, the workspace's `[workspace.lints.clippy]`
+/// and `[workspace.lints.rust]`).
 fn manifest_errors(path: &str, manifest: &str) -> Vec<String> {
     let mut errors = Vec::new();
     for line in manifest.lines() {
@@ -261,10 +295,12 @@ fn manifest_errors(path: &str, manifest: &str) -> Vec<String> {
             .next()
             .unwrap_or(key)
             .trim_matches('"');
-        if matches!(name, "disallowed_methods" | "style" | "all") && value.contains("allow") {
+        if matches!(name, "disallowed_methods" | "style" | "all" | "warnings")
+            && value.contains("allow")
+        {
             errors.push(format!(
                 "{path}: `{}`: a manifest lint level must not allow `disallowed_methods` \
-                 (nor `style` or `all`, which contain it)",
+                 (nor `style`, `all` or `warnings`, which contain it)",
                 code.trim()
             ));
         }
@@ -281,7 +317,10 @@ fn memory_allow_errors(
     let mut errors = Vec::new();
     let egui_crates: Vec<&str> = files
         .iter()
-        .filter(|(path, text)| path.ends_with("/Cargo.toml") && text.contains("egui"))
+        .filter(|(path, text)| {
+            path.as_str() == WORKSPACE_MANIFEST
+                || (path.ends_with("/Cargo.toml") && text.contains("egui"))
+        })
         .filter_map(|(path, _)| path.split_once('/').map(|(krate, _)| krate))
         .collect();
     let mut crates_with_root_allow: BTreeMap<&str, bool> = BTreeMap::new();
@@ -297,6 +336,9 @@ fn memory_allow_errors(
         }
         if inside == "Cargo.toml" {
             errors.extend(manifest_errors(path, text));
+            continue;
+        }
+        if !inside.ends_with(".rs") {
             continue;
         }
         let masked = mask(text);
@@ -375,6 +417,45 @@ fn memory_allow_errors(
             ));
         }
     }
+    errors.extend(clippy_toml_errors(files, &egui_crates));
+    errors
+}
+
+/// The `path = "…"` entries of a `clippy.toml`.
+fn clippy_paths(text: &str) -> Vec<String> {
+    text.split("path")
+        .skip(1)
+        .filter_map(|rest| {
+            let rest = rest.trim_start().strip_prefix('=')?.trim_start();
+            let rest = rest.strip_prefix('"')?;
+            rest.split('"').next().map(str::to_owned)
+        })
+        .collect()
+}
+
+/// Clippy reads the nearest `clippy.toml` and does not merge it with the root one:
+/// a `clippy.toml` in a crate that names egui must repeat the whole fence of the
+/// root file, else it silently drops it for that crate.
+fn clippy_toml_errors(files: &BTreeMap<String, String>, egui_crates: &[&str]) -> Vec<String> {
+    let Some(root) = files.get(WORKSPACE_CLIPPY) else {
+        return Vec::new();
+    };
+    let required = clippy_paths(root);
+    let mut errors = Vec::new();
+    for krate in egui_crates {
+        let Some(text) = files.get(&format!("{krate}/clippy.toml")) else {
+            continue;
+        };
+        let have = clippy_paths(text);
+        let missing: Vec<&String> = required.iter().filter(|p| !have.contains(p)).collect();
+        if !missing.is_empty() {
+            errors.push(format!(
+                "{krate}/clippy.toml: clippy does not merge it with the root `clippy.toml`, so this \
+                 file drops the egui-memory fence (#702) for the crate; repeat every \
+                 `disallowed-methods` path of the root file, missing: {missing:?}"
+            ));
+        }
+    }
     errors
 }
 
@@ -400,6 +481,15 @@ fn read_crates(crates_dir: &Path) -> BTreeMap<String, String> {
         }
     }
     let mut out = BTreeMap::new();
+    let root = crates_dir.join("..");
+    for (key, name) in [
+        (WORKSPACE_MANIFEST, "Cargo.toml"),
+        (WORKSPACE_CLIPPY, "clippy.toml"),
+    ] {
+        if let Ok(text) = std::fs::read_to_string(root.join(name)) {
+            out.insert(key.to_owned(), text);
+        }
+    }
     for entry in std::fs::read_dir(crates_dir).expect("crates directory") {
         let dir = entry.expect("entry").path();
         let krate = dir
@@ -413,11 +503,55 @@ fn read_crates(crates_dir: &Path) -> BTreeMap<String, String> {
         if let Ok(manifest) = std::fs::read_to_string(dir.join("Cargo.toml")) {
             out.insert(format!("{krate}/Cargo.toml"), manifest);
         }
+        if let Ok(config) = std::fs::read_to_string(dir.join("clippy.toml")) {
+            out.insert(format!("{krate}/clippy.toml"), config);
+        }
         for part in ["src", "tests", "examples", "benches"] {
             walk(&dir.join(part), &format!("{krate}/{part}"), &mut out);
         }
     }
     out
+}
+
+/// Errors of the list of shell files that still hold an access marker, over a map
+/// from `<crate>/<path under the crate>` to the file's text (masked before the read).
+fn shell_access_errors(
+    files: &BTreeMap<String, String>,
+    shell: &str,
+    listed_files: &[&str],
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    let prefix = format!("{shell}/");
+    for (path, text) in files {
+        let Some(inside) = path.strip_prefix(&prefix) else {
+            continue;
+        };
+        if !inside.ends_with(".rs") {
+            continue;
+        }
+        let holds = has_access(&mask(text));
+        let is_listed = listed_files.contains(&inside);
+        if holds && !is_listed {
+            errors.push(format!(
+                "{path}: holds a direct access to egui memory but is not in \
+                 SHELL_FILES_WITH_ACCESS: go through stokesforge-ui-memory"
+            ));
+        }
+        if !holds && is_listed {
+            errors.push(format!(
+                "{path}: stale entry in SHELL_FILES_WITH_ACCESS, no access is left: remove it"
+            ));
+        }
+    }
+    for listed in listed_files {
+        if !files.contains_key(&format!("{prefix}{listed}")) {
+            errors.push(format!(
+                "{shell}/{listed}: listed in SHELL_FILES_WITH_ACCESS but the file does not exist: \
+                 remove the entry"
+            ));
+        }
+    }
+    errors
 }
 
 fn listed() -> Vec<&'static str> {
@@ -434,6 +568,17 @@ fn the_memory_allow_stands_only_where_it_is_listed() {
     assert!(
         errors.is_empty(),
         "memory allow errors:\n{}",
+        errors.join("\n")
+    );
+}
+
+#[test]
+fn the_shell_files_with_a_direct_access_are_the_listed_ones() {
+    let files = read_crates(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
+    let errors = shell_access_errors(&files, SHELL_CRATE, SHELL_FILES_WITH_ACCESS);
+    assert!(
+        errors.is_empty(),
+        "shell access list errors:\n{}",
         errors.join("\n")
     );
 }
@@ -698,4 +843,113 @@ fn witness_a_crate_without_egui_is_not_read() {
         "[dependencies]\nserde = \"1\"".to_owned(),
     );
     assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+}
+
+#[test]
+fn witness_allow_warnings_is_refused_at_the_root_and_on_an_item() {
+    for attribute in [
+        "#![allow(warnings)]",
+        "#[allow(warnings)]",
+        "#![expect(warnings)]",
+        "#![allow(unused, warnings)]",
+    ] {
+        let files = tree(&[("b/src/lib.rs", &format!("{attribute}\nfn f() {{}}\n"))]);
+        let errors = errors_of(&files, &[]);
+        assert_eq!(errors.len(), 1, "{attribute}: {errors:#?}");
+    }
+    let files = tree(&[("b/src/lib.rs", "#![warn(warnings)]\n#![allow(unused)]\n")]);
+    assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+}
+
+#[test]
+fn witness_a_workspace_lint_table_that_allows_the_lint_is_refused() {
+    for line in [
+        "all = \"allow\"",
+        "style = { level = \"allow\", priority = -1 }",
+        "disallowed_methods = \"allow\"",
+        "warnings = \"allow\"",
+    ] {
+        let mut files = tree(&[("b/src/lib.rs", "pub fn f() {}\n")]);
+        files.insert(
+            WORKSPACE_MANIFEST.to_owned(),
+            format!("[workspace.lints.clippy]\n{line}\n"),
+        );
+        let errors = errors_of(&files, &[]);
+        assert_eq!(errors.len(), 1, "{line}: {errors:#?}");
+        assert!(errors[0].starts_with(WORKSPACE_MANIFEST));
+    }
+    let mut files = tree(&[("b/src/lib.rs", "pub fn f() {}\n")]);
+    files.insert(
+        WORKSPACE_MANIFEST.to_owned(),
+        "[workspace.lints.clippy]\nall = { level = \"warn\", priority = -1 }\n".to_owned(),
+    );
+    assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+}
+
+const FENCE: &str = "disallowed-methods = [\n    { path = \"egui::Context::data\", reason = \"x\" },\n    { path = \"egui::Context::data_mut\", reason = \"x\" },\n]\n";
+
+#[test]
+fn witness_a_crate_clippy_toml_must_repeat_the_whole_fence() {
+    let mut files = tree(&[("b/src/lib.rs", "pub fn f() {}\n")]);
+    files.insert(WORKSPACE_CLIPPY.to_owned(), FENCE.to_owned());
+    // No file in the crate: the root file applies.
+    assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+    // A file that drops the fence, or only half of it.
+    for text in [
+        "too-many-arguments-threshold = 9\n",
+        "disallowed-methods = [{ path = \"egui::Context::data\" }]\n",
+    ] {
+        files.insert("b/clippy.toml".to_owned(), text.to_owned());
+        let errors = errors_of(&files, &[]);
+        assert_eq!(errors.len(), 1, "{text}: {errors:#?}");
+        assert!(errors[0].starts_with("b/clippy.toml"));
+    }
+    // A file that carries the whole fence is fine.
+    files.insert(
+        "b/clippy.toml".to_owned(),
+        format!("{FENCE}msrv = \"1.80\"\n"),
+    );
+    assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+}
+
+#[test]
+fn witness_a_clippy_toml_of_a_crate_without_egui_is_not_read() {
+    let mut files = tree(&[]);
+    files.insert("c/src/lib.rs".to_owned(), "pub fn f() {}\n".to_owned());
+    files.insert("c/Cargo.toml".to_owned(), "serde = \"1\"".to_owned());
+    files.insert("c/clippy.toml".to_owned(), "msrv = \"1.80\"\n".to_owned());
+    files.insert(WORKSPACE_CLIPPY.to_owned(), FENCE.to_owned());
+    assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+}
+
+/// #721: the list of shell files with a direct access. Witness: drop the
+/// unlisted-file check (a migrated file could go back to the map) or the stale
+/// check (a file migrated without leaving the list), the matching case below passes.
+#[test]
+fn witness_the_shell_list_refuses_an_unlisted_marker_and_a_stale_entry() {
+    let files = tree(&[
+        ("a/src/old.rs", READS),
+        ("a/src/clean.rs", "fn f() {}\n"),
+        (
+            "a/src/commented.rs",
+            "// ctx.data(|d| d.get_temp::<u8>(id))\n",
+        ),
+        ("b/src/other.rs", READS),
+    ]);
+    // Listed file with a marker, clean file unlisted, a comment, another crate: clean.
+    assert_eq!(
+        shell_access_errors(&files, "a", &["src/old.rs"]),
+        Vec::<String>::new()
+    );
+    // A marker in an unlisted file fails.
+    let errors = shell_access_errors(&files, "a", &[]);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].starts_with("a/src/old.rs") && errors[0].contains("not in"));
+    // A listed file without a marker is stale; so is a listed file that is gone.
+    let errors = shell_access_errors(&files, "a", &["src/old.rs", "src/clean.rs"]);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].starts_with("a/src/clean.rs") && errors[0].contains("stale"));
+    let errors = shell_access_errors(&files, "a", &["src/old.rs", "src/gone.rs"]);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].contains("does not exist"));
 }

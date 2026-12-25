@@ -20,7 +20,6 @@
 //! dependencies) live in `stokesforge-app/tests/guards.rs`; the allow list of
 //! dependencies in `tests/dependencies.rs`.
 
-#![allow(clippy::disallowed_methods)] // #714: not migrated to stokesforge-ui-memory yet
 #![cfg_attr(
     not(test),
     warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)
