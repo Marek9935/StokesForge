@@ -23,6 +23,7 @@
 use eframe::egui;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_render_egui::GraphView;
+use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_app_state::object_drag::{DragItem, DropOver};
 use stokesforge_app_state::object_manager::{
@@ -717,12 +718,8 @@ pub(super) fn object_manager_contents(
     for request in &requests {
         if let ObjectManagerRequest::Select(chosen) = request {
             match chosen {
-                T::Panel(layer) => ui.data_mut(|data| {
-                    data.insert_temp(layer_flag, *layer);
-                }),
-                _ => ui.data_mut(|data| {
-                    data.remove_temp::<usize>(layer_flag);
-                }),
+                T::Panel(layer) => Slot::<LayerChosenKey>::set(ui.ctx(), layer_flag, *layer),
+                _ => Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag),
             }
         }
     }
@@ -748,8 +745,8 @@ pub(super) fn object_manager_contents(
         // Delete on a layer node (#357): the node last chosen in the tree, while
         // no object of the figure is selected.
         if selected.is_some() {
-            ui.data_mut(|data| data.remove_temp::<usize>(layer_flag));
-        } else if let Some(layer) = ui.data(|data| data.get_temp::<usize>(layer_flag)) {
+            Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag);
+        } else if let Some(layer) = Slot::<LayerChosenKey>::get(ui.ctx(), layer_flag) {
             if T::Panel(layer).removable(spec)
                 && ui.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE))
             {
@@ -757,7 +754,7 @@ pub(super) fn object_manager_contents(
                     graph: model.graph,
                     target: T::Panel(layer),
                 });
-                ui.data_mut(|data| data.remove_temp::<usize>(layer_flag));
+                Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag);
             }
         }
         if let Some(target) = selected {
@@ -1361,6 +1358,18 @@ struct GroupRename {
     buffer: String,
 }
 
+/// Key of the group-name editor, one per graph (#723): private to this module.
+struct GroupRenameKey;
+impl Key for GroupRenameKey {
+    type Value = GroupRename;
+}
+
+/// Key of the layer node last chosen in the tree, one per graph (#723).
+struct LayerChosenKey;
+impl Key for LayerChosenKey {
+    type Value = usize;
+}
+
 fn group_rename_id(graph: NodeId) -> egui::Id {
     egui::Id::new(("object_manager_group_rename", graph))
 }
@@ -1370,7 +1379,7 @@ fn group_rename_of(
     graph: NodeId,
     target: stokesforge_plot::SeriesGroupRef,
 ) -> Option<GroupRename> {
-    ctx.data(|data| data.get_temp::<GroupRename>(group_rename_id(graph)))
+    Slot::<GroupRenameKey>::get(ctx, group_rename_id(graph))
         .filter(|rename| rename.target == target)
 }
 
@@ -1399,16 +1408,15 @@ pub(super) fn open_group_name_editor(
         return;
     }
     let name = stokesforge_app_state::object_manager::group_title(panel, group.group);
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            group_rename_id(graph),
-            GroupRename {
-                target: group,
-                original: name.clone(),
-                buffer: name,
-            },
-        );
-    });
+    Slot::<GroupRenameKey>::set(
+        ctx,
+        group_rename_id(graph),
+        GroupRename {
+            target: group,
+            original: name.clone(),
+            buffer: name,
+        },
+    );
 }
 
 /// The name field in place of the label, under the common contract of
@@ -1442,11 +1450,9 @@ fn group_name_editor(
                     name: rename.buffer.clone(),
                 });
             }
-            ui.data_mut(|data| data.remove::<GroupRename>(id));
+            Slot::<GroupRenameKey>::remove(ui.ctx(), id);
         }
-        _ => ui.data_mut(|data| {
-            data.insert_temp(id, rename);
-        }),
+        _ => Slot::<GroupRenameKey>::set(ui.ctx(), id, rename),
     }
 }
 
@@ -1748,8 +1754,8 @@ mod tests {
     use egui_kittest::kittest::Queryable;
     use stokesforge_core::Project;
     use stokesforge_plot::{
-        AnnotationRef, AnnotationSpec, PanelSpec, PlotSpec, SeriesRef, SeriesSpec, ShapeKind,
-        ShapeRef, ShapeSpec, TextTarget,
+        AnnotationRef, AnnotationSpec, PanelSpec, Panels, PlotSpec, SeriesRef, SeriesSpec,
+        ShapeKind, ShapeRef, ShapeSpec, TextTarget,
     };
     use stokesforge_ui_testkit::frame_of;
 
@@ -1804,7 +1810,7 @@ mod tests {
     #[test]
     fn the_layer_menu_offers_stacking_only_in_free_placement() {
         use egui_kittest::kittest::Queryable;
-        use stokesforge_plot::{FreeFrame, LayerPlacement, Panels};
+        use stokesforge_plot::{FreeFrame, LayerPlacement};
         let cell = |column: usize| PanelSpec {
             free_frame: Some(FreeFrame {
                 left: column as f64 * 100.0,
@@ -3132,6 +3138,108 @@ mod tests {
         assert!(
             group_rename_of(&ctx, graph, target).is_none(),
             "the editor closes"
+        );
+    }
+
+    /// A graph of two layers ("Curve 0" in the first, "Curve 1" in the second),
+    /// with `selected` as the series selected in the figure.
+    fn two_layers(
+        selected: Option<SeriesRef>,
+    ) -> (
+        Project,
+        NodeId,
+        PlotSpec,
+        stokesforge_app_state::object_manager::ObjectTree,
+    ) {
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let layer = |column: usize| {
+            let mut panel = PanelSpec::at(0, column);
+            let mut series = SeriesSpec::new(NodeId::from_raw(900));
+            series.name = format!("Curve {column}");
+            panel.series.push(series);
+            panel
+        };
+        let spec = PlotSpec::default().with_panels(Panels::new([layer(0), layer(1)]));
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let model =
+            stokesforge_app_state::object_manager::object_tree(project.tree(), graph, selected)
+                .unwrap();
+        (project, graph, spec, model)
+    }
+
+    /// Clicks the row of layer 2 in the tree, then presses Delete (#357, #723).
+    /// A click on a layer header takes the focus for the header itself, so the
+    /// test hands the focus back to the tree's key anchor before Delete, as a
+    /// click on the tree's background does.
+    fn click_layer_then_delete(selected: Option<SeriesRef>) -> (NodeId, Vec<Action>) {
+        let (project, graph, spec, model) = two_layers(selected);
+        let ctx = stokesforge_ui_testkit::context();
+        let refocus = std::cell::Cell::new(false);
+        let paint = |events| {
+            let mut actions = Vec::new();
+            let mut requests = Vec::new();
+            let output = frame_of(&ctx, egui::vec2(600.0, 500.0), events, |ui| {
+                if refocus.get() {
+                    let anchor = ui.make_persistent_id(("object_manager_keys", graph));
+                    ui.memory_mut(|memory| memory.request_focus(anchor));
+                }
+                requests = object_manager_contents(
+                    ui,
+                    project.tree(),
+                    Some(&model),
+                    Some(&spec),
+                    ObjectManagerSettings::default(),
+                    &mut None,
+                    &mut actions,
+                );
+            });
+            (output, actions, requests)
+        };
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        let row = text_center(&output, &tr!("object-manager-layer", index = 2));
+        let (_, _, requests) = click_menu(&paint, row, egui::PointerButton::Primary);
+        assert!(
+            requests
+                .iter()
+                .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(1)))),
+            "the click chooses the layer node"
+        );
+        refocus.set(true);
+        paint(Vec::new());
+        refocus.set(false);
+        let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
+        (graph, actions)
+    }
+
+    /// #357: Delete after a click on a layer row, with nothing selected in the
+    /// figure, removes that layer; the layer chosen is state kept between frames.
+    /// Witness (#723): never storing the layer node chosen leaves no action.
+    #[test]
+    fn delete_after_a_click_on_a_layer_row_removes_that_layer() {
+        let (graph, actions) = click_layer_then_delete(None);
+        assert_eq!(
+            actions,
+            vec![Action::RemovePlotObject {
+                graph,
+                target: T::Panel(1),
+            }]
+        );
+    }
+
+    /// With a series selected in the figure, Delete targets the series even
+    /// though a layer row was clicked. Witness (#723): not removing the layer
+    /// node when a selection exists makes Delete remove the layer too.
+    #[test]
+    fn delete_with_a_series_selected_targets_the_series_not_the_layer() {
+        let (graph, actions) = click_layer_then_delete(Some(SeriesRef::new(0, 0)));
+        assert_eq!(
+            actions,
+            vec![Action::RemovePlotObject {
+                graph,
+                target: T::Series(SeriesRef::new(0, 0)),
+            }]
         );
     }
 
