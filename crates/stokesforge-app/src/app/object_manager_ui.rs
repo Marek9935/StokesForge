@@ -5742,6 +5742,40 @@ mod tests {
         );
     }
 
+    /// Grabbing a text that is not selected moves it alone and selects it: one
+    /// `ReorderObject` with no companion, and a `Select` of that text (#705).
+    /// Witness: `others` of `object_manager_object_row` built from `dnd.set`
+    /// again: `also` holds the two selected texts.
+    #[test]
+    fn dragging_an_unselected_text_goes_alone_and_becomes_the_selection() {
+        let (project, graph, spec, mut model) = texts_shapes_and_groups();
+        model.mark(text(0), &[text(0), text(2)]);
+        let settings = ObjectManagerSettings {
+            objects_open: true,
+            ..ObjectManagerSettings::default()
+        };
+        let mut harness = bench_with((project, graph, spec, model), settings);
+        let actions = drag(&mut harness, "Beta", top_of("Alpha"));
+        assert!(
+            matches!(
+                actions.as_slice(),
+                [Action::ReorderObject {
+                    target: T::Annotation(AnnotationRef { panel: 0, index: 1 }),
+                    also,
+                    ..
+                }] if also.is_empty()
+            ),
+            "{actions:?}"
+        );
+        assert!(
+            harness.state().requests.iter().any(|request| matches!(
+                request,
+                ObjectManagerRequest::Select(T::Annotation(AnnotationRef { panel: 0, index: 1 }))
+            )),
+            "no Select of the grabbed text"
+        );
+    }
+
     /// Grabbing a selected group header takes the selected groups along: one
     /// `PlaceSeriesGroup` with the others in `also` (#705). Witness: the block
     /// of the header grab not recorded: `also` is empty.
