@@ -123,6 +123,37 @@ fn layout_errors(section: &[(usize, &str)]) -> Vec<String> {
     errors
 }
 
+/// Sort key of an entry line: its first backticked span, lowercased, `/` as
+/// `\0` so that `crate/x` sorts before `crate-other/y`; a bare crate name gets
+/// a `\0` too. Tiebreak: the whole line.
+fn entry_key(line: &str) -> (String, String) {
+    let span = line.split('`').nth(1).unwrap_or(line);
+    let mut k = span.to_lowercase().replace('/', "\0");
+    if !span.contains('/') {
+        k.push('\0');
+    }
+    (k, line.to_lowercase().replace('/', "\0"))
+}
+
+fn order_errors(section: &[(usize, &str)]) -> Vec<String> {
+    let entries: Vec<(usize, &str)> = section
+        .iter()
+        .copied()
+        .filter(|(_, l)| l.starts_with("- "))
+        .collect();
+    entries
+        .windows(2)
+        .filter(|w| entry_key(w[0].1) > entry_key(w[1].1))
+        .map(|w| {
+            format!(
+                "docs/tests.md:{}: entry out of order, it sorts before the entry of line {}; \
+                 move it up (entries are sorted by the first path of their first line)",
+                w[1].0, w[0].0
+            )
+        })
+        .collect()
+}
+
 fn starts_a_block(t: &str) -> bool {
     let digits = t.bytes().take_while(u8::is_ascii_digit).count();
     let numbered = digits > 0 && (t[digits..].starts_with(". ") || t[digits..].starts_with(") "));
@@ -185,7 +216,8 @@ fn the_guards_section_keeps_its_layout() {
     let doc = real_doc();
     let sec = section(&doc);
     assert!(sec.len() > 10, "section `## Guards not to break` not found");
-    let errors = layout_errors(&sec);
+    let mut errors = layout_errors(&sec);
+    errors.extend(order_errors(&sec));
     assert!(errors.is_empty(), "layout:\n{}", errors.join("\n"));
 }
 
@@ -262,4 +294,17 @@ fn word_set_witness() {
     let _ = fs::remove_dir_all(&dir);
     assert!(set.contains("tracked_name_here"));
     assert!(!set.contains("untracked_name_here"));
+}
+
+#[test]
+fn order_check_witness() {
+    let out_of_order = "- `stokesforge-b/x.rs`:\n  clause\n- `stokesforge-a/y.rs`:";
+    let errors = order_errors(&lines(out_of_order));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("tests.md:3") && errors[0].contains("line 1"));
+    let crates_together =
+        "- `stokesforge-app` bare:\n- `stokesforge-app/x.rs`:\n- `stokesforge-app-state/y.rs`:";
+    assert!(order_errors(&lines(crates_together)).is_empty());
+    let render = "- `stokesforge-render/src/a.rs`:\n- `stokesforge-render-egui/b.rs`:";
+    assert!(order_errors(&lines(render)).is_empty());
 }
