@@ -104,14 +104,22 @@ fn system_clipboard_text() -> Option<String> {
 ///   has_focus`, painted before the workspace in the same pass), a field of a
 ///   content window that had the keyboard a frame ago
 ///   (`page_layout::field_had_focus`, #548);
+/// - the workbook is not the window in front of its viewport (`front`, #727): a
+///   key read without focus goes to the front content window only, so a grid
+///   behind a graph never takes the Delete aimed at the figure;
 /// - a dialog is open in the main window, seen from a detached one
 ///   (`window_band::main_dialog`, #471);
 /// - the open graphs (gathered by the caller) and the system clipboard.
-fn grid_inputs<'a>(ctx: &egui::Context, graph_targets: &'a [GraphTarget]) -> GridInputs<'a> {
+fn grid_inputs<'a>(
+    ctx: &egui::Context,
+    graph_targets: &'a [GraphTarget],
+    front: bool,
+) -> GridInputs<'a> {
     GridInputs {
         keyboard_elsewhere: super::dialogs::modal_shown(ctx)
             || super::project_manager::has_focus(ctx)
-            || super::page_layout::field_had_focus(ctx),
+            || super::page_layout::field_had_focus(ctx)
+            || !front,
         main_window_blocked: super::window_band::main_dialog(ctx).is_some(),
         graph_targets,
         clipboard_text: &system_clipboard_text,
@@ -208,6 +216,7 @@ pub(super) fn book_contents(
     state: &mut AppState,
     actions: &mut Vec<Action>,
     book: NodeId,
+    front: bool,
 ) {
     claim_file_drop(ui, book);
     let sheets = state.worksheets_of(book);
@@ -337,7 +346,7 @@ pub(super) fn book_contents(
         // behind (the Project Manager, painted earlier in this pass, has already
         // taken the keyboard if it did).
         let open_graphs = targets(&ctx, state.tree());
-        let inputs = grid_inputs(&ctx, &open_graphs);
+        let inputs = grid_inputs(&ctx, &open_graphs, front);
         let entry_refused = grid_area(
             ui,
             &mut grid_ui,
@@ -454,7 +463,7 @@ mod tests {
                     window_rect,
                     viewport,
                     false,
-                    |ui| book_contents(ui, &mut state, &mut actions, book),
+                    |ui| book_contents(ui, &mut state, &mut actions, book, true),
                     |_, _| {},
                 );
             });
@@ -534,7 +543,7 @@ mod tests {
                 ..Default::default()
             };
             let mut frame = context.run_ui(input, |ui| {
-                book_contents(ui, &mut state, &mut actions, book);
+                book_contents(ui, &mut state, &mut actions, book, true);
             });
             frame.textures_delta.clear();
             last_frame = Some(frame);
@@ -678,7 +687,7 @@ mod tests {
                         ..Default::default()
                     };
                     let mut output = context.run_ui(input, |ui| {
-                        book_contents(ui, &mut state, &mut actions, book)
+                        book_contents(ui, &mut state, &mut actions, book, true)
                     });
                     output.textures_delta.clear();
                     output
@@ -813,7 +822,7 @@ mod tests {
                 ..Default::default()
             };
             let mut output = context.run_ui(input, |ui| {
-                book_contents(ui, &mut state, &mut actions, book);
+                book_contents(ui, &mut state, &mut actions, book, true);
             });
             output.textures_delta.clear();
             output

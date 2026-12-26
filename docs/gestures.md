@@ -247,6 +247,7 @@ Sources: `app/window_chrome.rs`, `app/dialogs.rs`, `app/window_detach.rs`,
 | Click | title bar icon | minimizes, detaches (workbook and graph only), closes (depending on the icon) |
 | Click | window behind | brings it to the front (the click also acts on what it targets in the window) |
 | Click outside a modal dialog | background | blocked; the outline blinks |
+| Keys (Delete, Esc, arrows, typing, Ctrl+C/X/V) | window in front | go to the window in front of its viewport only (#727); a window behind takes none, whatever it holds selected |
 
 ## Fields and selectors
 

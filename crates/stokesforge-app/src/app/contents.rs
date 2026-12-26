@@ -34,10 +34,11 @@ pub(super) fn tab_contents(
     actions: &mut Vec<Action>,
     graph_views: &mut HashMap<NodeId, GraphView>,
     tab: Tab,
+    front: bool,
 ) {
     match tab {
-        Tab::Book(id) => book_contents(ui, state, actions, id),
-        Tab::Graph(id) => graph_drop_target(ui, state, actions, graph_views, id),
+        Tab::Book(id) => book_contents(ui, state, actions, id, front),
+        Tab::Graph(id) => graph_drop_target(ui, state, actions, graph_views, id, front),
         Tab::Matrix(id) => matrix_contents(ui, state.tree(), id),
         Tab::Note(id) => note_contents(ui, state, actions, id),
         Tab::ScriptSettings(id) => settings_contents(ui, state, id),
@@ -254,7 +255,7 @@ mod tests {
         };
         let mut graph_views = HashMap::new();
         let mut output = context.run_ui(input, |ui| {
-            tab_contents(ui, state, actions, &mut graph_views, tab);
+            tab_contents(ui, state, actions, &mut graph_views, tab, true);
         });
         output.textures_delta.clear();
         output
@@ -438,6 +439,7 @@ mod tests {
                     &mut self.actions.borrow_mut(),
                     &mut graph_views,
                     Tab::Note(self.note),
+                    true,
                 );
             });
             output.textures_delta.clear();

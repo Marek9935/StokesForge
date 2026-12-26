@@ -304,7 +304,8 @@ impl Workspace<'_> {
         if window_pointer_pressed(ui.ctx(), ui.layer_id(), ui.max_rect()) {
             self.activate_clicked_tab(ui.ctx(), tab);
         }
-        tab_contents(ui, self.state, self.actions, self.graph_views, tab);
+        // The only content window of its viewport: always in front (#727).
+        tab_contents(ui, self.state, self.actions, self.graph_views, tab, true);
         // A maximized window does not resize (the figure is contained), but it
         // keeps the record up to date so that restoring it resizes nothing.
         self.follow_figure(ui.ctx(), tab, None);
@@ -577,6 +578,9 @@ impl Workspace<'_> {
         // interactive — "hidden", not crushed. Partially
         // visible: clipped at the edge of `viewport_rect`, for the
         // drawing as for the clicks (bug 2 of the same report).
+        // Keys read without focus go to the window in front of the viewport
+        // only (#727): the root's own stack rule, never `active_book`.
+        let front = self.floating_tabs.last() == Some(&tab);
         let shown = show_floating_window(
             ui.ctx(),
             id,
@@ -597,7 +601,7 @@ impl Workspace<'_> {
                     // overflowing the window. Only the grid
                     // gets horizontal scrolling (F8).
                     show_window_contents_bounded(ui, |ui| {
-                        tab_contents(ui, self.state, self.actions, self.graph_views, tab);
+                        tab_contents(ui, self.state, self.actions, self.graph_views, tab, front);
                     });
                 }
             },
