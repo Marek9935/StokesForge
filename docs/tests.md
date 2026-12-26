@@ -51,7 +51,11 @@ A few tests do not check a behavior but **an architecture property**. They
 fail on purpose when someone crosses a boundary by accident, and they are the
 ones to understand before changing them.
 
-- `stokesforge-shared-pieces/tests/dependencies.rs`, `stokesforge-graph-properties/tests/dependencies.rs` (#670), `stokesforge-analysis-forms/tests/dependencies.rs` (#672), `stokesforge-import-wizard/tests/dependencies.rs` (#671), `stokesforge-grid/tests/dependencies.rs` (#700: no `arboard`, no `eframe`, no other panel; the shared pieces' list gains `stokesforge-analysis`):
+- `stokesforge-shared-pieces/tests/dependencies.rs`,
+  `stokesforge-graph-properties/tests/dependencies.rs` (#670),
+  `stokesforge-analysis-forms/tests/dependencies.rs` (#672),
+  `stokesforge-import-wizard/tests/dependencies.rs` (#671),
+  `stokesforge-grid/tests/dependencies.rs` (#700: no `arboard`, no `eframe`, no other panel; the shared pieces' list gains `stokesforge-analysis`):
   dependency allow-lists of the UI crates above the kit (egui, never eframe or winit;
   Graph Properties adds the shared pieces and `stokesforge-session` for `Revision`;
   each of them names `stokesforge-ui-memory` for its own state (#714, #715);
@@ -84,13 +88,31 @@ ones to understand before changing them.
   the command line of the application. « Same width » (`extent`), the EMF frame (`picture`), the frozen identity equal to `stokesforge-persistence`.
   The guard reads the sources and fails if a `#[implement(` lacks `Agile = false` (an agile object gets its calls on a pool thread and the window of the document freezes: measured on Windows, invisible on Wine).
   The COM part is only compiled on Linux (`cargo check --target x86_64-pc-windows-gnu -p stokesforge-ole --all-targets`);
-  it runs under Wine through `examples/container.rs` (a container standing in for Word) and `examples/fake_app.rs` (the application), scenarios numbered 1 to 8 (double-click with one or two updates and a Close, Close during an edit, silent and refusing applications, a container that answers `SaveObject` without saving, a busy container, a missing application) and 13 to 15 (what Word does with a change not yet sent: `IsDirty` S_OK, `Save` asks for it through `flush`, the stored `Native` is the new one, `ok` from `SaveCompleted`, `Close(NOSAVE)` ends the application;
+  it runs under Wine through `examples/container.rs` (a container standing in for Word) and `examples/fake_app.rs` (the application),
+  scenarios numbered 1 to 8 (double-click with one or two updates and a Close,
+  Close during an edit,
+  silent and refusing applications,
+  a container that answers `SaveObject` without saving,
+  a busy container,
+  a missing application) and 13 to 15 (what Word does with a change not yet sent:
+  `IsDirty` S_OK,
+  `Save` asks for it through `flush`, the stored `Native` is the new one,
+  `ok` from `SaveCompleted`,
+  `Close(NOSAVE)` ends the application;
   "Don't save": `ok` without storing it, nothing written into the document, `finish` seen, never `gone`, the application ends (decision 628-3 T1;
   same for 12);
   a copy while pending: no `flush`, no `ok` before the close, then `ok` and the document unchanged;
   11 and 12 are `Close(NOSAVE)`), 16 to 18 replay the calls of the real Word logged by the third Windows trial (the question then "Don't save": the update held, no `SaveObject`, then `ok` dropped by the `Close(NOSAVE)`, document unchanged, application ended;
   the picture `GetData` cf=14 asked before `IsDirty` and `Save`: it is the new one;
-  the question then "Save": `ok` from `SaveCompleted`, no `SaveObject`), and 19, run only when named (about 70 s), the question then "Cancel": the held update goes by `SaveObject` after 60 s. 20 to 25 replay PowerPoint's close (#628): `Close(SAVEIFDIRTY)` BEFORE its question with a change stored (the container holds a presentation file of its own, `sf-2N.pptx`, with a file moniker in the Running Object Table;
+  the question then "Save":
+  `ok` from `SaveCompleted`,
+  no `SaveObject`),
+  and 19,
+  run only when named (about 70 s),
+  the question then "Cancel":
+  the held update goes by `SaveObject` after 60 s. 20 to 25 replay PowerPoint's close (#628):
+  `Close(SAVEIFDIRTY)` BEFORE its question with a change stored (the container holds a presentation file of its own,
+  `sf-2N.pptx`, with a file moniker in the Running Object Table;
   `link::close_verdict` follows the file stamp and the table): the `GetData` cf=3 loop flushes, `Close` returns in under 5 s, `Native` holds v1, the application got `wait` and no `ok` yet;
   then 20 "Save" (file rewritten, revoked): `ok`, `finish` seen, never `gone`;
   21 "Don't save" (revoked only): `ok` too, `finish` seen, never `gone`, the server quits;
@@ -113,7 +135,31 @@ ones to understand before changing them.
   the files of the transport and the `Flush` event: `stokesforge-app-state` `tests/object_files.rs` (several `wait` after a `finish` end with the `ok`, #628), `tests/object_edit.rs`.
   Proven mutants: `close_verdict` answering `Stored` while the document is in the table (#628), answering `failed` for a withdrawn update, ignoring the update left at exit, dropping the envelope bound, an `#[implement]` without `Agile = false`
 - `stokesforge-render-svg/tests/emf.rs`, `src/emf.rs` (tests), `stokesforge-ole/tests/link.rs` (`preview.emf`), `stokesforge-ole/examples/emf_play.rs` with `stokesforge-render-svg/examples/emf_figures.rs` (#579, lot L2):
-  the enhanced metafile of a figure: frame exactly 240 x 150 pt = 8467 x 5292 (0.01 mm), device fields consistent with the unit, coordinates 35 per point and within 16 bits for a large figure, Y down, fill rule and colour (COLORREF), geometric pens (width, caps, joins, dashes), flattened transforms, quadratics raised to cubics, clips inside a saved state, no object deleted inside a saved state, handles reused over hundreds of colours, shared cell edges, blending with white and transparent fills, gradients, patterns, masks, images as a DIB, text as outlines, size bound, header counts and EOF, real figures walked to the end.
+  the enhanced metafile of a figure:
+  frame exactly 240 x 150 pt = 8467 x 5292 (0.01 mm),
+  device fields consistent with the unit,
+  coordinates 35 per point and within 16 bits for a large figure,
+  Y down,
+  fill rule and colour (COLORREF),
+  geometric pens (width,
+  caps,
+  joins,
+  dashes),
+  flattened transforms,
+  quadratics raised to cubics,
+  clips inside a saved state,
+  no object deleted inside a saved state,
+  handles reused over hundreds of colours,
+  shared cell edges,
+  blending with white and transparent fills,
+  gradients,
+  patterns,
+  masks,
+  images as a DIB,
+  text as outlines,
+  size bound,
+  header counts and EOF,
+  real figures walked to the end.
   `preview.emf` of an update: given, absent, not an EMF ignored, oversized refused, bound accepted, link refused.
   Wine: `emf_play.exe` plays each EMF into a DIB section and compares it with the PNG (mean difference 0.4 to 3.7 of 255, ink within 1 point, five figures plus the realistic one).
   Proven mutants: frame not exact, Y flipped, deletion inside a clip, clip not selected, bound dropped on `preview.emf`
@@ -127,7 +173,10 @@ ones to understand before changing them.
   `Object Descriptor` offsets;
   the EMF frame;
   the user type read from `CompObj`.
-  Wine (`scenario 10`, never in the default run): `offer_object.exe` offers and ENDS, then `container.exe 10` takes the clipboard: the six formats present, the EMF played into a bitmap (not blank), `Star Embed Source` and `Star Object Descriptor` read back (`Native` and `Preview` identical, class, frame), `OleCreateFromData` makes the object (class, `Native` and `Preview` identical) and the double-click on it gives one update saved and a Close.
+  Wine (`scenario 10`, never in the default run): `offer_object.exe` offers and ENDS, then `container.exe 10` takes the clipboard: the six formats present, the EMF played into a bitmap (not blank),
+  `Star Embed Source` and `Star Object Descriptor` read back (`Native` and `Preview` identical, class, frame),
+  `OleCreateFromData` makes the object (class,
+  `Native` and `Preview` identical) and the double-click on it gives one update saved and a Close.
   Proven mutants: SVG left in the list, the object kept when its picture failed, the switch ignored, a changed signature word and header length (Linux);
   no `Preview` stream, a wrong clipboard order (Wine).
   Only a real Office proves the paste
@@ -142,7 +191,12 @@ ones to understand before changing them.
   Witnesses: one digit of the CLSID changed in the `.iss`, one `HKA32` row removed (both red).
   Only a real Windows build proves the compilation of the script, the registration and a double-click in Office
 - `stokesforge-logo-gen/tests/generate.rs` (#388):
-  the icon generator on synthetic SVG in a temporary folder (never the real logo): all eight sizes of both trees with exact dimensions, half-opacity fill gives alpha near 128 with unscaled colour (premultiplied pixmap demultiplied), the `.ico` has the ICONDIR type 1 and seven PNG frames 16 to 256 each decoding at its declared size, 256 stored as 0, no 512;
+  the icon generator on synthetic SVG in a temporary folder (never the real logo):
+  all eight sizes of both trees with exact dimensions,
+  half-opacity fill gives alpha near 128 with unscaled colour (premultiplied pixmap demultiplied),
+  the `.ico` has the ICONDIR type 1 and seven PNG frames 16 to 256 each decoding at its declared size,
+  256 stored as 0,
+  no 512;
   two runs write identical bytes;
   refusals with status 1 and nothing written: off-centre drawing, opaque outer ring (tile, full bleed), `feDisplacementMap` or `feImage`, missing path.
   Proven mutants: 512 dropped, pixmap written premultiplied, single `.ico` frame, a changing byte added to the PNG, each refusal check removed
@@ -188,11 +242,21 @@ ones to understand before changing them.
   `a_new_project_forgets_the_scroll_offsets` (`app.rs`, #719: a scrolled area, `forget_project_views`, `scroll_area::State::load` gives nothing;
   witness: the `forget_scroll_areas` call removed)
 - `stokesforge-graph-properties/src/{plot_settings,curve_settings}.rs` (tests) (#715):
-  the state of the panel kept through `stokesforge-ui-memory`: `the_size_layout_is_measured_again_when_the_draft_or_the_revision_moves` (witnesses: the `cached == *draft` test, then the `at == revision` test, dropped), `the_theme_tab_asks_for_no_repaint_once_its_controls_height_is_stable` (witness: the write of the controls height removed), `the_color_bar_section_opens_when_the_bar_becomes_visible` (witness: the write of "was shown" removed), `a_gradient_save_name_typed_is_still_shown_on_the_next_pass` (witness: the write of the name removed);
+  the state of the panel kept through `stokesforge-ui-memory`: `the_size_layout_is_measured_again_when_the_draft_or_the_revision_moves` (witnesses: the `cached == *draft` test, then the `at == revision` test, dropped),
+  `the_theme_tab_asks_for_no_repaint_once_its_controls_height_is_stable` (witness: the write of the controls height removed),
+  `the_color_bar_section_opens_when_the_bar_becomes_visible` (witness: the write of "was shown" removed),
+  `a_gradient_save_name_typed_is_still_shown_on_the_next_pass` (witness: the write of the name removed);
   `the_custom_stops_come_back_when_custom_is_picked_after_a_preset` (witness: the write of the stops removed);
   the crate has no `disallowed_methods` allow: planting a `ctx.data(..)` access in `plot_settings.rs` fails `cargo clippy -p stokesforge-graph-properties --all-targets -- -D warnings`
 - `stokesforge-app` unit tests `graph_text_edit::tests::a_pending_format_is_taken_once`, `a_pending_none_is_taken_and_removed`, `app::tests::a_new_project_forgets_the_open_editors_and_the_pending_values` (#721):
-  the shell's text-editing memory (keys private to `graph_text_edit.rs` and `toolbar.rs`, `stokesforge-ui-memory` slots): a pending format is taken once (witness: read it with `get` instead of `take`), a pending `None` is taken and removed (witness: flatten the key's value type to `TextFormat`), a new project forgets the editors open in two views and the pending format and font (witness: drop one of the four removals of `forget_text_editing`)
+  the shell's text-editing memory (keys private to `graph_text_edit.rs` and `toolbar.rs`,
+  `stokesforge-ui-memory` slots):
+  a pending format is taken once (witness:
+  read it with `get` instead of `take`),
+  a pending `None` is taken and removed (witness:
+  flatten the key's value type to `TextFormat`),
+  a new project forgets the editors open in two views and the pending format and font (witness:
+  drop one of the four removals of `forget_text_editing`)
 - `stokesforge-shared-pieces/src/{result_table,theme_picker}.rs` unit tests (#717):
   the two entries of egui memory of the shared pieces, kept through `stokesforge-ui-memory`: the title row of a table is as wide as its grid after two passes (witness: the title row reads the width under another suffix);
   a grid width that changes by less than 0.5 is neither stored nor repainted, a bigger one is both (witness: the `> 0.5` test removed;
@@ -212,7 +276,10 @@ ones to understand before changing them.
   `private_interfaces` is a warning by default, an error only in the clippy `-D warnings` gate);
   two exception mechanisms coexist (the named functions of the crate for egui's own types, `ITEM_MEMORY_ALLOWS` for leftovers): after #719 only the named functions should remain
 - `stokesforge-arch-guard/tests/core_mutation.rs` (#695, invariant 1):
-  every `pub fn …(&mut self` of `stokesforge-core/src` (one-line and split-line signatures, `const`/`unsafe`/`async` qualifiers, `&'a mut self`, `self: &mut Self`) is in the frozen list `FROZEN`, exact both ways: a new mutator fails until its command exists and it is listed, a removed one fails until it is unlisted.
+  every `pub fn …(&mut self` of `stokesforge-core/src` (one-line and split-line signatures,
+  `const`/`unsafe`/`async` qualifiers,
+  `&'a mut self`,
+  `self: &mut Self`) is in the frozen list `FROZEN`, exact both ways: a new mutator fails until its command exists and it is listed, a removed one fails until it is unlisted.
   Not seen: free functions taking `&mut Tree`, `pub(crate)`.
   Witnesses: fake sources with a one-line and a split-line generic mutator (reported), `pub(crate)`, `&self`, a free function and a comment (not), an entry gone (reported).
   Proven mutant: `pub fn zap(&mut self) {}` added to `column.rs` fails it
@@ -257,7 +324,9 @@ ones to understand before changing them.
   `session.rs`: the write client against a REAL session (one undo entry named after the extension, a column changed in between writes nothing, a commit that comes back after the project was replaced leaves the new one untouched;
   mutant: `StaleEpoch` reported as superseded fails the last).
   `python_child.rs` (the real pure-Python child on a fixed interpreter, `STOKESFORGE_EXTENSION_PYTHON`;
-  the raw-channel cases run under a watchdog that kills a child that hangs, so a broken child fails instead of hanging the test): a tool doubles a column, `print` and `os.write(1, …)` land in the log and leave the channel intact, a `while True: pass` dies with its host, an import error is a typed error with its traceback in the log, a column is read-only, `import pyst` fails;
+  the raw-channel cases run under a watchdog that kills a child that hangs, so a broken child fails instead of hanging the test): a tool doubles a column,
+  `print` and `os.write(1, …)` land in the log and leave the channel intact, a `while True: pass` dies with its host, an import error is a typed error with its traceback in the log, a column is read-only,
+  `import pyst` fails;
   mutants: no `dup2(2, 1)`, a stdin watcher that returns instead of `hard_exit`, writable columns, no traceback in the log.
   `python_path.rs`: no program is found through `PATH` (fake `python`, `uv`), no `PYTHON*`/`UV_*` variable reaches the child, a source guard.
   `uv_environment.rs` (needs `STOKESFORGE_UV` and the network, else `SKIPPED`;
@@ -266,8 +335,21 @@ ones to understand before changing them.
   `uv_offline.rs` (#641;
   needs `STOKESFORGE_UV` and `STOKESFORGE_PYTHON_DIST`, which `scripts/python-env.sh` sets;
   a failure under `STOKESFORGE_REQUIRE_PYTHON=1` if absent): every proxy variable of the test process points at a closed port, so no download can succeed;
-  the default environment is built from the base set alone and imports numpy and scipy at the shipped versions, a block numpy-only too, a base set without its wheels fails (witness: drop `--find-links` in `build_offline`) and a block needing `six` tries the base set, logs the fallback and fails on the cut network.
-  `uv_stop.rs` (#641, Linux, a fake `uv` script that records its pid and sleeps): `Host::stop` during the first build kills uv and leaves the host `Stopped`, dropping the host does too, a cancelled `prepare_cancellable` returns and leaves no uv (witness: remove the `cancel.cancel()` of `Host::stop`) `extension_roundtrip.rs` is the T12 bench: a phase-like tool on 64 k points and two columns, 20 warm-up then 1000 runs timed from `Host::post` to the decoded result, p95 <= 10 ms (the stop threshold of #616).
+  the default environment is built from the base set alone and imports numpy and scipy at the shipped versions,
+  a block numpy-only too,
+  a base set without its wheels fails (witness:
+  drop `--find-links` in `build_offline`) and a block needing `six` tries the base set,
+  logs the fallback and fails on the cut network.
+  `uv_stop.rs` (#641,
+  Linux,
+  a fake `uv` script that records its pid and sleeps):
+  `Host::stop` during the first build kills uv and leaves the host `Stopped`,
+  dropping the host does too,
+  a cancelled `prepare_cancellable` returns and leaves no uv (witness:
+  remove the `cancel.cancel()` of `Host::stop`) `extension_roundtrip.rs` is the T12 bench:
+  a phase-like tool on 64 k points and two columns,
+  20 warm-up then 1000 runs timed from `Host::post` to the decoded result,
+  p95 <= 10 ms (the stop threshold of #616).
   Run it with `scripts/extension-bench.sh` (release, `--ignored --nocapture`);
   the machine's load belongs in the quoted numbers
 - `scripts/french-guard.py` (French guard, #377):
@@ -289,12 +371,28 @@ ones to understand before changing them.
 - `stokesforge-render/src/{view,interact}.rs` (modules `tests`):
   interaction without egui (#262): framing of a gesture (zoom, pan, log scale, inverted axis, overlaid layers, axis alone, unknown panel), reset, nearest point (curve, out of range, hidden or right-hand series, layer of the spec);
   proven mutants (pan sign, box filter, linked layer, radius, hidden series);
-  geometry of the analysis preview (#261): `PanelTransform::new` (fractional origin, inverted log, zoom, rectangle), initial frame (`fit_range`, `axis_frame`), `snap_to_curve` (n, edge, `ys` too short) and `snap_to_curve_zone` (averaged zone: odd and even n, truncated edge, unsorted x values, #334) and `scale::axis_ticks` (same points as the pipeline, decades, comma, bound without an image);
+  geometry of the analysis preview (#261): `PanelTransform::new` (fractional origin, inverted log, zoom, rectangle), initial frame (`fit_range`,
+  `axis_frame`),
+  `snap_to_curve` (n, edge,
+  `ys` too short) and `snap_to_curve_zone` (averaged zone: odd and even n, truncated edge, unsorted x values, #334) and `scale::axis_ticks` (same points as the pipeline, decades, comma, bound without an image);
   proven mutants (rounded origin, `1 - fy`, `> 0` filter in log, half window, `label_count` fixed at 5, forgotten comma, `abs` of the right-click tolerance, `.min(ys.len())`, half window of the zone, zone bounds taken at the extremities);
   snap circle (#334): `snap_radius` (one point = 6 px, half side, asymmetric zone, inverted X axis, cap, non-finite pixel) and the preview bench (the circle grows with N, text = real number of points at the edge);
   proven mutants (`abs`, `max` → `min`, floor, cap, hard-coded radius 6.0, N instead of the real number);
   `stokesforge-analysis-forms/src/analysis_preview.rs` (`zone_tests`): zone drag, right-click on an inverted X axis;
-  preview navigation (#270, `Bench` bench frame by frame): wheel alone has no effect, Ctrl + wheel and pinch (data under the pointer kept), zoom per axis, Shift + wheel = average without zoom, Ctrl + drag (frame translated, no zone, inverted X axis, per axis), Ctrl + click without a point, double-click reframes, peaks (click = seed, drag = range);
+  preview navigation (#270,
+  `Bench` bench frame by frame):
+  wheel alone has no effect,
+  Ctrl + wheel and pinch (data under the pointer kept),
+  zoom per axis,
+  Shift + wheel = average without zoom,
+  Ctrl + drag (frame translated,
+  no zone,
+  inverted X axis,
+  per axis),
+  Ctrl + click without a point,
+  double-click reframes,
+  peaks (click = seed,
+  drag = range);
   proven mutants (pan sign, wheel alone, `!command` of the click, axis bounds, drag mode, wheel reading under Shift, inverted factor, double-click);
   `form.rs`: surrounded texts (`toggle_texts`: solid background of the current option, toggle, click on the current one);
   `stokesforge-app-state/tests/analysis.rs`: `tool_choices` (only peaks have the choice)
@@ -307,7 +405,11 @@ ones to understand before changing them.
   witness: `get` instead of `take`);
   Ctrl pressed after the drag started is still a draw (`ctrl_pressed_after_the_drag_started_is_still_a_draw`;
   witness: the drag mode decided again at each pass)
-- `stokesforge-render-svg/tests/freeze.rs`, `stokesforge-app-state/tests/frozen_ranges.rs`, `stokesforge-script/tests/{graphs,set_graph}.rs`, `stokesforge-app/src/app/plot_settings.rs`, `stokesforge-analysis-forms/src/analysis_preview.rs` and `stokesforge-graph-properties/src/plot_settings.rs` (tests) (#529):
+- `stokesforge-render-svg/tests/freeze.rs`,
+  `stokesforge-app-state/tests/frozen_ranges.rs`,
+  `stokesforge-script/tests/{graphs,set_graph}.rs`,
+  `stokesforge-app/src/app/plot_settings.rs`,
+  `stokesforge-analysis-forms/src/analysis_preview.rs` and `stokesforge-graph-properties/src/plot_settings.rs` (tests) (#529):
   frozen automatic ranges: `freeze_auto_ranges` writes the drawn ranges (overlay with its own top X freezes its own tight range, #529 form 529-5), an axis with no data stays Auto, an inverted axis keeps its direction;
   a new graph (Plot, Add Layer, Y2 added by an add, `pyst.plot`) carries the ranges with the user's margins in the same history step and never moves with the preferences;
   `x_auto_range=True` and the Auto button of the Axes page compute once, an unchanged result adds no entry;
@@ -344,7 +446,11 @@ ones to understand before changing them.
   proven mutant (`ticks` ignored)
 - `stokesforge-render-egui/tests/typst.rs` (`every_text_of_a_figure_keeps_a_live_texture_at_every_scale`, #521, #508 point 1):
   through `ScaledShapes::get` at scales 1, 0.5, 1.37 and 2 (twice), every Typst text of a figure that repeats a legend text, a title and an annotation keeps a live texture, and the number of meshes equals the Typst groups of the SVG in text mode
-- `stokesforge-render/src/formula.rs` (`a_reentrant_insert_keeps_the_artifact_already_handed_out`, `evict_unshared_keeps_what_someone_holds`), `stokesforge-render-egui/src/scaled.rs` (`a_set_at_scale_one_holds_the_textures_of_its_meshes`, `a_rebuild_of_the_source_shapes_is_never_served_stale`), `stokesforge-render-egui/tests/cache_session.rs` (`a_long_edit_never_paints_a_freed_texture`, plain and scaled, #508):
+- `stokesforge-render/src/formula.rs` (`a_reentrant_insert_keeps_the_artifact_already_handed_out`,
+  `evict_unshared_keeps_what_someone_holds`),
+  `stokesforge-render-egui/src/scaled.rs` (`a_set_at_scale_one_holds_the_textures_of_its_meshes`,
+  `a_rebuild_of_the_source_shapes_is_never_served_stale`),
+  `stokesforge-render-egui/tests/cache_session.rs` (`a_long_edit_never_paints_a_freed_texture`, plain and scaled, #508):
   one owner per screen formula texture: a re-entrant insert keeps the artifact already handed out, eviction drops only unshared entries;
   a scaled set at scale 1 still holds its textures;
   the same display key after a rebuild is not served stale;
@@ -357,10 +463,30 @@ ones to understand before changing them.
   default figure identical to the byte;
   proven mutants (`ticks` ignored, sign of the direction, asymmetric `Both`, length, gap of the numbers)
 - `stokesforge-render-egui/tests/{interaction,cache_session}.rs`:
-  graph gestures replayed frame by frame (#318): plain drag has no effect (framing, generation, cache), Ctrl or middle click + drag = pan (background, axis alone, Zoom and shape tools, above a text, title or shape), Ctrl read at the press, Ctrl + click without text or shape, feathering cut only during a real gesture;
+  graph gestures replayed frame by frame (#318):
+  plain drag has no effect (framing,
+  generation,
+  cache),
+  Ctrl or middle click + drag = pan (background,
+  axis alone,
+  Zoom and shape tools,
+  above a text,
+  title or shape),
+  Ctrl read at the press,
+  Ctrl + click without text or shape,
+  feathering cut only during a real gesture;
   proven mutants (pan on plain drag, middle button, object guard, rectangle guard, text and plot guard, feathering)
 - `stokesforge-render-egui/tests/{cell_handles,layout_mode}.rs` (#426):
-  outside the Page Layout Mode no drag resizes or moves a graph, grid or Free (old cell and figure edges, layer edges and plot area: no event, default cursor, model and layout unchanged: `no_layout_drag_outside_the_mode`), while the drags of a free text, a shape, the title (and its width handle) and the legend still work on a Free graph;
+  outside the Page Layout Mode no drag resizes or moves a graph,
+  grid or Free (old cell and figure edges,
+  layer edges and plot area:
+  no event,
+  default cursor,
+  model and layout unchanged:
+  `no_layout_drag_outside_the_mode`),
+  while the drags of a free text,
+  a shape,
+  the title (and its width handle) and the legend still work on a Free graph;
   Shift + click and click selection;
   in the mode, the guides of a drag (`the_guides_of_a_box_drag_show_while_the_pointer_is_down`)
 - `stokesforge-render-egui/src/typst_screen.rs` (`two_passes_of_a_label_share_one_environment`, #718):
@@ -377,7 +503,9 @@ ones to understand before changing them.
   the four L-shaped page corners were removed on purpose (never to be reimplemented): a press where one used to be starts no drag, the hover cursor there is not a resize cursor and no L is drawn (`a_press_at_the_former_page_corner_starts_no_drag`;
   witness: a corner hit test put back);
   moving a graph ignores raw motion (`moving_a_cell_ignores_the_raw_motion`).
-  An outer edge or an Alt line pushed past the drawing area grows the page 1:1, the display zooms out, the opposite page edge stays fixed on screen, one `GridFramesEdited` at the release, no cursor grab or warp (`the_right_edge_pushed_past_the_area_grows_the_page_and_zooms_out`, `the_left_edge_pushed_past_the_area_keeps_the_right_page_edge_fixed`, `an_alt_line_pushed_past_the_area_grows_the_page_and_a_plain_line_does_not`;
+  An outer edge or an Alt line pushed past the drawing area grows the page 1:1, the display zooms out, the opposite page edge stays fixed on screen, one `GridFramesEdited` at the release, no cursor grab or warp (`the_right_edge_pushed_past_the_area_grows_the_page_and_zooms_out`,
+  `the_left_edge_pushed_past_the_area_keeps_the_right_page_edge_fixed`,
+  `an_alt_line_pushed_past_the_area_grows_the_page_and_a_plain_line_does_not`;
   witnesses: zoom-out removed, follow not born for the Alt line);
   outside the area moving back shrinks nothing and back inside the handle follows again (`outside_the_area_moving_back_shrinks_nothing_and_inside_it_follows_again`;
   witness: the old shrink-at-once rule);
@@ -398,7 +526,11 @@ ones to understand before changing them.
   an arrow key past the edge grows the page (`a_nudge_past_the_page_grows_the_page`)
 - `stokesforge-render/src/free_gesture.rs` (#512):
   the grown page of a box moved or resized past the page: right +40 keeps `page.left` (`a_box_moved_past_the_right_grows_the_page_and_keeps_its_left`;
-  witness: the hold inside the page put back), left lowers `page.left` only (`a_box_moved_past_the_left_lowers_the_page_left_only`), back to the start gives the press page (`a_box_moved_back_brings_the_page_back_to_the_press_page`), a corner grows both axes (`a_corner_resized_past_the_bottom_right_grows_both_axes`;
+  witness:
+  the hold inside the page put back),
+  left lowers `page.left` only (`a_box_moved_past_the_left_lowers_the_page_left_only`),
+  back to the start gives the press page (`a_box_moved_back_brings_the_page_back_to_the_press_page`),
+  a corner grows both axes (`a_corner_resized_past_the_bottom_right_grows_both_axes`;
   witness: one axis dropped), the figure extent stops it (`the_growth_stops_at_the_figure_extent`;
   witness: limits removed), only past the box's own start (`a_page_only_grows_where_the_box_goes_past_its_own_start`;
   witness: start condition removed), a nudge past the edge (`a_nudge_moves_and_grows_the_page_past_the_edge`;
@@ -432,7 +564,10 @@ ones to understand before changing them.
   Witnesses on fake sources;
   proven mutants: the exemption removed (the real file fails), a read added in the grid
 - `stokesforge-widgets/src/slider_field.rs`, `app/extension_panel.rs` (tests, #617):
-  `a_drag_over_n_frames_gives_n_previews_and_one_commit` (witness: a release at every change), `escape_during_a_drag_cancels_it_and_its_release_writes_nothing` (witness: the Escape not read), `a_typed_value_is_one_set_value`, `the_arrows_commit_once_when_the_focus_leaves` (witness: no commit at the loss of focus);
+  `a_drag_over_n_frames_gives_n_previews_and_one_commit` (witness: a release at every change),
+  `escape_during_a_drag_cancels_it_and_its_release_writes_nothing` (witness: the Escape not read),
+  `a_typed_value_is_one_set_value`,
+  `the_arrows_commit_once_when_the_focus_leaves` (witness: no commit at the loss of focus);
   `the_band_and_the_free_window_paint_the_same_content` (witness: a second drawing in the band), `a_release_in_a_detached_graph_is_applied_in_its_own_pass_and_wakes_the_root` (witness: the band's actions pushed into a list nobody reads);
   `stokesforge-render-egui/tests/data_preview.rs` (the preview tree is drawn, a new generation rebuilds the figure, the same one does not;
   witness: the generation not counted)
@@ -448,18 +583,50 @@ ones to understand before changing them.
   a panel file never names `StokesForgeApp` or a handle to it (`no_panel_names_the_central_app`, #667, witness `the_central_app_guard_sees_a_panel_naming_it`;
   the list also holds `app/workbook.rs`, #700: the worksheet grid left it with its crate, which Cargo covers;
   what the grid may name is held by the allow list of `stokesforge-grid/tests/dependencies.rs`, its memory keys by `no_egui_memory_key_is_shared_with_a_panel_crate`);
-  A5, the `pub` items of each UI crate (the shell, `stokesforge-widgets`, `stokesforge-ui-memory`, `stokesforge-shared-pieces`, `stokesforge-graph-properties`, `stokesforge-analysis-forms`, `stokesforge-import-wizard`, `stokesforge-grid`, `stokesforge-ui-testkit`) stay at the exact number of `PUB_CAPS` (`pub_items_stay_capped`, #669, witness `the_pub_cap_counts_pub_items_only`: `pub(crate)` and `pub` under `#[cfg(test)]` do not count), so a new door into a crate shows in review (the widget kit never names the shell: Cargo refuses widgets → app);
-  a panel crate shares no egui memory key with another source (`no_egui_memory_key_is_shared_with_a_panel_crate`, #670: a string literal inside an `Id::new(…)` of a panel prefix (`graph-properties/`, `analysis-forms/`, `import-wizard/`, `grid/`, list `PANEL_PREFIXES`) appears in no `Id::new(…)` of another prefix;
+  A5, the `pub` items of each UI crate (the shell,
+  `stokesforge-widgets`,
+  `stokesforge-ui-memory`,
+  `stokesforge-shared-pieces`,
+  `stokesforge-graph-properties`,
+  `stokesforge-analysis-forms`,
+  `stokesforge-import-wizard`,
+  `stokesforge-grid`,
+  `stokesforge-ui-testkit`) stay at the exact number of `PUB_CAPS` (`pub_items_stay_capped`, #669,
+  witness `the_pub_cap_counts_pub_items_only`:
+  `pub(crate)` and `pub` under `#[cfg(test)]` do not count),
+  so a new door into a crate shows in review (the widget kit never names the shell:
+  Cargo refuses widgets → app);
+  a panel crate shares no egui memory key with another source (`no_egui_memory_key_is_shared_with_a_panel_crate`, #670: a string literal inside an `Id::new(…)` of a panel prefix (`graph-properties/`,
+  `analysis-forms/`,
+  `import-wizard/`,
+  `grid/`, list `PANEL_PREFIXES`) appears in no `Id::new(…)` of another prefix;
   witness `the_memory_key_guard_sees_a_key_shared_with_a_panel_crate`;
   a key reached through a function is not seen by that one: `no_egui_memory_key_lives_in_a_shared_piece` allows no key in `shared-pieces/` except the allow-list `SHARED_PIECES_KEYS` (`theme_group_open`), and a stale entry fails;
   witness `the_shared_piece_key_guard_sees_a_key_and_a_stale_entry`;
-  the doors, #698 and #702: `every_memory_door_of_a_panel_crate_is_listed` takes every bare `pub fn` of a panel crate, a shared piece or the widget kit (`door_prefixes()`) whose same-crate call closure reaches egui memory or drag-and-drop state and requires it in one of two lists: `MEMORY_DOORS` (the exceptions to the rule "state crossing crates goes through signatures": kind `Read`/`Write`/`Clear`, each with the issue that removes it) or `OWN_STATE_DOORS` (kind `Entry`: a function that keeps only its own crate's state);
+  the doors, #698 and #702:
+  `every_memory_door_of_a_panel_crate_is_listed` takes every bare `pub fn` of a panel crate,
+  a shared piece or the widget kit (`door_prefixes()`) whose same-crate call closure reaches egui memory or drag-and-drop state and requires it in one of two lists:
+  `MEMORY_DOORS` (the exceptions to the rule "state crossing crates goes through signatures":
+  kind `Read`/`Write`/`Clear`,
+  each with the issue that removes it) or `OWN_STATE_DOORS` (kind `Entry`:
+  a function that keeps only its own crate's state);
   the test checks the kinds (an `Entry` is never an exception, an exchange never own state) and that no name is in both;
   an unlisted door and a stale entry fail.
   How it reads: by function name and by the way the name is written (`.name(` a method, `name(` a free function, `X::name` either, a field or a bare variable nothing;
   a bare `name(` of a name the function binds itself, as a parameter, a `let` or a closure parameter, is that local and no mention;
   a turbofish `name::<Vec<u8>>(` is skipped as a balanced `<…>`);
-  a body reaches memory through the raw egui memory text markers (`get_temp`, `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`, `data_mut(`, `.data(`, `.data.`, `remove::<`) or through the turbofish forms `Slot::<`, `Mailbox::<`, `PassLocal::<` (every call site of the repo uses them) and the whole identifiers `forget_scroll_areas`, `set_panel_state` of `stokesforge-ui-memory` (`SlotKey` alone is no door;
+  a body reaches memory through the raw egui memory text markers (`get_temp`,
+  `insert_temp`,
+  `remove_temp`,
+  `get_persisted`,
+  `insert_persisted`,
+  `data_mut(`,
+  `.data(`,
+  `.data.`,
+  `remove::<`) or through the turbofish forms `Slot::<`,
+  `Mailbox::<`,
+  `PassLocal::<` (every call site of the repo uses them) and the whole identifiers `forget_scroll_areas`,
+  `set_panel_state` of `stokesforge-ui-memory` (`SlotKey` alone is no door;
   for the egui drag-and-drop state (#710), the word `DragAndDrop`, a call to an identifier that starts with `dnd_` (`dnd_hover_payload`, `dnd_set_drag_payload`;
   `object_dnd` and `project_dnd` are module names, no door) or a call to `dragged_id` is a door, so `widgets/` `dragging` and `reorder_move` are listed `Read` doors;
   `every_ui_memory_import_keeps_its_names` refuses a `use … as …` of the crate, a `use egui::DragAndDrop as …` and a `type` alias over `Slot`, `Mailbox` or `PassLocal`;
@@ -472,10 +639,26 @@ ones to understand before changing them.
   witnesses `the_memory_door_guard_sees_a_door_and_a_stale_entry`, `the_door_guard_sees_drag_state` (a `DragAndDrop` call, directly or through one private hop, a `dnd_*` and a `dragged_id` call are doors;
   `object_dnd::`, a variable named `dnd_state` or `dragged_id`, a comment, test code and a `pub(crate) fn` are not;
   witness mutations: `DragAndDrop` dropped from the family, `dnd_` matched as a substring), `the_key_and_import_guards_see_a_pub_key_and_a_rename`, `the_drag_payload_guard_sees_a_payload_and_a_stale_entry`;
-  proven mutants: `forget_gutter_width` removed from `MEMORY_DOORS`, `RowDragPayload` and `RowDrag` removed from `PANEL_DRAG_PAYLOADS`, a word marker matched as a substring, an `Entry` moved to `MEMORY_DOORS`, a bare `pub` key, a payload read of an unlisted type added in the grid, #710: `("widgets/", "dragging")` removed from `MEMORY_DOORS`, a `pub fn` in `grid/` reading `DragAndDrop::payload::<ColumnDragPayload>`, `dragging` moved to `OWN_STATE_DOORS` as a `Read`, `DragAndDrop` dropped from the words, `DragAndDrop` matched as a substring, `dnd_` matched as a substring, the `use … as` check on `DragAndDrop` removed, the `type` alias check on `DragAndDrop` removed) and depends on no other panel (`no_panel_crate_depends_on_another_panel`, list `PANEL_CRATES`;
+  proven mutants: `forget_gutter_width` removed from `MEMORY_DOORS`,
+  `RowDragPayload` and `RowDrag` removed from `PANEL_DRAG_PAYLOADS`,
+  a word marker matched as a substring,
+  an `Entry` moved to `MEMORY_DOORS`,
+  a bare `pub` key,
+  a payload read of an unlisted type added in the grid, #710:
+  `("widgets/", "dragging")` removed from `MEMORY_DOORS`,
+  a `pub fn` in `grid/` reading `DragAndDrop::payload::<ColumnDragPayload>`,
+  `dragging` moved to `OWN_STATE_DOORS` as a `Read`,
+  `DragAndDrop` dropped from the words,
+  `DragAndDrop` matched as a substring,
+  `dnd_` matched as a substring, the `use … as` check on `DragAndDrop` removed, the `type` alias check on `DragAndDrop` removed) and depends on no other panel (`no_panel_crate_depends_on_another_panel`, list `PANEL_CRATES`;
   `stokesforge-widgets` and `stokesforge-shared-pieces` name no panel either;
   witness `the_panel_dependency_guard_sees_a_panel_naming_another`);
-  no icon loaded outside `widgets/icons.rs` (`no_icon_outside_the_component`, `app/manual_pages.rs` alone exempt), no `ScrollStyle` outside `widgets/theme.rs` (`no_scroll_style_outside_the_theme`), no egui `strong()` (`no_egui_strong_outside_the_theme`), every text size field passes its effective size (`every_text_size_field_knows_its_effective_size`, #614), moved here from the kit's own tests (#669);
+  no icon loaded outside `widgets/icons.rs` (`no_icon_outside_the_component`,
+  `app/manual_pages.rs` alone exempt),
+  no `ScrollStyle` outside `widgets/theme.rs` (`no_scroll_style_outside_the_theme`),
+  no egui `strong()` (`no_egui_strong_outside_the_theme`),
+  every text size field passes its effective size (`every_text_size_field_knows_its_effective_size`, #614),
+  moved here from the kit's own tests (#669);
   the sources read include `widgets/` and `ui-memory/` (production) and `ui-testkit/` (test code);
   no bare `egui::Window` (`no_window_is_a_raw_egui_window`);
   the properties window goes through `modal_dialog` → `modal_dialog_with` → `modal_frame` → `show_window_in_layer` (like `modal_wizard`, the import window, `modal_live_settings` and `modal_read_only`, #228, then `modal_confirm`, `modal_save_changes` and `modal_alert`, #229);
@@ -528,7 +711,9 @@ ones to understand before changing them.
   the field of the variant wins), `the_initial_focus_follows_the_nature` (confirmation → Cancel, save and alert → primary, never the content field;
   read-only → nothing;
   witness: the draft goes to the field), `a_greyed_out_footer_shows_its_reason_and_not_its_tooltip` (`DialogFooter::gated` / `always`);
-  S-F8 witness kept (`a_reopened_dialog_takes_back_its_size_and_position`); #562 centring: `a_small_dialog_opens_centred_with_its_remembered_size` and `a_small_dialog_reopened_in_a_bigger_window_is_centred_there` (red without the re-centring), `a_small_dialog_dragged_while_open_stays_where_dropped` (red if re-centred every frame), `only_small_question_and_alert_dialogs_open_centred` (table;
+  S-F8 witness kept (`a_reopened_dialog_takes_back_its_size_and_position`); #562 centring: `a_small_dialog_opens_centred_with_its_remembered_size` and `a_small_dialog_reopened_in_a_bigger_window_is_centred_there` (red without the re-centring),
+  `a_small_dialog_dragged_while_open_stays_where_dropped` (red if re-centred every frame),
+  `only_small_question_and_alert_dialogs_open_centred` (table;
   red if Confirm is false or any read-only is centred), `a_closed_small_dialog_still_hands_back_its_size` (red if the save is skipped);
   proven mutants (Small and Medium swapped, confirmation moved to the first field)
 - `stokesforge-widgets/src/text_in_view.rs` (module `tests`), `field_state.rs`, `inplace_edit.rs`, `stokesforge-analysis-forms/src/analysis_forms.rs` (#681):
@@ -538,7 +723,8 @@ ones to understand before changing them.
   every production `TextEdit` is an argument of the helper or carries `// CARET-IN-VIEW(#681): <why>`);
   proven mutants (no `scroll_to_rect`, centre align, animation kept, only on `changed()`, no clip check, no hold-back of the second frame, helper bypassed in each block)
 - `stokesforge-widgets/src/inplace_edit.rs` (`a_deferred_end_ends_the_field_on_its_opening_frame`), `stokesforge-app/src/app/workbook_grid_tests.rs`, `stokesforge-app-state/tests/shell.rs`:
-  an end of entry typed in the same batch as the keystroke that opens a grid field is kept in the grid's edit (`CellEdit::deferred_end`, `HeaderEdit::deferred_end`), taken by the grid at the paint and passed to `finish` as a parameter (#708): Enter and Tab on a cell, Enter and Tab on a header field, no theft by a field opened before the paint (#440), a new edit starts with none;
+  an end of entry typed in the same batch as the keystroke that opens a grid field is kept in the grid's edit (`CellEdit::deferred_end`,
+  `HeaderEdit::deferred_end`), taken by the grid at the paint and passed to `finish` as a parameter (#708): Enter and Tab on a cell, Enter and Tab on a header field, no theft by a field opened before the paint (#440), a new edit starts with none;
   witnesses: the cell or header branch of `start_grid_typing` writes nothing, the header painter passes `None`, `begin_header_edit` / `begin_edit` carry the value over, `finish` ignores its parameter
 - `stokesforge-widgets/src/theme.rs` (module `tests`):
   `a_page_scroll_area_adds_an_end_margin` (#347: content = block + `SPACE_SECTION`, mutant: margin 0 fails);
@@ -548,19 +734,63 @@ ones to understand before changing them.
   four text levels (#170, #392): `each_text_level_sets_weight_and_size` (section title bold at normal size, table header bold at small size, secondary dimmed at 11 pt, slightly smaller than body, dimmed text muted at normal size and not bold) and `section_title_paints_the_section_heading_level`;
   proven mutants (`.small()` removed from the header, secondary back to `.small()`, bold removed from the title, `.small()` added to or `.weak()` removed from `dimmed_text`)
 - `stokesforge-widgets/src/font_list.rs` (module `tests`) and the shell, #707:
-  `a_pick_with_an_editor_returns_its_request_on_that_pass_only` and `an_escape_with_an_editor_returns_its_request_on_that_pass_only` (mutant: the request returned on every pass fails), `a_pick_without_an_editor_returns_nothing_and_the_field_keeps_the_focus` (mutant: branches swapped fails), `a_click_elsewhere_or_tab_with_an_editor_returns_no_request` (mutant: `return_to` returned on `Exit::Leave` too fails);
+  `a_pick_with_an_editor_returns_its_request_on_that_pass_only` and `an_escape_with_an_editor_returns_its_request_on_that_pass_only` (mutant: the request returned on every pass fails),
+  `a_pick_without_an_editor_returns_nothing_and_the_field_keeps_the_focus` (mutant: branches swapped fails),
+  `a_click_elsewhere_or_tab_with_an_editor_returns_no_request` (mutant: `return_to` returned on `Exit::Leave` too fails);
   in the shell, `the_request_of_a_pick_is_readable_in_the_pass_of_the_pick` (`app/format.rs`, mutant: post one pass late fails) and `a_return_focus_request_lives_four_passes` (`toolbar.rs`, mutant: window of 2 passes fails)
 - `stokesforge-app/src/app/{list_row,object_manager_ui,project_manager}.rs` and `stokesforge-graph-properties/src/curve_settings.rs` (tests):
-  single row height (#170, points 5 and 8): `every_list_row_has_the_single_height` (with or without an icon, selected or not = `LIST_ROW_HEIGHT`, a bare label is lower), `the_composed_row_takes_the_single_height_and_hands_it_back`, `the_reserved_background_imposes_the_minimum_height`, `group_series_and_object_have_the_same_row_height` (text centered in the row), `a_folder_has_the_height_of_a_window` (constant step folder/window), `the_series_row_has_the_single_height_with_its_checkbox`;
+  single row height (#170, points 5 and 8): `every_list_row_has_the_single_height` (with or without an icon, selected or not = `LIST_ROW_HEIGHT`, a bare label is lower),
+  `the_composed_row_takes_the_single_height_and_hands_it_back`,
+  `the_reserved_background_imposes_the_minimum_height`,
+  `group_series_and_object_have_the_same_row_height` (text centered in the row),
+  `a_folder_has_the_height_of_a_window` (constant step folder/window),
+  `the_series_row_has_the_single_height_with_its_checkbox`;
   proven mutants (height not imposed on the row, on the folder header, on `list_row_sensed`)
 - `stokesforge-app/src/app/import_wizard.rs` (tests, bench `import_wizard/test_bench.rs`) and `stokesforge-import-wizard/src/import_body/grid.rs` (tests, bench `import_body/test_bench.rs`, the body painted alone in a fixed rect, #671) (#488):
-  the one-screen import: `the_one_screen_paints_its_panel_and_its_footer`, `finish_imports_the_recipe_as_it_is_and_cancel_imports_nothing` (Enter imports each file with its recipe, without a file nothing, Escape closes the guide first and the window second, Cancel imports nothing), `the_guide_shows_until_dont_show_again_and_show_guide_brings_it_back`, `the_advanced_fold_is_closed_by_default_and_a_change_shows_as_a_sentence`, `deleting_a_template_goes_through_a_modal_confirmation`, `clicking_the_auto_button_never_deletes_the_choice` (deleted only by the explicit Drop button of the card), `a_point_to_check_is_marked_beside_its_sentence`, `a_tie_between_templates_offers_the_other_one`, `manage_templates_lists_the_remembered_answers_and_forgets_one`, `the_grid_paints_only_the_visible_rows_and_columns` (630 lines x 241 columns, synthetic) and `only_the_visible_rows_are_laid_out`, `the_role_bar_closes_when_the_pointer_leaves_and_when_the_grid_scrolls`, `the_guide_waits_behind_a_covering_window` and `escape_first_clears_the_selection_and_consumes_the_key` (crate), `the_role_badge_is_wide_enough_for_the_longest_role_name` (`origin_body.rs`), the memory of the body through `stokesforge-ui-memory` (#716, each test in its module): `the_file_filter_is_kept_and_emptied_after_a_pick` (witness: the reset of the pick removed), `the_new_folder_name_asks_for_focus_once_per_appearance` (witness: the `false` write of the else branch removed), `a_focused_draft_is_kept_and_an_unfocused_field_shows_the_recipe_value` (witness: draft never stored), `the_fingerprint_popup_stays_between_the_chip_and_the_popup` (witness: rectangle removed instead of set), `the_last_clicked_column_is_per_sheet` (witness: sheet left out of the `Id`), `long_texts_of_the_left_panel_are_never_cut` (pseudo-locale `en-XA`, window of the least width: « Mark as Checked » and the « To check » tags end inside the panel);
+  the one-screen import: `the_one_screen_paints_its_panel_and_its_footer`,
+  `finish_imports_the_recipe_as_it_is_and_cancel_imports_nothing` (Enter imports each file with its recipe, without a file nothing, Escape closes the guide first and the window second, Cancel imports nothing),
+  `the_guide_shows_until_dont_show_again_and_show_guide_brings_it_back`,
+  `the_advanced_fold_is_closed_by_default_and_a_change_shows_as_a_sentence`,
+  `deleting_a_template_goes_through_a_modal_confirmation`,
+  `clicking_the_auto_button_never_deletes_the_choice` (deleted only by the explicit Drop button of the card),
+  `a_point_to_check_is_marked_beside_its_sentence`,
+  `a_tie_between_templates_offers_the_other_one`,
+  `manage_templates_lists_the_remembered_answers_and_forgets_one`,
+  `the_grid_paints_only_the_visible_rows_and_columns` (630 lines x 241 columns, synthetic) and `only_the_visible_rows_are_laid_out`,
+  `the_role_bar_closes_when_the_pointer_leaves_and_when_the_grid_scrolls`,
+  `the_guide_waits_behind_a_covering_window` and `escape_first_clears_the_selection_and_consumes_the_key` (crate),
+  `the_role_badge_is_wide_enough_for_the_longest_role_name` (`origin_body.rs`), the memory of the body through `stokesforge-ui-memory` (#716, each test in its module): `the_file_filter_is_kept_and_emptied_after_a_pick` (witness: the reset of the pick removed),
+  `the_new_folder_name_asks_for_focus_once_per_appearance` (witness: the `false` write of the else branch removed),
+  `a_focused_draft_is_kept_and_an_unfocused_field_shows_the_recipe_value` (witness: draft never stored),
+  `the_fingerprint_popup_stays_between_the_chip_and_the_popup` (witness: rectangle removed instead of set),
+  `the_last_clicked_column_is_per_sheet` (witness: sheet left out of the `Id`),
+  `long_texts_of_the_left_panel_are_never_cut` (pseudo-locale `en-XA`, window of the least width: « Mark as Checked » and the « To check » tags end inside the panel);
   every decision (what is a doubt, what a role does, which template fits) is tested in `stokesforge-app-state`
 - `stokesforge-app/src/{theme,app/file_drop,app/graph_window,app/window_detach,app/window_stack}.rs` (tests):
-  single drop stroke on the target window's border (#170 point 2, #386, S-X5): `the_drop_target_stroke_is_a_light_blue`, `a_file_over_the_workspace_outlines_the_application_alone`, `a_file_over_a_workbook_lights_up_its_window_border_alone`, `the_drop_border_replaces_the_active_outline`, `the_drop_target_does_not_outlive_its_frame`, `a_hover_outlines_the_book_under_the_real_cursor`, `a_file_over_a_maximized_workbook_lights_up_its_area`, `a_file_over_a_detached_workbook_lights_up_the_viewport_border`, `dropping_columns_on_the_graph_adds_a_series_and_elsewhere_nothing` (stroke on the window rect);
+  single drop stroke on the target window's border (#170 point 2, #386, S-X5): `the_drop_target_stroke_is_a_light_blue`,
+  `a_file_over_the_workspace_outlines_the_application_alone`,
+  `a_file_over_a_workbook_lights_up_its_window_border_alone`,
+  `the_drop_border_replaces_the_active_outline`,
+  `the_drop_target_does_not_outlive_its_frame`,
+  `a_hover_outlines_the_book_under_the_real_cursor`,
+  `a_file_over_a_maximized_workbook_lights_up_its_area`,
+  `a_file_over_a_detached_workbook_lights_up_the_viewport_border`,
+  `dropping_columns_on_the_graph_adds_a_series_and_elsewhere_nothing` (stroke on the window rect);
   proven mutants: accent green back, main outline without the claim condition, no claim marker, marker not reset, both outlines painted, marker ignored by the detached tab / maximized area / graph
 - `stokesforge-app` `app/main_dialogs.rs` (#472):
-  every dialog opens in the main window, on the `test_support::bench` bench (a root and one detached graph, driven like eframe): painted by the root only, woken by the commands sent to it, one `Focus` per opening, the band of the window of the gesture only (5 s), OK reaches the detached window in the same pass, a dialog opened while the root is unfocused paints in full and takes typing, Ctrl+Z in a dialog field, a confirmation drops the detached action, closing the window leaves the dialog, a small window does not change the remembered size
+  every dialog opens in the main window,
+  on the `test_support::bench` bench (a root and one detached graph,
+  driven like eframe):
+  painted by the root only,
+  woken by the commands sent to it,
+  one `Focus` per opening,
+  the band of the window of the gesture only (5 s),
+  OK reaches the detached window in the same pass,
+  a dialog opened while the root is unfocused paints in full and takes typing,
+  Ctrl+Z in a dialog field,
+  a confirmation drops the detached action,
+  closing the window leaves the dialog,
+  a small window does not change the remembered size
 - `stokesforge-app-state/tests/extensions.rs` § several instances, `stokesforge-app/tests/extension_examples.rs`, `tests/fixtures/extensions/{phase,normalize}.py` (#618):
   two instances over one history and the two example extensions through the real Python child.
   T1 a crash leaves the other's preview and commit (witness: clear the whole `PreviewSet` at the end of a process);
@@ -578,12 +808,17 @@ ones to understand before changing them.
   Run P1-P3 with `scripts/python-test.sh`
 - `stokesforge-app/tests/extension_bench.rs`, `examples/extension_bench.rs`, `tests/fixtures/bench_extension.py`, `stokesforge-app-state/src/extension_stats.rs` (#617 lot D):
   the stop threshold of #617: from the slider's input event to the frame that shows its preview, a curve of 64 k points, **p95 <= 33 ms**.
-  `STOKESFORGE_EXTENSION_STATS=<file>` (off: one `OnceLock` load, no clock read) stamps the preview job at the application of `ExtensionDrag` (**event**), after the post (**posted**), at the drain of its answer (**result**) and at the end of the pass in which a graph drew that generation of the preview tree (**painted**;
+  `STOKESFORGE_EXTENSION_STATS=<file>` (off:
+  one `OnceLock` load,
+  no clock read) stamps the preview job at the application of `ExtensionDrag` (**event**),
+  after the post (**posted**),
+  at the drain of its answer (**result**) and at the end of the pass in which a graph drew that generation of the preview tree (**painted**;
   the GPU submit and the compositor are not in it);
   one sample per painted request, with the split, plus the count of previews posted.
   `the_latency_stats_make_one_sample_per_painted_request` (normal suite, in-memory child): one sample per painted request, none for a request replaced in the mailbox, a result not drawn waits for the frame that draws it, the parts add up;
   witness: close a frame without requiring that a graph drew (a result is then sampled before it is shown).
-  `a_slider_drag_of_a_64k_curve_shows_within_two_frames` (`#[ignore = "manual"]`): the real application and the real Python child under a headless mutter, release, `python` feature, 30 warm-up then 300 drags at 60 Hz driven in the paint pass (`ExtensionDrag`, a repaint requested as a pointer move does;
+  `a_slider_drag_of_a_64k_curve_shows_within_two_frames` (`#[ignore = "manual"]`): the real application and the real Python child under a headless mutter, release,
+  `python` feature, 30 warm-up then 300 drags at 60 Hz driven in the paint pass (`ExtensionDrag`, a repaint requested as a pointer move does;
   no continuous repaint), the scratch `STOKESFORGE_CONFIG_DIR` confirms the file.
   Run it with `scripts/extension-bench.sh --drag`;
   the machine's load belongs in the quoted numbers
@@ -608,7 +843,14 @@ ones to understand before changing them.
   witness: drop the commit on a press elsewhere) and `a_press_in_the_main_window_or_a_graph_window_ends_the_entry_of_a_detached_workbook`;
   `window_detach.rs` `a_detached_workbook_closes_only_the_view_on_the_os_cross`, the drop and clipping tests on `Bench`;
   `tests/guards.rs` T11 `no_detached_window_has_a_fork_of_the_state` (witness `the_fork_guard_sees_every_name_of_the_fork`);
-  app-state `cancelling_plot_settings_does_not_undo_a_detached_entry` (the swapped identity is refused during a macro); #533, app-state `shell.rs`: `a_cell_entry_committed_by_the_click_survives_cancel_of_properties`, `opening_properties_commits_the_open_entry_as_its_own_step`, `no_open_entry_commits_while_the_properties_macro_is_open`, and `stokesforge-app` `a_rename_of_the_frame_lands_before_the_properties_macro` and `closing_the_window_asks_before_losing_work` (the cross only flashes Properties while it is open) (witnesses: the commit before the macro, the macro guard, the dispatch order, the `open_dialog` check in `logic`)
+  app-state `cancelling_plot_settings_does_not_undo_a_detached_entry` (the swapped identity is refused during a macro); #533, app-state `shell.rs`: `a_cell_entry_committed_by_the_click_survives_cancel_of_properties`,
+  `opening_properties_commits_the_open_entry_as_its_own_step`,
+  `no_open_entry_commits_while_the_properties_macro_is_open`,
+  and `stokesforge-app` `a_rename_of_the_frame_lands_before_the_properties_macro` and `closing_the_window_asks_before_losing_work` (the cross only flashes Properties while it is open) (witnesses:
+  the commit before the macro,
+  the macro guard,
+  the dispatch order,
+  the `open_dialog` check in `logic`)
 - `stokesforge-app` `app/detached_panel.rs` (tests, #475 L3):
   the three detached panels serve themselves, on `Bench::with_every_window`: `reattach_in_the_panel_pass_alone_docks_it_on_wayland` (T2 for the panels;
   witness: flags drained at the root only), `without_wayland_the_root_docks_the_panel` (flag and OS cross;
@@ -622,15 +864,39 @@ ones to understand before changing them.
   a script that writes is refused while a macro of the main window is open);
   `tests/guards.rs` `no_detached_panel_has_a_copy_or_a_queue` (witness `the_panel_guard_sees_every_name_of_the_queue`)
 - `stokesforge-app/src/app/front_keys_tests.rs` (#727):
-  keys read without egui focus go to the content window in front of its viewport only, on `Bench` (floating `[Book, Graph]` stacks, a maximized book, a detached book with a graph in front in the root): Delete with a graph in front removes the curve and leaves the cells (witness: drop `|| !front` in `grid_inputs`);
+  keys read without egui focus go to the content window in front of its viewport only,
+  on `Bench` (floating `[Book, Graph]` stacks,
+  a maximized book,
+  a detached book with a graph in front in the root):
+  Delete with a graph in front removes the curve and leaves the cells (witness:
+  drop `|| !front` in `grid_inputs`);
   Esc, Ctrl+A, typing, ArrowDown, Backspace and a paste do nothing in the workbook behind (witness: the same);
   Delete with the book in front clears the cell (witness: `front = false` from `show_floating_tab`);
   a maximized book clears it (witness: `show_maximized` passes `false`);
   a detached book clears it while the root graph takes its own Delete (witness: `detached_book` passes `false`);
   a graph behind a book in front keeps its selected curve (witness: drop `&& front` in `graph_figure_contents`) and its selected free text (witness: drop `!front ||` in `annotation_interactions`)
 - `stokesforge-app` `app/detached_keys.rs` (#459):
-  Ctrl+Z, Ctrl+Y, Ctrl+S and Ctrl+Q in the five detached windows, on `Bench::with_every_window` (graph, workbook, three panels, a project with a file): one step per press in each window, one Save and the file written (every window applies it in its own pass), Ctrl+Shift+S saves nothing, no file yet: the graph asks the picker, typed text of a cell and of the Project Manager name field stays while the command is undone, the keys are read before painting and queued after the window's own actions (a strip click undone in its own frame), a dialog in the main window refuses the keys with the cursor in a cell, an empty history says so in that window only, Page Layout Mode keeps its mode on Ctrl+S, Ctrl+Q closes nothing and says where Quit is, the #460 stop for a detached workbook grid and Project Manager;
-  the console field case is `python`-only (the field is disabled without it); #518 replaces the routine trial steps (Ctrl+Z/Y, save and reopen) with `ctrl_s_with_a_pending_cell_entry_saves_it_in_its_cell_and_nowhere_else` (docked and detached, reopened file compared cell by cell), `switching_sheet_tab_with_a_pending_cell_entry_commits_it_docked` (its detached twin is ignored for #524) and `the_same_keys_give_the_same_result_docked_and_detached` (absolute values at every step, docked = detached), on `Bench::with_docked_workbook` / `with_every_window`;
+  Ctrl+Z,
+  Ctrl+Y,
+  Ctrl+S and Ctrl+Q in the five detached windows,
+  on `Bench::with_every_window` (graph,
+  workbook,
+  three panels,
+  a project with a file):
+  one step per press in each window,
+  one Save and the file written (every window applies it in its own pass),
+  Ctrl+Shift+S saves nothing,
+  no file yet:
+  the graph asks the picker,
+  typed text of a cell and of the Project Manager name field stays while the command is undone,
+  the keys are read before painting and queued after the window's own actions (a strip click undone in its own frame),
+  a dialog in the main window refuses the keys with the cursor in a cell,
+  an empty history says so in that window only,
+  Page Layout Mode keeps its mode on Ctrl+S,
+  Ctrl+Q closes nothing and says where Quit is,
+  the #460 stop for a detached workbook grid and Project Manager;
+  the console field case is `python`-only (the field is disabled without it); #518 replaces the routine trial steps (Ctrl+Z/Y, save and reopen) with `ctrl_s_with_a_pending_cell_entry_saves_it_in_its_cell_and_nowhere_else` (docked and detached, reopened file compared cell by cell),
+  `switching_sheet_tab_with_a_pending_cell_entry_commits_it_docked` (its detached twin is ignored for #524) and `the_same_keys_give_the_same_result_docked_and_detached` (absolute values at every step, docked = detached), on `Bench::with_docked_workbook` / `with_every_window`;
   witnesses: `commit_view_entries`, `commit_open_entries` in save, the grid's `commit_edit`, `collect_undo_redo_shortcuts`, the key order after the window's actions, Save dropped
 - `stokesforge-app/tests/wayland_covered_root.rs` + `examples/wayland_covered_root.rs` (#457, rewritten by #475 L5, manual, `#[ignore = "manual: …"]`):
   the covering window serves itself on native Wayland: a root fully covered by a maximised child window gets no frame callback and is left alone.
@@ -639,15 +905,52 @@ ones to understand before changing them.
   skips with a message when `mutter` or `dbus-run-session` is absent.
   Run: `cargo test -p stokesforge-app --test it -- wayland_covered_root:: --ignored --nocapture`.
   Four tests: `a_covering_window_is_served_by_its_own_passes` (root `ui` count <= 2, every gesture applied within 2 child passes;
-  measured `root_ui=0 queued=25 drained=25 max_frames_to_apply=1`), `an_idle_covering_window_leaves_the_root_asleep` (#104), `a_covering_window_closes_itself_with_no_root_pass` (gone in 4 ms, root delta 0), `with_every_window_hidden_the_probe_reports_what_still_runs` (informative, a second maximised process).
+  measured `root_ui=0 queued=25 drained=25 max_frames_to_apply=1`),
+  `an_idle_covering_window_leaves_the_root_asleep` (#104),
+  `a_covering_window_closes_itself_with_no_root_pass` (gone in 4 ms, root delta 0),
+  `with_every_window_hidden_the_probe_reports_what_still_runs` (informative, a second maximised process).
   The three tests of the #457 patch (root drains a covered child, no occlusion report of a covered child) went with the patch of `vendor/winit`.
   Under the Vulkan backend this compositor stops answering frame callbacks to every window, hence GL.
   `PROBE_X11=1` runs the same under mutter's Xwayland.
   The real application is measured by the `covering` scenario of `server_bench` (next row)
-- `stokesforge-app/tests/server_bench.rs` + `examples/server_bench.rs` (#475 step 1, lot L4; step 2 L4 adds the `reattach` scenario and the test `a_covering_detached_graph_reattaches_itself`: a detached graph maximised over the root, Reattach clicked from a bench thread, `click_to_gone` <= 500 ms, root `ui` delta <= 1 until then, the tab floating afterwards; measured 2.8 ms, delta 0, 3 passes once uncovered; L5 adds the `covering` scenario and the test `covering_windows_serve_themselves_with_the_root_left_alone`: a graph, then a workbook, then the Project Manager, each detached and maximised over the root, Reattach clicked from a bench thread, each `click_to_gone` <= 500 ms with the root `ui` delta 0 (measured 2.3 ms, 21.7 ms and 1.1 ms, delta 0; witness: the Wayland self-close forced off sends the click to the root and fails it); the unit twin is `app::detached_graph::tests`, with a guard that fails at an egui upgrade; after the GNOME trial, `reattached_windows_leave_no_native_window_behind` runs `covering` under `WAYLAND_DEBUG=client` and counts the xdg toplevels created (4 expected; 7 before the fix, three empty "egui window" ghosts) and alive after each Reattach (`BENCH_STAGE` markers: 3, 2, 1; 4, 4, 4 before; witness: drop `viewport_ghosts::install`), whose windowless twin is `app::viewport_ghosts::tests::a_window_that_closed_itself_is_never_listed_again` (witness: the same line); manual, `#[ignore = "manual: …"]`):
+- `stokesforge-app/tests/server_bench.rs` + `examples/server_bench.rs` (#475 step 1, lot L4; step 2 L4 adds the `reattach` scenario and the test `a_covering_detached_graph_reattaches_itself`: a detached graph maximised over the root, Reattach clicked from a bench thread,
+  `click_to_gone` <= 500 ms,
+  root `ui` delta <= 1 until then,
+  the tab floating afterwards; measured 2.8 ms,
+  delta 0,
+  3 passes once uncovered; L5 adds the `covering` scenario and the test `covering_windows_serve_themselves_with_the_root_left_alone`:
+  a graph,
+  then a workbook,
+  then the Project Manager,
+  each detached and maximised over the root,
+  Reattach clicked from a bench thread,
+  each `click_to_gone` <= 500 ms with the root `ui` delta 0 (measured 2.3 ms,
+  21.7 ms and 1.1 ms,
+  delta 0; witness:
+  the Wayland self-close forced off sends the click to the root and fails it); the unit twin is `app::detached_graph::tests`,
+  with a guard that fails at an egui upgrade; after the GNOME trial,
+  `reattached_windows_leave_no_native_window_behind` runs `covering` under `WAYLAND_DEBUG=client` and counts the xdg toplevels created (4 expected; 7 before the fix,
+  three empty "egui window" ghosts) and alive after each Reattach (`BENCH_STAGE` markers:
+  3,
+  2,
+  1; 4,
+  4,
+  4 before; witness:
+  drop `viewport_ghosts::install`),
+  whose windowless twin is `app::viewport_ghosts::tests::a_window_that_closed_itself_is_never_listed_again` (witness:
+  the same line); manual,
+  `#[ignore = "manual: …"]`):
   what the server thread's lock costs, on the real application (`StokesForgeApp` behind `ServedApp`, thread, actor, autosave) under the headless mutter of `wayland_covered_root` (launcher shared in `tests/support/compositor.rs`).
   Samples (lock wait of a root pass, lock held per tick, autosave write, wakes) come from `app/server_stats.rs`, off unless `STOKESFORGE_SERVER_STATS=<file>` is set.
-  Prints `server-bench: M<n> … PASS|FAIL|NOT RUN`: M1 lock wait (p99 <= 0.5 ms, max <= 4 ms), M2 lock held per tick (p99 <= 1 ms, max <= 8 ms), M3 slot file mtime at each autosave deadline +-1 s with every window covered or the root minimised, M4 recalculation end noticed <= 150 ms, M5 nothing wakes at rest, M6 quit during an autosave write <= save time + 100 ms.
+  Prints `server-bench: M<n> … PASS|FAIL|NOT RUN`:
+  M1 lock wait (p99 <= 0.5 ms,
+  max <= 4 ms),
+  M2 lock held per tick (p99 <= 1 ms,
+  max <= 8 ms),
+  M3 slot file mtime at each autosave deadline +-1 s with every window covered or the root minimised,
+  M4 recalculation end noticed <= 150 ms,
+  M5 nothing wakes at rest,
+  M6 quit during an autosave write <= save time + 100 ms.
   Run in release, `SERVER_BENCH_RUNS=3` runs per test: `cargo test --release -p stokesforge-app --test it -- server_bench:: --ignored --nocapture --test-threads=1` (about 40 min in all).
   Limits: headless mutter only (not the real GNOME session), GL backend (not Vulkan), Linux (not Windows);
   edits while hidden come from a bench thread that takes the lock;
@@ -657,7 +960,8 @@ ones to understand before changing them.
   the fallback test (`the_picker_is_folded_by_default_and_unfolds_on_demand`) still reads "Square" as collapsed text;
   proven mutant: `selectable_value` restored
 - `stokesforge-app/src/app/graph_window.rs` (tests):
-  axis bounds published to the properties panel (#170, point 1, delivered by #221): `published_bounds_are_those_of_the_draw_in_ascending_order` (inverted axis plotted backwards, published bounds ascending, unknown layer = `None`), `bound_fields_show_the_bounds_and_the_grayed_auto_button_says_why` (`plot_settings.rs`, #344) (logarithmic axis from 1 to 1000: "1000" shown, disabled, and `plot-axes-auto-range.disabled` on hover only);
+  axis bounds published to the properties panel (#170, point 1, delivered by #221): `published_bounds_are_those_of_the_draw_in_ascending_order` (inverted axis plotted backwards, published bounds ascending, unknown layer = `None`),
+  `bound_fields_show_the_bounds_and_the_grayed_auto_button_says_why` (`plot_settings.rs`, #344) (logarithmic axis from 1 to 1000: "1000" shown, disabled, and `plot-axes-auto-range.disabled` on hover only);
   proven mutants: `ascending` removed, `on_disabled_hover_text` removed, published bounds replaced by the logarithms
 - `stokesforge-app/src/app/{graph_window,page_layout,menus,workbook_grid_tests}.rs` (tests), #722:
   the graph surface of the shell reaches egui memory through `stokesforge-ui-memory` (keys private to each module).
@@ -666,24 +970,85 @@ ones to understand before changing them.
   witness: `cached == spec` dropped), `the_first_paint_while_picking_learns_the_refusal_count_without_flashing` (witness: flash on first sight), `a_drag_is_kept_between_passes_and_forgotten_on_release` in `analysis_handles.rs` (a drag of an analysis handle on a painted graph;
   witness: `Drag` removed at every pass)
 - `stokesforge-app/src/app/project_manager.rs` (tests), `stokesforge-app-state/tests/project_objects.rs`:
-  selectable folders (#170, point 4): `a_click_on_a_folder_selects_it_without_expanding_it` (#423), `a_click_on_an_open_folder_selects_it_without_collapsing_it`, `a_double_click_toggles_the_folder_once` (#423, closed or open at the start), `the_triangle_collapses_an_open_folder`, `a_selected_folder_carries_background_bar_and_hover_like_a_window`, `delete_and_f2_act_on_a_selected_folder` (`DeleteObjects([dossier])`, in-place rename), `ctrl_v_with_a_selected_folder_pastes_into_the_folder` and `the_paste_parent_follows_the_creation_folder_rule` (#425), `ctrl_c_on_a_folder_copies_the_folder`, the right-click of a folder (Copy and Duplicate push their action, #391);
-  state side (#391) `a_copied_folder_pasted_into_another_folder_reads_its_own_workbook`, `pasting_with_the_copied_folder_selected_puts_the_copy_beside_it`, `duplicating_a_folder_is_one_history_entry_beside_the_original`, `a_folder_and_a_window_inside_it_make_a_single_copy`, `the_copied_graph_is_not_a_user_of_the_original_workbook`;
-  core side `project_model.rs` module `folder_copy` (graph, graph before its workbook, graph reading outside, formulas inside and outside, calculation, transposed sheet), persistence `clipboard.rs` (folder with a calculation, external paste with no hidden workbook and `#REF`), session `recalc_targeted.rs` (`a_pasted_folder_recalculates_its_own_formulas_and_not_the_original`), battery `b22` step `PasteFolder`;
-  proven mutants: folder insertion removed from the selection, click that toggles instead of only expanding, double-click without collapse, click without expand, `paste_parent` always at the root, Copy not disabled, `selected` of the folder row forced to false, remap only for an external copy, graph remap inside the node loop, reservation for everything outside, embedded inside columns, calculation output or transposed source not renumbered, calculations dropped from the clipboard record, paste-beside redirect removed
+  selectable folders (#170, point 4): `a_click_on_a_folder_selects_it_without_expanding_it` (#423),
+  `a_click_on_an_open_folder_selects_it_without_collapsing_it`,
+  `a_double_click_toggles_the_folder_once` (#423, closed or open at the start),
+  `the_triangle_collapses_an_open_folder`,
+  `a_selected_folder_carries_background_bar_and_hover_like_a_window`,
+  `delete_and_f2_act_on_a_selected_folder` (`DeleteObjects([dossier])`, in-place rename),
+  `ctrl_v_with_a_selected_folder_pastes_into_the_folder` and `the_paste_parent_follows_the_creation_folder_rule` (#425),
+  `ctrl_c_on_a_folder_copies_the_folder`, the right-click of a folder (Copy and Duplicate push their action, #391);
+  state side (#391) `a_copied_folder_pasted_into_another_folder_reads_its_own_workbook`,
+  `pasting_with_the_copied_folder_selected_puts_the_copy_beside_it`,
+  `duplicating_a_folder_is_one_history_entry_beside_the_original`,
+  `a_folder_and_a_window_inside_it_make_a_single_copy`,
+  `the_copied_graph_is_not_a_user_of_the_original_workbook`;
+  core side `project_model.rs` module `folder_copy` (graph,
+  graph before its workbook,
+  graph reading outside,
+  formulas inside and outside,
+  calculation,
+  transposed sheet),
+  persistence `clipboard.rs` (folder with a calculation,
+  external paste with no hidden workbook and `#REF`),
+  session `recalc_targeted.rs` (`a_pasted_folder_recalculates_its_own_formulas_and_not_the_original`),
+  battery `b22` step `PasteFolder`;
+  proven mutants: folder insertion removed from the selection, click that toggles instead of only expanding, double-click without collapse, click without expand,
+  `paste_parent` always at the root, Copy not disabled,
+  `selected` of the folder row forced to false,
+  remap only for an external copy,
+  graph remap inside the node loop,
+  reservation for everything outside,
+  embedded inside columns,
+  calculation output or transposed source not renumbered,
+  calculations dropped from the clipboard record,
+  paste-beside redirect removed
 - `stokesforge-app/src/app/{project_manager,object_manager_ui,list_row}.rs` (tests):
-  keyboard navigation of the managers (#170, point 6, S-K9): `two_downs_reach_the_third_visible_row` (collapsed folder skipped, bounds), `without_focus_the_arrows_do_not_touch_the_panel`, `a_panel_arrow_does_not_reach_the_grid` (↓ consumed before the grid), `shift_arrows_extend_and_shrink_the_range_and_alt_down_does_nothing`, `left_and_right_fold_unfold_and_walk_the_tree_like_a_file_explorer`, `left_and_right_do_not_reach_the_grid`, and (#423) `a_click_on_a_folder_selects_it_without_expanding_it`, `a_double_click_toggles_the_folder_once`, `a_click_on_the_selected_name_never_renames_it_only_f2_does`, `ctrl_x_cuts_the_selection_only_with_the_focus`, `a_cut_row_is_dimmed_and_a_cleared_mark_restores_it`, `a_cut_row_fades_its_icon_and_a_closed_window_does_not`, app-state `a_cut_pastes_once_a_second_paste_does_nothing_until_a_new_copy`, `a_paste_into_a_closed_folder_opens_it`;
-  app-state `tests/project_objects.rs` cut and paste = move (`cut_then_paste_of_the_same_text_moves_the_node_in_one_history_entry`, text from elsewhere, descendant and name refusals), `enter_opens_the_window_and_toggles_the_folder`, `the_keyboard_cursor_row_has_the_focus_outline`, `the_neighbor_row_is_bounded_and_without_a_cursor_we_start_from_one_end` (`neighbour`);
+  keyboard navigation of the managers (#170, point 6, S-K9): `two_downs_reach_the_third_visible_row` (collapsed folder skipped, bounds),
+  `without_focus_the_arrows_do_not_touch_the_panel`,
+  `a_panel_arrow_does_not_reach_the_grid` (↓ consumed before the grid),
+  `shift_arrows_extend_and_shrink_the_range_and_alt_down_does_nothing`,
+  `left_and_right_fold_unfold_and_walk_the_tree_like_a_file_explorer`,
+  `left_and_right_do_not_reach_the_grid`, and (#423) `a_click_on_a_folder_selects_it_without_expanding_it`,
+  `a_double_click_toggles_the_folder_once`,
+  `a_click_on_the_selected_name_never_renames_it_only_f2_does`,
+  `ctrl_x_cuts_the_selection_only_with_the_focus`,
+  `a_cut_row_is_dimmed_and_a_cleared_mark_restores_it`,
+  `a_cut_row_fades_its_icon_and_a_closed_window_does_not`, app-state `a_cut_pastes_once_a_second_paste_does_nothing_until_a_new_copy`,
+  `a_paste_into_a_closed_folder_opens_it`;
+  app-state `tests/project_objects.rs` cut and paste = move (`cut_then_paste_of_the_same_text_moves_the_node_in_one_history_entry`, text from elsewhere, descendant and name refusals),
+  `enter_opens_the_window_and_toggles_the_folder`,
+  `the_keyboard_cursor_row_has_the_focus_outline`,
+  `the_neighbor_row_is_bounded_and_without_a_cursor_we_start_from_one_end` (`neighbour`);
   Object Manager side `arrows_and_enter_walk_through_the_object_manager_rows` (neighbor Select, Properties on Enter, Ctrl+↓ = `MoveSeries` without selection) and `the_selected_row_has_the_focus_outline_when_the_panel_is_focused`;
-  proven mutants (#423): open or expand on a plain click, close instead of toggle on double-click, ← / → handlers, Shift+arrow as a plain arrow, Cut event, dimming, reveal after paste, menu Cut, Alt+↓ not consumed, text equality of the cut, mark not cleared by Copy, descendant and name-taken checks, move not run;
+  proven mutants (#423):
+  open or expand on a plain click,
+  close instead of toggle on double-click,
+  ← / → handlers,
+  Shift+arrow as a plain arrow,
+  Cut event,
+  dimming,
+  reveal after paste,
+  menu Cut,
+  Alt+↓ not consumed,
+  text equality of the cut,
+  mark not cleared by Copy,
+  descendant and name-taken checks,
+  move not run;
   proven mutants: navigation on `order` instead of the visible rows, arrow read without being consumed, Shift or Alt+↓ variant not consumed, Enter removed, focus outline removed (PM and OM), neighbor not bounded, neighbor without a cursor
 - `stokesforge-app/src/app/{project_manager,object_manager_ui,results_pane}.rs` (tests, #723: the three modules reach egui memory only through `stokesforge-ui-memory`, key types private to each module):
-  `forget_views_closes_the_name_fields_of_both_panels` (witness: drop the `PmMemory` removal in `forget_views`: both name fields stay open and the focus stays), `a_paste_after_forget_views_follows_the_selection_rule` (witness: drop the paste-parent removal: Paste goes into the stale folder), `delete_after_a_click_on_a_layer_row_removes_that_layer` (witness: never store the layer chosen: Delete does nothing), `a_series_selected_for_a_frame_makes_the_tree_forget_the_layer_chosen` (a series selected for one frame forgets the chosen layer;
+  `forget_views_closes_the_name_fields_of_both_panels` (witness: drop the `PmMemory` removal in `forget_views`: both name fields stay open and the focus stays),
+  `a_paste_after_forget_views_follows_the_selection_rule` (witness: drop the paste-parent removal: Paste goes into the stale folder),
+  `delete_after_a_click_on_a_layer_row_removes_that_layer` (witness: never store the layer chosen: Delete does nothing),
+  `a_series_selected_for_a_frame_makes_the_tree_forget_the_layer_chosen` (a series selected for one frame forgets the chosen layer;
   witness: drop the removal of the layer chosen when a series is selected: Delete then removes the layer), `the_details_checkbox_shows_every_value_in_the_next_frames` (witness: never store the Details flag: Copy All keeps the brief table).
   The existing tests of the three modules, `detached_keys.rs` and `detached_panel.rs` stay the proof of every other key
 - `stokesforge-app/src/app/{dialogs,preferences_window,window_band,file_drop,analysis_dialog}.rs` (tests, #724: the shell's dialogs and windows reach egui memory only through `stokesforge-ui-memory`, key types private to each module):
   `a_claim_with_no_drop_in_the_frame_gives_no_action` (witness: `Slot::update` at the claim in `claim_file_drop`: the inserted default is taken for a drop, the end of the frame emits an action;
   the existing `a_drop_is_claimed_by_the_workbook_under_the_cursor` fails too), `a_failed_preview_greys_create_in_the_next_frame` (witness: never store the failed flag: Create stays enabled in the next frame).
-  Witnesses "writer never sets" on the block height of `apply_theme_window` and on `published` of `extension_panel` fail existing tests (`a_click_selects_and_only_the_button_applies`, `no_ticked_graph_greys_apply`, `a_release_in_a_detached_graph_is_applied_in_its_own_pass_and_wakes_the_root`): no new test.
+  Witnesses "writer never sets" on the block height of `apply_theme_window` and on `published` of `extension_panel` fail existing tests (`a_click_selects_and_only_the_button_applies`,
+  `no_ticked_graph_greys_apply`,
+  `a_release_in_a_detached_graph_is_applied_in_its_own_pass_and_wakes_the_root`): no new test.
   The cross's flash is read by `dialogs::flash_start` (`cfg(test)`) in `app.rs`.
   The existing tests of the modules stay the proof of every other key
 - `stokesforge-app/tests/support/sources.rs`:
@@ -730,32 +1095,91 @@ ones to understand before changing them.
   the console is shown by a file run when collapsed or hidden;
   the detached console's Run File… runs through a scripted picker answer and shows the output
 - `stokesforge-script/tests/frozen_api.rs` (#331, test interpreter):
-  guard of the **frozen V1 API** of `pyst`: **reads** the `pyst-api` blocks of `docs/python-and-scripting.md` (no copy) and compares them with the built module — names and kind of `pyst` / `pyst.analysis`, `inspect.signature` of each function (clear refusal if one fails, otherwise the test would pass vacuously), `Handle` without a public attribute, docstrings, option keys (`plot`, `set_graph`, `set_column_meta`, read in the unknown-key message), keys of the returned dictionaries (`info`, `series`, `series_groups`, analysis results, `readiness`) and enumerated values.
+  guard of the **frozen V1 API** of `pyst`: **reads** the `pyst-api` blocks of `docs/python-and-scripting.md` (no copy) and compares them with the built module — names and kind of `pyst` / `pyst.analysis`,
+  `inspect.signature` of each function (clear refusal if one fails, otherwise the test would pass vacuously),
+  `Handle` without a public attribute, docstrings, option keys (`plot`,
+  `set_graph`,
+  `set_column_meta`, read in the unknown-key message), keys of the returned dictionaries (`info`,
+  `series`,
+  `series_groups`, analysis results,
+  `readiness`) and enumerated values.
   It replaces `la_surface_expose_vingt_huit_appels_et_quatre_erreurs`.
   Witnesses by mutation: call added, parameter renamed, default changed, dict key added, getter on `Handle`, option key added, line removed from the doc.
   The test `the_api_version_of_the_module_is_the_constant` checks `pyst.__api_version__` against `PYST_API_VERSION` (#356).
   Limit: an additional value *accepted as input* (not listed) is seen only if it is also returned;
   the stubs are real Python (#639), so the defaults are compared as written
 - `stokesforge-widgets/src/number_field.rs` (tests):
-  "number" building block (#220): reading (refusal, bounds, integers), step and large steps, value list on the keyboard (Alt+↓, Enter, Esc), click = all selected, wheel on hover without a focus that follows the list (`step_preset`: off the list, extremities), field without a list = scrolling window, full arrow in the frame (`list_frame`: distinct theme backgrounds), consistency of the quantity table;
+  "number" building block (#220):
+  reading (refusal,
+  bounds,
+  integers),
+  step and large steps,
+  value list on the keyboard (Alt+↓,
+  Enter,
+  Esc),
+  click = all selected,
+  wheel on hover without a focus that follows the list (`step_preset`:
+  off the list,
+  extremities),
+  field without a list = scrolling window,
+  full arrow in the frame (`list_frame`:
+  distinct theme backgrounds),
+  consistency of the quantity table;
   in `plot_settings`: input validated on Enter, wheel notches = one history entry, Esc gives back the value then cancels the dialog
 - `stokesforge-app/src/app/dialogs.rs` (tests):
-  dialog building block (#228): button order read in the shapes (dialog, wizard, read-only), pure decision of the footer (`footer_message`: the error comes before the reason) and its painting (the reason returns when the error disappears, active button witness), initial focus on the first text field and no focus without a field, Esc that leaves a field then cancels, geometry returned on close and taken back on open;
+  dialog building block (#228):
+  button order read in the shapes (dialog,
+  wizard,
+  read-only),
+  pure decision of the footer (`footer_message`:
+  the error comes before the reason) and its painting (the reason returns when the error disappears,
+  active button witness),
+  initial focus on the first text field and no focus without a field,
+  Esc that leaves a field then cancels,
+  geometry returned on close and taken back on open;
   proven mutants (initial focus, Esc);
   state side (`tests/shell.rs`): geometry written to the preferences outside the history, error in the footer of the open dialog only.
   Confirmations (#229): Enter and Esc = Cancel in `modal_confirm` (the click of the verb confirms), Enter = Save and Esc = Cancel in the trio, Discard Changes on the left, verb red on hover then on keyboard focus (Tab), pointer gone to rest;
   `modal_alert`: Enter = Close, action by its button;
   proven mutants (Enter of the confirmation, red on focus)
 - `stokesforge-app`: confirmations on the state and window side (#229):
-  `stokesforge-app-state/tests/shell.rs`: New Project / Quit / Open… ask only if there is work to lose, Save saves then continues (and a failure or a closed picker abandons the gesture), unreadable project: path and project kept (S-M8), failed save (S-M8), export whose added extension would target an existing file;
+  `stokesforge-app-state/tests/shell.rs`:
+  New Project / Quit / Open… ask only if there is work to lose,
+  Save saves then continues (and a failure or a closed picker abandons the gesture),
+  unreadable project:
+  path and project kept (S-M8),
+  failed save (S-M8),
+  export whose added extension would target an existing file;
   sheet and objects deleted without confirmation, message that names the graphs (`tests/project_objects.rs`);
   `app::tests::closing_the_window_asks_before_losing_work` (CancelClose, then Close after Discard);
   `import_wizard::tests::deleting_a_template_goes_through_a_modal_confirmation` (Enter cancels without validating the import)
-- `stokesforge-app-state/tests/analysis_combination.rs`, `stokesforge-app-state/tests/analysis_columns.rs`, `stokesforge-app/src/app/workbook_grid_tests.rs` (`while_picking_references_a_ctrl_click_toggles_the_column_into_the_selection`), `stokesforge-app/src/app/analysis_dialog.rs` (`the_combination_window_adds_rows_and_asks_the_pick_of_a_row`):
+- `stokesforge-app-state/tests/analysis_combination.rs`,
+  `stokesforge-app-state/tests/analysis_columns.rs`,
+  `stokesforge-app/src/app/workbook_grid_tests.rs` (`while_picking_references_a_ctrl_click_toggles_the_column_into_the_selection`),
+  `stokesforge-app/src/app/analysis_dialog.rs` (`the_combination_window_adds_rows_and_asks_the_pick_of_a_row`):
   Linear Combination Fit window (#644): category Peaks and Deconvolution (not Fitting);
   `NeedsReferences` when no row is filled (nothing written, the sentence shown), an empty row among filled ones left out at Create (trial 644-2);
   rows added and removed, cap at 8 with its reason, the last row kept;
-  pick of a row (select + confirm, double click), Ctrl+click toggles columns into one selection across workbooks and the confirm adds them in click order (trial 644-6: `ctrl_click_selects_columns_across_workbooks_and_confirm_adds_them_in_click_order`, `a_plain_click_in_another_workbook_leaves_only_the_new_column`, `shift_click_with_the_anchor_in_another_workbook_selects_only_the_new_column`, `ctrl_click_on_a_selected_column_removes_it`, `a_plain_click_then_a_shift_click_back_to_back_select_the_range`: the anchor is the state's, `refused_columns_never_enter_the_selection`, `for_an_auxiliary_column_ctrl_and_shift_select_one_column`, `ctrl_selected_columns_past_the_cap_are_not_added_and_count_a_refusal`), Shift+click and a drag across the letters select a range of columns (painted in the pick colour, refused columns left out), the hint says **Use These Columns**, a double click with a range selected picks its column only, the confirm adds the usable columns in order, skips the refused ones, stops at 8 with a counted refusal, and a range for an auxiliary column is its last column (trial 644-2: `a_shift_range_adds_the_usable_columns_in_order_and_skips_the_x_columns`, `a_range_past_the_cap_adds_up_to_eight_rows_and_counts_a_refusal`, `while_picking_references_a_shift_click_on_a_letter_selects_the_range`, `the_hint_says_use_these_columns_for_a_range`);
+  pick of a row (select + confirm, double click), Ctrl+click toggles columns into one selection across workbooks and the confirm adds them in click order (trial 644-6: `ctrl_click_selects_columns_across_workbooks_and_confirm_adds_them_in_click_order`,
+  `a_plain_click_in_another_workbook_leaves_only_the_new_column`,
+  `shift_click_with_the_anchor_in_another_workbook_selects_only_the_new_column`,
+  `ctrl_click_on_a_selected_column_removes_it`,
+  `a_plain_click_then_a_shift_click_back_to_back_select_the_range`: the anchor is the state's,
+  `refused_columns_never_enter_the_selection`,
+  `for_an_auxiliary_column_ctrl_and_shift_select_one_column`,
+  `ctrl_selected_columns_past_the_cap_are_not_added_and_count_a_refusal`),
+  Shift+click and a drag across the letters select a range of columns (painted in the pick colour,
+  refused columns left out),
+  the hint says **Use These Columns**,
+  a double click with a range selected picks its column only,
+  the confirm adds the usable columns in order,
+  skips the refused ones,
+  stops at 8 with a counted refusal,
+  and a range for an auxiliary column is its last column (trial 644-2:
+  `a_shift_range_adds_the_usable_columns_in_order_and_skips_the_x_columns`,
+  `a_range_past_the_cap_adds_up_to_eight_rows_and_counts_a_refusal`,
+  `while_picking_references_a_shift_click_on_a_letter_selects_the_range`,
+  `the_hint_says_use_these_columns_for_a_range`);
   a column selected before the pick keeps the accent (`while_picking_an_earlier_selection_keeps_the_accent`, trial 644-1), a used column, the analysed series and the ninth reference refused;
   Columns list (fit locked, residuals and weighted references unticked, one column per reference when ticked);
   Results name each weight (`w2 — …`) and the inputs lines name the references;
@@ -778,7 +1202,9 @@ ones to understand before changing them.
   order and unchecked boxes followed), without touching the model;
   the window translates each `ExportFormat` into its MIME type (`mime_of`, witness: two swapped types fail the test) and each `ClipboardError` into a sentence that repeats the detail (`clipboard_error_message`);
   the system's refusal replaces the "copied" message;
-  Ctrl+Shift+C and the Shift of the previous pass (#709, `held_figure_copy_shift`, a key private to figure copy, written every pass): `shift_released_in_the_copy_pass_is_still_copy_graph_with_data` (witness: drop the previous-pass `||`), `shift_released_in_the_copy_pass_of_a_detached_graph_is_copy_graph_with_data` (a detached viewport through `request_figure_copy`;
+  Ctrl+Shift+C and the Shift of the previous pass (#709,
+  `held_figure_copy_shift`, a key private to figure copy, written every pass): `shift_released_in_the_copy_pass_is_still_copy_graph_with_data` (witness: drop the previous-pass `||`),
+  `shift_released_in_the_copy_pass_of_a_detached_graph_is_copy_graph_with_data` (a detached viewport through `request_figure_copy`;
   the memo is per viewport;
   witness: the memo written on the root path only), `a_shift_two_passes_old_does_not_turn_a_copy_into_copy_with_data` (witness: never overwrite the memo when Shift is false and read any older pass)
 - `stokesforge-app-state/src/i18n.rs` (tests):
@@ -792,7 +1218,9 @@ ones to understand before changing them.
 - `stokesforge-commands/tests/memory_pinning.rs`:
   the history does not pin big buffers indefinitely
 - `stokesforge-arch-guard/tests/lib_language.rs` (#729):
-  no unit (lib) test switches the process language: in `crates/*/src/**/*.rs`, `test_language(` with an argument other than `Language::English` and `set_language(` outside the exact-count allow list (`i18n.rs` 3, `app.rs` 1) are refused (witness: scan only `tests/`, or accept every file: the synthetic cases of `stokesforge_arch_guard::tests` fail)
+  no unit (lib) test switches the process language: in `crates/*/src/**/*.rs`,
+  `test_language(` with an argument other than `Language::English` and `set_language(` outside the exact-count allow list (`i18n.rs` 3,
+  `app.rs` 1) are refused (witness: scan only `tests/`, or accept every file: the synthetic cases of `stokesforge_arch_guard::tests` fail)
 - `stokesforge-arch-guard/tests/test_binaries.rs` (#683):
   integration test layout: every `tests/*.rs` of a crate with `autotests = false` is run by exactly one binary, and no file merged into `it` mutates the environment, the working directory, the allocator or the language (§ Integration test layout)
 
