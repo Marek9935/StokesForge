@@ -447,6 +447,16 @@ pub struct FamilyEntry {
 mod tests {
     use super::*;
 
+    /// The family a base stores by default is the embedded default one (#740):
+    /// `PlotSpec::graph_text` reads it as no family.
+    #[test]
+    fn the_base_default_family_is_the_embedded_sans() {
+        assert_eq!(
+            stokesforge_plot::GraphBase::DEFAULT_FAMILY,
+            FontSet::default().sans_family_name()
+        );
+    }
+
     fn noto_database() -> fontdb::Database {
         let dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fonts/noto-sans");
