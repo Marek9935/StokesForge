@@ -1223,6 +1223,12 @@ ones to understand before changing them.
   `app.rs` 1) are refused (witness: scan only `tests/`, or accept every file: the synthetic cases of `stokesforge_arch_guard::tests` fail)
 - `stokesforge-arch-guard/tests/test_binaries.rs` (#683):
   integration test layout: every `tests/*.rs` of a crate with `autotests = false` is run by exactly one binary, and no file merged into `it` mutates the environment, the working directory, the allocator or the language (§ Integration test layout)
+- `stokesforge-arch-guard/tests/guard_doc_names.rs` (#734):
+  this section stays current at the test gate instead of at a merge;
+  every backticked identifier of it with a `_` that is SCREAMING_CASE or 12+ characters long must exist as a whole word under `crates/`, `scripts/`, `.github/` or `python/`;
+  layout: no table line, no line over 300 characters, no continuation line starting like a list, heading or block;
+  it does not compare the contents of lists with the source and does not see a stale description whose names still exist;
+  witnesses: an absent name, an over-long line, a table line, the section bounds and the folder walk on a fake tree
 
 ### The witness, without which an equality test proves nothing
 
