@@ -23,10 +23,12 @@ el=$(awk -v a="$t1" -v b="$t0" 'BEGIN { print a - b }')
     && ok "match after 1 s returns at once" || fail "match after 1 s (rc=$rc, ${el}s): $out"
 [ "$(tails_left "$log")" = 0 ] && ok "tail is killed after the match" || fail "tail left running after the match"
 
-# 2. the match is already in the log: 0 at once (reads from line 1)
+# 2. the match is already in the log: exit 0 (reads from line 1). Nothing writes to this log during the run,
+#    so a match can only come from the lines already there; a reader that started at the end would time out
+#    (exit 1). The printed seconds are not checked: under load the match can cross a second boundary (#741).
 log="$tmp/b.log"; printf 'one\nDONE here\ntwo\nthree\n' > "$log"
-t0=$(now); out=$("$wf" --lines 2 "$log" 'DONE' 30); rc=$?; t1=$(now)
-[ $rc -eq 0 ] && lt "$(awk -v a="$t1" -v b="$t0" 'BEGIN { print a - b }')" 3 && echo "$out" | grep -q 'matched after 0s: DONE here' \
+out=$("$wf" --lines 2 "$log" 'DONE' 30); rc=$?
+[ $rc -eq 0 ] && echo "$out" | head -n 1 | grep -qxE 'wait-for: matched after [0-9]+s: DONE here' \
     && [ "$(echo "$out" | tail -n 2 | tr '\n' ' ')" = "two three " ] \
     && ok "match already present, --lines 2" || fail "already present (rc=$rc): $out"
 
