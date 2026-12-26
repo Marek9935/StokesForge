@@ -3923,34 +3923,48 @@ mod tests {
         session.shutdown().unwrap();
     }
 
-    /// Grouping series 0 and 2 reorders them (A C B D): the selected curves
-    /// follow by content to ranks 0 and 1, not stay on ranks 0 and 2 (#720).
-    /// Witness: `Action::GroupSeries` removed from the `history_selections`
-    /// list of `dispatch_action`.
+    /// Grouping two selected series selects the new group row, not the series
+    /// (#720); an invalid grouping leaves the selection alone. Witness: remove
+    /// the `grouped_selection` arm of `dispatch_action`.
     #[test]
-    fn grouping_keeps_the_selected_series_selected_at_their_new_ranks() {
+    fn grouping_selected_series_selects_the_new_group() {
+        use stokesforge_render_egui::ObjectRef;
         let (session, mut app, graph, ctx) = shell_with_series(&[11, 12, 13, 14], 0);
         let spec = spec_of(&app, graph);
         app.with_graph_view(graph, |view| {
             view.select_series_set(SeriesRef::new(0, 0), &[SeriesRef::new(0, 2)], None, &spec)
         });
+        // Nothing to group (rank outside the layer): the selection stays.
         app.dispatch_action(
             &ctx,
             Action::GroupSeries {
                 graph,
                 panel: 0,
-                sources: vec![0, 2],
+                sources: vec![0, 9],
             },
         );
-        let columns: Vec<u64> = spec_of(&app, graph).panels[0]
-            .series
-            .iter()
-            .map(|s| s.y.raw())
-            .collect();
-        assert_eq!(columns, [11, 13, 12, 14]);
+        assert_eq!(selection_set(&app, graph).len(), 2);
+        app.dispatch_action(
+            &ctx,
+            Action::GroupSeries {
+                graph,
+                panel: 0,
+                sources: vec![2, 0],
+            },
+        );
+        let panel = &spec_of(&app, graph).panels[0];
+        let id = panel.series[0].group.expect("A is grouped");
+        assert_eq!(panel.series[1].group, Some(id));
+        let group = stokesforge_plot::SeriesGroupRef::new(0, id);
         assert_eq!(
-            selection_set(&app, graph),
-            vec![SeriesRef::new(0, 0), SeriesRef::new(0, 1)]
+            app.read_graph_view(graph, |view| view.selected_group())
+                .unwrap(),
+            Some(group)
+        );
+        assert_eq!(
+            app.read_graph_view(graph, |view| view.selected_object_set())
+                .unwrap(),
+            vec![ObjectRef::Group(group)]
         );
         session.shutdown().unwrap();
     }
