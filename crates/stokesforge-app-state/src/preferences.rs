@@ -365,6 +365,10 @@ struct PreferencesFile {
     /// [`PNG_EXPORT_SCALES`], or of the wrong type: the default (×4).
     #[serde(default, deserialize_with = "lenient")]
     png_export_scale: Option<f32>,
+    /// The general box over the two formula help icons below (#697); missing
+    /// or unreadable: shown.
+    #[serde(default, deserialize_with = "lenient")]
+    show_help_icons: Option<bool>,
     /// The formula syntax help icon next to the formula fields (#148); missing or
     /// unreadable: shown.
     #[serde(default, deserialize_with = "lenient")]
@@ -479,6 +483,7 @@ pub struct Preferences {
     confirmed_extensions: Vec<PathBuf>,
     extension_interpreters: BTreeMap<PathBuf, PathBuf>,
     png_export_scale: f32,
+    show_help_icons: bool,
     show_formula_help: bool,
     show_column_formula_help: bool,
     import_guide_hidden: bool,
@@ -559,6 +564,7 @@ impl Preferences {
                 .png_export_scale
                 .filter(|scale| PNG_EXPORT_SCALES.contains(scale))
                 .unwrap_or(DEFAULT_PNG_EXPORT_SCALE),
+            show_help_icons: file.show_help_icons.unwrap_or(true),
             show_formula_help: file.show_formula_help.unwrap_or(true),
             show_column_formula_help: file.show_column_formula_help.unwrap_or(true),
             import_guide_hidden: file.import_guide_hidden.unwrap_or(false),
@@ -754,7 +760,19 @@ impl Preferences {
         self.save_field("png_export_scale", scale.into())
     }
 
-    /// Is the formula syntax help icon shown? Yes by default.
+    /// Is the general box of the help icons ticked (#697)? Yes by default.
+    /// Unticked, both formula help icons are hidden whatever their own box.
+    pub fn show_help_icons(&self) -> bool {
+        self.show_help_icons
+    }
+
+    /// Remembers the choice without replacing the other preferences.
+    pub fn save_show_help_icons(&mut self, show: bool) -> std::io::Result<()> {
+        self.show_help_icons = show;
+        self.save_field("show_help_icons", show.into())
+    }
+
+    /// Is the box of the formula syntax help icon ticked? Yes by default.
     pub fn show_formula_help(&self) -> bool {
         self.show_formula_help
     }
@@ -1645,10 +1663,11 @@ mod tests {
     #[test]
     fn lenient_reads_of_the_window_settings_keep_the_neighbours() {
         let (_dir, path) = written(
-            r#"{"png_export_scale":"x2","show_formula_help":"no","show_column_formula_help":7,"new_graph_decimal_comma":3,"language":"fr"}"#,
+            r#"{"png_export_scale":"x2","show_help_icons":0,"show_formula_help":"no","show_column_formula_help":7,"new_graph_decimal_comma":3,"language":"fr"}"#,
         );
         let preferences = Preferences::load_from(Some(path));
         assert_eq!(preferences.png_export_scale(), 4.0);
+        assert!(preferences.show_help_icons(), "unreadable: shown");
         assert!(preferences.show_formula_help());
         assert!(preferences.show_column_formula_help(), "unreadable: shown");
         assert!(!preferences.new_graph_decimal_comma());
@@ -1665,11 +1684,13 @@ mod tests {
         let (_dir, path) = written(r#"{"language":"fr","future":{"a":1}}"#);
         let mut preferences = Preferences::load_from(Some(path.clone()));
         preferences.save_png_export_scale(2.0).unwrap();
+        preferences.save_show_help_icons(false).unwrap();
         preferences.save_show_formula_help(false).unwrap();
         preferences.save_show_column_formula_help(false).unwrap();
         preferences.save_new_graph_decimal_comma(true).unwrap();
         let reread = Preferences::load_from(Some(path.clone()));
         assert_eq!(reread.png_export_scale(), 2.0);
+        assert!(!reread.show_help_icons());
         assert!(!reread.show_formula_help());
         assert!(!reread.show_column_formula_help());
         assert!(reread.new_graph_decimal_comma());

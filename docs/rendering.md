@@ -1489,7 +1489,9 @@ the graph title grows or shrinks the *image*, never the frame.
   frame.
 - **A legacy graph is fixed before it is replaced (G7).**
   `pipeline::legacy_frames` computes the frames a legacy graph is drawn with (the
-  largest per column and row when the cells of one column differ) and
+  largest per column and row when the cells of one column differ), carving each
+  cell as `draw_panel` does, the band of its colour bars included less what tucks
+  into an untitled axis area (#743: a one-layer graph with a bar keeps its figure) and
   `render_svg::fix_legacy_frames(reference, target)` writes them into the new
   spec, the reference being the spec as it is *now*. The application
   (`AppState::execute`: `SetPlotSpec`, `EditPlotSpec`, `AddGraph`; Add Layer and

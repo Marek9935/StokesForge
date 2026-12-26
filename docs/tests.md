@@ -755,6 +755,15 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `crates/stokesforge-analysis/clippy.toml` has no egui and is not read);
   a listed entry with no allow or no access (tight markers: `.data(|`, `.data_mut(|`, `memory.data.`, the `IdTypeMap` method names) is stale;
   no entry cites #702 (`no_entry_cites_the_issue_that_wrote_the_guard`).
+  Plugins and caches (#725): the root `clippy.toml` also refuses `Context::{add_plugin, with_plugin, plugin, plugin_opt, plugin_or_default, on_begin_pass, on_end_pass}`,
+  `CacheStorage::cache` and, with no allow, the `Ui` tag values (`UiStackInfo::with_tag_value`, `UiTags::{insert, get_downcast, get_any}`;
+  the field `UiTags.0` is out of reach);
+  the two shell functions that register a plugin (`hand_over`, `install`) carry an item allow with a `//` reason and stand in the permanent list `PLUGIN_SITES` (`(file, fn, why)`;
+  only `stokesforge-app` files;
+  stale without allow or plugin/cache call;
+  refused if the body holds an `IdTypeMap` access marker, since the allow is lint-wide);
+  witnesses `witness_a_listed_plugin_site_*`, `witness_a_plugin_site_*`, `witness_a_plugin_allow_without_a_reason_comment_is_refused`;
+  proven by removing the allow on `install` (clippy names `add_plugin`) and by a `CacheStorage::cache` call in `stokesforge-widgets`.
   Witnesses on a fake tree (`witness_*`: unlisted item, wrong function, wider allow, manifest, unrelated `.data.` field gives stale, comment and string).
   Proven by planting a `ctx.data` access in another file of `stokesforge-widgets`: clippy fails with `disallowed_methods` (the first proof, at lot 2a, planted it in `stokesforge-ui-testkit`).
   The shell (`stokesforge-app`) has no allow left (#719): planting a `ctx.data(..)` access in `app.rs` fails `cargo clippy -p stokesforge-app --all-targets -- -D warnings` with `disallowed_methods`;

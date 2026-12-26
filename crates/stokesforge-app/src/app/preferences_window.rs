@@ -26,7 +26,6 @@ use eframe::egui;
 
 use super::dialogs::{modal_live_settings, DialogOutcome, InteractiveSize, SizeClass};
 use super::object_manager_ui::object_manager_group_label;
-use super::plot_settings::formula_help_hidden;
 use stokesforge_app_state::default_folders::FolderKind;
 use stokesforge_app_state::figure_texts::legend_text_from_label;
 use stokesforge_app_state::file_picker::PickRequest;
@@ -44,7 +43,7 @@ use stokesforge_plot::LegendTextFrom;
 use stokesforge_render_svg::SvgTextMode;
 use stokesforge_shared_pieces::legend_template::legend_template_field;
 use stokesforge_ui_memory::{Key, Slot};
-use stokesforge_widgets::form::{choice, form, ChoiceOption};
+use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_beside;
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::reorder_list::{move_before, reorder_move, reorder_row};
@@ -346,31 +345,68 @@ fn display_page(
     });
 }
 
-/// Display › Interface: the formula syntax help icon of the text fields, and the
-/// "?" of the `F(x)=` cell (#404).
+/// Display › Interface: the general box of the help icons (#697), then the two
+/// it governs: the formula syntax help icon of the text fields, and the "?" of
+/// the `F(x)=` cell (#404). Unticked, the general box greys the two boxes,
+/// their tick kept (S-G4).
 fn interface_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
-    let mut help = state.show_formula_help();
+    let mut icons = state.show_help_icons();
+    let icons_before = icons;
+    let mut help = state.formula_help_ticked();
     let before = help;
-    let mut column_help = state.show_column_formula_help();
+    let mut column_help = state.column_formula_help_ticked();
     let column_before = column_help;
     form(ui, "preferences_display_interface", |rows| {
         rows.checkbox(
+            &mut icons,
+            tr!("preferences-show-help-icons"),
+            Some(tr!("preferences-show-help-icons", "hint")),
+        );
+        governed_checkbox(
+            rows,
+            icons,
             &mut help,
             tr!("preferences-show-formula-help"),
-            Some(tr!("preferences-show-formula-help", "hint")),
+            tr!("preferences-show-formula-help", "hint"),
         );
-        rows.checkbox(
+        governed_checkbox(
+            rows,
+            icons,
             &mut column_help,
             tr!("preferences-show-column-formula-help"),
-            Some(tr!("preferences-show-column-formula-help", "hint")),
+            tr!("preferences-show-column-formula-help", "hint"),
         );
     });
+    if icons != icons_before {
+        actions.push(Action::SetShowHelpIcons(icons));
+    }
     if help != before {
         actions.push(Action::SetShowFormulaHelp(help));
     }
     if column_help != column_before {
         actions.push(Action::SetShowColumnFormulaHelp(column_help));
     }
+}
+
+/// A box under the general box of the help icons, indented, greyed with its
+/// reason while that box is unticked (S-G1, S-G2: the reason on the box
+/// itself).
+fn governed_checkbox(
+    rows: &mut Form<'_>,
+    enabled: bool,
+    value: &mut bool,
+    label: String,
+    hint: String,
+) {
+    rows.field(|ui| {
+        // The field row is horizontal: the indent is a space, egui's own width.
+        ui.add_space(ui.spacing().indent);
+        ui.add_enabled_ui(enabled, |ui| {
+            help_beside(ui, hint, |ui| ui.checkbox(value, label))
+        })
+        .inner
+        .on_disabled_hover_text(tr!("disabled-help-icons-off"));
+    });
 }
 
 /// Display › Object Manager: what the panel lists and which groups start
@@ -477,8 +513,8 @@ fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
             );
         });
         if legend_text.from == LegendTextFrom::Custom {
-            // What Graph Properties last left (#148).
-            let help_hidden = formula_help_hidden(rows.ui().ctx());
+            // The formula help preference of Display › Interface (#697).
+            let help_hidden = !state.show_formula_help();
             template_commit = legend_template_field(
                 rows,
                 "preferences_legend_template",
@@ -1643,6 +1679,42 @@ mod tests {
         assert_eq!(harness.state().state.length_unit(), LengthUnit::Mm);
     }
 
+    /// #697: the general box greys the two help boxes, which keep their tick,
+    /// and hides both icons. Witness: boxes left enabled under an unticked
+    /// general box fail the first check.
+    #[test]
+    fn the_general_help_box_greys_the_two_help_boxes() {
+        let mut harness = bench();
+        go_to_display(&mut harness, &tr!("preferences-display-interface"));
+        let formula = tr!("preferences-show-formula-help");
+        let column = tr!("preferences-show-column-formula-help");
+        let greyed = |harness: &egui_kittest::Harness<'static, Bench>, label: &str| {
+            use egui_kittest::kittest::NodeT as _;
+            harness.get_by_label(label).accesskit_node().is_disabled()
+        };
+        assert!(!greyed(&harness, &formula));
+        harness
+            .get_by_label(&tr!("preferences-show-help-icons"))
+            .click();
+        harness.run();
+        harness.run();
+        assert!(!harness.state().state.show_help_icons());
+        assert!(greyed(&harness, &formula));
+        assert!(greyed(&harness, &column));
+        assert!(!harness.state().state.show_formula_help(), "hidden");
+        assert!(
+            harness.state().state.formula_help_ticked(),
+            "its tick is kept"
+        );
+        harness
+            .get_by_label(&tr!("preferences-show-help-icons"))
+            .click();
+        harness.run();
+        harness.run();
+        assert!(!greyed(&harness, &column));
+        assert!(harness.state().state.show_column_formula_help(), "back");
+    }
+
     /// In Display, the formula help and the decimal comma of new graphs.
     #[test]
     fn the_formula_help_and_the_new_graph_comma_are_settable() {
@@ -1779,55 +1851,31 @@ mod tests {
         false
     }
 
-    /// Decision (c) of #670: the "?" of the Template row follows what Graph
-    /// Properties last left in the egui memory (#148), as it did before the
-    /// panel became a crate. Another state opens Graph Properties with the
-    /// preference off, in the same context: the reminder is gone from the row.
-    /// Witness: the Preferences handing a constant `false` keep the reminder
-    /// after the preference is off.
+    /// The "?" of the Template row follows the formula help preference
+    /// (#697), whatever Graph Properties did: shown by default, its reminder
+    /// gone once the preference is off. Witness: the Preferences handing a
+    /// constant `false` keep the reminder after the preference is off.
     #[test]
-    fn the_template_row_follows_the_preference_graph_properties_left() {
+    fn the_template_row_follows_the_formula_help_preference() {
         let mut harness = custom_bench();
         harness
             .ctx
             .all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         assert!(
             memo_beside_the_template_field(&mut harness),
-            "nothing left yet: the reminder"
+            "the preference is on: the reminder"
         );
-        let mut project = stokesforge_core::Project::new("Graph").unwrap();
-        let root = project.root();
-        let graph = project
-            .add_graph(root, None, stokesforge_plot::PlotSpec::default())
-            .unwrap();
-        let session = stokesforge_session::Session::spawn(project, None).unwrap();
-        let mut other = AppState::new_with_preferences(
-            session.handle(),
-            "other.stf".to_string(),
-            stokesforge_app_state::preferences::Preferences::load_from(None),
-        )
-        .unwrap();
-        other.dispatch(Action::SetShowFormulaHelp(false));
-        other.dispatch(Action::OpenPlotSettings {
-            graph,
-            tab: stokesforge_app_state::state::PlotSettingsTab::Graph,
-            axis: None,
-        });
-        let ctx = harness.ctx.clone();
-        let mut output = ctx.run_ui(egui::RawInput::default(), |_| {
-            super::super::plot_settings::plot_settings_window(
-                &ctx, &mut other, &mut None, &mut None,
-            );
-        });
-        output.textures_delta.clear();
+        harness
+            .state_mut()
+            .state
+            .dispatch(Action::SetShowFormulaHelp(false));
         harness.run();
         harness.hover_at(egui::pos2(0.0, 0.0));
         harness.run();
         assert!(
             !memo_beside_the_template_field(&mut harness),
-            "Graph Properties left the preference off: no reminder"
+            "the preference is off: no reminder"
         );
-        session.shutdown().unwrap();
     }
 
     /// Typing pushes nothing; leaving the field pushes exactly one action.
