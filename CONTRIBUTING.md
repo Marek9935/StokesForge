@@ -1,7 +1,7 @@
 # Contributing to StokesForge
 
 Active development happens on `main`. Read
-[`AGENTS.md`](AGENTS.md), [`.codex/README.md`](.codex/README.md) and the
+[`CLAUDE.md`](CLAUDE.md), [`docs/README.md`](docs/README.md) and the
 documentation of the domain before proposing a change. Bugs and
 changes are tracked in the GitLab issues. Commit messages, documentation
 (`docs/`, except `docs/archive/`, which stays in French) and new code and
