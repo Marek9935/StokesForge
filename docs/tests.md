@@ -156,6 +156,7 @@ ones to understand before changing them.
 | `stokesforge-app-state/tests/shell.rs` (figure copy) and `stokesforge-app/src/app/figure_copy.rs` (tests), #149/#263 | the state prepares neutral bytes (`FigureBytes`) in the order of the preferences (SVG, PNG, PDF by default; order and unchecked boxes followed), without touching the model; the window translates each `ExportFormat` into its MIME type (`mime_of`, witness: two swapped types fail the test) and each `ClipboardError` into a sentence that repeats the detail (`clipboard_error_message`); the system's refusal replaces the "copied" message; Ctrl+Shift+C and the Shift of the previous pass (#709, `held_figure_copy_shift`, a key private to figure copy, written every pass): `shift_released_in_the_copy_pass_is_still_copy_graph_with_data` (witness: drop the previous-pass `||`), `shift_released_in_the_copy_pass_of_a_detached_graph_is_copy_graph_with_data` (a detached viewport through `request_figure_copy`; the memo is per viewport; witness: the memo written on the root path only), `a_shift_two_passes_old_does_not_turn_a_copy_into_copy_with_data` (witness: never overwrite the memo when Shift is false and read any older pass) |
 | `stokesforge-app-state/src/i18n.rs` (tests) | every key of `fr` exists in `en` with the same arguments; the pseudo-language surrounds and lengthens every message; blocking completeness (every key of `en` exists in `fr`); French plurals and typography; an `fr` preference opens the interface in French; language choice without panic; `tests/language_switch.rs`: the language changes without restarting |
 | `stokesforge-commands/tests/memory_pinning.rs` | the history does not pin big buffers indefinitely |
+| `stokesforge-arch-guard/tests/lib_language.rs` (#729) | no unit (lib) test switches the process language: in `crates/*/src/**/*.rs`, `test_language(` with an argument other than `Language::English` and `set_language(` outside the exact-count allow list (`i18n.rs` 3, `app.rs` 1) are refused (witness: scan only `tests/`, or accept every file: the synthetic cases of `stokesforge_arch_guard::tests` fail) |
 | `stokesforge-arch-guard/tests/test_binaries.rs` (#683) | integration test layout: every `tests/*.rs` of a crate with `autotests = false` is run by exactly one binary, and no file merged into `it` mutates the environment, the working directory, the allocator or the language (§ Integration test layout) |
 
 ### The witness, without which an equality test proves nothing
@@ -662,12 +663,12 @@ helpers are in `stokesforge-robustness/tests/common/mod.rs`.
 Each integration test file used to be its own test binary: about 280 files, each linked on its own at several hundred MB. Every crate with files in `tests/` now has `autotests = false` in its `Cargo.toml` and **one** test binary, `it` (`tests/it.rs`), whose `mod <file>;` lines are the former test files. A few files keep their own process as a `[[test]]` target (name = file stem), with the reason as a comment in `Cargo.toml`:
 
 - it sets or removes an environment variable, changes the working directory, or defines a `#[global_allocator]` (a counting allocator): in `it` every test is a thread of one process under plain `cargo test` (the CI Linux run), so the change would leak into the other tests. (Under nextest each test is its own process, which hides the problem; do not rely on it.);
-- it switches the process-wide language (`i18n::set_language`): the five such files of `stokesforge-app-state` form the second binary `language` (`tests/language.rs`); `test_language(Language::English)` only pins English under a lock and is fine in `it`;
+- it switches the process-wide language (`i18n::set_language`): the files of `stokesforge-app-state` that do form the second binary `language` (`tests/language.rs`, among them `texts_french.rs`, the French halves of unit tests moved out of `src/` by #729); `test_language(Language::English)` only pins English under a lock and is fine in `it`. A **lib** test (`#[cfg(test)]` in `src/`) never switches the language, whatever the crate: the lib tests of a crate share one process, so any lib test reading translated text would see the switch (#729). Such a test is a file of `language`, reads a catalog through a loader (`build_loader(language)`, `display_name_in(&loader, …)`), or reruns in a child process under `STOKESFORGE_LANG`;
 - a script or a test run selects it by name (`scripts/test-all.sh`: `guards`, `frozen_api`, `manual_labels`; `scripts/extension-bench.sh`: `extension_bench`, `extension_roundtrip`) or it re-executes itself (`python_lifetime`).
 
 Files do not move: `crates/<crate>/tests/<file>.rs` stays the path. To add a test file, create it and add its `mod` line to `tests/it.rs` (a support module such as `common` is declared once in `it.rs`, and the merged files say `use crate::common;`); a file that needs its own process gets a `[[test]]` entry instead. To run one file: `cargo test -p <crate> --test it <file>::` (the filter is a substring of the test path, which starts with the file stem). Inner attributes such as `#![cfg(unix)]` stay at the top of the file and apply to its module; a support module used only by such files carries the same `#[cfg]` in `it.rs`.
 
-The guard `stokesforge-arch-guard/tests/test_binaries.rs` (rules in `stokesforge_arch_guard::test_binary_errors`) refuses, for every crate with `autotests = false`: a `tests/*.rs` that no binary runs (forgotten `mod` line), one that is both a `[[test]]` and a `mod`, one that is the `mod` of two roots, a `[[test]]` whose name is not its file stem, and `set_var(`, `remove_var(`, `set_current_dir(`, `#[global_allocator]` or `set_language(` outside a `//` comment in a file reached from `it`.
+The guard `stokesforge-arch-guard/tests/test_binaries.rs` (rules in `stokesforge_arch_guard::test_binary_errors`) refuses, for every crate with `autotests = false`: a `tests/*.rs` that no binary runs (forgotten `mod` line), one that is both a `[[test]]` and a `mod`, one that is the `mod` of two roots, a `[[test]]` whose name is not its file stem, and `set_var(`, `remove_var(`, `set_current_dir(`, `#[global_allocator]` or `set_language(` outside a `//` comment in a file reached from `it`. A second guard, `stokesforge-arch-guard/tests/lib_language.rs` (rules in `stokesforge_arch_guard::lib_language_switch_errors`, #729), reads `crates/*/src/**/*.rs`: `test_language(` with an argument other than `Language::English` is refused, and so is `set_language(` outside `SET_LANGUAGE_ALLOWED` (exact counts; a changed count asks for a decision).
 
 ## Running
 
@@ -1096,7 +1097,11 @@ The study was a baseline: re-measure around 2026-11-18 to see what #452 changed.
 
 - A test that compares two paths needs a **witness** that must differ.
 - The interface language is a process global and tests run in parallel: a
-  test that calls `set_language`, or asserts a text of a given language
+  lib test (`#[cfg(test)]` in `src/`) never switches it (`set_language`, or
+  `test_language` with another language than English: the arch-guard refuses it,
+  #729); a test of another language goes to the `language` binary of
+  `stokesforge-app-state` (or reads a catalog through `build_loader`). A test
+  that asserts a text of a given language
   through `tr!`/`error_message`, takes `let _language =
   i18n::test_language(Language::English);` for its whole body (never a local
   mutex, never a bare `set_language`). A test that does not care takes nothing.
@@ -1126,7 +1131,8 @@ The study was a baseline: re-measure around 2026-11-18 to see what #452 changed.
   given language (`en`, `en-XA`) reruns in a subprocess with `STOKESFORGE_LANG`
   set, and checks that the child did paint in this language (model:
   `each_tab_draws_in_english_and_in_the_pseudo_locale`,
-  `src/app/plot_settings.rs`, #119).
+  `src/app/plot_settings.rs`, #119; also `the_role_badge_fits_in_the_pseudo_locale`,
+  `stokesforge-import-wizard/src/origin_body.rs`, #729).
   Second user of the pattern: `src/app/layout_sweep.rs` (#521) sweeps the
   dialogs that open with a bare action (Graph Properties tabs, Preferences,
   Shortcuts, Formula Functions, About, Status history) and the shell in `en`,
