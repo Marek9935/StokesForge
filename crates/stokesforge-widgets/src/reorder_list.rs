@@ -109,7 +109,8 @@ pub fn reorder_row_badged(
             .scope_builder(egui::UiBuilder::new().layer_id(layer), |ui| {
                 content(ui);
                 if let Some(badge) = badge {
-                    paint_badge(ui, badge);
+                    let content = ui.min_rect();
+                    paint_badge(ui, content, badge);
                 }
             })
             .response
@@ -144,20 +145,29 @@ pub fn reorder_row_badged(
     }
 }
 
-/// The small pill of the floating row: how many other rows come with it.
-fn paint_badge(ui: &mut egui::Ui, badge: &str) {
+/// The small pill of the floating row: how many other rows come with it. It
+/// sits on the line of the row, right after its content, but never past the
+/// visible part of the list: a row that fills the width of its list (the
+/// Object Manager's) would put it outside the window. Placed from the content
+/// rect, not from the layout the caller's row happens to have.
+fn paint_badge(ui: &mut egui::Ui, content: egui::Rect, badge: &str) {
     let visuals = ui.visuals().selection;
-    egui::Frame::new()
-        .fill(visuals.bg_fill)
-        .corner_radius(8.0)
-        .inner_margin(egui::Margin::symmetric(5, 1))
-        .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(badge)
-                    .small()
-                    .color(visuals.stroke.color),
-            );
-        });
+    let text = egui::RichText::new(badge)
+        .small()
+        .color(visuals.stroke.color);
+    let galley = ui.painter().layout_no_wrap(
+        badge.to_owned(),
+        egui::TextStyle::Small.resolve(ui.style()),
+        visuals.stroke.color,
+    );
+    let size = galley.size() + egui::vec2(10.0, 2.0);
+    let right = (content.right() + 4.0 + size.x).min(ui.clip_rect().right() - 2.0);
+    let rect = egui::Rect::from_min_size(
+        egui::pos2(right - size.x, content.center().y - size.y / 2.0),
+        size,
+    );
+    ui.painter().rect_filled(rect, 8.0, visuals.bg_fill);
+    ui.put(rect, egui::Label::new(text));
 }
 
 /// The move to make this frame: `ids` are the identifiers of the rows in

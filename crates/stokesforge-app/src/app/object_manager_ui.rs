@@ -3325,12 +3325,13 @@ mod tests {
         rows.into_iter().map(|(_, row)| row).collect()
     }
 
-    /// Four curves selected, one grabbed (#705, form 705-6): during the drag
+    /// Four curves selected, one grabbed (#705): during the drag
     /// only the grabbed row is drawn, floating with "+3", the three others
     /// disappear from the list; on the release the block gathers where the
     /// grabbed row is (one `PlaceSeries`). Witness: the `hidden` skip of
     /// `layer.slots` removed: the three others are still drawn; or the `badge`
-    /// of the paint left `None`.
+    /// of the paint left `None`; or the badge laid out after the row's full-width
+    /// content (`paint_badge` placed from the layout): it ends outside the window.
     #[test]
     fn a_block_drag_moves_only_the_grabbed_curve_and_carries_a_badge() {
         use egui_kittest::kittest::Queryable;
@@ -3341,11 +3342,19 @@ mod tests {
         let mut harness = bench_with((project, graph, spec, model), settings);
         let to = hold(&mut harness, "C3", top_of("C4"));
         assert_eq!(painted_curves(&harness), vec![4, 3]);
+        let badge = harness
+            .query_by_label(&tr!("object-drag-badge", count = 3))
+            .expect("the floating row carries +3")
+            .rect();
+        // The badge is drawn, not only listed: on the line of the floating
+        // row, at the right of its name, and inside the window.
+        let name = handle(&harness, "C3");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 420.0));
         assert!(
-            harness
-                .query_by_label(&tr!("object-drag-badge", count = 3))
-                .is_some(),
-            "the floating row carries +3"
+            badge.left() >= name.right() - 1.0
+                && (badge.center().y - name.center().y).abs() <= name.height()
+                && screen.contains_rect(badge),
+            "badge {badge:?} against the name {name:?} in {screen:?}"
         );
         harness.drop_at(to);
         harness.run();
