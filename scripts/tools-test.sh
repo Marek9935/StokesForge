@@ -169,6 +169,7 @@ ta || fail "test-all: matching license supplements, exit code"
 echo v2 > "$tas/Cargo.lock"
 set +e; ta; rc=$?; set -e
 [ "$rc" -ne 0 ] || fail "test-all: stale license supplements must fail"
+grep -Fq 'sha256sum Cargo.lock vendor/crate-license-notices/NOTICE.txt vendor/crate-license-notices/provenance.json > vendor/crate-license-notices/checksums.sha256' "$tmp/ta.out" || fail "test-all: stale license supplements give no regeneration command (#735): $(cat "$tmp/ta.out")"
 eq "$(grep -v -- '--version' "$tmp/fake.log")" "fmt --all -- --check" "test-all: stale license supplements run no test"
 rm -r "$tas/vendor" "$tas/Cargo.lock"
 
