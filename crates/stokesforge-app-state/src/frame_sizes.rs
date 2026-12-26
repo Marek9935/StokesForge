@@ -5,8 +5,13 @@
 //! bands and the title inside. The stored size is the **plot area**, with the
 //! bands added around it, so a legacy spec is given its frames *before it is
 //! replaced*: the frames it is drawn with are written into the new spec, which
-//! is then "the same picture, computed at opening, then fixed" (G7). The
-//! plot areas keep their exact size and only what the edit changes moves. Core
+//! is then "the same picture, computed at opening, then fixed" (G7). Where the
+//! cells of a row (column) had the same bands, the plot areas keep their exact
+//! size and only what the edit changes moves. Where their bands differ, the
+//! legacy drawing gave them plot areas of different sizes, which an aligned grid
+//! cannot keep: the largest is stored, so the other cells' plot areas grow and
+//! the figure grows by the difference (the demo's Axes graph, 480 x 360 to
+//! 480 x 412 pt). Kept on purpose (#742): no plot area shrinks. Core
 //! does not measure text, so the measured values come from the caller:
 //! `stokesforge_render_svg::fix_legacy_frames`, measured as the screen and the
 //! exports measure.

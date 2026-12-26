@@ -1331,7 +1331,9 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
   first edit, whatever it is (a field, a title, an axis, a layer, a curve), fixes
   the frames it was drawn with in the very command of the edit
   (`AppState::with_fixed_frames`, `frame_sizes::fix_from`); where the cells of a
-  column or row had different frames, the largest is kept. Add Layer and Delete
+  column or row had different frames, the largest is kept, so the figure (and
+  its window) grows by the difference, at that first edit only (#742: chosen
+  over shrinking a plot area). Add Layer and Delete
   fix them before they edit the grid.
 - A new graph is created legacy and fixed at once (`frame_sizes::fix_new`), so
   its figure is exactly 480 × 360 pt, explicit; a title added later grows the
