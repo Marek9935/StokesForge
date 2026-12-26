@@ -5,16 +5,11 @@ description: "Act as the StokesForge general orchestrator: one session per work 
 
 Each package runs in its own session, which owns its AIDevDesk item: colour, forms, trial entries and merge (`stokesforge-feature`, `aidevdesk-work`). You launch, relay and connect. Every package works without a general orchestrator.
 
-## Started by another session
-
-Your first prompt says so and gives that session's id: you are a package orchestrator, not the general one; follow `stokesforge-feature`. If you start a session for another package, send that id one `SendMessage`: the package and the session you started.
-
 ## Launch
 
 1. Read the live state: `aidevdesk status`. The `[policy] colours` cap of `.aidevdesk.toml`: issues of one code zone become one package, with `Parent: #N` in each sub-issue (skill `gitlab-issues`: claimed without a branch, the parent becomes their umbrella and they become its steps).
 2. One issue is one batch, split only beyond about one agent-day. One session per package: `mcp__ccd_session__start_session`, `context` "fresh", prompt « lance #N », then the line « Tu es un chantier, pas l'orchestrateur général : si tu lances un autre chantier, préviens la session qui t'a lancé. », then what the user said about it.
-3. Sessions start only during the user's own turn: never in a turn woken by a note, nor over Remote Control. There, propose the session (a card) and say why (the app refuses a start in a turn another session's message began).
-4. The user asks you to code a package here: start its session instead. Only on « ici » insisted, run `stokesforge-feature` yourself, item and colour included.
+3. The user asks you to code a package here: start its session instead. Only on « ici » insisted, run `stokesforge-feature` yourself, item and colour included.
 
 ## Relay a note
 
