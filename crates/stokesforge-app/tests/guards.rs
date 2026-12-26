@@ -3811,13 +3811,13 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 305),
-    ("shared-pieces/", 44),
-    ("graph-properties/", 18),
+    ("widgets/", 306),
+    ("shared-pieces/", 50),
+    ("graph-properties/", 20),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
     ("grid/", 25),
-    ("ui-testkit/", 19),
+    ("ui-testkit/", 25),
     ("ui-memory/", 19),
 ];
 
@@ -4936,6 +4936,12 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "reorder_row_with",
         DoorKind::Entry,
         "the kit's own state, never read elsewhere: `reorder_row` with a handle: the same private grab key and the same `RowDrag` payload, exposed only through `dragging` and `reorder_move`",
+    ),
+    (
+        "widgets/",
+        "reorder_row_badged",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: `reorder_row_with` whose floating row carries a badge (#705): the same private grab key and the same `RowDrag` payload, exposed only through `dragging` and `reorder_move`",
     ),
     (
         "widgets/",

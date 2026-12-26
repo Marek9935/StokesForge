@@ -52,10 +52,14 @@ impl Key for NoteDraftKey {
     type Value = String;
 }
 
-/// The row of the Series list, as a selection of its graph (#510).
+/// The row of the Series list, as a selection of its graph (#510), with the
+/// other rows (curves or group headers) selected with it and the anchor of its
+/// Shift range (#705).
 type ListSelection = (
     NodeId,
     stokesforge_app_state::object_manager::VisibilityTarget,
+    Vec<stokesforge_app_state::object_manager::VisibilityTarget>,
+    Option<stokesforge_app_state::object_manager::VisibilityTarget>,
 );
 
 /// What the window hands back to the app each frame (#670).
@@ -69,7 +73,10 @@ pub(super) struct WindowOutcome {
 
 /// Lets the row chosen in the Series list through once per change, so the
 /// graph selects it as the Object Manager does (#510). `None` (window
-/// closed) forgets it: reopening selects the row again.
+/// closed) forgets it: reopening selects the row again. What egui memory keeps
+/// here is a **record of what was last sent** to the graph, to send it once per
+/// change; it is not the selection, which lives in `PlotEdit::series_click`
+/// (#705, never egui memory).
 fn dedup_list_selection(
     ctx: &egui::Context,
     selection: Option<ListSelection>,
@@ -78,7 +85,7 @@ fn dedup_list_selection(
     if Slot::<LastListSelectionKey>::get(ctx, last).flatten() == selection {
         return None;
     }
-    Slot::<LastListSelectionKey>::set(ctx, last, selection);
+    Slot::<LastListSelectionKey>::set(ctx, last, selection.clone());
     selection
 }
 
@@ -196,7 +203,10 @@ pub(super) fn plot_settings_window(
     }
     // The row of the Series list is handed back once per change.
     let list_selection = match body.list_target {
-        Some(target) => dedup_list_selection(ctx, Some((graph, target))),
+        Some(target) => dedup_list_selection(
+            ctx,
+            Some((graph, target, body.list_others, body.list_anchor)),
+        ),
         None => None,
     };
     WindowOutcome {
@@ -3317,7 +3327,15 @@ mod tests {
         }
         paint_window(&context, &mut harness.state, Vec::new());
         let group = stokesforge_plot::SeriesGroupRef { panel: 0, group: 1 };
-        assert_eq!(take_list_selection(), Some((graph, T::SeriesGroup(group))));
+        assert_eq!(
+            take_list_selection(),
+            Some((
+                graph,
+                T::SeriesGroup(group),
+                Vec::new(),
+                Some(T::SeriesGroup(group))
+            ))
+        );
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(take_list_selection(), None, "once per change");
         {
@@ -3327,7 +3345,10 @@ mod tests {
         }
         paint_window(&context, &mut harness.state, Vec::new());
         let curve = stokesforge_plot::SeriesRef { panel: 0, index: 1 };
-        assert_eq!(take_list_selection(), Some((graph, T::Series(curve))));
+        assert_eq!(
+            take_list_selection(),
+            Some((graph, T::Series(curve), Vec::new(), Some(T::Series(curve))))
+        );
         harness.state.close_plot_settings();
         paint_window(&context, &mut harness.state, Vec::new());
         harness.open(PlotSettingsTab::Series, None);
@@ -3339,9 +3360,79 @@ mod tests {
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(
             take_list_selection(),
-            Some((graph, T::Series(curve))),
+            Some((graph, T::Series(curve), Vec::new(), Some(T::Series(curve)))),
             "reopening selects the row again"
         );
+    }
+
+    /// #705: the curves selected together in the Series list reach the graph
+    /// as one set: the lead and the ranks of the others. Witness: `list_others`
+    /// left empty in the body.
+    #[test]
+    fn the_series_list_set_reaches_the_graph() {
+        use stokesforge_app_state::object_manager::VisibilityTarget as T;
+        let mut harness = harness(|spec| {
+            let panel = first_panel(spec);
+            let model = panel.series[0].clone();
+            panel.series.clear();
+            panel.push_series_batch(vec![model.clone(), model.clone(), model]);
+        });
+        let context = stokesforge_ui_testkit::context();
+        let graph = harness.graph;
+        harness.open(PlotSettingsTab::Series, None);
+        {
+            let edit = harness.state.plot_edit_mut().unwrap();
+            edit.selected_series = 2;
+            edit.selected_group = None;
+            edit.series_click.selection = [0, 2].into_iter().collect();
+            edit.series_click.anchor = Some(0);
+        }
+        paint_window(&context, &mut harness.state, Vec::new());
+        let lead = stokesforge_plot::SeriesRef { panel: 0, index: 2 };
+        assert_eq!(
+            take_list_selection(),
+            Some((
+                graph,
+                T::Series(lead),
+                vec![T::Series(stokesforge_plot::SeriesRef {
+                    panel: 0,
+                    index: 0
+                })],
+                Some(T::Series(stokesforge_plot::SeriesRef {
+                    panel: 0,
+                    index: 0
+                }))
+            ))
+        );
+    }
+
+    /// #705: the Series list hands its others over in the order they were
+    /// added, not in list order, so that the figure gives the lead to the curve
+    /// added last. Witness: the sort of `list_others` by `added` removed: the
+    /// ranks come back as [0, 2].
+    #[test]
+    fn the_series_list_hands_its_set_over_in_the_order_of_addition() {
+        use stokesforge_app_state::object_manager::VisibilityTarget as T;
+        let mut harness = harness(|spec| {
+            let panel = first_panel(spec);
+            let model = panel.series[0].clone();
+            panel.series.clear();
+            panel.push_series_batch(vec![model.clone(), model.clone(), model]);
+        });
+        let context = stokesforge_ui_testkit::context();
+        harness.open(PlotSettingsTab::Series, None);
+        {
+            let edit = harness.state.plot_edit_mut().unwrap();
+            edit.selected_series = 1;
+            edit.selected_group = None;
+            edit.series_click.selection = [0, 1, 2].into_iter().collect();
+            edit.series_click.anchor = Some(1);
+            edit.series_click.added = vec![2, 0, 1];
+        }
+        paint_window(&context, &mut harness.state, Vec::new());
+        let (_, _, others, _) = take_list_selection().expect("handed over");
+        let rank = |index| T::Series(stokesforge_plot::SeriesRef { panel: 0, index });
+        assert_eq!(others, vec![rank(2), rank(0)]);
     }
 
     /// #177–#179: the series have their window — the graph's strip no longer

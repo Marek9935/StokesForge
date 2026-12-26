@@ -103,11 +103,13 @@ pub enum MacroKind {
     /// workbook, the copies of the inputs and the calculation, undone as one
     /// block.
     AnalysisToWorkbook,
+    /// Reveal the data workbooks of several curves or of a graph (#705).
+    ShowData,
 }
 
 impl MacroKind {
     /// All the group kinds, for exhaustive tests.
-    pub const ALL: [MacroKind; 22] = [
+    pub const ALL: [MacroKind; 23] = [
         MacroKind::PasteCells,
         MacroKind::PasteObjects,
         MacroKind::DuplicateObjects,
@@ -130,6 +132,7 @@ impl MacroKind {
         MacroKind::ApplyTheme,
         MacroKind::AddDocumentGraphs,
         MacroKind::AnalysisToWorkbook,
+        MacroKind::ShowData,
     ];
 }
 
@@ -461,6 +464,7 @@ impl fmt::Display for MacroKind {
             MacroKind::ApplyTheme => "Apply Theme",
             MacroKind::AddDocumentGraphs => "Add Graphs from Document",
             MacroKind::AnalysisToWorkbook => "Analyze into New Workbook",
+            MacroKind::ShowData => "Show Data",
         })
     }
 }

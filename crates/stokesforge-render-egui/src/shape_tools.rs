@@ -23,7 +23,7 @@ use stokesforge_plot::{AxisScale, PlotSpec, SeriesAxis, ShapeKind, ShapeRef, Sha
 use stokesforge_render::shapes::DrawnShape;
 use stokesforge_render::{PanelTransform, PlotComponent};
 
-use crate::{GraphEvent, GraphTool, GraphView};
+use crate::{GraphEvent, GraphTool, GraphView, ObjectRef};
 
 /// Distance, in screen pixels, below which a drawing gesture is only a hand
 /// tremor and creates nothing.
@@ -203,6 +203,8 @@ impl GraphView {
     /// to the front, which changes its rank.
     pub fn select_shape(&mut self, target: Option<ShapeRef>) {
         self.selected_shape = target;
+        self.extra_objects.clear();
+        self.object_anchor = target.map(ObjectRef::Shape);
         if target.is_some() {
             self.selected_series = None;
         }
@@ -256,7 +258,7 @@ impl GraphView {
     }
 
     /// Carries two figure points into data in a copy of `shape`.
-    fn moved_shape(
+    pub(crate) fn moved_shape(
         &self,
         target: ShapeRef,
         shape: &ShapeSpec,
@@ -278,22 +280,33 @@ impl GraphView {
     /// `drag.original` shifted by the pointer gap, computed in data; `None`
     /// if an axis is not linear (the gap is not constant there).
     fn shifted_shape(&self, drag: &ShapeDrag, current: Pos2) -> Option<ShapeSpec> {
+        self.shifted_shape_of(drag.target, &drag.original, drag.press, current)
+    }
+
+    /// `original` of `target` shifted by the gap between the figure points
+    /// `press` and `current`, computed in data (see [`Self::shifted_shape`]).
+    pub(crate) fn shifted_shape_of(
+        &self,
+        target: ShapeRef,
+        original: &ShapeSpec,
+        press: Pos2,
+        current: Pos2,
+    ) -> Option<ShapeSpec> {
         let panel = self
             .last
             .as_ref()?
             .panels
             .iter()
-            .find(|panel| panel.index == drag.target.panel)?;
-        let right = drag.original.axis == SeriesAxis::Right;
+            .find(|panel| panel.index == target.panel)?;
+        let right = original.axis == SeriesAxis::Right;
         let y_scale = if right { panel.y2_scale } else { panel.y_scale };
         if panel.x_scale != AxisScale::Linear || y_scale != AxisScale::Linear {
             return None;
         }
         let transform = PanelTransform::of_axis(panel, right)?;
-        let (x0, y0) = transform.pixel_to_data(drag.press.x as f64, drag.press.y as f64)?;
+        let (x0, y0) = transform.pixel_to_data(press.x as f64, press.y as f64)?;
         let (x1, y1) = transform.pixel_to_data(current.x as f64, current.y as f64)?;
         let (dx, dy) = (x1 - x0, y1 - y0);
-        let original = &drag.original;
         Some(ShapeSpec {
             x1: original.x1 + dx,
             y1: original.y1 + dy,
@@ -481,13 +494,16 @@ impl GraphView {
                 return false;
             };
             let scale = self.display_scale().unwrap_or(1.0);
-            let grabbed = self.selected_shape.and_then(|selected| {
-                let drawn = self.drawn_shape(selected)?;
-                handles(drawn)
-                    .into_iter()
-                    .find(|(_, at)| (*at - press).length() * scale <= HANDLE_GRAB)
-                    .map(|(handle, _)| (selected, DragMode::Resize(handle)))
-            });
+            let grabbed = self
+                .selected_shape
+                .filter(|_| self.lead_has_handles())
+                .and_then(|selected| {
+                    let drawn = self.drawn_shape(selected)?;
+                    handles(drawn)
+                        .into_iter()
+                        .find(|(_, at)| (*at - press).length() * scale <= HANDLE_GRAB)
+                        .map(|(handle, _)| (selected, DragMode::Resize(handle)))
+                });
             let Some((target, mode)) =
                 grabbed.or_else(|| self.shape_at(origin).map(|t| (t, DragMode::Move)))
             else {
@@ -542,19 +558,57 @@ impl GraphView {
 
     /// The handles (and the box) of the selected object, over the figure.
     pub(crate) fn paint_shape_selection(&self, painter: &Painter) {
-        let (Some(target), Some(display), Some(scale)) =
-            (self.selected_shape, self.display_rect, self.display_scale())
-        else {
+        let (Some(display), Some(scale)) = (self.display_rect, self.display_scale()) else {
+            return;
+        };
+        let to_screen = |p: Pos2| display.min + p.to_vec2() * scale;
+        let stroke = Stroke::new(1.0, SELECTION_BLUE);
+        // A box per other member of a set of texts and shapes (#705); no
+        // handle while the set holds several objects.
+        for object in &self.extra_objects {
+            let ObjectRef::Shape(member) = object else {
+                continue;
+            };
+            if let Some(drawn) = self.drawn_shape(*member) {
+                if drawn.kind.is_closed() {
+                    let rect =
+                        Rect::from_two_pos(to_screen(point(drawn.p1)), to_screen(point(drawn.p2)));
+                    painter.add(Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle));
+                } else {
+                    // A line or an arrow is marked along its stroke: both
+                    // endpoints, no handle to grab.
+                    for end in [drawn.p1, drawn.p2] {
+                        let mark = Rect::from_center_size(
+                            to_screen(point(end)),
+                            egui::vec2(HANDLE_HALF * 2.0, HANDLE_HALF * 2.0),
+                        );
+                        painter.rect_stroke(mark, 0.0, stroke, StrokeKind::Middle);
+                    }
+                }
+            }
+        }
+        let Some(target) = self.selected_shape else {
             return;
         };
         let Some(drawn) = self.drawn_shape(target) else {
             return;
         };
-        let to_screen = |p: Pos2| display.min + p.to_vec2() * scale;
-        let stroke = Stroke::new(1.0, SELECTION_BLUE);
         if drawn.kind.is_closed() {
             let rect = Rect::from_two_pos(to_screen(point(drawn.p1)), to_screen(point(drawn.p2)));
             painter.add(Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle));
+        }
+        if !self.lead_has_handles() {
+            // Lead of a set: marked like the members, nothing to grab.
+            if !drawn.kind.is_closed() {
+                for end in [drawn.p1, drawn.p2] {
+                    let mark = Rect::from_center_size(
+                        to_screen(point(end)),
+                        egui::vec2(HANDLE_HALF * 2.0, HANDLE_HALF * 2.0),
+                    );
+                    painter.rect_stroke(mark, 0.0, stroke, StrokeKind::Middle);
+                }
+            }
+            return;
         }
         for (_, at) in handles(drawn) {
             let rect = Rect::from_center_size(

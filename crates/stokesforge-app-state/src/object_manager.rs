@@ -421,6 +421,12 @@ pub fn selection_after_remove(
     })
 }
 
+/// Two series plot the same data: same columns and row, whatever their group
+/// or colour (#705).
+fn same_data(a: &stokesforge_plot::SeriesSpec, b: &stokesforge_plot::SeriesSpec) -> bool {
+    (a.y, a.x, a.x_error, a.y_error, a.row) == (b.y, b.x, b.x_error, b.y_error, b.row)
+}
+
 /// Undo/redo can change ranks without going through the interface gesture.
 /// Finding the exact content makes it possible to follow a permutation; a
 /// style or text edit keeps the address when the number of contents stays the
@@ -436,11 +442,16 @@ pub fn selection_after_history(
                  old_len: usize,
                  same_at_index: bool,
                  matches: Vec<usize>,
+                 by_data: Vec<usize>,
                  new_len: usize| {
         if same_at_index {
             Some(old_index)
         } else if matches.len() == 1 {
             matches.first().copied()
+        } else if matches.is_empty() && by_data.len() == 1 {
+            // The element itself changed (its group, its colour): its data
+            // identity is what stays (#705).
+            by_data.first().copied()
         } else if old_len == new_len && old_index < new_len {
             Some(old_index)
         } else {
@@ -461,6 +472,11 @@ pub fn selection_after_history(
                     .enumerate()
                     .filter_map(|(i, s)| (s == value).then_some(i))
                     .collect(),
+                new.series
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, s)| same_data(s, value).then_some(i))
+                    .collect(),
                 new.series.len(),
             )
             .map(|index| T::Series(SeriesRef { index, ..t }))
@@ -478,6 +494,7 @@ pub fn selection_after_history(
                     .enumerate()
                     .filter_map(|(i, a)| (a == value).then_some(i))
                     .collect(),
+                Vec::new(),
                 new.annotations.len(),
             )
             .map(|index| T::Annotation(AnnotationRef { index, ..t }))
@@ -495,6 +512,7 @@ pub fn selection_after_history(
                     .enumerate()
                     .filter_map(|(i, a)| (a == value).then_some(i))
                     .collect(),
+                Vec::new(),
                 new.shapes.len(),
             )
             .map(|index| T::Shape(ShapeRef { index, ..t }))
@@ -562,6 +580,107 @@ pub struct ObjectTree {
     pub graph: NodeId,
     pub title: String,
     pub layers: Vec<LayerRow>,
+    /// Every selected target, the lead included (#705): filled by
+    /// [`ObjectTree::mark`], empty for a selection of one. One kind and one
+    /// layer at a time.
+    pub set: Vec<VisibilityTarget>,
+    /// The lead of that set: the target the single-target readers act on.
+    pub lead: Option<VisibilityTarget>,
+}
+
+impl ObjectTree {
+    /// Marks the targets of `set` as selected rows (the lead is already) and
+    /// remembers the set and its lead, whatever their kind (#705).
+    pub fn mark(&mut self, lead: VisibilityTarget, set: &[VisibilityTarget]) {
+        self.lead = Some(lead);
+        for layer in &mut self.layers {
+            for row in &mut layer.series {
+                row.selected |= set.contains(&VisibilityTarget::Series(row.target));
+            }
+            for row in &mut layer.objects {
+                row.selected |= set.contains(&row.target);
+            }
+            for slot in &mut layer.slots {
+                if let LayerSlot::Group(group) = slot {
+                    group.selected |= set.contains(&VisibilityTarget::SeriesGroup(group.target));
+                }
+            }
+        }
+        self.set = set.to_vec();
+    }
+
+    /// The selected curves of the set, in the set's order (#705).
+    pub fn series_set(&self) -> Vec<SeriesRef> {
+        self.set
+            .iter()
+            .filter_map(|target| match target {
+                VisibilityTarget::Series(series) => Some(*series),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// The history entry of the removal of `targets`: that of their common kind,
+/// "Delete Object" when they differ (#705).
+pub fn removal_kind(targets: &[VisibilityTarget]) -> stokesforge_commands::PlotEditKind {
+    use stokesforge_commands::PlotEditKind as K;
+    let kind = |target: &VisibilityTarget| match target {
+        VisibilityTarget::Series(_) => K::RemoveSeries,
+        VisibilityTarget::SeriesGroup(_) => K::RemoveGroup,
+        VisibilityTarget::Annotation(_) => K::RemoveText,
+        _ => K::RemoveObject,
+    };
+    match targets.split_first() {
+        Some((first, rest)) if rest.iter().all(|t| kind(t) == kind(first)) => kind(first),
+        _ => K::RemoveObject,
+    }
+}
+
+/// Removes the contents `targets` from `spec` (#705): texts and shapes from the
+/// highest index of their list down, series likewise, then the series groups
+/// by id (a number never shifts). Layers, axes and the other targets are left
+/// alone. False if nothing was removed.
+pub fn remove_targets(spec: &mut PlotSpec, targets: &[VisibilityTarget]) -> bool {
+    let mut changed = false;
+    let mut annotations: Vec<AnnotationRef> = Vec::new();
+    let mut shapes: Vec<ShapeRef> = Vec::new();
+    let mut series: Vec<SeriesRef> = Vec::new();
+    let mut groups: Vec<SeriesGroupRef> = Vec::new();
+    for target in targets {
+        match target {
+            VisibilityTarget::Annotation(a) => annotations.push(*a),
+            VisibilityTarget::Shape(s) => shapes.push(*s),
+            VisibilityTarget::Series(s) => series.push(*s),
+            VisibilityTarget::SeriesGroup(g) => groups.push(*g),
+            _ => {}
+        }
+    }
+    annotations.sort_by_key(|a| (a.panel, a.index));
+    annotations.dedup();
+    for target in annotations.iter().rev() {
+        changed |= target.remove(spec);
+    }
+    shapes.sort_by_key(|s| (s.panel, s.index));
+    shapes.dedup();
+    for target in shapes.iter().rev() {
+        changed |= target.remove(spec);
+    }
+    series.sort_by_key(|s| (s.panel, s.index));
+    series.dedup();
+    for target in series.iter().rev() {
+        changed |= spec
+            .panels
+            .get_mut(target.panel)
+            .is_some_and(|panel| panel.remove_series(target.index));
+    }
+    for target in &groups {
+        changed |= spec
+            .panels
+            .get_mut(target.panel)
+            .is_some_and(|panel| panel.remove_group(target.group));
+    }
+    changed
 }
 
 /// The name of an axis **where it is displayed**: the X axis of an overlaid
@@ -642,6 +761,8 @@ pub fn object_tree_of_spec(
     ObjectTree {
         graph,
         title: title.to_string(),
+        set: Vec::new(),
+        lead: None,
         layers: spec
             .panels
             .iter()
@@ -1003,6 +1124,32 @@ mod tests {
         assert_eq!(
             selection_after_history(&formatted, &after, Some(T::Series(SeriesRef::new(0, 2)))),
             Some(T::Series(SeriesRef::new(0, 2)))
+        );
+    }
+
+    /// Undo of a drop that changed the series' group and colour: no exact
+    /// match, so the data identity finds it (#705). Witness: remove the
+    /// `by_data` branch, the selection lands on index 2.
+    #[test]
+    fn undo_finds_a_series_whose_group_and_colour_changed() {
+        use crate::object_manager::{selection_after_history, VisibilityTarget as T};
+        let mut before = PlotSpec::default();
+        for n in [901, 902, 903] {
+            before
+                .panels
+                .get_mut(0)
+                .unwrap()
+                .series
+                .push(SeriesSpec::new(NodeId::from_raw(n)));
+        }
+        let mut moved = before.clone();
+        let m = moved.panels.get_mut(0).unwrap();
+        m.place_series(0, None, 2).unwrap();
+        m.series[2].line.color = "#123456".into();
+        m.series[2].group = Some(5);
+        assert_eq!(
+            selection_after_history(&moved, &before, Some(T::Series(SeriesRef::new(0, 2)))),
+            Some(T::Series(SeriesRef::new(0, 0)))
         );
     }
 }

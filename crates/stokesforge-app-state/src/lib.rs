@@ -34,6 +34,7 @@ pub mod analysis;
 pub mod analysis_recent;
 pub mod builtin_themes;
 pub mod cell_sides;
+pub mod click_select;
 pub mod column_move;
 pub mod creation_folder;
 pub mod default_folders;

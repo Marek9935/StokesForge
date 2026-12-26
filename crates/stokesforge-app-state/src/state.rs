@@ -328,6 +328,12 @@ pub enum Action {
         graph: NodeId,
         series: stokesforge_plot::SeriesRef,
     },
+    /// Show Data of several curves selected together (#705): the workbooks
+    /// of all of them, each once, in one history entry.
+    ShowSeriesSetData {
+        graph: NodeId,
+        series: Vec<stokesforge_plot::SeriesRef>,
+    },
     /// Deletes the selection, without confirmation: a single Ctrl+Z gives it
     /// back (S-F3, #229); the message names the graphs that used its data.
     DeleteObjects(Vec<NodeId>),
@@ -1357,6 +1363,29 @@ pub enum Action {
         graph: NodeId,
         target: crate::object_manager::VisibilityTarget,
     },
+    /// Removes several contents of one kind at once (#705): free texts,
+    /// shapes, series groups or series, one history entry whatever their
+    /// number. Each list is emptied from its highest index down, groups by
+    /// id, so that a removal never shifts a target still to remove.
+    RemovePlotObjects {
+        graph: NodeId,
+        targets: Vec<crate::object_manager::VisibilityTarget>,
+    },
+    /// Shows or hides several contents at once (#705): one history entry,
+    /// every target gets the same state.
+    SetPlotVisibilitySet {
+        graph: NodeId,
+        targets: Vec<crate::object_manager::VisibilityTarget>,
+        visible: bool,
+    },
+    /// Sets several free texts and shapes in one model change (#705): the
+    /// drag of a selection of objects, **one** history entry whatever their
+    /// number, like [`Action::SetAnnotation`] for one.
+    SetFreeObjects {
+        graph: NodeId,
+        annotations: Vec<(AnnotationRef, Box<AnnotationSpec>)>,
+        shapes: Vec<(ShapeRef, Box<ShapeSpec>)>,
+    },
     /// Places a series in a container (drag and drop): alone (`group`
     /// `None`) or in a group, at this rank of this container — see
     /// `PanelSpec::place_series`. A single history entry per gesture,
@@ -1364,6 +1393,10 @@ pub enum Action {
     PlaceSeries {
         graph: NodeId,
         source: stokesforge_plot::SeriesRef,
+        /// The other series of the block dragged with `source` (#705), of
+        /// the same layer: all are gathered in list order at the same place,
+        /// `position` counted without any of them. Empty: `source` alone.
+        also: Vec<usize>,
         group: Option<u32>,
         position: usize,
     },
@@ -1372,7 +1405,19 @@ pub enum Action {
     PlaceSeriesGroup {
         graph: NodeId,
         group: stokesforge_plot::SeriesGroupRef,
+        /// The other groups of the block dragged with `group` (#705), of the
+        /// same layer: all are gathered in list order at the same slot,
+        /// `position` counted without any of them. Empty: `group` alone.
+        also: Vec<u32>,
         position: usize,
+    },
+    /// Moves several series groups of a layer up or down one slot together
+    /// (#705), one history entry; nothing moves if one of them cannot.
+    MoveGroupsBlock {
+        graph: NodeId,
+        panel: usize,
+        groups: Vec<u32>,
+        up: bool,
     },
     /// Puts a free text or a shape back at rank `index` of its category, in
     /// its layer (drag and drop): the order of the objects is the
@@ -1380,7 +1425,34 @@ pub enum Action {
     ReorderObject {
         graph: NodeId,
         target: crate::object_manager::VisibilityTarget,
+        /// The other objects of the block dragged with `target` (#705), of
+        /// the same category and layer: all are gathered in list order at
+        /// `index`, counted without any of them. Empty: `target` alone, at
+        /// its final rank `index`.
+        also: Vec<usize>,
         index: usize,
+    },
+    /// Moves several series of a layer up or down one step together (#705),
+    /// one history entry; nothing moves if one of them cannot.
+    MoveSeriesBlock {
+        graph: NodeId,
+        panel: usize,
+        sources: Vec<usize>,
+        up: bool,
+    },
+    /// Removes several series of a layer at once (#705): one history entry.
+    RemoveSeriesSet {
+        graph: NodeId,
+        panel: usize,
+        sources: Vec<usize>,
+    },
+    /// Shows or hides several series of a layer at once (#705): one history
+    /// entry, every series gets the same state.
+    SetSeriesSetVisibility {
+        graph: NodeId,
+        panel: usize,
+        sources: Vec<usize>,
+        visible: bool,
     },
     /// Moves a series up or down one step (#197): it stays in its
     /// group, or jumps over a whole group.
@@ -1916,6 +1988,17 @@ pub enum Action {
         /// Address of the object.
         target: ShapeRef,
         /// Where to put it.
+        order: ShapeOrder,
+    },
+    /// Changes the stacking rank of several graphic objects of one layer at
+    /// once (#705): they go to the front or to the back together, their
+    /// relative order kept, one history entry.
+    ReorderShapes {
+        /// Target graph.
+        graph: NodeId,
+        /// Addresses of the objects, all in the same layer.
+        targets: Vec<ShapeRef>,
+        /// Where to put them.
         order: ShapeOrder,
     },
     /// Sets the position of a title or of the legend (issue #53): the drag
@@ -3683,6 +3766,17 @@ pub struct PlotEdit {
     /// on a group header of the list, `None` on a curve. UI state, never sent
     /// to the model.
     pub selected_group: Option<u32>,
+    /// The curves selected together in the list (#705), their ranks in the
+    /// draft, with the anchor of the next Shift range. `selected_series` is the
+    /// lead (the last one clicked), which the pages edit alone. Meaningful on a
+    /// curve page only; the list keeps it consistent with the lead. UI state,
+    /// never sent to the model.
+    pub series_click: crate::click_select::ClickState<usize>,
+    /// The group headers selected together in the list (#705), by group
+    /// number, with the anchor of the next Shift range; `selected_group` is
+    /// the lead. Meaningful on a group page only (one kind at a time). UI
+    /// state, never sent to the model.
+    pub group_click: crate::click_select::ClickState<u32>,
     /// Layer shown by the properties; independent of its series rank.
     pub selected_panel: usize,
     /// True once `selected_panel` has been set from the graph's active layer
@@ -6742,6 +6836,35 @@ impl AppState {
         self.plot_edit.as_mut()
     }
 
+    /// The Series list opens on the curves the graph has selected (#705): the
+    /// lead `lead` and the `others` of its layer, as when they are chosen in the
+    /// list. Nothing if the draft is not that graph's, or not on that curve.
+    pub fn seed_series_selection(&mut self, graph: NodeId, lead: usize, others: &[usize]) {
+        let Some(edit) = self
+            .plot_edit
+            .as_mut()
+            .filter(|edit| edit.graph == graph && edit.selected_group.is_none())
+            .filter(|edit| edit.selected_series == lead)
+        else {
+            return;
+        };
+        seed_click(&mut edit.series_click, lead, others);
+    }
+
+    /// The Series list opens on the headers the graph has selected (#705): the
+    /// lead group `lead` and the `others` of its layer. Nothing if the draft is
+    /// not that graph's, or not on that group's page.
+    pub fn seed_group_selection(&mut self, graph: NodeId, lead: u32, others: &[u32]) {
+        let Some(edit) = self
+            .plot_edit
+            .as_mut()
+            .filter(|edit| edit.graph == graph && edit.selected_group == Some(lead))
+        else {
+            return;
+        };
+        seed_click(&mut edit.group_click, lead, others);
+    }
+
     /// Opens (or keeps) the editing draft of graph `graph`. To be
     /// called every frame by the properties window, *before* painting
     /// anything: resets the draft only if there is none yet,
@@ -6772,6 +6895,8 @@ impl AppState {
             spec: model.clone(),
             selected_series: 0,
             selected_group: None,
+            series_click: Default::default(),
+            group_click: Default::default(),
             selected_panel: 0,
             panel_initialized: false,
             base: model,
@@ -7425,6 +7550,13 @@ impl AppState {
             Action::ShowSeriesData { graph, series } => {
                 self.reveal_books(series_data_books(self.tree(), graph, series));
             }
+            Action::ShowSeriesSetData { graph, series } => {
+                let books = series
+                    .into_iter()
+                    .flat_map(|series| series_data_books(self.tree(), graph, series))
+                    .collect();
+                self.reveal_books(books);
+            }
             Action::DeleteObjects(ids) => self.delete_objects(&ids),
             Action::MoveObjects { ids, parent, place } => {
                 if self.check_move_into(&ids, parent).is_some() {
@@ -7885,28 +8017,133 @@ impl AppState {
             Action::PlaceSeries {
                 graph,
                 source,
+                also,
                 group,
                 position,
             } => self.edit_plot_object(graph, PlotEditKind::ReorderSeries, |spec| {
                 spec.panels.get_mut(source.panel).is_some_and(|panel| {
-                    panel.place_series(source.index, group, position).is_some()
+                    if also.is_empty() {
+                        panel.place_series(source.index, group, position).is_some()
+                    } else {
+                        let mut all = also.clone();
+                        all.push(source.index);
+                        panel.place_series_block(&all, group, position).is_some()
+                    }
                 })
             }),
+            Action::MoveSeriesBlock {
+                graph,
+                panel,
+                sources,
+                up,
+            } => self.edit_plot_object(graph, PlotEditKind::ReorderSeries, |spec| {
+                spec.panels.get_mut(panel).is_some_and(|panel| {
+                    crate::object_drag::move_block(panel, &sources, up).is_some()
+                })
+            }),
+            Action::RemoveSeriesSet {
+                graph,
+                panel,
+                sources,
+            } => self.edit_plot_object(graph, PlotEditKind::RemoveSeries, |spec| {
+                let mut sources = sources;
+                sources.sort_unstable();
+                sources.dedup();
+                spec.panels.get_mut(panel).is_some_and(|panel| {
+                    // From the last to the first: a removal never shifts a
+                    // series still to remove.
+                    let mut removed = false;
+                    for index in sources.iter().rev() {
+                        removed |= panel.remove_series(*index);
+                    }
+                    removed
+                })
+            }),
+            Action::SetSeriesSetVisibility {
+                graph,
+                panel,
+                sources,
+                visible,
+            } => {
+                let shown = crate::object_manager::Shown::from(self.object_manager_settings());
+                self.edit_plot_object(graph, PlotEditKind::Visibility, |spec| {
+                    let mut changed = false;
+                    for index in &sources {
+                        let target = crate::object_manager::VisibilityTarget::Series(
+                            stokesforge_plot::SeriesRef::new(panel, *index),
+                        );
+                        changed |= target.set_shown(spec, visible, shown);
+                    }
+                    changed
+                })
+            }
             Action::PlaceSeriesGroup {
                 graph,
                 group,
+                also,
                 position,
             } => self.edit_plot_object(graph, PlotEditKind::ReorderGroup, |spec| {
+                spec.panels.get_mut(group.panel).is_some_and(|panel| {
+                    if also.is_empty() {
+                        panel.place_group(group.group, position).is_some()
+                    } else {
+                        let mut all = also.clone();
+                        all.push(group.group);
+                        panel.place_groups_block(&all, position).is_some()
+                    }
+                })
+            }),
+            Action::MoveGroupsBlock {
+                graph,
+                panel,
+                groups,
+                up,
+            } => self.edit_plot_object(graph, PlotEditKind::ReorderGroup, |spec| {
                 spec.panels
-                    .get_mut(group.panel)
-                    .is_some_and(|panel| panel.place_group(group.group, position).is_some())
+                    .get_mut(panel)
+                    .is_some_and(|panel| panel.move_groups_block(&groups, up))
+            }),
+            Action::RemovePlotObjects { graph, targets } => {
+                let kind = crate::object_manager::removal_kind(&targets);
+                self.edit_plot_object(graph, kind, |spec| {
+                    crate::object_manager::remove_targets(spec, &targets)
+                })
+            }
+            Action::SetPlotVisibilitySet {
+                graph,
+                targets,
+                visible,
+            } => {
+                let shown = crate::object_manager::Shown::from(self.object_manager_settings());
+                self.edit_plot_object(graph, PlotEditKind::Visibility, |spec| {
+                    let mut changed = false;
+                    for target in &targets {
+                        changed |= target.set_shown(spec, visible, shown);
+                    }
+                    changed
+                })
+            }
+            Action::SetFreeObjects {
+                graph,
+                annotations,
+                shapes,
+            } => self.edit_annotations(graph, |spec| {
+                let mut changed = false;
+                for (target, annotation) in annotations {
+                    changed |= target.set(spec, *annotation);
+                }
+                for (target, shape) in shapes {
+                    changed |= target.set(spec, *shape);
+                }
+                changed
             }),
             Action::ReorderObject {
                 graph,
                 target,
+                also,
                 index,
             } => self.edit_plot_object(graph, PlotEditKind::ReorderObject, |spec| {
-                crate::object_drag::reorder_object(spec, target, index)
+                crate::object_drag::reorder_objects(spec, target, &also, index)
             }),
             Action::MoveSeries { graph, series, up } => {
                 self.edit_plot_object(graph, PlotEditKind::ReorderSeries, |spec| {
@@ -8163,6 +8400,30 @@ impl AppState {
             } => self.edit_plot_object(graph, PlotEditKind::ReorderObject, |spec| match order {
                 ShapeOrder::ToFront => target.bring_to_front(spec).is_some(),
                 ShapeOrder::ToBack => target.send_to_back(spec).is_some(),
+            }),
+            Action::ReorderShapes {
+                graph,
+                targets,
+                order,
+            } => self.edit_plot_object(graph, PlotEditKind::ReorderObject, |spec| {
+                let Some((first, rest)) = targets.split_first() else {
+                    return false;
+                };
+                let also: Vec<usize> = rest
+                    .iter()
+                    .filter(|shape| shape.panel == first.panel)
+                    .map(|shape| shape.index)
+                    .collect();
+                let index = match order {
+                    ShapeOrder::ToFront => usize::MAX,
+                    ShapeOrder::ToBack => 0,
+                };
+                crate::object_drag::reorder_objects(
+                    spec,
+                    crate::object_manager::VisibilityTarget::Shape(*first),
+                    &also,
+                    index,
+                )
             }),
             Action::SetTextAnchor {
                 graph,
@@ -11405,19 +11666,31 @@ impl AppState {
         NodeCopy::capture_all(self.tree(), &self.object_targets(ids)).unwrap_or_default()
     }
 
-    /// Makes the given data workbooks visible and opens them.
+    /// Makes the given data workbooks visible and opens them: each book once,
+    /// and the books revealed together are one history entry, "Show Data" (#705).
     fn reveal_books(&mut self, books: Vec<NodeId>) {
+        let mut seen = Vec::new();
+        let mut commands = Vec::new();
         for book in books {
+            if seen.contains(&book) {
+                continue;
+            }
+            seen.push(book);
             let Some(NodeKind::Workbook { meta, .. }) = self.tree().node(book).map(Node::kind)
             else {
                 continue;
             };
-            let mut meta = meta.clone();
             if meta.hidden {
+                let mut meta = meta.clone();
                 meta.hidden = false;
-                self.execute(Command::SetWindowMeta { id: book, meta });
+                commands.push(Command::SetWindowMeta { id: book, meta });
             }
             self.copied_objects.push((book, book, false));
+        }
+        // Always one `ShowData` entry, so the history label does not depend
+        // on how many hidden books the gesture reveals.
+        if !commands.is_empty() {
+            self.execute_object_group(MacroKind::ShowData, commands);
         }
     }
 
@@ -15038,6 +15311,20 @@ fn unique_copy_name(
         .map(|n| template(base, &n.to_string()))
         .find(|name| is_free(name))
         .unwrap_or_else(|| origin.to_string())
+}
+
+/// Seeds a list's click state with the lead and the other selected rows, the
+/// others in the order they were added (#705).
+fn seed_click<T: Copy + Eq + std::hash::Hash>(
+    click: &mut crate::click_select::ClickState<T>,
+    lead: T,
+    others: &[T],
+) {
+    click.reset_to(lead);
+    for other in others.iter().filter(|other| **other != lead) {
+        click.selection.insert(*other);
+        click.added.insert(0, *other);
+    }
 }
 
 #[cfg(test)]

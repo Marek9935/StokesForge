@@ -12213,6 +12213,55 @@ fn a_free_text_is_added_moved_and_removed_in_one_step_each() {
     assert!(graph_spec(&state, graph).panels[0].annotations.is_empty());
 }
 
+/// Several shapes brought to the front or sent to the back together are one
+/// history entry, the relative order kept (#705). Witness: `ReorderShapes`
+/// applied shape by shape from the clicked one: the two swap (order 1, 0).
+#[test]
+fn several_shapes_go_to_the_front_or_the_back_in_one_entry() {
+    use stokesforge_app_state::state::ShapeOrder;
+    use stokesforge_plot::{ShapeKind, ShapeRef, ShapeSpec};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let at = |index| ShapeRef { panel: 0, index };
+    let order = |state: &AppState| -> Vec<f64> {
+        graph_spec(state, graph).panels[0]
+            .shapes
+            .iter()
+            .map(|s| s.x1)
+            .collect()
+    };
+    for index in 0..4 {
+        let x = index as f64;
+        state.dispatch(Action::SetShape {
+            graph,
+            target: at(index),
+            shape: Box::new(ShapeSpec::new(ShapeKind::Rectangle, x, 0.0, x + 1.0, 1.0)),
+        });
+    }
+    state.dispatch(Action::ReorderShapes {
+        graph,
+        targets: vec![at(1), at(0)],
+        order: ShapeOrder::ToFront,
+    });
+    assert_eq!(order(&state), [2.0, 3.0, 0.0, 1.0]);
+    state.dispatch(Action::Undo);
+    assert_eq!(order(&state), [0.0, 1.0, 2.0, 3.0], "one Undo");
+    state.dispatch(Action::ReorderShapes {
+        graph,
+        targets: vec![at(3), at(2)],
+        order: ShapeOrder::ToBack,
+    });
+    assert_eq!(order(&state), [2.0, 3.0, 0.0, 1.0]);
+    // Already there: nothing is stacked.
+    let revision = state.snapshot().revision;
+    state.dispatch(Action::ReorderShapes {
+        graph,
+        targets: vec![at(0), at(1)],
+        order: ShapeOrder::ToBack,
+    });
+    assert_eq!(state.snapshot().revision, revision);
+}
+
 // -- Issue #76: graphic objects --
 
 /// Add, move, stack and remove an object: each gesture is **one**
@@ -13008,6 +13057,7 @@ fn object_manager_series_rename_order_delete_undo_redo() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source,
+        also: Vec::new(),
         group: None,
         position: 2,
     });
@@ -13036,12 +13086,14 @@ fn object_manager_series_rename_order_delete_undo_redo() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(1, 2),
+        also: Vec::new(),
         group: None,
         position: 2,
     });
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(9, 9),
+        also: Vec::new(),
         group: None,
         position: 0,
     });
@@ -13131,6 +13183,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(0, 0),
+        also: Vec::new(),
         group: Some(1),
         position: 1,
     });
@@ -13152,6 +13205,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(0, 2),
+        also: Vec::new(),
         group: None,
         position: 0,
     });
@@ -13164,6 +13218,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::PlaceSeriesGroup {
         graph,
         group: SeriesGroupRef::new(0, 1),
+        also: Vec::new(),
         position: 2,
     });
     assert_eq!(names(&graph_spec(&state, graph)), ["A", "D", "B", "C"]);
@@ -13177,6 +13232,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::ReorderObject {
         graph,
         target: T::Annotation(AnnotationRef { panel: 0, index: 1 }),
+        also: Vec::new(),
         index: 0,
     });
     let texts = graph_spec(&state, graph);
@@ -13189,6 +13245,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::ReorderObject {
         graph,
         target: T::Shape(ShapeRef { panel: 0, index: 0 }),
+        also: Vec::new(),
         index: 1,
     });
     assert_eq!(
@@ -13201,17 +13258,20 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(0, 3),
+        also: Vec::new(),
         group: None,
         position: 3,
     });
     state.dispatch(Action::PlaceSeriesGroup {
         graph,
         group: SeriesGroupRef::new(0, 9),
+        also: Vec::new(),
         position: 0,
     });
     state.dispatch(Action::ReorderObject {
         graph,
         target: T::Series(SeriesRef::new(0, 0)),
+        also: Vec::new(),
         index: 1,
     });
     assert_eq!(state.revision(), revision);
@@ -13248,6 +13308,80 @@ fn object_manager_properties_choose_the_group_page_or_the_curve_page() {
     let edit = state.plot_edit().unwrap();
     assert_eq!(edit.selected_group, None, "a curve opens the curve page");
     assert_eq!(edit.selected_series, 2);
+}
+
+/// #705: the several steps of a block drag in the Series window, then a block
+/// moved with the arrows, are one history entry each window: one Undo gives
+/// back the order from before the window. Witness: the `gesture` wrapper of
+/// `commit_plot_edit` removed.
+#[test]
+fn a_block_drag_and_a_block_step_in_the_series_window_undo_in_one_entry() {
+    use stokesforge_app_state::object_drag::{
+        gather_block_panel, move_block, step_block_panel, Block, DragItem, DropOver,
+    };
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    use stokesforge_plot::SeriesRef;
+    let dir = tempfile::tempdir().unwrap();
+    let (project, graph, before) = object_manager_project();
+    let (_session, mut state) = start(project, &dir.path().join("bloc.stf"));
+    let names = |state: &AppState| -> Vec<String> {
+        graph_spec(state, graph).panels[0]
+            .series
+            .iter()
+            .map(|s| s.name.clone())
+            .collect()
+    };
+    state.dispatch(Action::OpenObjectProperties {
+        graph,
+        target: T::Series(SeriesRef::new(0, 0)),
+    });
+    // A and B dragged together over C, in two steps committed live.
+    let edit = state.plot_edit_mut().unwrap();
+    let panel = edit.spec.panels.get_mut(0).unwrap();
+    let item = DragItem::Series {
+        panel: 0,
+        origin: 0,
+        current: 0,
+    };
+    let base = panel.clone();
+    let (item, block) = step_block_panel(
+        panel,
+        item,
+        &Block::new(vec![1]),
+        DropOver::Series {
+            panel: 0,
+            index: 2,
+            after: true,
+        },
+    )
+    .unwrap();
+    state.commit_plot_edit();
+    // Only the grabbed row moved during the drag; the release gathers the block.
+    assert_eq!(names(&state), ["B", "C", "A"]);
+    let edit = state.plot_edit_mut().unwrap();
+    let panel = edit.spec.panels.get_mut(0).unwrap();
+    let (item, block, _) = gather_block_panel(panel, &base, item, &block).unwrap();
+    state.commit_plot_edit();
+    assert_eq!(names(&state), ["C", "A", "B"]);
+    // Then the block {A, B} one step up with the arrows.
+    let edit = state.plot_edit_mut().unwrap();
+    let panel = edit.spec.panels.get_mut(0).unwrap();
+    let DragItem::Series { current, .. } = item else {
+        unreachable!()
+    };
+    let mut ranks = block.current.clone();
+    ranks.push(current);
+    assert!(move_block(panel, &ranks, true).is_some());
+    state.commit_plot_edit();
+    assert_eq!(names(&state), ["A", "B", "C"]);
+    let edit = state.plot_edit_mut().unwrap();
+    let panel = edit.spec.panels.get_mut(0).unwrap();
+    assert!(move_block(panel, &[0, 1], false).is_some());
+    state.commit_plot_edit();
+    assert_eq!(names(&state), ["C", "A", "B"]);
+    state.close_plot_settings();
+    state.dispatch(Action::Undo);
+    assert_eq!(graph_spec(&state, graph), before, "one Undo for the window");
 }
 
 #[test]
@@ -23284,4 +23418,288 @@ fn a_dropped_image_with_data_is_opened_and_without_data_imported() {
         state.dialog_error(),
         Some(stokesforge_app_state::tr!("error-figure-drop-busy").as_str())
     );
+}
+
+/// A selection of curves acts as one history entry (#705): dropped as a block,
+/// moved one step, shown or hidden, deleted.
+#[test]
+fn several_curves_act_as_one_history_entry() {
+    use stokesforge_commands::PlotEditKind as K;
+    use stokesforge_plot::{PanelSpec, PlotSpec, SeriesRef, SeriesSpec};
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::new("Block").unwrap();
+    let mut panel = PanelSpec::at(0, 0);
+    for name in ["A", "B", "C", "D"] {
+        let mut series = SeriesSpec::new(NodeId::from_raw(900));
+        series.name = name.into();
+        panel.series.push(series);
+    }
+    let spec = PlotSpec::empty("Titre").with_panels(vec![panel]);
+    let root = project.root();
+    let graph = project.add_graph(root, None, spec).unwrap();
+    let (_session, mut state) = start(project, &dir.path().join("block.stf"));
+    let names = |state: &AppState| {
+        graph_spec(state, graph).panels[0]
+            .series
+            .iter()
+            .map(|s| s.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let undo_depth = |state: &mut AppState| {
+        let mut depth = 0;
+        while state.snapshot().history.undo_label.is_some() {
+            state.dispatch(Action::Undo);
+            depth += 1;
+        }
+        depth
+    };
+
+    // Witness: `place_series_block` replaced by `place_series`: C stays.
+    state.dispatch(Action::PlaceSeries {
+        graph,
+        source: SeriesRef::new(0, 0),
+        also: vec![2],
+        group: None,
+        position: 3,
+    });
+    assert_eq!(names(&state), ["B", "D", "A", "C"]);
+    assert_eq!(
+        state.snapshot().history.undo_label,
+        Some(HistoryLabel::EditPlotSpec(K::ReorderSeries))
+    );
+
+    // Witness: `move_block` replaced by one `move_series`: only B moves.
+    state.dispatch(Action::MoveSeriesBlock {
+        graph,
+        panel: 0,
+        sources: vec![1, 2],
+        up: true,
+    });
+    assert_eq!(names(&state), ["D", "A", "B", "C"]);
+
+    // Witness: one `visible` set only on the first source.
+    state.dispatch(Action::SetSeriesSetVisibility {
+        graph,
+        panel: 0,
+        sources: vec![0, 3],
+        visible: false,
+    });
+    let hidden: Vec<bool> = graph_spec(&state, graph).panels[0]
+        .series
+        .iter()
+        .map(|s| s.visible)
+        .collect();
+    assert_eq!(hidden, [false, true, true, false]);
+
+    // Witness: the removal in ascending order: B is removed instead of C.
+    state.dispatch(Action::RemoveSeriesSet {
+        graph,
+        panel: 0,
+        sources: vec![1, 2],
+    });
+    assert_eq!(names(&state), ["D", "C"]);
+    assert_eq!(
+        state.snapshot().history.undo_label,
+        Some(HistoryLabel::EditPlotSpec(K::RemoveSeries))
+    );
+
+    // Four gestures, four entries: each Undo reverts one whole gesture.
+    assert_eq!(undo_depth(&mut state), 4);
+    assert_eq!(names(&state), ["A", "B", "C", "D"]);
+}
+
+/// A selection of free objects and of groups acts as one history entry (#705).
+#[test]
+fn several_free_objects_and_groups_act_as_one_history_entry() {
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    use stokesforge_commands::PlotEditKind as K;
+    use stokesforge_plot::{
+        AnnotationRef, AnnotationSpec, PanelSpec, PlotSpec, SeriesRef, SeriesSpec, ShapeKind,
+        ShapeRef, ShapeSpec,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::new("Objects").unwrap();
+    let mut panel = PanelSpec::at(0, 0);
+    for name in ["S0", "S1", "S2"] {
+        let mut series = SeriesSpec::new(NodeId::from_raw(900));
+        series.name = name.into();
+        panel.series.push(series);
+    }
+    for (rank, text) in ["T0", "T1", "T2"].into_iter().enumerate() {
+        panel
+            .annotations
+            .push(AnnotationSpec::new(text, rank as f64, 1.0));
+    }
+    for x in [0.0, 5.0] {
+        panel
+            .shapes
+            .push(ShapeSpec::new(ShapeKind::Rectangle, x, 0.0, x + 1.0, 1.0));
+    }
+    let spec = PlotSpec::empty("Titre").with_panels(vec![panel]);
+    let root = project.root();
+    let graph = project.add_graph(root, None, spec).unwrap();
+    let (_session, mut state) = start(project, &dir.path().join("objects.stf"));
+    let texts = |state: &AppState| {
+        graph_spec(state, graph).panels[0]
+            .annotations
+            .iter()
+            .map(|a| a.text.clone())
+            .collect::<Vec<_>>()
+    };
+    let text = |panel, index| T::Annotation(AnnotationRef { panel, index });
+
+    // Witness: removal in ascending order: T1 and then the one that slid down.
+    state.dispatch(Action::RemovePlotObjects {
+        graph,
+        targets: vec![
+            text(0, 0),
+            text(0, 2),
+            T::Series(SeriesRef::new(0, 1)),
+            T::Shape(ShapeRef { panel: 0, index: 0 }),
+        ],
+    });
+    assert_eq!(texts(&state), ["T1"]);
+    let after = graph_spec(&state, graph);
+    assert_eq!(after.panels[0].series.len(), 2);
+    assert_eq!(after.panels[0].shapes.len(), 1);
+    assert_eq!(after.panels[0].shapes[0].x1, 5.0);
+    assert_eq!(
+        state.snapshot().history.undo_label,
+        Some(HistoryLabel::EditPlotSpec(K::RemoveObject))
+    );
+    state.dispatch(Action::Undo);
+    assert_eq!(texts(&state), ["T0", "T1", "T2"]);
+    assert_eq!(graph_spec(&state, graph).panels[0].series.len(), 3);
+    assert!(state.snapshot().history.undo_label.is_none());
+
+    // Witness: one `SetAnnotation` per text: two Undo to revert.
+    state.dispatch(Action::SetFreeObjects {
+        graph,
+        annotations: vec![
+            (
+                AnnotationRef { panel: 0, index: 0 },
+                Box::new(AnnotationSpec::new("T0", 10.0, 1.0)),
+            ),
+            (
+                AnnotationRef { panel: 0, index: 2 },
+                Box::new(AnnotationSpec::new("T2", 12.0, 1.0)),
+            ),
+        ],
+        shapes: vec![(
+            ShapeRef { panel: 0, index: 1 },
+            Box::new(ShapeSpec::new(ShapeKind::Rectangle, 7.0, 0.0, 8.0, 1.0)),
+        )],
+    });
+    let moved = graph_spec(&state, graph);
+    assert_eq!(moved.panels[0].annotations[0].x, 10.0);
+    assert_eq!(moved.panels[0].annotations[2].x, 12.0);
+    assert_eq!(moved.panels[0].shapes[1].x1, 7.0);
+    state.dispatch(Action::Undo);
+    let back = graph_spec(&state, graph);
+    assert_eq!(back.panels[0].annotations[0].x, 0.0);
+    assert_eq!(back.panels[0].shapes[1].x1, 5.0);
+    assert!(state.snapshot().history.undo_label.is_none());
+
+    // Hiding two texts: one entry, both hidden.
+    state.dispatch(Action::SetPlotVisibilitySet {
+        graph,
+        targets: vec![text(0, 0), text(0, 1)],
+        visible: false,
+    });
+    let hidden: Vec<bool> = graph_spec(&state, graph).panels[0]
+        .annotations
+        .iter()
+        .map(|a| a.visible)
+        .collect();
+    assert_eq!(hidden, [false, false, true]);
+    state.dispatch(Action::Undo);
+    assert!(state.snapshot().history.undo_label.is_none());
+}
+
+/// Two series groups are deleted, shown and moved together (#705).
+#[test]
+fn several_groups_act_as_one_history_entry() {
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    use stokesforge_commands::PlotEditKind as K;
+    use stokesforge_plot::{PanelSpec, PlotSpec, SeriesGroupRef, SeriesSpec};
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::new("Groups").unwrap();
+    let mut panel = PanelSpec::at(0, 0);
+    let batch = |names: &[&str]| -> Vec<SeriesSpec> {
+        names
+            .iter()
+            .map(|name| {
+                let mut series = SeriesSpec::new(NodeId::from_raw(900));
+                series.name = (*name).into();
+                series
+            })
+            .collect()
+    };
+    panel.push_series_batch(batch(&["a1", "a2"]));
+    panel.push_series_batch(batch(&["x"]));
+    panel.push_series_batch(batch(&["b1", "b2"]));
+    panel.push_series_batch(batch(&["y"]));
+    let (g1, g2) = (
+        panel.series[0].group.unwrap(),
+        panel.series[3].group.unwrap(),
+    );
+    let spec = PlotSpec::empty("Titre").with_panels(vec![panel]);
+    let root = project.root();
+    let graph = project.add_graph(root, None, spec).unwrap();
+    let (_session, mut state) = start(project, &dir.path().join("groups.stf"));
+    let names = |state: &AppState| {
+        graph_spec(state, graph).panels[0]
+            .series
+            .iter()
+            .map(|s| s.name.clone())
+            .collect::<Vec<_>>()
+    };
+
+    // Witness: `also` ignored: only the first group moves.
+    state.dispatch(Action::PlaceSeriesGroup {
+        graph,
+        group: SeriesGroupRef::new(0, g1),
+        also: vec![g2],
+        position: 2,
+    });
+    assert_eq!(names(&state), ["x", "y", "a1", "a2", "b1", "b2"]);
+    state.dispatch(Action::MoveGroupsBlock {
+        graph,
+        panel: 0,
+        groups: vec![g1, g2],
+        up: true,
+    });
+    assert_eq!(names(&state), ["x", "a1", "a2", "b1", "b2", "y"]);
+    state.dispatch(Action::SetPlotVisibilitySet {
+        graph,
+        targets: vec![
+            T::SeriesGroup(SeriesGroupRef::new(0, g1)),
+            T::SeriesGroup(SeriesGroupRef::new(0, g2)),
+        ],
+        visible: false,
+    });
+    let shown: Vec<bool> = graph_spec(&state, graph).panels[0]
+        .series
+        .iter()
+        .map(|s| s.visible)
+        .collect();
+    assert_eq!(shown, [true, false, false, false, false, true]);
+    state.dispatch(Action::RemovePlotObjects {
+        graph,
+        targets: vec![
+            T::SeriesGroup(SeriesGroupRef::new(0, g1)),
+            T::SeriesGroup(SeriesGroupRef::new(0, g2)),
+        ],
+    });
+    assert_eq!(names(&state), ["x", "y"]);
+    assert_eq!(
+        state.snapshot().history.undo_label,
+        Some(HistoryLabel::EditPlotSpec(K::RemoveGroup))
+    );
+    let mut depth = 0;
+    while state.snapshot().history.undo_label.is_some() {
+        state.dispatch(Action::Undo);
+        depth += 1;
+    }
+    assert_eq!(depth, 4);
 }

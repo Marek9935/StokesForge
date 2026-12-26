@@ -22,6 +22,8 @@
 //! than a bare context; and `menus::tests::context`, which adds the image
 //! loaders and AccessKit to the base from here.
 
+pub mod list_gestures;
+
 use stokesforge_core::{Column, NodeId, Project};
 
 /// A context with the application's fonts and theme: the width of tabs,

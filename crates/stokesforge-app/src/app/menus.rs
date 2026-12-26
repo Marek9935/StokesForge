@@ -519,6 +519,9 @@ impl StokesForgeApp {
             let target = self
                 .read_graph_view(graph, selected_manager_target)
                 .flatten();
+            let set = self
+                .read_graph_view(graph, super::object_manager_ui::selected_manager_set)
+                .unwrap_or_default();
             let has_data =
                 !stokesforge_app_state::state::graph_data_books(self.state.tree(), graph)
                     .is_empty();
@@ -605,7 +608,16 @@ impl StokesForgeApp {
             sections.section(ui, true, |ui| {
                 if let (Some(target), Some(spec)) = (target, spec.as_ref()) {
                     ui.menu_button(tr!("menu-selected-content"), |ui| {
-                        object_node_menu(ui, graph, target, spec, shown, actions, object_requests);
+                        object_node_menu(
+                            ui,
+                            graph,
+                            target,
+                            &set,
+                            spec,
+                            shown,
+                            actions,
+                            object_requests,
+                        );
                     });
                 } else {
                     ui.add_enabled(false, egui::Button::new(tr!("menu-selected-content")))

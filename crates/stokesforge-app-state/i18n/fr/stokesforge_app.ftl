@@ -634,6 +634,7 @@ history-macro-set-columns-type = Changer le type des colonnes
 history-macro-set-columns-role = Changer le rôle des colonnes
 history-macro-analysis-to-graph = Analyser et tracer
 history-macro-analysis-to-workbook = Analyser dans un nouveau classeur
+history-macro-show-data = Afficher les données
 history-macro-remove-formula = Retirer la formule
 history-macro-delete-columns = Supprimer des colonnes
 history-macro-move-columns = Déplacer des colonnes
@@ -2767,6 +2768,8 @@ grid-column-modified = Données originales remplacées par une correction. Voir 
 
 # Glisser-déposer des séries, des groupes et des objets libres.
 object-drag-end = Fin de la liste
+# La pastille de la ligne saisie avec d'autres lignes sélectionnées, par ex. « +3 » (#705).
+object-drag-badge = +{ $count }
 
 # Colonne utilisée par un calcul (#306)
 column-use-title = Colonne utilisée

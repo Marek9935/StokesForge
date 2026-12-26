@@ -634,6 +634,7 @@ history-macro-set-columns-type = Change Column Types
 history-macro-set-columns-role = Change Column Roles
 history-macro-analysis-to-graph = Analyze and Plot
 history-macro-analysis-to-workbook = Analyze into New Workbook
+history-macro-show-data = Show Data
 history-macro-remove-formula = Remove Formula
 history-macro-delete-columns = Delete Columns
 history-macro-move-columns = Move Columns
@@ -2768,6 +2769,8 @@ grid-column-modified = Original data replaced by a correction. See Results for t
 
 # Drag and drop of series, groups and free objects.
 object-drag-end = End of the list
+# The badge of the row grabbed with others selected, e.g. "+3" (#705).
+object-drag-badge = +{ $count }
 
 # Column in use by a calculation (#306)
 column-use-title = Column in use

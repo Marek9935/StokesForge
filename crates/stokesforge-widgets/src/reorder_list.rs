@@ -87,6 +87,19 @@ pub fn reorder_row_with(
     dragged: bool,
     body: impl FnOnce(&mut egui::Ui) -> Option<egui::Response>,
 ) -> RowOutcome {
+    reorder_row_badged(ui, id, dragged, None, body)
+}
+
+/// [`reorder_row_with`] whose floating row carries a small `badge` (the "+3"
+/// of a row grabbed with three other selected rows, #705); `None` for a row
+/// grabbed alone.
+pub fn reorder_row_badged(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    dragged: bool,
+    badge: Option<&str>,
+    body: impl FnOnce(&mut egui::Ui) -> Option<egui::Response>,
+) -> RowOutcome {
     let started = std::cell::Cell::new(false);
     let content = |ui: &mut egui::Ui| {
         if let Some(handle) = body(ui) {
@@ -97,7 +110,13 @@ pub fn reorder_row_with(
     if dragged {
         let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new(FLOATING));
         let slot = ui
-            .scope_builder(egui::UiBuilder::new().layer_id(layer), content)
+            .scope_builder(egui::UiBuilder::new().layer_id(layer), |ui| {
+                content(ui);
+                if let Some(badge) = badge {
+                    let content = ui.min_rect();
+                    paint_badge(ui, content, badge);
+                }
+            })
             .response
             .rect;
         ui.allocate_space(slot.size());
@@ -126,6 +145,31 @@ pub fn reorder_row_with(
             .then_some(row.rect),
         grabbed: started.get(),
     }
+}
+
+/// The small pill of the floating row: how many other rows come with it. It
+/// sits on the line of the row, right after its content, but never past the
+/// visible part of the list: a row that fills the width of its list (the
+/// Object Manager's) would put it outside the window. Placed from the content
+/// rect, not from the layout the caller's row happens to have.
+fn paint_badge(ui: &mut egui::Ui, content: egui::Rect, badge: &str) {
+    let visuals = ui.visuals().selection;
+    let text = egui::RichText::new(badge)
+        .small()
+        .color(visuals.stroke.color);
+    let galley = ui.painter().layout_no_wrap(
+        badge.to_owned(),
+        egui::TextStyle::Small.resolve(ui.style()),
+        visuals.stroke.color,
+    );
+    let size = galley.size() + egui::vec2(10.0, 2.0);
+    let right = (content.right() + 4.0 + size.x).min(ui.clip_rect().right() - 2.0);
+    let rect = egui::Rect::from_min_size(
+        egui::pos2(right - size.x, content.center().y - size.y / 2.0),
+        size,
+    );
+    ui.painter().rect_filled(rect, 8.0, visuals.bg_fill);
+    ui.put(rect, egui::Label::new(text));
 }
 
 /// The move to make this frame: `ids` are the identifiers of the rows in

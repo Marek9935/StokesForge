@@ -177,6 +177,8 @@ mod manual_pages;
 #[cfg(test)]
 mod manual_screenshots;
 mod menus;
+#[cfg(test)]
+mod object_manager_gestures;
 mod object_manager_ui;
 mod origin_formulas;
 mod origin_import;
@@ -244,7 +246,7 @@ use graph_text_edit::{forget_text_editing, is_editing_text};
 use graph_window::request_graph_export;
 use import_wizard::import_window;
 use keyboard_shortcuts_window::keyboard_shortcuts_window;
-use object_manager_ui::{select_manager_target, selected_manager_target};
+use object_manager_ui::{object_ref_of, select_manager_target, selected_manager_target};
 use origin_formulas::origin_formulas_window;
 use origin_import::origin_import_window;
 use plot_settings::{column_metadata_window, plot_settings_window};
@@ -1105,6 +1107,30 @@ impl StokesForgeApp {
         }
     }
 
+    /// The curves chosen in the Series list are the graph's selection (#510),
+    /// the whole set with the list's own anchor (#705).
+    fn select_from_series_list(
+        &mut self,
+        (graph, target, others, anchor): (
+            NodeId,
+            stokesforge_app_state::object_manager::VisibilityTarget,
+            Vec<stokesforge_app_state::object_manager::VisibilityTarget>,
+            Option<stokesforge_app_state::object_manager::VisibilityTarget>,
+        ),
+    ) {
+        let Some(spec) = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+        else {
+            return;
+        };
+        self.with_graph_view(graph, |view| {
+            select_manager_target(view, Some(target), &spec);
+            let others: Vec<_> = others.into_iter().filter_map(object_ref_of).collect();
+            if let (Some(lead), false) = (object_ref_of(target), others.is_empty()) {
+                view.select_object_set(lead, &others, anchor.and_then(object_ref_of), &spec);
+            }
+        });
+    }
+
     fn selected_series(&self, graph: NodeId) -> Option<stokesforge_plot::SeriesRef> {
         self.read_graph_view(graph, GraphView::selected_series)
             .flatten()
@@ -1711,14 +1737,8 @@ impl StokesForgeApp {
         );
         self.drop_zoom_of_written_ranges(window.range_write);
         // A row chosen in the Series list selects it on the graph (#510).
-        if let Some((graph, target)) = window.list_selection {
-            if let Some(spec) =
-                stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-            {
-                self.with_graph_view(graph, |view| {
-                    select_manager_target(view, Some(target), &spec)
-                });
-            }
+        if let Some(selection) = window.list_selection {
+            self.select_from_series_list(selection);
         }
         column_metadata_window(ctx, &self.state, actions);
         window_column_results::column_results_window(ctx, &self.state, actions);
@@ -2144,12 +2164,18 @@ impl StokesForgeApp {
         // The history and the gestures that change the rank of the series or the
         // composition of a group (#197, including its deletion: several
         // series leave at once) make the selection follow by content.
+        // A drop, or a step move, selects the element it moved at its exact new
+        // place (#705): replayed on the previous spec, not found by content.
+        let moved_selection = self.moved_selection(&action);
         let mut history_selections: Vec<_> = if matches!(
             action,
             Action::Undo
                 | Action::Redo
                 | Action::MoveSeries { .. }
+                | Action::MoveSeriesBlock { .. }
                 | Action::MoveSeriesGroup { .. }
+                | Action::MoveGroupsBlock { .. }
+                | Action::ReorderShapes { .. }
                 | Action::PlaceSeries { .. }
                 | Action::PlaceSeriesGroup { .. }
                 | Action::ReorderObject { .. }
@@ -2169,9 +2195,20 @@ impl StokesForgeApp {
                     let target = self
                         .read_graph_view(graph, selected_manager_target)
                         .flatten()?;
+                    // The other selected objects, of any kind (#705): they
+                    // follow too.
+                    let extras: Vec<_> = self
+                        .read_graph_view(graph, |view| {
+                            let lead = selected_manager_target(view);
+                            object_manager_ui::selected_manager_set(view)
+                                .into_iter()
+                                .filter(|target| Some(*target) != lead)
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     let previous =
                         stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)?;
-                    Some((graph, target, previous))
+                    Some((graph, target, previous, extras))
                 })
                 .collect()
         } else {
@@ -2200,7 +2237,59 @@ impl StokesForgeApp {
             )),
             _ => None,
         };
+        // Several contents removed at once (#705): the selection was all of them.
+        let removed_set = match &action {
+            Action::RemoveSeriesSet { graph, .. } | Action::RemovePlotObjects { graph, .. } => {
+                Some(*graph)
+            }
+            _ => None,
+        };
+        // Properties of a curve of a selection: the window lists the set (#705).
+        let opened_on_curve = match &action {
+            Action::OpenObjectProperties {
+                graph,
+                target: stokesforge_app_state::object_manager::VisibilityTarget::Series(lead),
+            } => Some((*graph, *lead)),
+            _ => None,
+        };
+        let opened_on_group = match &action {
+            Action::OpenObjectProperties {
+                graph,
+                target: stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(lead),
+            } => Some((*graph, *lead)),
+            _ => None,
+        };
         self.state.dispatch(action);
+        if let Some((graph, lead)) = opened_on_group {
+            let others: Vec<u32> = self
+                .read_graph_view(graph, GraphView::selected_object_set)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|object| match object {
+                    stokesforge_render_egui::ObjectRef::Group(group)
+                        if group.panel == lead.panel && group != lead =>
+                    {
+                        Some(group.group)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !others.is_empty() {
+                self.state.seed_group_selection(graph, lead.group, &others);
+            }
+        }
+        if let Some((graph, lead)) = opened_on_curve {
+            let others: Vec<usize> = self
+                .read_graph_view(graph, GraphView::selected_series_set)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|series| series.panel == lead.panel && *series != lead)
+                .map(|series| series.index)
+                .collect();
+            if !others.is_empty() {
+                self.state.seed_series_selection(graph, lead.index, &others);
+            }
+        }
         self.say_pending_face_warning(ctx);
         if let Some(text) = self.state.take_object_clipboard_text() {
             ctx.copy_text(text);
@@ -2248,6 +2337,15 @@ impl StokesForgeApp {
             if let Some((graph, removed)) = selection_change {
                 self.update_selection_after_action(graph, removed);
             }
+            if let Some(graph) = removed_set {
+                if let Some(spec) =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+                {
+                    // Texts, shapes and groups too: `select_annotation(None)`
+                    // clears every kind of lead and every extra.
+                    self.with_graph_view(graph, |view| view.select_annotation(None, &spec));
+                }
+            }
         }
         let mut moved_layers = Vec::new();
         if self.state.revision() != revision_before {
@@ -2262,19 +2360,51 @@ impl StokesForgeApp {
                 }
             }
         }
-        history_selections.retain(|(graph, _, _)| !moved_layers.contains(graph));
-        if self.state.revision() != revision_before {
-            for (graph, target, previous) in history_selections {
-                if let Some(next) =
+        history_selections.retain(|(graph, _, _, _)| !moved_layers.contains(graph));
+        // A step move of identical series changes no spec, yet the selection
+        // must follow the series that moved (#705).
+        let changed = self.state.revision() != revision_before;
+        if changed || moved_selection.is_some() {
+            for (graph, target, previous, extras) in history_selections {
+                let moved_here = moved_selection
+                    .as_ref()
+                    .filter(|(moved_graph, _, _)| *moved_graph == graph);
+                if !changed && moved_here.is_none() {
+                    continue;
+                }
+                let Some(next) =
                     stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-                {
-                    let target = stokesforge_app_state::object_manager::selection_after_history(
+                else {
+                    continue;
+                };
+                // A drop or a step move replays its order on every selected
+                // element; the history finds them by content.
+                let follow = |target| match moved_here {
+                    Some((_, replay, _)) => replay.map(target),
+                    None => stokesforge_app_state::object_manager::selection_after_history(
                         &previous,
                         &next,
                         Some(target),
-                    );
-                    self.with_graph_view(graph, |view| select_manager_target(view, target, &next));
+                    ),
+                };
+                let mut set: Vec<_> = std::iter::once(target)
+                    .chain(extras.iter().copied())
+                    .filter_map(follow)
+                    .collect();
+                // A drop selects what it moved, as the lead (#705).
+                if let Some((_, replay, true)) = moved_here {
+                    set.retain(|t| *t != replay.moved);
+                    set.insert(0, replay.moved);
                 }
+                let mut set = set.into_iter();
+                let lead = set.next();
+                let others: Vec<_> = set.filter_map(object_manager_ui::object_ref_of).collect();
+                self.with_graph_view(graph, |view| {
+                    select_manager_target(view, lead, &next);
+                    if let Some(lead) = lead.and_then(object_manager_ui::object_ref_of) {
+                        view.select_object_set(lead, &others, Some(lead), &next);
+                    }
+                });
             }
         }
         if replaces_project && self.state.snapshot().epoch != epoch_before {
@@ -2358,6 +2488,127 @@ impl StokesForgeApp {
             }
         }
         false
+    }
+
+    /// What a drop or a step move does to the order of a list (#705), replayed
+    /// on the spec before the action is dispatched: the graph, the replay, and
+    /// whether the moved element becomes the selection (a drop does, a step move
+    /// only follows what was selected).
+    fn moved_selection(
+        &self,
+        action: &Action,
+    ) -> Option<(NodeId, stokesforge_app_state::object_drag::Replay, bool)> {
+        use stokesforge_app_state::object_drag::{
+            replay, replay_groups_step, replay_shapes_stack, replay_step, Drop,
+        };
+        let (graph, drop) = match action {
+            Action::PlaceSeries {
+                graph,
+                source,
+                also,
+                group,
+                position,
+            } => (
+                *graph,
+                Drop::Series {
+                    source: *source,
+                    also: also.clone(),
+                    group: *group,
+                    position: *position,
+                },
+            ),
+            Action::PlaceSeriesGroup {
+                graph,
+                group,
+                also,
+                position,
+            } => (
+                *graph,
+                Drop::Group {
+                    group: *group,
+                    also: also.clone(),
+                    position: *position,
+                },
+            ),
+            Action::ReorderObject {
+                graph,
+                target,
+                also,
+                index,
+            } => (
+                *graph,
+                Drop::Object {
+                    target: *target,
+                    also: also.clone(),
+                    index: *index,
+                },
+            ),
+            Action::MoveSeries { graph, series, up } => {
+                let previous =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
+                let moved = replay_step(&previous, series.panel, series.index, &[], *up)?;
+                return Some((*graph, moved, false));
+            }
+            Action::MoveSeriesBlock {
+                graph,
+                panel,
+                sources,
+                up,
+            } => {
+                let previous =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
+                // The lead is the view's, so the page and the Properties stay on it.
+                let lead = self
+                    .selected_series(*graph)
+                    .filter(|lead| lead.panel == *panel && sources.contains(&lead.index))
+                    .map(|lead| lead.index)
+                    .or_else(|| sources.first().copied())?;
+                let moved = replay_step(&previous, *panel, lead, sources, *up)?;
+                return Some((*graph, moved, false));
+            }
+            Action::ReorderShapes {
+                graph,
+                targets,
+                order,
+            } => {
+                let previous =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
+                let first = targets.first()?;
+                let also: Vec<usize> = targets.iter().skip(1).map(|s| s.index).collect();
+                let moved = replay_shapes_stack(
+                    &previous,
+                    first.panel,
+                    first.index,
+                    &also,
+                    matches!(order, stokesforge_app_state::state::ShapeOrder::ToFront),
+                )?;
+                return Some((*graph, moved, false));
+            }
+            Action::MoveGroupsBlock {
+                graph,
+                panel,
+                groups,
+                up,
+            } => {
+                let previous =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
+                // The lead is the view's, so the page and the Properties stay on it.
+                let lead = match self
+                    .read_graph_view(*graph, selected_manager_target)
+                    .flatten()
+                {
+                    Some(stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(
+                        lead,
+                    )) if lead.panel == *panel && groups.contains(&lead.group) => lead.group,
+                    _ => *groups.first()?,
+                };
+                let moved = replay_groups_step(&previous, *panel, lead, groups, *up)?;
+                return Some((*graph, moved, false));
+            }
+            _ => return None,
+        };
+        let previous = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)?;
+        Some((graph, replay(&previous, drop)?, true))
     }
 
     /// What a layer-changing action may move, read before it runs (#357): the
