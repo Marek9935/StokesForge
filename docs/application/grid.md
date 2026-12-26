@@ -56,7 +56,8 @@ start of the frame would lag one frame behind the Project Manager), and
 - in: `keyboard_elsewhere` (a modal on screen, the Project Manager has the
   keyboard, a content-window field had it a frame ago: the shell's
   `dialogs::modal_shown`, `project_manager::has_focus`, `page_layout::
-  field_had_focus`, #406 and #548), `main_window_blocked` (a dialog is open in
+  field_had_focus`, #406 and #548, and the workbook not being the content
+  window in front of its viewport, `front`, #727), `main_window_blocked` (a dialog is open in
   the main window, seen from a detached one, #471), `graph_targets` (the open
   graphs with title and active layer, for Send to Graph, #165), `clipboard_text`
   (the system clipboard, read on demand by the menu Paste; the `arboard` call
@@ -636,7 +637,11 @@ detached workbook, both through `book_contents`):
   the focus, they read it themselves (`tab_pressed`), validate, give the focus back
   and let the grid take it again.
 - **Shortcut guard**: `focus_free` (no focus, or that of this
-  grid) **and** no modal shown (`dialogs::modal_shown`, #406: egui drops
+  grid) **and** the workbook is the window in front of its viewport (#727: a grid
+  behind a graph takes no key read without focus, so Delete after a click on the
+  figure removes the curve; a detached or maximized workbook is always in front;
+  a key pressed in the very frame of the click that raises a window is lost, the
+  stack being reordered after it is painted) **and** no modal shown (`dialogs::modal_shown`, #406: egui drops
   the focus on Esc at the start of the pass, so `focus_free` alone let the
   grid take the Esc that closes a dialog painted after it). The rest of the application, which tested `focused().is_some()` to
   know whether one is typing in a field (Enter in a dialog, Del on an

@@ -104,7 +104,8 @@ struct HeaderRows {
 /// frame behind): the grid reads no egui memory the shell writes (#700).
 pub struct GridInputs<'a> {
     /// Another surface owns the keyboard: a modal window, the Project Manager,
-    /// a content-window field that had the keyboard last frame (#406, #548).
+    /// a content-window field that had the keyboard last frame (#406, #548), or
+    /// another window is in front of this workbook in its viewport (#727).
     pub keyboard_elsewhere: bool,
     /// A dialog is open in the main window and this pass cannot write an entry
     /// (`window_band::refuse_entry`, #471).
