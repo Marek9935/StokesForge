@@ -49,7 +49,8 @@
 //!   focus advances one widget per pass, all in the same frame
 //!   (`request_discard`: nothing is painted between two steps; egui's Tab
 //!   navigation) up to the first text field of the dialog (a `TextEdit`,
-//!   recognized by the state it keeps in egui's memory). It stops — focus
+//!   recognized by egui's public `Context::text_edit_focused`, as everywhere
+//!   else in the shell; never by reading a widget's state itself, #747). It stops — focus
 //!   given back — at the footer, outside the dialog, after
 //!   [`FOCUS_WALK_STEPS`] widgets, or as soon as the user types or clicks
 //!   (the gesture then applies with no focus).
@@ -926,11 +927,13 @@ struct FocusWalk {
     footer: Vec<egui::Id>,
 }
 
-/// Is `id` a text field placed in `layer`?
-fn text_field_in(ctx: &egui::Context, id: egui::Id, layer: egui::LayerId) -> bool {
-    egui::TextEdit::load_state(ctx, id).is_some()
+/// Is the focused widget `focused` a text field placed in `layer`? egui's own
+/// public answer says whether the focus is in a text field (#747): the shell
+/// does not read the state of a widget another crate drew.
+fn focused_text_field_in(ctx: &egui::Context, focused: egui::Id, layer: egui::LayerId) -> bool {
+    ctx.text_edit_focused()
         && ctx
-            .read_response(id)
+            .read_response(focused)
             .is_some_and(|response| response.layer_id == layer)
 }
 
@@ -1208,7 +1211,7 @@ fn dialog_frame(
     };
     let editing_now = ctx
         .memory(|memory| memory.focused())
-        .is_some_and(|focused| text_field_in(ctx, focused, layer));
+        .is_some_and(|focused| focused_text_field_in(ctx, focused, layer));
     Slot::<GeometryKey>::set(ctx, geometry_id, geometry);
     Slot::<TextFocus>::set(ctx, text_focus_id, editing_now);
     if let Some(mut walk) = Slot::<WalkKey>::get(ctx, walk_id) {
@@ -1438,7 +1441,7 @@ fn advance_initial_focus(
         Slot::<WalkKey>::remove(ctx, walk_id);
     };
     match focused {
-        Some(focused) if text_field_in(ctx, focused, layer) => stop(ctx, None),
+        Some(focused) if focused_text_field_in(ctx, focused, layer) => stop(ctx, None),
         _ if any_gesture(ctx) => stop(ctx, focused),
         Some(focused)
             if walk.steps < FOCUS_WALK_STEPS
