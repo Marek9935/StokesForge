@@ -2660,10 +2660,10 @@ pub fn place_beside<DB: DrawingBackend>(
 pub type FrameSizes = (Vec<f64>, Vec<f64>);
 
 /// The frame sizes a **legacy** graph (nothing stored) is drawn with, in
-/// points: `(widths, heights)`, one per grid column and row, the largest of the
-/// frames of the cells when they differ (#394, G7). What the application stores
-/// before it replaces a legacy spec, so that the plot areas stay exactly what
-/// they were and only what is edited moves. Measured on `probe` like the
+/// points: `(widths, heights)`, one per grid column and row, the
+/// share of its column or row minus the largest bands of its cells (#742,
+/// G7). What the application stores before it replaces a legacy spec, so that
+/// the figure keeps its size and only what is edited moves. Measured on `probe` like the
 /// figure. `None` if the graph already stores frames, or its grid is the
 /// compact fallback (too many cells to be an editable grid).
 pub fn legacy_frames<DB: DrawingBackend>(
@@ -2693,31 +2693,59 @@ fn drawn_legacy_frames<DB: DrawingBackend>(
     let bands = panel_bands(spec, &layout, width, &mut |text, font, size, width| {
         text_band(probe, text, font, size, spec.graph_text(), width)
     })?;
-    let mut widths = vec![0.0_f64; layout.columns];
-    let mut heights = vec![0.0_f64; layout.rows];
+    // What `ExplicitGrid::build` will keep around the frames: the largest
+    // bands of each column and row. A frame is the share the legacy layout
+    // gave its column or row minus those bands, so the figure lands on the
+    // legacy breaks again (#742).
+    let column_shares: Vec<u32> = column_breaks.windows(2).map(|w| w[1] - w[0]).collect();
+    let edges = edge_reserves(
+        spec,
+        &layout,
+        &column_shares
+            .iter()
+            .map(|w| f64::from(*w))
+            .collect::<Vec<_>>(),
+        probe,
+    );
+    let mut column_gutters: Vec<Option<(u32, u32)>> = vec![None; layout.columns];
+    let mut row_gutters: Vec<Option<(u32, u32)>> = vec![None; layout.rows];
     for (&cell, plan) in &plans {
         let (row, column) = (cell / layout.columns, cell % layout.columns);
-        let outer = (
-            column_breaks[column + 1] - column_breaks[column],
-            row_breaks[row + 1] - row_breaks[row],
-        );
+        let outer = (column_shares[column], row_breaks[row + 1] - row_breaks[row]);
         if outer.0 < MIN_CELL.0 || outer.1 < MIN_CELL.1 {
             continue;
         }
-        // The cell as `draw_panel` carves it: the title band first, then the
-        // label areas capped at a third, then the margins.
-        let inner_height = outer
-            .1
-            .saturating_sub(bands.get(&cell).copied().unwrap_or(0));
-        let lost_x = 2 * MARGIN
-            + label_area(plan.left, plan.left_area(), outer.0)
-            + label_area(plan.right, plan.right_wanted(), outer.0);
-        let lost_y = 2 * MARGIN
-            + label_area(plan.bottom, plan.bottom_area(), inner_height)
-            + label_area(plan.top, plan.top_wanted(), inner_height);
-        widths[column] = widths[column].max(f64::from(outer.0.saturating_sub(lost_x)));
-        heights[row] = heights[row].max(f64::from(inner_height.saturating_sub(lost_y)));
+        let gutters = plan.gutters(bands.get(&cell).copied().unwrap_or(0));
+        let (left, right) = column_gutters[column].unwrap_or((0, 0));
+        column_gutters[column] = Some((left.max(gutters.left), right.max(gutters.right)));
+        let (top, bottom) = row_gutters[row].unwrap_or((0, 0));
+        row_gutters[row] = Some((
+            top.max(gutters.top + gutters.band),
+            bottom.max(gutters.bottom),
+        ));
     }
+    let widths: Vec<f64> = column_gutters
+        .iter()
+        .enumerate()
+        .map(|(column, gutter)| {
+            gutter.map_or(0.0, |(left, right)| {
+                let (edge_left, edge_right) = edges.get(column).copied().unwrap_or((0, 0));
+                f64::from(
+                    column_shares[column]
+                        .saturating_sub(left.max(edge_left) + right.max(edge_right)),
+                )
+            })
+        })
+        .collect();
+    let heights: Vec<f64> = row_gutters
+        .iter()
+        .enumerate()
+        .map(|(row, gutter)| {
+            gutter.map_or(0.0, |(top, bottom)| {
+                f64::from((row_breaks[row + 1] - row_breaks[row]).saturating_sub(top + bottom))
+            })
+        })
+        .collect();
     let settle = |sizes: Vec<f64>, fallback: f64| -> Vec<f64> {
         sizes
             .into_iter()

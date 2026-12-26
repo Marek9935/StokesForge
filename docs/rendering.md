@@ -1488,13 +1488,15 @@ the graph title grows or shrinks the *image*, never the frame.
   markers and never enter the pipeline. `pixel_origin` / `pixel_size` stay the
   frame.
 - **A legacy graph is fixed before it is replaced (G7).**
-  `pipeline::legacy_frames` computes the frames a legacy graph is drawn with (the
-  largest per column and row when the cells of one column differ) and
+  `pipeline::legacy_frames` computes the frames a legacy graph is drawn with: the share the
+  legacy layout gives a column or row minus the largest bands of its cells
+  (edge reserves included), so the explicit grid lands on the legacy breaks
+  again and the figure keeps its size (#742); and
   `render_svg::fix_legacy_frames(reference, target)` writes them into the new
   spec, the reference being the spec as it is *now*. The application
   (`AppState::execute`: `SetPlotSpec`, `EditPlotSpec`, `AddGraph`; Add Layer and
   Delete before they edit the grid) and `pyst` (`bridge::set_graph_spec`,
-  `plot`) call it, so the edit moves the bands and never the plot areas; nothing
+  `plot`) call it, so the edit moves nothing in the figure (a cell whose bands are smaller than its neighbours' gets a smaller plot area than it was drawn with); nothing
   is written at load, nothing is added to the history. A new graph is created
   legacy and fixed at once: its figure is exactly 480 × 360 pt, explicit
   (frame 392 × 284 pt without a title); the default theme then gives it its
