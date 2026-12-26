@@ -639,15 +639,59 @@ mod tests {
     /// `[[ ]]`: the #556 check, moved here from the shell's window test, which
     /// ran it in a child process forced to the pseudo-locale and could not reach
     /// these private functions once the body left it). Witness: a badge that
-    /// ignores the width of the names makes `{text} is cut`.
+    /// ignores the width of the names makes `{text} is cut`. The pseudo-locale
+    /// pass runs in a child process ([`the_role_badge_fits_in_the_pseudo_locale`]):
+    /// a lib test never switches the process language (#729).
     #[test]
     fn the_role_badge_is_wide_enough_for_the_longest_role_name() {
-        use stokesforge_app_state::i18n::{set_language, test_language, Language};
+        use stokesforge_app_state::i18n::{test_language, Language};
         let _language = test_language(Language::English);
-        for language in [Language::English, Language::PseudoEnglish] {
-            set_language(language);
-            role_names_fit_the_badge();
-        }
+        role_names_fit_the_badge();
+    }
+
+    /// Body of [`the_role_badge_fits_in_the_pseudo_locale`]: runs only in the
+    /// child process, started with `STOKESFORGE_LANG=en-XA`.
+    #[test]
+    #[ignore = "run in a subprocess by the_role_badge_fits_in_the_pseudo_locale"]
+    fn the_role_badge_fits_in_the_process_language() {
+        use stokesforge_app_state::i18n::{self, Language};
+        assert_eq!(i18n::language(), Language::PseudoEnglish);
+        println!("role badge checked in {}", i18n::language().tag());
+        role_names_fit_the_badge();
+    }
+
+    /// Reruns [`the_role_badge_fits_in_the_process_language`] in a child process
+    /// in the pseudo-locale; the child must succeed and say it ran in that
+    /// language (witness: a child that ran nothing prints no marker).
+    #[test]
+    fn the_role_badge_fits_in_the_pseudo_locale() {
+        use stokesforge_app_state::i18n::{Language, LANGUAGE_VARIABLE};
+        let executable = std::env::current_exe().unwrap();
+        let module = module_path!()
+            .split_once("::")
+            .map_or(module_path!(), |(_, rest)| rest);
+        let name = format!("{module}::the_role_badge_fits_in_the_process_language");
+        let output = std::process::Command::new(&executable)
+            .args([
+                name.as_str(),
+                "--exact",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(LANGUAGE_VARIABLE, Language::PseudoEnglish.tag())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert!(
+            stdout.contains(&format!(
+                "role badge checked in {}",
+                Language::PseudoEnglish.tag()
+            )),
+            "the child did not run in the pseudo-locale:\n{stdout}"
+        );
     }
 
     fn role_names_fit_the_badge() {

@@ -152,19 +152,149 @@ fn without_line_comment(line: &str) -> &str {
     line
 }
 
+/// Whether the call whose text follows `test_language(` (`after`) passes
+/// something other than `Language::English` (a trailing comma is ignored).
+/// The one argument check, shared by [`language_switch_in`] and
+/// [`lib_language_switch_errors`].
+fn switches_language(after: &str) -> bool {
+    let argument = after
+        .split(')')
+        .next()
+        .unwrap_or(after)
+        .trim()
+        .trim_end_matches(',')
+        .trim();
+    !argument.ends_with("Language::English")
+}
+
 /// Whether `code` calls `test_language(` with something other than
 /// `Language::English` (which only pins the default under a lock).
 fn language_switch_in(code: &str) -> bool {
     let mut rest = code;
     while let Some(at) = rest.find("test_language(") {
         let after = &rest[at + "test_language(".len()..];
-        let argument = after.split(')').next().unwrap_or(after).trim();
-        if !argument.ends_with("Language::English") {
+        if switches_language(after) {
             return true;
         }
         rest = after;
     }
     false
+}
+
+/// Files allowed to call `set_language(` in `crates/*/src/`, with the exact
+/// number of calls (the definition counts as one). Everything else in `src/`
+/// is a unit (lib) test or product code that must not switch the language.
+pub const SET_LANGUAGE_ALLOWED: &[(&str, usize)] = &[
+    // The definition, `LanguageGuard::drop` and `test_language`.
+    ("crates/stokesforge-app-state/src/i18n.rs", 3),
+    // The language picked in File > Language or the Preferences combo.
+    ("crates/stokesforge-app/src/app.rs", 1),
+];
+
+/// Errors of the lib-test language rule (#729): a unit test (`#[cfg(test)]` in
+/// `src/`) runs as a thread of the lib test binary, so a process-wide language
+/// switch would be seen by every other lib test reading translated text.
+/// `files` maps workspace-relative paths (`crates/x/src/a.rs`, `/`) to their
+/// text; only `crates/*/src/**/*.rs` is read, the arch-guard crate (whose own
+/// strings name the tokens) excepted. Refused: `test_language(` with an
+/// argument other than `Language::English` (a lock only, no switch), and
+/// `set_language(` in code outside [`SET_LANGUAGE_ALLOWED`] (comments ignored;
+/// an allowed file must have exactly its count).
+pub fn lib_language_switch_errors(
+    files: &std::collections::BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (file, text) in files {
+        let in_src = file
+            .strip_prefix("crates/")
+            .and_then(|rest| rest.split_once('/'))
+            .is_some_and(|(krate, rest)| {
+                krate != "stokesforge-arch-guard"
+                    && rest.starts_with("src/")
+                    && rest.ends_with(".rs")
+            });
+        if !in_src {
+            continue;
+        }
+        let code: String = text
+            .lines()
+            .map(|line| format!("{}\n", without_line_comment(line)))
+            .collect();
+        let line_of = |at: usize| code[..at].matches('\n').count() + 1;
+        let mut from = 0;
+        while let Some(found) = code[from..].find("test_language(") {
+            let at = from + found;
+            from = at + "test_language(".len();
+            if code[..at].trim_end().ends_with("fn") {
+                continue;
+            }
+            if switches_language(&code[from..]) {
+                errors.push(format!(
+                    "{file}:{}: `test_language(` with an argument other than `Language::English` in a crate's `src/`: a lib test must not switch the process-wide language (it races the other lib tests); put the test in a `tests/` binary of its own (the `language` binary of stokesforge-app-state), or read the catalog through a loader",
+                    line_of(at)
+                ));
+            }
+        }
+        let calls: Vec<usize> = code
+            .match_indices("set_language(")
+            .map(|(at, _)| at)
+            .collect();
+        let allowed = SET_LANGUAGE_ALLOWED
+            .iter()
+            .find(|(path, _)| path == file)
+            .map(|(_, count)| *count);
+        match allowed {
+            Some(count) if calls.len() == count => {}
+            Some(count) => errors.push(format!(
+                "{file}: {} `set_language(` call(s), the allow list says {count}: a new call needs a decision (docs/tests.md § Guards not to break)",
+                calls.len()
+            )),
+            None => errors.extend(calls.iter().map(|&at| {
+                format!(
+                    "{file}:{}: `set_language(` in a crate's `src/`: it switches the process-wide language and races the other lib tests; use a `tests/` binary of its own or a loader",
+                    line_of(at)
+                )
+            })),
+        }
+    }
+    errors
+}
+
+/// Reads `crates/*/src/**/*.rs` below `workspace` and returns
+/// [`lib_language_switch_errors`] for them.
+pub fn workspace_lib_language_errors(workspace: &std::path::Path) -> Vec<String> {
+    fn walk(
+        dir: &std::path::Path,
+        base: &std::path::Path,
+        out: &mut std::collections::BTreeMap<String, String>,
+    ) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, base, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let rel = path
+                    .strip_prefix(base)
+                    .expect("under the workspace")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.insert(
+                    rel,
+                    std::fs::read_to_string(&path).expect("readable source"),
+                );
+            }
+        }
+    }
+    let mut files = std::collections::BTreeMap::new();
+    if let Ok(entries) = std::fs::read_dir(workspace.join("crates")) {
+        for entry in entries.flatten() {
+            walk(&entry.path().join("src"), workspace, &mut files);
+        }
+    }
+    lib_language_switch_errors(&files)
 }
 
 /// `name` of a `mod name;` declaration on this line (any visibility), if any.
@@ -641,6 +771,64 @@ mod tests {
             &[("tests/it.rs", "mod a;\n"), ("tests/a.rs", french)],
         );
         assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    fn lib_errors(files: &[(&str, &str)]) -> Vec<String> {
+        let map = files
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        super::lib_language_switch_errors(&map)
+    }
+
+    #[test]
+    fn a_lib_test_switching_the_language_is_refused() {
+        let f = "crates/x/src/a.rs";
+        let cases = [
+            "#[cfg(test)]\nmod t { fn f() { i18n::set_language(Language::French); } }\n",
+            "let _l = i18n::test_language(Language::French);\n",
+            "let _l = i18n::test_language(language);\n",
+            "let _l = i18n::test_language(\n    Language::French,\n);\n",
+        ];
+        for body in cases {
+            let errors = lib_errors(&[(f, body)]);
+            assert_eq!(errors.len(), 1, "{body}: {errors:?}");
+            assert!(errors[0].starts_with("crates/x/src/a.rs:"), "{errors:?}");
+        }
+    }
+
+    #[test]
+    fn english_comments_and_the_definition_are_accepted_in_src() {
+        let f = "crates/x/src/a.rs";
+        let cases = [
+            "let _l = i18n::test_language(Language::English);\n",
+            "let _l = i18n::test_language(\n    Language::English,\n);\n",
+            "// set_language(Language::French)\n/// test_language(language)\n",
+            "pub fn test_language(language: Language) -> LanguageGuard {}\n",
+        ];
+        for body in cases {
+            let errors = lib_errors(&[(f, body)]);
+            assert!(errors.is_empty(), "{body}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn only_crate_sources_are_scanned_and_the_line_is_reported() {
+        let bad = "fn f() {}\nset_language(Language::French);\n";
+        assert!(lib_errors(&[("crates/x/tests/a.rs", bad)]).is_empty());
+        assert!(lib_errors(&[("crates/stokesforge-arch-guard/src/lib.rs", bad)]).is_empty());
+        let errors = lib_errors(&[("crates/x/src/a.rs", bad)]);
+        assert!(errors[0].starts_with("crates/x/src/a.rs:2:"), "{errors:?}");
+    }
+
+    #[test]
+    fn an_allow_listed_file_needs_its_exact_count() {
+        let file = "crates/stokesforge-app/src/app.rs";
+        let one = "i18n::set_language(language);\n";
+        assert!(lib_errors(&[(file, one)]).is_empty());
+        let two = "i18n::set_language(language);\nset_language(Language::French);\n";
+        assert_eq!(lib_errors(&[(file, two)]).len(), 1);
+        assert_eq!(lib_errors(&[(file, "")]).len(), 1);
     }
 
     #[test]

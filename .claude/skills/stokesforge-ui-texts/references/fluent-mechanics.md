@@ -18,7 +18,7 @@ Read from `stokesforge-ui-texts` when writing a key. Overview and the *why*: `do
 
 ## Language choice
 
-`STOKESFORGE_LANG` (`en`, `fr`, `en-XA`), then the `language` preference of `preferences.json`, otherwise **English**; the system language is not followed (user's decision). File › Language switches without restart (`choose_language` → `i18n::set_language`, then `Preferences::save_language`). A test comparing an exact text pins English; a test that changes the global language has its own binary (`stokesforge-app-state/tests/language_switch.rs`).
+`STOKESFORGE_LANG` (`en`, `fr`, `en-XA`), then the `language` preference of `preferences.json`, otherwise **English**; the system language is not followed (user's decision). File › Language switches without restart (`choose_language` → `i18n::set_language`, then `Preferences::save_language`). A test comparing an exact text pins English; a test that changes the global language has its own binary (`stokesforge-app-state/tests/language.rs`, e.g. `language_switch.rs`, `texts_french.rs`), never a unit test in `src/` (arch-guard, #729).
 
 ## Pseudo-language `en-XA`
 

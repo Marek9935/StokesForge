@@ -37,11 +37,11 @@ mod tests {
 
     #[test]
     fn every_built_in_has_a_name_in_both_catalogs() {
-        use crate::i18n::{test_language, Language};
+        use crate::i18n::{build_loader, test_language, Language};
         for language in [Language::English, Language::French] {
-            let _guard = test_language(language);
+            let loader = build_loader(language);
             for (index, key) in KEYS.iter().enumerate() {
-                let shown = display_name(index);
+                let shown = display_name_in(&loader, index);
                 assert!(
                     !shown.is_empty() && !shown.contains("plot-theme"),
                     "{language:?} {key}: {shown:?}"
