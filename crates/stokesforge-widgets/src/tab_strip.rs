@@ -23,6 +23,7 @@
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme;
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 
 use crate::inplace_edit;
 use crate::keys::SHORTCUT_DUPLICATE_SHEET;
@@ -40,6 +41,24 @@ const TAB_PADDING_X: f32 = 10.0;
 
 /// Thickness of the mark of the active (or hovered) tab.
 const TAB_MARK: f32 = 2.0;
+
+/// The tab selected at the last frame of a strip (`K` is its tab identifier).
+struct LastSelectedKey<K>(std::marker::PhantomData<fn() -> K>);
+impl<K: Copy + Send + Sync + 'static> Key for LastSelectedKey<K> {
+    type Value = K;
+}
+
+/// What the strip last measured of its overflow.
+struct OverflowKey;
+impl Key for OverflowKey {
+    type Value = TabStripOverflow;
+}
+
+/// The text of the tab name being edited.
+struct RenameBufferKey;
+impl Key for RenameBufferKey {
+    type Value = String;
+}
 
 /// Position of the strip relative to its content: the mark of the active tab
 /// and the separator rule go on the content side (#169).
@@ -179,13 +198,12 @@ pub fn tab_strip_with<
     // to the next, not on every frame where it is simply carried over —
     // otherwise the user's manual scrolling would be undone continuously.
     let last_selected_id = ui.id().with("tab_strip_last_selected");
-    let last_selected: Option<K> = ui.memory(|memory| memory.data.get_temp(last_selected_id));
+    let last_selected: Option<K> = Slot::<LastSelectedKey<K>>::get(ui.ctx(), last_selected_id);
     let should_scroll_to_selected = last_selected != Some(selected);
-    ui.memory_mut(|memory| memory.data.insert_temp(last_selected_id, selected));
+    Slot::<LastSelectedKey<K>>::set(ui.ctx(), last_selected_id, selected);
     let overflow_id = ui.id().with("tab_strip_overflow");
-    let overflow: TabStripOverflow = ui
-        .memory(|memory| memory.data.get_temp(overflow_id))
-        .unwrap_or_default();
+    let overflow: TabStripOverflow =
+        Slot::<OverflowKey>::get(ui.ctx(), overflow_id).unwrap_or_default();
 
     // -1: bring out the tab hidden on the left; +1: on the right.
     let mut step: i8 = 0;
@@ -234,7 +252,7 @@ pub fn tab_strip_with<
             egui::Stroke::new(1.0, theme::tab_rule_color()),
         ),
     );
-    ui.memory_mut(|memory| memory.data.insert_temp(overflow_id, content.overflow));
+    Slot::<OverflowKey>::set(ui.ctx(), overflow_id, content.overflow);
     if step != 0 {
         ui.ctx().request_repaint();
     }
@@ -485,9 +503,8 @@ fn tab_strip_rename<K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq>(
     requests: &mut TabStripRequests<K>,
 ) -> egui::Response {
     let buffer_id = ui.id().with(("tab_rename_buffer", id));
-    let mut text = ui
-        .memory(|memory| memory.data.get_temp::<String>(buffer_id))
-        .unwrap_or_else(|| name.to_owned());
+    let mut text =
+        Slot::<RenameBufferKey>::get(ui.ctx(), buffer_id).unwrap_or_else(|| name.to_owned());
     let width = (name.chars().count().max(6) as f32 * 8.0).min(240.0);
     let refusal = tab_name_refusal(tabs, &id, &text);
     let shown = inplace_edit::show(
@@ -506,7 +523,7 @@ fn tab_strip_rename<K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq>(
         .map(|end| inplace_edit::resolve(end, text.trim() == name, refused))
     {
         Some(inplace_edit::Resolution::Close { write, end }) => {
-            ui.memory_mut(|memory| memory.data.remove::<String>(buffer_id));
+            Slot::<RenameBufferKey>::remove(ui.ctx(), buffer_id);
             requests.events.push(if write {
                 TabEvent::CommitRename(id, text)
             } else {
@@ -528,7 +545,7 @@ fn tab_strip_rename<K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq>(
             }
         }
         _ => {
-            ui.memory_mut(|memory| memory.data.insert_temp(buffer_id, text));
+            Slot::<RenameBufferKey>::set(ui.ctx(), buffer_id, text);
         }
     }
     shown.response

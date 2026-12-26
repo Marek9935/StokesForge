@@ -49,8 +49,10 @@ use stokesforge_core::number_format::{format_exact, format_grid};
 use crate::field_state::{self, Bound, Verdict};
 use crate::keys;
 use crate::list_frame;
+use crate::target_page::TargetPage;
 use stokesforge_app_state::quantities::{AutoKind, Quantity};
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 
 /// Width of a numeric field, in points (the "short" one of S-L2, #227).
 pub const FIELD_WIDTH: f32 = crate::theme::FIELD_WIDTH_SHORT;
@@ -112,6 +114,11 @@ enum Entry {
     Auto,
 }
 
+struct PresetsKey;
+impl Key for PresetsKey {
+    type Value = Presets;
+}
+
 /// The state of a field's list of values.
 #[derive(Clone, Copy, Debug, Default)]
 struct Presets {
@@ -131,7 +138,7 @@ pub fn number_field<T: Number>(
     value: &mut T,
     quantity: &Quantity,
 ) -> NumberResponse {
-    number_field_core(ui, id_salt, value, quantity, None, None, None)
+    number_field_core(ui, None, id_salt, value, quantity, (None, None), None)
 }
 
 /// [`number_field`] with one more refusal that depends on something outside
@@ -145,7 +152,15 @@ pub fn number_field_checked<T: Number>(
     quantity: &Quantity,
     check: &dyn Fn(f64) -> Option<String>,
 ) -> NumberResponse {
-    number_field_core(ui, id_salt, value, quantity, None, None, Some(check))
+    number_field_core(
+        ui,
+        None,
+        id_salt,
+        value,
+        quantity,
+        (None, None),
+        Some(check),
+    )
 }
 
 /// A field whose value can be automatic (#221): `None` shows `hint` in gray
@@ -173,15 +188,29 @@ pub fn auto_number_field_effective<T: Number>(
     hint: &str,
     effective: Option<f64>,
 ) -> NumberResponse {
+    auto_number_field_in(ui, None, id_salt, value, quantity, hint, effective)
+}
+
+/// [`auto_number_field_effective`] on the page of a target (`None`: an ordinary
+/// page): the one body of the free function and of the page's method.
+pub(crate) fn auto_number_field_in<T: Number>(
+    ui: &mut egui::Ui,
+    page: Option<&TargetPage>,
+    id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    value: &mut Option<T>,
+    quantity: &Quantity,
+    hint: &str,
+    effective: Option<f64>,
+) -> NumberResponse {
     let mut scratch = value.map_or(0.0, |v| v.to_f64());
     let shown_auto = value.is_none().then_some(hint);
     let mut response = number_field_core(
         ui,
+        page,
         id_salt,
         &mut scratch,
         quantity,
-        shown_auto,
-        effective,
+        (shown_auto, effective),
         None,
     );
     if response.auto {
@@ -193,21 +222,23 @@ pub fn auto_number_field_effective<T: Number>(
     response
 }
 
-fn number_field_core<T: Number>(
+/// The one body of every number field. `page` is the page of the target the
+/// field belongs to (`None`: an ordinary page); `auto_values` is the Auto hint
+/// and the value Auto stands for.
+pub(crate) fn number_field_core<T: Number>(
     ui: &mut egui::Ui,
+    page: Option<&TargetPage>,
     id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
     value: &mut T,
     quantity: &Quantity,
-    auto_hint: Option<&str>,
-    auto_effective: Option<f64>,
+    auto_values: (Option<&str>, Option<f64>),
     check: Option<&dyn Fn(f64) -> Option<String>>,
 ) -> NumberResponse {
+    let (auto_hint, auto_effective) = auto_values;
     let ctx = ui.ctx().clone();
-    let id = field_state::field_id(ui, id_salt);
+    let id = field_state::field_id_in(ui, page, id_salt);
     let list_id = id.with("presets");
-    let mut presets = ctx
-        .data(|data| data.get_temp::<Presets>(list_id))
-        .unwrap_or_default();
+    let mut presets = Slot::<PresetsKey>::get(&ctx, list_id).unwrap_or_default();
     let has_presets = !quantity.presets.is_empty();
     let mut current = value.to_f64();
     let mut changed = false;
@@ -307,11 +338,11 @@ fn number_field_core<T: Number>(
     }
     let edited = field_state::edit_text_with_arrow(
         ui,
+        page,
         id_salt,
-        width,
+        (width, arrow_room),
         (&shown, &opened),
         auto_hint.unwrap_or(""),
-        arrow_room,
         |text| {
             let verdict = read(quantity, text);
             match (&verdict, check) {
@@ -415,7 +446,7 @@ fn number_field_core<T: Number>(
             }
         }
     }
-    ctx.data_mut(|data| data.insert_temp(list_id, presets));
+    Slot::<PresetsKey>::set(&ctx, list_id, presets);
 
     if changed {
         *value = T::from_f64(current);

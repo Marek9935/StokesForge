@@ -30,7 +30,7 @@ use stokesforge_app_state::history_text::history_text;
 use stokesforge_app_state::selection::{GridCursor, Selection};
 use stokesforge_app_state::state::{
     active_graph, drop_payload_action, drop_rows_action, file_drop_plan, Action, ActiveTabKind,
-    AlertKind, AppState, ColumnDragPayload, GridZone, HeaderField, ImportDestination,
+    AlertKind, AppState, ColumnDragPayload, DeferredEnd, GridZone, HeaderField, ImportDestination,
     MoveDirection, PlotAxis, PlotEdit, PlotSettingsTab, PlotTarget, RowAxis, StatusLevel,
     UnsavedChoice, UnsavedGesture, INFO_LIFETIME, STATUS_HISTORY_LEN, WARNING_LIFETIME,
 };
@@ -568,6 +568,27 @@ fn the_isolation_redirects_the_config_folder_and_saving_writes_there() {
 }
 
 // -- 1. Initial state --
+
+/// An end of entry kept by an edit dies with it: a new edit, cell or header,
+/// starts with none (#708). Witness: `begin_edit` keeps the old value.
+#[test]
+fn a_new_edit_starts_without_the_end_the_previous_one_kept() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state) = start_demo(dir.path());
+    let book1 = book_named(state.tree(), "Book1");
+    let sheet = state.selected_sheet_in(book1).expect("a default sheet");
+    let time_col = column_id(&state, sheet, "Time");
+    let signal_col = column_id(&state, sheet, "Signal");
+    state.begin_edit(time_col, 0);
+    state.editing_mut().expect("editing").deferred_end = Some(DeferredEnd::Tab { shift: true });
+    state.begin_edit(signal_col, 1);
+    assert_eq!(state.editing().expect("editing").deferred_end, None);
+    state.begin_header_edit(time_col, HeaderField::LongName);
+    state.header_editing_mut().expect("editing").deferred_end =
+        Some(DeferredEnd::Enter { shift: false });
+    state.begin_header_edit(signal_col, HeaderField::Unit);
+    assert_eq!(state.header_editing().expect("editing").deferred_end, None);
+}
 
 #[test]
 fn a_books_grid_defaults_to_its_first_sheet_and_describes_it() {

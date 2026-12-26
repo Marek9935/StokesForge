@@ -521,6 +521,113 @@ fn enter_typed_right_after_a_character_commits_and_advances() {
     }
 }
 
+fn tab_key() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Opens the long-name field of the first column by typing in the same batch as
+/// `key`; returns the column.
+fn type_in_long_name_with(bench: &mut Bench, key: egui::Event) -> NodeId {
+    let (sheet, column) = (bench.sheet, bench.columns[0]);
+    // The grid holds the focus (a click), or Tab would move it away. The header
+    // selection is set through the state: the bench has no header-click helper.
+    bench.click_on("101");
+    bench
+        .state
+        .select_header_field(sheet, column, HeaderField::LongName);
+    bench.image(Vec::new());
+    bench.image(vec![egui::Event::Text("k".into()), key]);
+    bench.image(Vec::new());
+    bench.image(Vec::new());
+    column
+}
+
+/// A character and Tab in the same input batch on a data cell: the cell is
+/// written and the cursor moves to the next column (#708). Witness: drop the
+/// Tab arm in `start_grid_typing`.
+#[test]
+fn tab_typed_right_after_a_character_commits_a_cell_and_moves_on() {
+    let mut bench = Bench::new();
+    bench.click_on("101");
+    bench.image(vec![egui::Event::Text("7".into()), tab_key()]);
+    bench.image(Vec::new());
+    bench.image(Vec::new());
+    assert!(
+        bench.seen.iter().any(|action| matches!(action,
+        Action::CommitCell { column, row: 0, text } if *column == bench.columns[0] && text == "7"))
+    );
+    assert!(bench.state.editing().is_none());
+    assert_eq!(bench.cursor(), Some(GridCursor::Data(bench.columns[1], 0)));
+}
+
+/// Same batch on a header field: Enter writes the long name and closes the
+/// field (#708). Witness: the header painter passes `None`.
+#[test]
+fn enter_typed_right_after_a_character_ends_a_header_field() {
+    let mut bench = Bench::new();
+    let column = type_in_long_name_with(&mut bench, enter_key());
+    assert!(bench.state.header_editing().is_none());
+    assert_eq!(
+        bench
+            .state
+            .header_field_display_text(column, HeaderField::LongName),
+        "k"
+    );
+}
+
+/// Same batch on a header field: Tab writes it and selects the same field of the
+/// next column (#708). Witness: the header branch of `start_grid_typing` does
+/// not write the value.
+#[test]
+fn tab_typed_right_after_a_character_ends_a_header_field_and_moves_on() {
+    let mut bench = Bench::new();
+    let column = type_in_long_name_with(&mut bench, tab_key());
+    assert!(bench.state.header_editing().is_none());
+    assert_eq!(
+        bench
+            .state
+            .header_field_display_text(column, HeaderField::LongName),
+        "k"
+    );
+    assert_eq!(
+        bench.cursor(),
+        Some(GridCursor::Header(bench.columns[1], HeaderField::LongName))
+    );
+}
+
+/// #440 theft: an Enter kept by a cell edit is not taken by another field
+/// opened before the cell is painted. Witness: `begin_header_edit` carries the
+/// previous value over.
+#[test]
+fn a_kept_end_does_not_end_another_field_opened_before_the_paint() {
+    let mut bench = Bench::new();
+    bench.click_on("101");
+    // The same batch that opens the cell: the end is kept in the edit.
+    let column = bench.columns[0];
+    let before = bench.seen.len();
+    bench.image(vec![egui::Event::Text("7".into()), enter_key()]);
+    bench.state.begin_header_edit(column, HeaderField::LongName);
+    bench.image(Vec::new());
+    bench.image(Vec::new());
+    assert!(
+        bench.state.header_editing().is_some(),
+        "the header field is still open"
+    );
+    assert!(
+        !bench.seen[before..].iter().any(|action| matches!(
+            action,
+            Action::CommitCell { .. } | Action::CommitCellAndAdvance { .. }
+        )),
+        "nothing committed"
+    );
+}
+
 /// Shift+click on an entry cell, from a data row: the range stops at the last
 /// data row, the anchor stays and nothing is selected in the entry row (#440).
 #[test]
@@ -1515,8 +1622,7 @@ fn escape_that_gives_a_field_back_keeps_the_selection() {
     let mut bench = Bench::new();
     bench.click_on("101");
     bench.image(Vec::new());
-    let id = super::page_layout::field_focus_id(&bench.context);
-    bench.context.data_mut(|data| data.insert_temp(id, true));
+    super::page_layout::set_field_had_focus(&bench.context, true);
     bench.press_key(egui::Key::Escape, egui::Modifiers::NONE);
     assert!(bench.state.selection(bench.sheet).is_some());
 }
@@ -1593,9 +1699,7 @@ fn send_to_graph_carries_the_active_layer_of_the_graph() {
     let mut bench = Bench::with_graph();
     let graph = bench.graph.expect("the bench holds a graph");
     super::graph_targets::publish(&bench.context, &[super::tab::Tab::Graph(graph)], [].iter());
-    bench.context.data_mut(|data| {
-        data.insert_temp(super::graph_window::active_panel_id(graph), 1usize);
-    });
+    super::graph_window::set_published_active_panel(&bench.context, graph, 1);
     bench.image(Vec::new());
     let letter = letter(&bench, 0);
     bench.click_button(&letter, egui::PointerButton::Primary);
@@ -2890,11 +2994,12 @@ fn type_text(bench: &mut Bench, text: &str) {
 }
 
 /// Typed characters and Backspace reach the buffer of a cell scrolled out of
-/// view, horizontally and vertically, and typing alone does not scroll the grid.
-/// Witness: drop the call to `paint_unpainted_edit` (the buffer stays "101"; a
-/// scroll_to_rect of the clipped editor would show as a moved window).
+/// view, horizontally and vertically, and the first key brings the cell back
+/// with the smallest scroll: it ends on the nearest edge (#681, like Excel).
+/// Witness: drop the call to `paint_unpainted_edit` (the buffer stays "101"),
+/// or the call to `follow_edit` (the cell stays out of the window).
 #[test]
-fn typing_in_a_cell_scrolled_out_of_view_reaches_its_buffer_without_scrolling() {
+fn typing_in_a_cell_scrolled_out_of_view_reaches_its_buffer_and_brings_it_back() {
     for down in [false, true] {
         let mut bench = if down {
             Bench::with_shape(3, 200, |c, r| f64::from(c * 1000 + r))
@@ -2903,18 +3008,73 @@ fn typing_in_a_cell_scrolled_out_of_view_reaches_its_buffer_without_scrolling() 
         };
         let text = if down { "1001" } else { "101" };
         edit_first_cell_then_scroll_away(&mut bench, down, text);
-        let before = bench.texts();
         type_text(&mut bench, "abc");
+        for _ in 0..6 {
+            bench.image(Vec::new());
+        }
         type_text(&mut bench, "d");
         bench.press_key(egui::Key::Backspace, egui::Modifiers::NONE);
         let edit = bench.state.editing().expect("still open");
         assert_eq!(edit.buffer, "abc", "down: {down}");
-        assert_eq!(
-            bench.texts(),
-            before,
-            "typing does not move the grid (down: {down})"
-        );
+        let at = bench
+            .center_of("abc")
+            .unwrap_or_else(|| panic!("the cell is painted again (down: {down})"));
+        // The cell was left of (or above) the view: it ends on that edge.
+        if down {
+            assert!(at.y > 0.0 && at.y < 220.0, "{at:?}");
+        } else {
+            assert!(at.x > 0.0 && at.x < 260.0, "{at:?}");
+        }
     }
+}
+
+/// An arrow key in the editor moves the caret: that alone brings the cell
+/// back (#681). Witness: arm the follow on a buffer change only.
+#[test]
+fn an_arrow_key_in_a_cell_scrolled_out_of_view_brings_it_back() {
+    let mut bench = wide_bench(1000, false);
+    edit_first_cell_then_scroll_away(&mut bench, false, "101");
+    bench.press_key(egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    assert!(
+        bench.center_of("101").is_some(),
+        "the cell is painted again"
+    );
+}
+
+/// A cell in view does not move the grid when typed into (#681). The cell is
+/// in the middle of the view, so that a wrong left or top alignment would show
+/// (at the first column and row it is clamped to 0). Witness: `follow_edit`
+/// ignoring visibility (always `Some(left)` / `Some(row_top)`).
+#[test]
+fn typing_in_a_visible_cell_does_not_move_the_grid() {
+    let mut bench = wide_bench(1000, false);
+    let numeric = |bench: &Bench, wanted: std::ops::Range<f32>| {
+        bench
+            .texts()
+            .into_iter()
+            .filter(|text| text.len() >= 3 && text.chars().all(|c| c.is_ascii_digit()))
+            .find(|text| {
+                bench
+                    .center_of(text)
+                    .is_some_and(|at| wanted.contains(&at.x) && at.y > 200.0 && at.y < 600.0)
+            })
+            .expect("a cell in that part of the view")
+    };
+    let cell = numeric(&bench, 700.0..1000.0);
+    let other = numeric(&bench, 1200.0..1500.0);
+    bench.click_on(&cell);
+    bench.click_on(&cell);
+    assert!(bench.state.editing().is_some(), "the cell is open");
+    let before = bench.center_of(&other);
+    assert!(before.is_some(), "another cell is painted");
+    type_text(&mut bench, "abc");
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    assert_eq!(bench.center_of(&other), before, "nothing moved");
 }
 
 /// Enter in a cell scrolled out of view writes what was typed, goes down one
@@ -2995,7 +3155,11 @@ fn escape_in_a_cell_scrolled_out_of_view_cancels_without_scrolling() {
     let mut bench = wide_bench(1000, false);
     edit_first_cell_then_scroll_away(&mut bench, false, "101");
     type_text(&mut bench, "abc");
-    let before = bench.texts();
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    let neighbour = bench.center_of("201");
+    assert!(neighbour.is_some(), "the cell was brought back");
     bench.press_key(egui::Key::Escape, egui::Modifiers::NONE);
     for _ in 0..4 {
         bench.image(Vec::new());
@@ -3009,7 +3173,53 @@ fn escape_in_a_cell_scrolled_out_of_view_cancels_without_scrolling() {
         "nothing is written: {:?}",
         bench.seen
     );
-    assert_eq!(bench.texts(), before, "the grid did not move");
+    assert_eq!(bench.center_of("201"), neighbour, "the grid did not move");
+}
+
+/// Escape in an editor scrolled out of view, with nothing typed, closes it,
+/// writes nothing and leaves the grid where it is: the cell stays unpainted
+/// (#681). Witness: `follow_edit` armed on the close.
+#[test]
+fn escape_without_typing_in_a_cell_scrolled_out_of_view_does_not_scroll() {
+    let mut bench = wide_bench(1000, false);
+    edit_first_cell_then_scroll_away(&mut bench, false, "101");
+    bench.press_key(egui::Key::Escape, egui::Modifiers::NONE);
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    assert!(bench.state.editing().is_none(), "Escape closes the entry");
+    assert!(
+        !bench.seen.iter().any(|action| matches!(
+            action,
+            Action::CommitCell { .. } | Action::CommitCellAndAdvance { .. }
+        )),
+        "nothing is written: {:?}",
+        bench.seen
+    );
+    assert!(bench.center_of("101").is_none(), "the grid did not move");
+}
+
+/// F2 on a selected cell scrolled out of view opens its editor and brings the
+/// grid back to it at once, before any key is typed (#681, form 681-2, like
+/// Excel). Witness: follow a just-opened editor only when it was opened by a
+/// keystroke (`None => typed` in `follow_edit`).
+#[test]
+fn f2_on_a_cell_scrolled_out_of_view_brings_it_back() {
+    let mut bench = wide_bench(1000, false);
+    bench.click_on("101");
+    assert!(bench.state.editing().is_none(), "one click only selects");
+    scroll_right_by(&mut bench, 1.0e7);
+    assert!(bench.center_of("101").is_none(), "the cell is out of view");
+    bench.press_key(egui::Key::F2, egui::Modifiers::NONE);
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    let edit = bench.state.editing().expect("F2 opens the editor");
+    assert_eq!((edit.column, edit.row), (bench.columns[0], 0));
+    let at = bench
+        .center_of("101")
+        .expect("the cell is painted again, before any key");
+    assert!(at.x > 0.0 && at.x < 260.0, "on the left edge: {at:?}");
 }
 
 /// The entry comes back where it was when its cell scrolls back into view:
@@ -3027,8 +3237,8 @@ fn a_cell_scrolled_out_and_back_keeps_its_text_and_its_focus() {
 }
 
 /// A header field (Long Name) scrolled out of view behaves like a cell: typing
-/// reaches it, Tab writes it, moves to the next column and the grid follows.
-/// Witness: drop the call to `paint_unpainted_edit`.
+/// reaches it and brings it back (#681), Tab writes it, moves to the next
+/// column and the grid follows. Witness: drop the call to `paint_unpainted_edit`.
 #[test]
 fn a_header_field_scrolled_out_of_view_is_typed_in_and_tab_scrolls() {
     let mut bench = wide_bench(1000, false);
@@ -3042,10 +3252,15 @@ fn a_header_field_scrolled_out_of_view_is_typed_in_and_tab_scrolls() {
     }
     scroll_right_by(&mut bench, 1.0e7);
     assert!(!painted_letters(&bench).contains(&0));
-    let before = bench.texts();
     type_text(&mut bench, "Zed");
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
     assert_eq!(bench.state.header_editing().unwrap().buffer, "Zed");
-    assert_eq!(bench.texts(), before, "typing does not move the grid");
+    assert!(
+        painted_letters(&bench).contains(&0),
+        "typing brought the field back (#681)"
+    );
     bench.tab();
     assert!(
         bench.state.header_editing().is_none(),
@@ -3912,6 +4127,37 @@ fn while_picking_an_earlier_selection_keeps_the_accent() {
         count_of(&bench, theme::header_letter_row_selected_fill()),
         1
     );
+}
+
+/// #722: the first paint of a window while picking only learns the refusal count,
+/// it does not flash (a refusal counted before this window existed was not made in it).
+/// Witness: flash on first sight (`seen.is_some_and(..)` replaced by "no `seen`, or a
+/// different count"): the first paint then has a second stroke.
+#[test]
+fn the_first_paint_while_picking_learns_the_refusal_count_without_flashing() {
+    let mut bench = picking_bench();
+    bench.state.dispatch(Action::Undo);
+    let context = bench.context.clone();
+    let state = &bench.state;
+    let output = frame_in_after(
+        &context,
+        bench.viewport,
+        bench.size,
+        Vec::new(),
+        None,
+        |ui| {
+            crate::app::pick_mode::paint_frame(ui.ctx(), state);
+        },
+    );
+    let strokes = output
+        .shapes
+        .iter()
+        .filter(|painted| {
+            matches!(&painted.shape, egui::Shape::Rect(rect)
+                if rect.stroke.width == theme::pick_mode_stroke().width)
+        })
+        .count();
+    assert_eq!(strokes, 1, "the frame alone, no flash");
 }
 
 /// The frame of the mode is painted in `pick_mode_stroke` while picking and

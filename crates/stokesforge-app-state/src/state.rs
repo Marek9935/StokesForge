@@ -2865,6 +2865,21 @@ pub struct CellEdit {
     /// typed): the field then keeps its cursor instead of selecting everything on
     /// opening (S-T4, #224).
     pub typed: bool,
+    /// An end of entry pressed in the same input batch as the keystroke that
+    /// opened this edit (#440, #708): the grid takes it when it paints the field
+    /// and hands it to the in-place field. Dies with the edit.
+    pub deferred_end: Option<DeferredEnd>,
+}
+
+/// An end of entry (Enter, Tab) given in the batch that opened an edit: the
+/// neutral twin of the widget kit's `EditEnd`, which the grid translates. No
+/// Escape (the grid consumes it earlier) and no click elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeferredEnd {
+    /// Enter, or Shift+Enter.
+    Enter { shift: bool },
+    /// Tab, or Shift+Tab.
+    Tab { shift: bool },
 }
 
 /// Field of [`stokesforge_core::ColumnMeta`] editable in the stacked header of a
@@ -3414,6 +3429,8 @@ pub struct HeaderEdit {
     pub buffer: String,
     /// See [`CellEdit::typed`].
     pub typed: bool,
+    /// See [`CellEdit::deferred_end`].
+    pub deferred_end: Option<DeferredEnd>,
 }
 
 /// Input in progress in a note. The exact counterpart of [`CellEdit`] for
@@ -6439,6 +6456,7 @@ impl AppState {
             field,
             buffer,
             typed: false,
+            deferred_end: None,
         });
     }
 
@@ -6516,6 +6534,7 @@ impl AppState {
             row,
             buffer,
             typed: false,
+            deferred_end: None,
         });
     }
 

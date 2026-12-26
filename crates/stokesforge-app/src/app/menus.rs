@@ -49,6 +49,7 @@ use super::tab::{active_tab_kind, tab_title};
 use super::workbook::workbook_menu;
 use super::StokesForgeApp;
 use stokesforge_shared_pieces::analysis_menu::{analysis_menu_contents, AnalysisTarget};
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::busy::{work_in_progress, Work};
 use stokesforge_widgets::keys::{
     SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
@@ -1383,6 +1384,12 @@ pub(super) fn layout_menu_contents(
     });
 }
 
+/// The answer of [`fit_page_available`] with the spec it was computed for.
+struct FitAnswerKey;
+impl Key for FitAnswerKey {
+    type Value = (stokesforge_plot::PlotSpec, bool);
+}
+
 /// Whether the page of `graph` has something to fit to its layers (#505). In
 /// Free it measures the figure, so the answer is kept for the spec it was
 /// computed for while the menu stays open.
@@ -1396,15 +1403,13 @@ fn fit_page_available(
     if spec.layer_placement != stokesforge_plot::LayerPlacement::Free {
         return spec.sanitized_grid_slack().is_some();
     }
-    if let Some((cached, answer)) =
-        ctx.data(|data| data.get_temp::<(stokesforge_plot::PlotSpec, bool)>(id))
-    {
+    if let Some((cached, answer)) = Slot::<FitAnswerKey>::get(ctx, id) {
         if &cached == spec {
             return answer;
         }
     }
     let answer = stokesforge_app_state::frame_sizes::spec_fitted_to_layers(tree, spec).is_some();
-    ctx.data_mut(|data| data.insert_temp(id, (spec.clone(), answer)));
+    Slot::<FitAnswerKey>::set(ctx, id, (spec.clone(), answer));
     answer
 }
 
@@ -3088,9 +3093,7 @@ mod tests {
             (tr!("action-new-layer-beside-below"), CellSide::Below),
         ] {
             let ctx = context();
-            ctx.data_mut(|data| {
-                data.insert_temp(super::super::graph_window::active_panel_id(graph), 1usize)
-            });
+            super::super::graph_window::set_published_active_panel(&ctx, graph, 1);
             let (output, _) = paint_bar(&mut app, &ctx, tab, Vec::new());
             let pos = active(&entries(&output), &tr!("menu-layout")).center;
             click_at(&mut app, &ctx, tab, pos);
@@ -3161,6 +3164,32 @@ mod tests {
                 .dispatch(Action::SetLayerPlacement { graph, free: true });
         }
         (session, app, graph)
+    }
+
+    /// #722: in Free, `fit_page_available` keeps its answer for the spec it was
+    /// computed for: the same spec gives the kept answer, a changed spec is
+    /// computed again. The kept answer is planted opposite to the real one, so
+    /// that "kept" and "computed" differ.
+    /// Witness: drop the `cached == spec` comparison (the changed spec then gets
+    /// the planted answer).
+    #[test]
+    fn the_fit_answer_is_kept_for_the_same_spec_and_computed_again_for_another() {
+        let (session, app, graph) = layout_bench(2, true);
+        let ctx = context();
+        let tree = app.state.tree().clone();
+        let spec = app.state.plot_spec(graph).expect("spec");
+        let real = fit_page_available(&context(), &tree, graph, &spec);
+        let id = egui::Id::new(("fit_page_available", graph));
+        Slot::<FitAnswerKey>::set(&ctx, id, (spec.clone(), !real));
+        assert_eq!(fit_page_available(&ctx, &tree, graph, &spec), !real, "kept");
+        let mut changed = spec.clone();
+        changed.title = "another".into();
+        assert_eq!(
+            fit_page_available(&ctx, &tree, graph, &changed),
+            real,
+            "recomputed"
+        );
+        session.shutdown().unwrap();
     }
 
     /// #426: the Layout menu takes its natural width: its entries are as wide
@@ -3348,13 +3377,8 @@ mod tests {
         assert_closed(&mut app, &ctx, tab);
 
         let ctx = context();
-        ctx.data_mut(|data| {
-            data.insert_temp(super::super::graph_window::active_panel_id(graph), 1usize);
-            data.insert_temp(
-                super::super::graph_window::layer_selection_id(graph),
-                vec![2usize],
-            );
-        });
+        super::super::graph_window::set_published_active_panel(&ctx, graph, 1);
+        super::super::graph_window::set_published_layer_selection(&ctx, graph, vec![2]);
         let (output, _) = paint_bar(&mut app, &ctx, tab, Vec::new());
         click_at(
             &mut app,
@@ -3522,9 +3546,7 @@ mod tests {
         let (session, mut app, graph) = layout_bench(2, false);
         let tab = Some(Tab::Graph(graph));
         let ctx = context();
-        ctx.data_mut(|data| {
-            data.insert_temp(super::super::graph_window::active_panel_id(graph), 1usize)
-        });
+        super::super::graph_window::set_published_active_panel(&ctx, graph, 1);
         let (output, _) = paint_bar(&mut app, &ctx, tab, Vec::new());
         click_at(
             &mut app,

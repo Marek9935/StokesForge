@@ -16,6 +16,13 @@ use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::theme_window::theme_menu;
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
+use stokesforge_ui_memory::{Key, Slot};
+
+/// Key of the "Copy Theme holds a theme" flag (#724): private to this module.
+struct ClipboardPresent;
+impl Key for ClipboardPresent {
+    type Value = bool;
+}
 
 fn clipboard_id() -> egui::Id {
     egui::Id::new("stokesforge_theme_clipboard_present")
@@ -25,7 +32,7 @@ fn clipboard_id() -> egui::Id {
 /// the state.
 pub(super) fn publish(ctx: &egui::Context, state: &AppState) {
     let present = state.theme_clipboard().is_some();
-    ctx.data_mut(|data| data.insert_temp(clipboard_id(), present));
+    Slot::<ClipboardPresent>::set(ctx, clipboard_id(), present);
 }
 
 /// The entries for `graphs` (the graphs the gesture acts on): Copy Theme, Paste
@@ -36,10 +43,7 @@ pub(super) fn theme_menu_entries(
     bar: bool,
     actions: &mut Vec<Action>,
 ) {
-    let clipboard = ui
-        .ctx()
-        .data(|data| data.get_temp::<bool>(clipboard_id()))
-        .unwrap_or(false);
+    let clipboard = Slot::<ClipboardPresent>::get(ui.ctx(), clipboard_id()).unwrap_or(false);
     let menu = theme_menu(clipboard, graphs.len());
     // The reason comes from the state (`theme_menu`): shown only while greyed.
     let entry = |ui: &mut egui::Ui, label: String, hint: String, grey: &Option<String>| {

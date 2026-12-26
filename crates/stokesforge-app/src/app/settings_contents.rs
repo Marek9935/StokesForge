@@ -33,6 +33,7 @@ use stokesforge_core::script_settings::{
     Entry, EntryValue, Hint, ParseError, Scalar, ScalarKind, Section, SettingsDoc,
 };
 use stokesforge_core::NodeId;
+use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_app_state::state::{Action, AppState, SettingsChange, SettingsView};
 use stokesforge_app_state::{errors, tr};
@@ -41,9 +42,15 @@ use stokesforge_widgets::field_state::{self, Bound, FieldIssue, Verdict};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::theme::{self, FieldWidth};
 
-use super::contents::{keeps_edit_on_scroll_bar_press, multiline_edit_in_scroll_area};
+use super::contents::keeps_edit_on_scroll_bar_press;
 use stokesforge_widgets::form::{form, Form};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
+
+/// Key of the page of a settings tab (#724): private to this module.
+struct PageKey;
+impl Key for PageKey {
+    type Value = Page;
+}
 
 /// The two pages of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -61,9 +68,7 @@ pub(super) fn settings_contents(ui: &mut egui::Ui, state: &mut AppState, setting
         return;
     };
     let memory = ui.id().with(("settings_page", settings));
-    let mut page = ui
-        .data(|data| data.get_temp::<Page>(memory))
-        .unwrap_or(Page::Form);
+    let mut page = Slot::<PageKey>::get(ui.ctx(), memory).unwrap_or(Page::Form);
     let mut picked = None;
     tab_strip(
         ui,
@@ -87,7 +92,7 @@ pub(super) fn settings_contents(ui: &mut egui::Ui, state: &mut AppState, setting
             state.commit_settings_edit();
         }
         page = chosen;
-        ui.data_mut(|data| data.insert_temp(memory, page));
+        Slot::<PageKey>::set(ui.ctx(), memory, page);
         ui.ctx().request_repaint();
     }
     ui.add_space(theme::SPACE_SECTION);
@@ -124,7 +129,7 @@ fn text_page(
     let scrolled = theme::page_scroll_area()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let response = multiline_edit_in_scroll_area(
+            let response = stokesforge_widgets::text_in_view::add(
                 ui,
                 egui::TextEdit::multiline(&mut buffer)
                     .font(egui::TextStyle::Monospace)

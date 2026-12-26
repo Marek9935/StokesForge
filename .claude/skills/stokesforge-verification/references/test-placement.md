@@ -36,4 +36,4 @@ A **reproduction** fails on purpose and carries `#[ignore = "<reason>"]` (with t
 
 ## Interface standard building blocks
 
-Which guards and building blocks are *in place* or *planned*: `docs/interface-standard.md` § Building blocks and guards. A *planned* guard does not exist yet: never cite it as green. The rule: `.claude/rules/app.md` § Application (`stokesforge-app` and `stokesforge-app-state`): building blocks and guards, point behavior standard (#217).
+Which guards and building blocks are *in place* or *planned*: `docs/interface-standard.md` § Building blocks and guards. A *planned* guard does not exist yet: never cite it as green. The rule: `.claude/rules/app-ui.md` § Application drawing: building blocks and guards, point behavior standard (#217).

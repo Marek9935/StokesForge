@@ -23,6 +23,10 @@ use stokesforge_session::Session;
 const RUNNING: i32 = i32::MIN;
 /// The application's wait for an answer: short, so that « wait » is measurable.
 const ANSWER_WITHIN: Duration = Duration::from_millis(500);
+/// How long `Pair::pump` waits for the other side, counting only its sleeps.
+const WAIT_FOR_OTHER_SIDE: Duration = Duration::from_secs(10);
+/// Wall-clock limit of `Pair::pump`, so a runaway application cannot hang the gate.
+const WALL_CLOCK_BACKSTOP: Duration = Duration::from_secs(120);
 
 /// The process of the application, played by a number the test sets.
 struct Process(Arc<AtomicI32>);
@@ -124,16 +128,30 @@ impl Pair {
         }
     }
 
-    /// Lets both sides work until `done` says so, or fails after 10 s.
+    /// Lets both sides work until `done` says so.
+    ///
+    /// The 10 s ([`WAIT_FOR_OTHER_SIDE`]) are time spent waiting for the other
+    /// side, not wall-clock time: only the measured `sleep` between two looks
+    /// counts. The application's own work in `poll_object_link`, `poll` and
+    /// `done` does not (#730: in `finish_with_changes_…` it renders the
+    /// update's picture inside the poll, which is slow in debug and under
+    /// load). A wall-clock backstop ([`WALL_CLOCK_BACKSTOP`]) still stops a
+    /// runaway application.
     fn pump<T>(&mut self, mut done: impl FnMut(&mut Pair, Vec<Event>) -> Option<T>) -> T {
         let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(10) {
+        let mut waited = Duration::ZERO;
+        while waited < WAIT_FOR_OTHER_SIDE {
+            if start.elapsed() >= WALL_CLOCK_BACKSTOP {
+                panic!("the application's own work ran for 120 s without the two sides agreeing");
+            }
             self.state.poll_object_link();
             let events = self.link.poll();
             if let Some(found) = done(self, events) {
                 return found;
             }
+            let slept = Instant::now();
             std::thread::sleep(Duration::from_millis(5));
+            waited += slept.elapsed();
         }
         panic!("the two sides did not agree within 10 s");
     }

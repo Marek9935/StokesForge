@@ -14,7 +14,7 @@ use stokesforge_app_state::state::{Action, AppState, PlotSettingsTab};
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_graph_properties::plot_settings::{
-    column_metadata_contents, plot_settings_contents, BodyOutcome, Published,
+    column_metadata_contents, plot_settings_contents, BodyInputs, BodyOutcome,
 };
 use stokesforge_plot::AxisSide;
 use stokesforge_shared_pieces::object_dnd::Live;
@@ -23,6 +23,7 @@ use stokesforge_shared_pieces::theme_picker::Drawings;
 use super::dialogs::{
     modal_dialog, modal_live_settings, DialogOutcome, InteractiveSize, SizeClass,
 };
+use stokesforge_ui_memory::{Key, Slot};
 
 /// Key, in the egui context, of "the formula help icon is hidden" (#148), kept
 /// by the window: the Preferences read it (`formula_help_hidden`).
@@ -31,8 +32,24 @@ const FORMULA_HELP_HIDDEN: &str = "stokesforge_formula_help_hidden";
 /// Is the formula help icon hidden, as Graph Properties last left it? The
 /// Preferences hand it to the legend Template field (#148).
 pub(super) fn formula_help_hidden(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN)))
-        .unwrap_or(false)
+    Slot::<FormulaHelpHiddenKey>::get(ctx, egui::Id::new(FORMULA_HELP_HIDDEN)).unwrap_or(false)
+}
+
+struct FormulaHelpHiddenKey;
+impl Key for FormulaHelpHiddenKey {
+    type Value = bool;
+}
+
+/// The last row the Series list chose (`None`: none), to let it through once.
+struct LastListSelectionKey;
+impl Key for LastListSelectionKey {
+    type Value = Option<ListSelection>;
+}
+
+/// The note of a column being typed in the metadata window.
+struct NoteDraftKey;
+impl Key for NoteDraftKey {
+    type Value = String;
 }
 
 /// The row of the Series list, as a selection of its graph (#510), with the
@@ -65,14 +82,10 @@ fn dedup_list_selection(
     selection: Option<ListSelection>,
 ) -> Option<ListSelection> {
     let last = egui::Id::new("series_list_selection_last");
-    if ctx
-        .data(|d| d.get_temp::<Option<ListSelection>>(last))
-        .flatten()
-        == selection
-    {
+    if Slot::<LastListSelectionKey>::get(ctx, last).flatten() == selection {
         return None;
     }
-    ctx.data_mut(|d| d.insert_temp(last, selection.clone()));
+    Slot::<LastListSelectionKey>::set(ctx, last, selection.clone());
     selection
 }
 
@@ -125,12 +138,11 @@ pub(super) fn plot_settings_window(
     };
     // The preference of the formula help icon, kept for the Preferences
     // (`formula_help_hidden`) and handed to the body below.
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            egui::Id::new(FORMULA_HELP_HIDDEN),
-            !state.show_formula_help(),
-        );
-    });
+    Slot::<FormulaHelpHiddenKey>::set(
+        ctx,
+        egui::Id::new(FORMULA_HELP_HIDDEN),
+        !state.show_formula_help(),
+    );
     // Cloned before borrowing `state` mutably for the draft: a cloned
     // `Arc<Tree>` is a reference counter, not a copy.
     let tree = state.tree().clone();
@@ -175,12 +187,12 @@ pub(super) fn plot_settings_window(
             state,
             &tree,
             settings,
-            drawings,
-            drag,
-            Published {
+            BodyInputs {
                 layout: published_layout,
                 bounds: &bounds,
                 formula_help_hidden: help_hidden,
+                drawings,
+                drag,
             },
         );
     });
@@ -230,7 +242,7 @@ pub(super) fn column_metadata_window(
     // The note being typed lives in the egui memory, kept here (not by the
     // body), until the field loses the focus.
     let draft_id = egui::Id::new(("stokesforge_column_note_draft", column.raw()));
-    let mut draft: Option<String> = ctx.data(|data| data.get_temp::<String>(draft_id));
+    let mut draft: Option<String> = Slot::<NoteDraftKey>::get(ctx, draft_id);
     let outcome = modal_live_settings(
         ctx,
         egui::Id::new("stokesforge_column_metadata"),
@@ -238,17 +250,15 @@ pub(super) fn column_metadata_window(
         InteractiveSize::Class(SizeClass::Medium),
         |ui| column_metadata_contents(ui, state, column, &mut draft, actions),
     );
-    ctx.data_mut(|data| {
-        if let Some(text) = &draft {
-            data.insert_temp(draft_id, text.clone());
-        } else {
-            data.remove_temp::<String>(draft_id);
-        }
-    });
+    if let Some(text) = &draft {
+        Slot::<NoteDraftKey>::set(ctx, draft_id, text.clone());
+    } else {
+        Slot::<NoteDraftKey>::remove(ctx, draft_id);
+    }
     if outcome != DialogOutcome::Open {
         // A note still being typed is written when the window closes.
         if let Some(draft) = draft.take() {
-            ctx.data_mut(|data| data.remove_temp::<String>(draft_id));
+            Slot::<NoteDraftKey>::remove(ctx, draft_id);
             actions.push(Action::SetColumnNote {
                 column,
                 note: draft,
@@ -268,7 +278,10 @@ mod tests {
     };
     use stokesforge_session::Session;
 
-    use super::{column_metadata_window, plot_settings_window, Drawings, FORMULA_HELP_HIDDEN};
+    use super::{
+        column_metadata_window, plot_settings_window, Drawings, FormulaHelpHiddenKey, NoteDraftKey,
+        FORMULA_HELP_HIDDEN,
+    };
     use stokesforge_app_state::i18n::{self, pseudo, Language, LANGUAGE_VARIABLE};
     use stokesforge_app_state::state::{
         series_list_label, Action, AppState, PlotAxis, PlotSettingsTab,
@@ -276,6 +289,7 @@ mod tests {
     use stokesforge_app_state::tr;
     use stokesforge_graph_properties::plot_settings::PanelBounds;
     use stokesforge_plot::TickDirection;
+    use stokesforge_ui_memory::Slot;
     use stokesforge_widgets::number_field::format_value;
 
     use stokesforge_ui_testkit::{click, image, key, text_exact, texts, xy_columns, Text};
@@ -2100,9 +2114,7 @@ mod tests {
                 ]));
             });
             let graph = harness.graph;
-            context.data_mut(|data| {
-                data.insert_temp(super::super::graph_window::active_panel_id(graph), 2usize)
-            });
+            super::super::graph_window::set_published_active_panel(&context, graph, 2);
             harness.open(tab, None);
             paint_window(&context, &mut harness.state, Vec::new());
             assert_eq!(harness.state.plot_edit().unwrap().selected_panel, 2);
@@ -3744,7 +3756,7 @@ mod tests {
 
     /// An unreadable draft and a click on another axis: the switch is
     /// cancelled, the field stays open with its text and the red rule.
-    /// Witness: drop the cancel (`pick_allowed`).
+    /// Witness: drop the cancel (`Pick::refused`).
     #[test]
     fn an_unreadable_draft_blocks_the_switch_to_another_axis() {
         let mut harness = two_fixed_axes();
@@ -3800,7 +3812,7 @@ mod tests {
         );
     }
 
-    /// The layer combo is a target pick outside any `for_target` scope (#521):
+    /// The layer combo is a target pick outside any target page (#521):
     /// a number typed in the Legend page of layer 1 (no Enter), then layer 2
     /// picked in the combo. Layer 2 must stay untouched; the typed number is
     /// committed into layer 1 (opening the combo takes the focus away from the
@@ -5208,7 +5220,7 @@ mod tests {
         let mut h = harness(|_| {});
         h.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         let hidden = |context: &egui::Context| {
-            context.data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN)))
+            Slot::<FormulaHelpHiddenKey>::get(context, egui::Id::new(FORMULA_HELP_HIDDEN))
         };
         paint_window(&context, &mut h.state, Vec::new());
         assert_eq!(hidden(&context), Some(false));
@@ -5520,7 +5532,7 @@ mod tests {
         // The first Escape leaves the focused Note field.
         paint_metadata(&context, &state, &mut actions, vec![key(egui::Key::Escape)]);
         let draft_id = egui::Id::new(("stokesforge_column_note_draft", column.raw()));
-        context.data_mut(|data| data.insert_temp(draft_id, "typed note".to_string()));
+        Slot::<NoteDraftKey>::set(&context, draft_id, "typed note".to_string());
         actions.clear();
         paint_metadata(&context, &state, &mut actions, vec![key(egui::Key::Escape)]);
         assert_eq!(
@@ -5534,7 +5546,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            context.data(|data| data.get_temp::<String>(draft_id)),
+            Slot::<NoteDraftKey>::get(&context, draft_id),
             None,
             "nothing left in memory"
         );
@@ -5644,5 +5656,726 @@ mod tests {
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(!is_painted(&painted, &tr!("plot-series-y-error")));
         assert!(!is_painted(&painted, &tr!("plot-series-x-error")));
+    }
+
+    // -- Target pick sweep (#706) ------------------------------------------
+
+    /// The enabled text inputs the last frame exposes to AccessKit, top to
+    /// bottom then left to right.
+    fn enabled_text_inputs(
+        context: &egui::Context,
+        state: &mut AppState,
+    ) -> Vec<(egui::accesskit::NodeId, egui::Rect)> {
+        let output = stokesforge_ui_testkit::frame_of(
+            context,
+            egui::vec2(1400.0, 900.0),
+            Vec::new(),
+            |ui| run_window(ui.ctx(), state, &mut None),
+        );
+        let update = output
+            .platform_output
+            .accesskit_update
+            .expect("accesskit enabled");
+        let mut found: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::TextInput)
+            .filter(|(_, node)| !node.is_disabled())
+            .filter_map(|(id, node)| {
+                let b = node.bounds()?;
+                Some((
+                    *id,
+                    egui::Rect::from_min_max(
+                        egui::pos2(b.x0 as f32, b.y0 as f32),
+                        egui::pos2(b.x1 as f32, b.y1 as f32),
+                    ),
+                ))
+            })
+            .collect();
+        found.sort_by(|a, b| {
+            (a.1.min.y, a.1.min.x)
+                .partial_cmp(&(b.1.min.y, b.1.min.x))
+                .unwrap()
+        });
+        found
+    }
+
+    /// A target the sweep picks after typing an unreadable value.
+    #[derive(Clone, Copy, Debug)]
+    enum Picked {
+        Axis(PlotAxis),
+        Tab(PlotSettingsTab),
+        /// The nth row of the Series list.
+        Series(usize),
+        Group(u32),
+    }
+
+    /// What the window shows as its target: tab, axis, series row, group.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Selection {
+        tab: PlotSettingsTab,
+        axis: PlotAxis,
+        series: usize,
+        group: Option<u32>,
+    }
+
+    fn selection(harness: &Harness) -> Selection {
+        let settings = harness.state.plot_settings().expect("window open");
+        let edit = harness.state.plot_edit().expect("draft");
+        Selection {
+            tab: settings.tab,
+            axis: settings.axis,
+            series: edit.selected_series,
+            group: edit.selected_group,
+        }
+    }
+
+    fn plain(series: &stokesforge_plot::SeriesSpec) -> stokesforge_plot::SeriesSpec {
+        let mut series = series.clone();
+        series.bar_width = None;
+        series.bar_width_auto = false;
+        series
+    }
+
+    /// The part of the graph a target owns, as text: what the other target's
+    /// pick must leave exactly as it was.
+    fn part_of(spec: &PlotSpec, panel: usize, pick: Picked) -> String {
+        let layer = &spec.panels[panel];
+        match pick {
+            Picked::Axis(axis) => match (&layer.overlay, axis) {
+                (Some(overlay), PlotAxis::Top) => format!("{:?} {}", layer.bottom, overlay.x_top),
+                (Some(overlay), PlotAxis::Right) => {
+                    format!("{:?} {}", layer.left, overlay.y_right)
+                }
+                _ => format!("{:?}", layer.axis(axis.side())),
+            },
+            Picked::Tab(_) => format!("{:?}", layer.legend),
+            // The Bar width shown as automatic is stored when the page is
+            // drawn: it is not what was typed.
+            Picked::Series(index) => format!("{:?}", plain(&layer.series[index])),
+            Picked::Group(group) => {
+                let members = layer.group_members(group);
+                format!(
+                    "{:?} {:?}",
+                    layer.group_label(group),
+                    members
+                        .iter()
+                        .map(|m| plain(&layer.series[*m]))
+                        .collect::<Vec<_>>()
+                )
+            }
+        }
+    }
+
+    /// The part of the graph the page `selection` shows owns: what a value
+    /// typed on that page can be committed into.
+    fn own_part(spec: &PlotSpec, panel: usize, selection: Selection) -> String {
+        let target = match (selection.tab, selection.group) {
+            (PlotSettingsTab::Series, Some(group)) => Picked::Group(group),
+            (PlotSettingsTab::Series, None) => Picked::Series(selection.series),
+            _ => Picked::Axis(selection.axis),
+        };
+        part_of(spec, panel, target)
+    }
+
+    impl Picked {
+        /// Clicks the pick source where the window paints it.
+        fn click(self, context: &egui::Context, harness: &mut Harness) {
+            let label = match self {
+                Picked::Axis(axis) => axis.label(),
+                Picked::Tab(tab) => tab.label(),
+                Picked::Group(group) => tr!("curve-group-name", number = group),
+                Picked::Series(_) => String::new(),
+            };
+            let painted = paint_window(context, &mut harness.state, Vec::new());
+            // The Series list is the column on the left of the window.
+            let at = match self {
+                Picked::Series(nth) => {
+                    let edit = harness.state.plot_edit().unwrap();
+                    let panel = &edit.spec.panels[edit.selected_panel];
+                    // The label of a renamed series follows the draft.
+                    let labels: Vec<String> = panel
+                        .series
+                        .iter()
+                        .map(|series| {
+                            series_list_label(harness.state.tree(), series, &panel.legend.text)
+                        })
+                        .collect();
+                    let mut rows: Vec<&Text> = painted
+                        .iter()
+                        .filter(|t| labels.contains(&t.text) && t.center.x < list_edge(&painted))
+                        .collect();
+                    rows.sort_by(|a, b| a.center.y.total_cmp(&b.center.y));
+                    rows[nth].center
+                }
+                Picked::Group(_) => {
+                    painted
+                        .iter()
+                        .find(|t| t.text == label && t.center.x < list_edge(&painted))
+                        .unwrap_or_else(|| panic!("no group row {label:?}"))
+                        .center
+                }
+                _ => text_exact(&painted, &label).center,
+            };
+            click(context, at, egui::PointerButton::Primary, |ui| {
+                run_window(ui.ctx(), &mut harness.state, &mut None)
+            });
+            paint_window(context, &mut harness.state, Vec::new());
+        }
+
+        /// The selection once the pick is applied.
+        fn applied(self, before: Selection, harness: &Harness) -> Selection {
+            match self {
+                Picked::Axis(axis) => Selection { axis, ..before },
+                Picked::Tab(tab) => Selection { tab, ..before },
+                Picked::Series(series) => Selection {
+                    series,
+                    group: None,
+                    ..before
+                },
+                Picked::Group(group) => {
+                    let edit = harness.state.plot_edit().unwrap();
+                    let first = edit.spec.panels[edit.selected_panel].group_members(group)[0];
+                    Selection {
+                        series: first,
+                        group: Some(group),
+                        ..before
+                    }
+                }
+            }
+        }
+    }
+
+    /// A page of Graph Properties whose draft fields the sweep types into.
+    struct Page {
+        name: String,
+        /// A harness with the window open on the page.
+        build: Box<dyn Fn() -> Harness>,
+        /// Puts the window back on the page (after an Undo of the sweep).
+        reopen: Box<dyn Fn(&mut Harness)>,
+        /// The Advanced block of the axis page is opened first.
+        advanced: bool,
+        /// The page scrolls (axis pages): fields are found scroll step by step.
+        scrolls: bool,
+        panel: usize,
+        picks: Vec<Picked>,
+        /// How many fields the page has: the sweep must find them all.
+        fields: usize,
+    }
+
+    const SCROLL_STEP: f32 = -150.0;
+
+    /// The x where the Series list ends: the page starts at its section title.
+    fn list_edge(painted: &[Text]) -> f32 {
+        painted
+            .iter()
+            .filter(|t| t.text == tr!("curve-section") || t.text == tr!("curve-group-section"))
+            .map(|t| t.center.x)
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    /// The band of a scrolling page where a field can be used: under the main
+    /// tabs, above the buttons of the window (one row clear of them).
+    fn band_of(painted: &[Text]) -> (f32, f32) {
+        let row = stokesforge_widgets::list_row::LIST_ROW_HEIGHT;
+        let tabs = text_exact(painted, &tr!("plot-tab-general")).center.y;
+        let buttons = text_exact(painted, &tr!("dialog-ok")).center.y;
+        (tabs, buttons - row)
+    }
+
+    /// Scrolls the axis page by `delta` points (the wheel over a label of the
+    /// page, never over a number field: the wheel steps a hovered field).
+    fn scroll_axis_page(context: &egui::Context, harness: &mut Harness, delta: f32) {
+        let painted = frame_texts(context, &mut harness.state, Vec::new());
+        // Over the page, right of its fields: under the OK button, half way
+        // between the tabs and the buttons.
+        let (top, bottom) = band_of(&painted);
+        let anchor = egui::pos2(
+            text_exact(&painted, &tr!("dialog-ok")).center.x,
+            (top + bottom) / 2.0,
+        );
+        frame_texts(
+            context,
+            &mut harness.state,
+            vec![
+                egui::Event::PointerMoved(anchor),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    phase: egui::TouchPhase::Move,
+                    delta: egui::vec2(0.0, delta),
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+        );
+        for _ in 0..3 {
+            one_frame(context, &mut harness.state, Vec::new());
+        }
+    }
+
+    /// One frame of the window, what it painted.
+    fn frame_texts(
+        context: &egui::Context,
+        state: &mut AppState,
+        events: Vec<egui::Event>,
+    ) -> Vec<Text> {
+        texts(&image(context, events, |ui| {
+            run_window(ui.ctx(), state, &mut None)
+        }))
+    }
+
+    /// The window of `page`, settled: Advanced open when asked, scrolled to
+    /// the top.
+    fn prepared(page: &Page, context: &egui::Context) -> Harness {
+        let mut harness = (page.build)();
+        paint_window(context, &mut harness.state, Vec::new());
+        if page.advanced {
+            let painted = scroll_down(context, &mut harness.state, &tr!("plot-axes-show-ticks"));
+            let pos = text_exact(&painted, &tr!("common-advanced")).center;
+            click(context, pos, egui::PointerButton::Primary, |ui| {
+                run_window(ui.ctx(), &mut harness.state, &mut None)
+            });
+            scroll_axis_page(context, &mut harness, 5000.0);
+        }
+        harness
+    }
+
+    /// The fields in the visible band of the page (between the title and the
+    /// buttons of the window).
+    fn visible_inputs(
+        context: &egui::Context,
+        harness: &mut Harness,
+    ) -> Vec<(egui::accesskit::NodeId, egui::Rect)> {
+        let painted = frame_texts(context, &mut harness.state, Vec::new());
+        let buttons = text_exact(&painted, &tr!("dialog-ok")).center.y;
+        // A page that does not scroll has no tabs to measure from.
+        let (top, bottom) = if painted.iter().any(|t| t.text == tr!("plot-tab-general")) {
+            band_of(&painted)
+        } else {
+            (f32::MIN, buttons)
+        };
+        enabled_text_inputs(context, &mut harness.state)
+            .into_iter()
+            .filter(|(_, rect)| rect.min.y > top && rect.max.y < bottom)
+            .collect()
+    }
+
+    /// Every field of `page`: the scroll step it is first visible at, and its
+    /// node. Leaves the page scrolled to the top.
+    fn fields_of(
+        page: &Page,
+        context: &egui::Context,
+        harness: &mut Harness,
+    ) -> Vec<(usize, egui::accesskit::NodeId)> {
+        let mut seen: Vec<(usize, egui::accesskit::NodeId)> = Vec::new();
+        let mut last_top = f32::NAN;
+        for step in 0..10 {
+            for (id, _) in visible_inputs(context, harness) {
+                if !seen.iter().any(|(_, known)| *known == id) {
+                    seen.push((step, id));
+                }
+            }
+            if !page.scrolls {
+                break;
+            }
+            let painted = frame_texts(context, &mut harness.state, Vec::new());
+            let top = painted
+                .iter()
+                .find(|t| t.text == tr!("plot-axes-scale-section"))
+                .map_or(f32::NAN, |t| t.center.y);
+            if step > 0 && top == last_top {
+                break;
+            }
+            last_top = top;
+            scroll_axis_page(context, harness, SCROLL_STEP);
+        }
+        if page.scrolls {
+            scroll_axis_page(context, harness, 5000.0);
+        }
+        seen
+    }
+
+    /// Closes the window, undoes what the sweep committed and reopens the
+    /// page: the next field starts from the original graph.
+    /// `false` when the graph is not back to `original`: the cases after it
+    /// would prove nothing.
+    fn restore(
+        page: &Page,
+        context: &egui::Context,
+        harness: &mut Harness,
+        original: &PlotSpec,
+    ) -> bool {
+        harness.state.close_plot_settings();
+        for _ in 0..8 {
+            if harness.model() == *original {
+                break;
+            }
+            harness.state.dispatch(Action::Undo);
+        }
+        let restored = harness.model() == *original;
+        (page.reopen)(harness);
+        paint_window(context, &mut harness.state, Vec::new());
+        if page.scrolls {
+            scroll_axis_page(context, harness, 5000.0);
+        }
+        restored
+    }
+
+    /// Types an unreadable text in every field of `page`, then picks every
+    /// other target: returns the number of fields visited and what broke the
+    /// rule of #498 (pick dropped and the draft kept, or pick applied and
+    /// the old target changed, never the new one).
+    fn sweep_page(page: &Page) -> Vec<String> {
+        let context = fresh_context();
+        let mut harness = prepared(page, &context);
+        let fields = fields_of(page, &context, &mut harness);
+        let original = harness.model();
+        // What merely looking at the new target writes (an automatic width
+        // shown is stored): the same pick with nothing typed.
+        let mut baselines = Vec::new();
+        for pick in &page.picks {
+            pick.click(&context, &mut harness);
+            baselines.push(part_of(&harness.draft(), page.panel, *pick));
+            assert!(
+                restore(page, &context, &mut harness, &original),
+                "{}: the control pick could not be undone",
+                page.name
+            );
+        }
+        let mut failures = Vec::new();
+        // A field still open (pick dropped) is closed before the next one:
+        // it would keep the page scrolled to itself.
+        let mut open_field = false;
+        for (index, (_, node)) in fields.iter().enumerate() {
+            let mut who = format!("{} field #{index}", page.name);
+            if std::mem::take(&mut open_field) {
+                one_frame(&context, &mut harness.state, vec![key(egui::Key::Escape)]);
+                one_frame(&context, &mut harness.state, Vec::new());
+            }
+            // Scroll the page until the field is in the visible band.
+            let mut found = false;
+            for _ in 0..14 {
+                let visible = visible_inputs(&context, &mut harness);
+                if visible.iter().any(|(id, _)| id == node) {
+                    found = true;
+                    break;
+                }
+                let painted = frame_texts(&context, &mut harness.state, Vec::new());
+                let below = enabled_text_inputs(&context, &mut harness.state)
+                    .iter()
+                    .find(|(id, _)| id == node)
+                    .is_none_or(|(_, rect)| rect.min.y > band_of(&painted).0);
+                scroll_axis_page(
+                    &context,
+                    &mut harness,
+                    if below { SCROLL_STEP } else { -SCROLL_STEP },
+                );
+            }
+            if !found {
+                failures.push(format!("{who}: the field cannot be scrolled into view"));
+                continue;
+            }
+            // Focus by AccessKit, then type.
+            one_frame(
+                &context,
+                &mut harness.state,
+                vec![egui::Event::AccessKitActionRequest(
+                    egui::accesskit::ActionRequest {
+                        action: egui::accesskit::Action::Focus,
+                        target_tree: egui::accesskit::TreeId::ROOT,
+                        target_node: *node,
+                        data: None,
+                    },
+                )],
+            );
+            one_frame(&context, &mut harness.state, Vec::new());
+            let focused = context.memory(|memory| memory.focused());
+            if focused.map(|id| id.accesskit_id()) != Some(*node) {
+                failures.push(format!("{who}: focus not given ({focused:?})"));
+                continue;
+            }
+            one_frame(
+                &context,
+                &mut harness.state,
+                vec![egui::Event::Text("abc".into())],
+            );
+            one_frame(&context, &mut harness.state, Vec::new());
+            for (picked, baseline) in page.picks.iter().zip(&baselines) {
+                who = format!("{} field #{index} pick {picked:?}", page.name);
+                let before = selection(&harness);
+                let typed_draft = harness.draft();
+                picked.click(&context, &mut harness);
+                let painted = frame_texts(&context, &mut harness.state, Vec::new());
+                let after = selection(&harness);
+                let model = harness.model();
+                if after == before {
+                    // (a) pick dropped: nothing moved, the text stays, the
+                    // field keeps the focus: the next pick meets the same.
+                    let kept = painted.iter().any(|t| t.text.contains("abc"));
+                    let held = context
+                        .memory(|memory| memory.focused())
+                        .map(|id| id.accesskit_id())
+                        == Some(*node);
+                    if model != original || harness.draft() != typed_draft || !kept || !held {
+                        failures.push(format!(
+                            "{who}: pick dropped but model changed {}, draft changed {}, text kept {kept}, focus held {held}",
+                            model != original,
+                            harness.draft() != typed_draft
+                        ));
+                        break;
+                    }
+                    open_field = true;
+                    continue;
+                }
+                // (b) pick applied. "abc" is unreadable for a number field, so
+                // only a text field (a formula, a name) may let the pick
+                // through, and only by writing "abc" into the target the page
+                // belongs to; the target picked is untouched. A pick applied
+                // with nothing written there is the lost draft of #498 (c): a
+                // write made by merely showing the new target does not count.
+                let expected = picked.applied(before, &harness);
+                if after != expected {
+                    failures.push(format!("{who}: moved to {after:?}, expected {expected:?}"));
+                } else if own_part(&model, page.panel, before)
+                    == own_part(&original, page.panel, before)
+                {
+                    failures.push(format!("{who}: pick applied and nothing committed (#498)"));
+                } else if part_of(&harness.draft(), page.panel, *picked) != *baseline {
+                    failures.push(format!(
+                        "{who}: the new target was written:\n  {}\n  {}",
+                        baseline,
+                        part_of(&harness.draft(), page.panel, *picked)
+                    ));
+                }
+                if !restore(page, &context, &mut harness, &original) {
+                    failures.push(format!("{who}: the graph could not be restored, stopping"));
+                    return failures;
+                }
+                break;
+            }
+        }
+        if fields.len() != page.fields {
+            failures.push(format!(
+                "{}: {} fields found, {} expected",
+                page.name,
+                fields.len(),
+                page.fields
+            ));
+        }
+        failures
+    }
+
+    fn fresh_context() -> egui::Context {
+        let context = stokesforge_ui_testkit::context();
+        context.enable_accesskit();
+        context
+    }
+
+    fn reopen_axes(harness: &mut Harness, overlaid: bool, axis: PlotAxis) {
+        harness.open(PlotSettingsTab::Axes, Some(axis));
+        if overlaid {
+            harness.state.plot_edit_mut().unwrap().selected_panel = 1;
+        }
+    }
+
+    fn axes_page(
+        name: &str,
+        adjust: fn(&mut PlotSpec),
+        overlaid: bool,
+        axis: PlotAxis,
+        pick: PlotAxis,
+        fields: usize,
+    ) -> Page {
+        Page {
+            name: format!("axes {name} {axis:?}"),
+            build: Box::new(move || {
+                let mut harness = harness(|spec| {
+                    adjust(spec);
+                    if overlaid {
+                        let base = spec.panels.first().unwrap().clone();
+                        let overlay = stokesforge_plot::OverlaySpec::new(true, true);
+                        spec.panels.push(PanelSpec::overlay_on(&base, overlay));
+                    }
+                });
+                reopen_axes(&mut harness, overlaid, axis);
+                harness
+            }),
+            reopen: Box::new(move |harness| reopen_axes(harness, overlaid, axis)),
+            advanced: true,
+            scrolls: true,
+            panel: usize::from(overlaid),
+            picks: vec![Picked::Axis(pick), Picked::Tab(PlotSettingsTab::Legend)],
+            fields,
+        }
+    }
+
+    fn fixed_ranges(spec: &mut PlotSpec) {
+        let panel = first_panel(spec);
+        panel.bottom.auto_range = false;
+        panel.bottom.range_min = Some(-3.5);
+        panel.bottom.range_max = Some(12.5);
+        panel.left.auto_range = false;
+        panel.left.range_min = Some(7.25);
+        panel.left.range_max = Some(20.5);
+    }
+
+    /// Sweeps every page: each must have exactly the fields it declares (an
+    /// empty or short enumeration cannot pass) and break no rule.
+    fn assert_clean(pages: &[Page]) {
+        let mut failures = Vec::new();
+        for page in pages {
+            let broken = sweep_page(page);
+            failures.extend(broken);
+        }
+        assert!(
+            failures.is_empty(),
+            "{} failures:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+
+    /// #498, #706: on every axis page and every scale, an unreadable number
+    /// typed in any field, then another axis or another main tab clicked: the
+    /// pick is dropped with the draft kept, or applied with the old axis
+    /// taking the value, never the new one and never silently lost.
+    /// Witness: one field of `axis_editor` drawn through the free
+    /// `number_field_checked` instead of `page.number_field_checked`, or
+    /// `pick.note()` dropped where the axis list reports its click.
+    #[test]
+    fn an_unreadable_draft_never_leaks_through_a_pick_on_the_axis_pages() {
+        let linear: fn(&mut PlotSpec) = |spec| {
+            fixed_ranges(spec);
+            first_panel(spec).bottom.reference_lines =
+                vec![stokesforge_plot::ReferenceLine::new(10.0)];
+        };
+        let log: fn(&mut PlotSpec) = |spec| {
+            fixed_ranges(spec);
+            let panel = first_panel(spec);
+            panel.bottom.scale = stokesforge_plot::AxisScale::Log;
+            panel.bottom.range_min = Some(1.0);
+            panel.bottom.range_max = Some(1000.0);
+        };
+        let reciprocal: fn(&mut PlotSpec) = |spec| {
+            fixed_ranges(spec);
+            first_panel(spec).bottom.scale = stokesforge_plot::AxisScale::OffsetReciprocal;
+        };
+        let mirrors: fn(&mut PlotSpec) = |spec| {
+            let panel = first_panel(spec);
+            panel.top.mirror = true;
+            panel.right.mirror = true;
+        };
+        let pages = [
+            axes_page(
+                "linear",
+                linear,
+                false,
+                PlotAxis::Bottom,
+                PlotAxis::Left,
+                12,
+            ),
+            axes_page(
+                "linear",
+                linear,
+                false,
+                PlotAxis::Left,
+                PlotAxis::Bottom,
+                11,
+            ),
+            axes_page("log", log, false, PlotAxis::Bottom, PlotAxis::Left, 9),
+            axes_page(
+                "reciprocal",
+                reciprocal,
+                false,
+                PlotAxis::Bottom,
+                PlotAxis::Left,
+                11,
+            ),
+            axes_page("mirror", mirrors, false, PlotAxis::Top, PlotAxis::Right, 5),
+            axes_page("mirror", mirrors, false, PlotAxis::Right, PlotAxis::Top, 5),
+            axes_page(
+                "own scale",
+                fixed_ranges,
+                true,
+                PlotAxis::Top,
+                PlotAxis::Right,
+                11,
+            ),
+            axes_page(
+                "own scale",
+                fixed_ranges,
+                true,
+                PlotAxis::Right,
+                PlotAxis::Top,
+                11,
+            ),
+        ];
+        assert_clean(&pages);
+    }
+
+    /// The series window: bar and histogram curves in and out of a group, a
+    /// plain line, and both group pages.
+    fn series_fixture() -> Harness {
+        harness(|spec| {
+            let panel = first_panel(spec);
+            let model = panel.series[0].clone();
+            panel.series.clear();
+            let mut bar = model.clone();
+            bar.plot_type = PlotType::Bar;
+            let mut hist = model.clone();
+            hist.plot_type = PlotType::Histogram;
+            panel.push_series_batch(vec![bar.clone(), bar.clone()]);
+            panel.push_series_batch(vec![hist.clone(), hist.clone()]);
+            panel.push_series_batch(vec![bar]);
+            panel.push_series_batch(vec![hist]);
+            panel.push_series_batch(vec![model]);
+        })
+    }
+
+    fn reopen_series(harness: &mut Harness, series: usize, group: Option<u32>) {
+        harness.open(PlotSettingsTab::Series, None);
+        let edit = harness.state.plot_edit_mut().unwrap();
+        edit.selected_series = series;
+        edit.selected_group = group;
+    }
+
+    fn series_page(series: usize, group: Option<u32>, fields: usize) -> Page {
+        let (other_series, other_group) = (
+            if series == 6 { 4 } else { 6 },
+            if group == Some(1) { 2 } else { 1 },
+        );
+        Page {
+            name: format!("series {series} group {group:?}"),
+            build: Box::new(move || {
+                let mut harness = series_fixture();
+                reopen_series(&mut harness, series, group);
+                harness
+            }),
+            reopen: Box::new(move |harness| reopen_series(harness, series, group)),
+            advanced: false,
+            scrolls: false,
+            panel: 0,
+            picks: vec![Picked::Series(other_series), Picked::Group(other_group)],
+            fields,
+        }
+    }
+
+    /// #498, #706: the same on the Series window: an unreadable value typed
+    /// in a curve page or a group page, then another series row or another
+    /// group row clicked. Covers the series/group row case #498 never
+    /// tested. Witness: `pick.note()` dropped at the series rows of
+    /// `curve_settings.rs`, or a field of `series_curve_editor` drawn through
+    /// the free `number_field` instead of its page.
+    #[test]
+    fn an_unreadable_draft_never_leaks_through_a_pick_on_the_series_pages() {
+        let pages = [
+            series_page(0, None, 3),
+            series_page(2, None, 3),
+            series_page(4, None, 3),
+            series_page(5, None, 3),
+            series_page(6, None, 2),
+            series_page(0, Some(1), 3),
+            series_page(2, Some(2), 3),
+        ];
+        assert_clean(&pages);
     }
 }

@@ -1,5 +1,5 @@
 //! Reading the sources of `stokesforge-app`, `stokesforge-app-state`,
-//! `stokesforge-widgets`, `stokesforge-shared-pieces`, `stokesforge-graph-properties`, `stokesforge-analysis-forms`, `stokesforge-import-wizard`, `stokesforge-grid` **and `stokesforge-ui-testkit`** for the guards that
+//! `stokesforge-widgets`, `stokesforge-ui-memory`, `stokesforge-shared-pieces`, `stokesforge-graph-properties`, `stokesforge-analysis-forms`, `stokesforge-import-wizard`, `stokesforge-grid` **and `stokesforge-ui-testkit`** for the guards that
 //! read the code (#116, work package #115; #263; #669; #672; #671; #700).
 //!
 //! # A single list of files
@@ -97,6 +97,15 @@ pub fn widgets_src_dir() -> PathBuf {
         .join("src")
 }
 
+/// The `src/` directory of `stokesforge-ui-memory`, the typed door to egui
+/// memory (#702).
+pub fn ui_memory_src_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("stokesforge-ui-memory")
+        .join("src")
+}
+
 /// The `src/` directory of `stokesforge-shared-pieces`, the pieces two surfaces
 /// draw (#670).
 pub fn shared_pieces_src_dir() -> PathBuf {
@@ -153,6 +162,9 @@ pub fn testkit_src_dir() -> PathBuf {
 /// [`sources`]: `widgets/theme.rs`, `widgets/keys.rs`.
 pub const WIDGETS_PREFIX: &str = "widgets/";
 
+/// The prefix of the `stokesforge-ui-memory` source paths: `ui-memory/lib.rs`.
+pub const UI_MEMORY_PREFIX: &str = "ui-memory/";
+
 /// The prefix of the `stokesforge-shared-pieces` source paths:
 /// `shared-pieces/theme_picker.rs`.
 pub const SHARED_PIECES_PREFIX: &str = "shared-pieces/";
@@ -185,14 +197,15 @@ pub const STATE_PREFIX: &str = "app-state/";
 /// All the application sources, subdirectories included, sorted by path:
 /// those of `stokesforge-app` (path relative to its `src/`), those of
 /// `stokesforge-app-state` ([`STATE_PREFIX`]), those of the widget kit
-/// ([`WIDGETS_PREFIX`]), those of the shared pieces ([`SHARED_PIECES_PREFIX`]), those of the Graph Properties panel
+/// ([`WIDGETS_PREFIX`]), those of the memory door ([`UI_MEMORY_PREFIX`]), those of the shared pieces ([`SHARED_PIECES_PREFIX`]), those of the Graph Properties panel
 /// ([`GRAPH_PROPERTIES_PREFIX`]), those of the Analysis body ([`ANALYSIS_FORMS_PREFIX`]), those of the Import wizard ([`IMPORT_WIZARD_PREFIX`]), those of the grid ([`GRID_PREFIX`]) and those of the test helpers ([`TESTKIT_PREFIX`], all
-/// test code). The interface text lives in the first three.
+/// test code). The interface text lives in most of them.
 pub fn sources() -> Vec<SourceFile> {
     let mut files = read_dirs(&[
         (src_dir().as_path(), ""),
         (state_src_dir().as_path(), STATE_PREFIX),
         (widgets_src_dir().as_path(), WIDGETS_PREFIX),
+        (ui_memory_src_dir().as_path(), UI_MEMORY_PREFIX),
         (shared_pieces_src_dir().as_path(), SHARED_PIECES_PREFIX),
         (
             graph_properties_src_dir().as_path(),

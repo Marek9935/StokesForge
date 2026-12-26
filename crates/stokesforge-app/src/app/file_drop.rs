@@ -14,6 +14,7 @@
 
 use eframe::egui;
 use stokesforge_core::NodeId;
+use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_app_state::state::Action;
 
@@ -33,6 +34,24 @@ struct FileDropSlot {
     book: Option<NodeId>,
 }
 
+/// Key of the frame's drop slot (#724): private to this module.
+struct DropSlot;
+impl Key for DropSlot {
+    type Value = FileDropSlot;
+}
+
+/// Key of the window layer lit as the drop target of the frame.
+struct FileDropTarget;
+impl Key for FileDropTarget {
+    type Value = egui::LayerId;
+}
+
+/// Key of the cursor position (window points) of the frame's drop.
+struct DropCursor;
+impl Key for DropCursor {
+    type Value = egui::Pos2;
+}
+
 fn file_drop_slot_id(ctx: &egui::Context) -> egui::Id {
     // Temporary memory is shared by the viewports: a deferred drop must
     // neither overwrite nor consume the one of the main window.
@@ -49,13 +68,13 @@ fn file_drop_target_id(ctx: &egui::Context) -> egui::Id {
 /// ([`claim_file_drop`]) and for columns over a graph (`graph_drop_target`).
 pub(super) fn set_drop_target(ctx: &egui::Context, layer: egui::LayerId) {
     let id = file_drop_target_id(ctx);
-    ctx.data_mut(|data| data.insert_temp(id, layer));
+    Slot::<FileDropTarget>::set(ctx, id, layer);
 }
 
 /// The window layer recorded by [`set_drop_target`] this frame, if any.
 pub(super) fn drop_target(ctx: &egui::Context) -> Option<egui::LayerId> {
     let id = file_drop_target_id(ctx);
-    ctx.data(|data| data.get_temp::<egui::LayerId>(id))
+    Slot::<FileDropTarget>::get(ctx, id)
 }
 
 /// Whether `layer` is this frame's drop target.
@@ -153,22 +172,16 @@ fn begin_file_drop_with(ctx: &egui::Context, cursor: Option<egui::Pos2>) {
     }
     let cursor_id = file_drop_cursor_id(ctx);
     let target_id = file_drop_target_id(ctx);
-    ctx.data_mut(|data| {
-        data.remove::<egui::LayerId>(target_id);
-        match cursor {
-            Some(pos) => {
-                data.insert_temp(cursor_id, pos);
-            }
-            None => {
-                data.remove::<egui::Pos2>(cursor_id);
-            }
-        }
-        if paths.is_empty() {
-            data.remove::<FileDropSlot>(slot_id);
-        } else {
-            data.insert_temp(slot_id, FileDropSlot { paths, book: None });
-        }
-    });
+    Slot::<FileDropTarget>::remove(ctx, target_id);
+    match cursor {
+        Some(pos) => Slot::<DropCursor>::set(ctx, cursor_id, pos),
+        None => Slot::<DropCursor>::remove(ctx, cursor_id),
+    }
+    if paths.is_empty() {
+        Slot::<DropSlot>::remove(ctx, slot_id);
+    } else {
+        Slot::<DropSlot>::set(ctx, slot_id, FileDropSlot { paths, book: None });
+    }
 }
 
 /// Called by the workbook while it paints: records its window as the drop
@@ -178,9 +191,7 @@ fn begin_file_drop_with(ctx: &egui::Context, cursor: Option<egui::Pos2>) {
 pub(super) fn claim_file_drop(ui: &egui::Ui, book: NodeId) {
     let slot_id = file_drop_slot_id(ui.ctx());
     let rect = ui.max_rect();
-    let cursor = ui
-        .ctx()
-        .data(|data| data.get_temp::<egui::Pos2>(file_drop_cursor_id(ui.ctx())));
+    let cursor = Slot::<DropCursor>::get(ui.ctx(), file_drop_cursor_id(ui.ctx()));
     let inside = match cursor {
         Some(pos) => cursor_over(ui, rect, pos),
         None => ui.rect_contains_pointer(rect),
@@ -194,19 +205,20 @@ pub(super) fn claim_file_drop(ui: &egui::Ui, book: NodeId) {
             set_drop_target(ui.ctx(), ui.layer_id());
         }
     }
-    ui.ctx().data_mut(|data| {
-        if let Some(slot) = data.get_temp::<FileDropSlot>(slot_id) {
-            if slot.book.is_none() {
-                data.insert_temp(
-                    slot_id,
-                    FileDropSlot {
-                        book: Some(book),
-                        ..slot
-                    },
-                );
-            }
+    // Get, then set only when the frame has a drop: never an `update`, whose
+    // inserted default would make a drop out of nothing.
+    if let Some(slot) = Slot::<DropSlot>::get(ui.ctx(), slot_id) {
+        if slot.book.is_none() {
+            Slot::<DropSlot>::set(
+                ui.ctx(),
+                slot_id,
+                FileDropSlot {
+                    book: Some(book),
+                    ..slot
+                },
+            );
         }
-    });
+    }
 }
 
 /// Same test as `Ui::rect_contains_pointer`, for an explicit position.
@@ -235,11 +247,7 @@ pub(super) fn finish_file_drop(ctx: &egui::Context) -> Option<Action> {
         );
     }
     let slot_id = file_drop_slot_id(ctx);
-    let slot = ctx.data_mut(|data| {
-        let slot = data.get_temp::<FileDropSlot>(slot_id);
-        data.remove::<FileDropSlot>(slot_id);
-        slot
-    })?;
+    let slot = Slot::<DropSlot>::take(ctx, slot_id)?;
     Some(Action::DropFiles {
         paths: slot.paths,
         target_book: slot.book,
@@ -365,6 +373,43 @@ mod tests {
             ),
             "{elsewhere:?}"
         );
+    }
+
+    /// A workbook under the cursor in a frame with no drop at all: the claim
+    /// leaves the slot absent, so the end of the frame gives no action (#724).
+    /// Witness: `Slot::update` at the claim, whose inserted default would be
+    /// taken for a drop of no files.
+    #[test]
+    fn a_claim_with_no_drop_in_the_frame_gives_no_action() {
+        let context = egui::Context::default();
+        let on_book = egui::pos2(200.0, 200.0);
+        let frame = || {
+            let mut result = None;
+            let image = Image {
+                pointer: on_book,
+                dropped: Vec::new(),
+                hovered: false,
+            };
+            context
+                .run_ui(input(&image), |ui| {
+                    let ctx = ui.ctx().clone();
+                    begin_file_drop(&ctx);
+                    workbook(
+                        &ctx,
+                        "fake_workbook",
+                        egui::pos2(100.0, 100.0),
+                        NodeId::from_raw(1),
+                    );
+                    result = finish_file_drop(&ctx);
+                })
+                .textures_delta
+                .clear();
+            result
+        };
+        frame();
+        frame();
+        assert_eq!(frame(), None);
+        assert!(Slot::<DropSlot>::get(&context, file_drop_slot_id(&context)).is_none());
     }
 
     const FRAMED_AT: egui::Pos2 = egui::pos2(100.0, 100.0);

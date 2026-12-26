@@ -19,6 +19,7 @@
 
 use crate::cursors::grab_handle;
 use crate::icons::{icon_image, Icon, IconRole};
+use stokesforge_ui_memory::{Key, Slot};
 
 /// The payload of a drag: the grabbed row.
 struct RowDrag {
@@ -28,7 +29,10 @@ struct RowDrag {
 /// Where we keep the grabbed point of the dragged row, relative to the row:
 /// only one drag at a time, so a single key — a row's identifier can change
 /// during the gesture (Object Manager: it follows the rank).
-const GRAB: &str = "reorder_row_grab";
+struct GrabKey;
+impl Key for GrabKey {
+    type Value = egui::Vec2;
+}
 /// The floating layer of the dragged row.
 const FLOATING: &str = "reorder_row_floating";
 
@@ -116,9 +120,7 @@ pub fn reorder_row_badged(
             .response
             .rect;
         ui.allocate_space(slot.size());
-        let grab: egui::Vec2 = ui
-            .data(|data| data.get_temp(egui::Id::new(GRAB)))
-            .unwrap_or_default();
+        let grab: egui::Vec2 = Slot::<GrabKey>::get(ui.ctx(), egui::Id::NULL).unwrap_or_default();
         if let Some(now) = ui.input(|input| input.pointer.interact_pos()) {
             ui.ctx().transform_layer_shapes(
                 layer,
@@ -133,7 +135,7 @@ pub fn reorder_row_badged(
     let row = ui.scope(content).response;
     if started.get() {
         if let Some(start) = ui.input(|input| input.pointer.press_origin()) {
-            ui.data_mut(|data| data.insert_temp(egui::Id::new(GRAB), start - row.rect.min));
+            Slot::<GrabKey>::set(ui.ctx(), egui::Id::NULL, start - row.rect.min);
         }
     }
     RowOutcome {

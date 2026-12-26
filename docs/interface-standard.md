@@ -64,7 +64,8 @@ mechanics.
 | S-T4 | `edition-sur-place-un-contrat` | A single in-place editing contract: everything selected, Enter and a click elsewhere validate, Esc cancels, Tab validates and moves to the next. |
 | S-T5 | `exemple-de-champ-vide` | The example text of an empty field is the value taken if empty or a syntax example, never an instruction. |
 | S-T6 | `champ-formule-icone-aide` | A formula field has only the "?" icon as help. The `F(x)=` cell of the workbook grid has it only while it is edited (#404). |
-| S-T7 | `barre-de-defilement-garde-la-saisie` | An editable multi-line text field with its own scroll bar keeps its edit on a press or drag on that bar: caret and draft stay, nothing is applied; Esc still abandons, a click elsewhere still applies; and typing (or moving the caret) with the caret out of view brings it back with the smallest scroll: below the view it ends on the bottom edge, above on the top edge, visible nothing moves (note, Script Settings, #674, #675). A single-line field of a scrolling form is not concerned: a press on the page bar applies it (S-N3). |
+| S-T7 | `barre-de-defilement-garde-la-saisie` | An editable multi-line text field with its own scroll bar keeps its edit on a press or drag on that bar: caret and draft stay, nothing is applied; Esc still abandons, a click elsewhere still applies (note, Script Settings, #674, #675). A single-line field of a scrolling form is not concerned: a press on the page bar applies it (S-N3). |
+| S-T8 | `la-saisie-revient-en-vue` | Typing (or moving the caret) in a text field whose view has scrolled it out of sight brings it back with the smallest scroll: below the view it ends on the bottom edge, above on the top edge, to the side on the side edge; visible, nothing moves. Every text field: scrolling forms, multi-line editors, in-place renames, the workbook grid's cells and header fields (#675, #681). |
 | S-M1 | `aide-trois-niveaux` | Three help levels: plain text (2 lines), "?" icon for the reminder of a field, bare tooltip only for buttons, icons, tabs, menus. |
 | S-M2 | `pas-de-bulle-nue-sur-un-champ` | A bare tooltip on a form field is forbidden. |
 | S-M3 | `bulle-de-bouton` | Icon-only button: name, effect, shortcut; text button: effect and shortcut without repeating the label. |
@@ -163,7 +164,8 @@ two rules above:
 | exclusive choice in a menu (`menu_sections::menu_choice`) | check mark alone (S-C3) | **in place** (#227) |
 | "framed texts" building block (`form.rs`: `toggle_texts`) | toggle exclusive choice, rounded frame around each label (active: solid accent fill; inactive: outline only); reserved for the gesture row of the analysis preview (exception S-K7) | **in place** (#270) |
 | page scroll area (`theme::page_scroll_area`) + guard: no raw scroll area without justification (`no_raw_scroll_area_without_justification`, witness `the_scroll_area_guard_sees_a_bare_area`) | end margin `SPACE_SECTION` under the last control of a scrolling page; trees, tables, canvas: `// RAW-SCROLL(#347)` | **in place** (#347) |
-| `keeps_edit_on_scroll_bar_press` and `multiline_edit_in_scroll_area` (`app/contents.rs`) + guard: a multi-line edit in a scroll area calls both (`multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar`, witness `the_scroll_bar_edit_guard_sees_a_missing_helper`) | a `TextEdit::multiline` whose `fn` holds a scroll area and `lost_focus` must call both helpers (the edit is added through the second) or carry `// SCROLL-BAR-EDIT(#675): <justification>` (S-T7) | **in place** (#675) |
+| `keeps_edit_on_scroll_bar_press` and `text_in_view::add` (`keeps_edit_on_scroll_bar_press` in `app/contents.rs`, the helper in `widgets/text_in_view.rs`) + guard: a multi-line edit in a scroll area calls both (`multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar`, witness `the_scroll_bar_edit_guard_sees_a_missing_helper`) | a `TextEdit::multiline` whose `fn` holds a scroll area and `lost_focus` must call both helpers (the edit is added through the second) or carry `// SCROLL-BAR-EDIT(#675): <justification>` (S-T7) | **in place** (#675) |
+| `text_in_view::add` / `show` (`widgets/text_in_view.rs`) + guard: every text edit goes through it or carries a marker (`every_text_edit_goes_through_the_in_view_helper`, witness `the_in_view_guard_sees_a_bare_text_edit`) | a `TextEdit` is an argument of `text_in_view::add` / `show` or `inplace_edit::show`, or carries `// CARET-IN-VIEW(#681): <why>`: a page scrolled away follows the caret with the smallest scroll (S-T8; the grid's editors go through `inplace_edit::show_pinned` and the grid's own follow, `follow_edit`) | **in place** (#681) |
 | guard: no literal `add_space` outside `theme.rs` (`no_literal_add_space_outside_the_theme`) | | **in place** (#227) |
 | guard: no `.weak()` outside `theme.rs` (`no_weak_outside_the_theme`) | | **in place** (#392) |
 | message area of the footer of `modal_dialog_with`, initial focus, remembered size, `modal_wizard`, `modal_live_settings`, `modal_read_only` | button order, error and reason in the footer, Esc, S-F8, S-F9 | **in place** (#228) |
@@ -258,7 +260,7 @@ entry) too (S-N9).
   list has a fixed size while open, no preview on hover, and its empty state is a
   sentence (S-P3, `font-list-no-match`). After a pick or an Esc in the Format bar
   while a canvas text is edited, focus **and** selection go back to that editor
-  (`font_list::take_return_focus`, read by `graph_text_edit`); without an editor
+  (the request `font_field` returns, kept by the shell in `toolbar` and read by `graph_text_edit`); without an editor
   the field keeps the focus. Like the number list it is an `egui::Area`, not an
   `egui::Popup`, so `Popup::is_any_open` does not see it (the readers of that test
   also look at the text focus). No tooltip on the Properties fields (S-M2).
@@ -517,6 +519,7 @@ History: #224.
   instruction. Multi-line field with its own scroll bar (S-T7): a press or drag
   on the bar keeps the edit (caret and draft stay, nothing applied), through
   `keeps_edit_on_scroll_bar_press`; Esc abandons, a click elsewhere applies.
+  A text field scrolled out of sight comes back when typed into (S-T8).
   Formula field (S-T6): the "?" icon alone. The `F(x)=` cell of
   the grid has no empty-field text: its "?" (`grid/column_formula_help.rs`,
   shown only while the cell is edited, own preference "Show F(x)= help", #404)

@@ -59,8 +59,9 @@ use crate::hover_help::help_text;
 use crate::number_field::number_field;
 use crate::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_app_state::quantities;
-use stokesforge_app_state::state::{AppState, SaveTarget};
+use stokesforge_app_state::state::SaveTarget;
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 
 /// A named row of swatches.
 #[derive(Debug, Clone, PartialEq)]
@@ -319,21 +320,6 @@ impl SavedColorRequest {
     }
 }
 
-/// The saved colors, published every frame by the root so that
-/// the color picker of the in-place editor also offers them from
-/// a detached window (which has no `AppState`).
-pub fn saved_colors_id() -> egui::Id {
-    egui::Id::new("stokesforge_saved_colors_for_graphs")
-}
-
-pub fn publish_saved_colors(ctx: &egui::Context, state: &AppState) {
-    let colors = (
-        state.saved_colors(SaveTarget::Project),
-        state.saved_colors(SaveTarget::User),
-    );
-    ctx.data_mut(|data| data.insert_temp(saved_colors_id(), colors));
-}
-
 /// What the picker reads and writes besides the edited color: the saved
 /// colors, and the requests that modify them.
 #[derive(Debug, Clone, Default)]
@@ -584,18 +570,58 @@ pub fn color_icon_button(
     .inner
 }
 
+/// Whether the picker `popup_id` is open.
+struct OpenKey;
+impl Key for OpenKey {
+    type Value = bool;
+}
+
+/// Whether the "Custom color" expander of the picker `popup_id` is unfolded.
+struct CustomKey;
+impl Key for CustomKey {
+    type Value = bool;
+}
+
+/// The curve palette chosen in the pickers (one for all of them).
+struct CurvePaletteKey;
+impl Key for CurvePaletteKey {
+    type Value = usize;
+}
+
+/// Where "Save Color" saves (one for all the pickers).
+struct SaveTargetKey;
+impl Key for SaveTargetKey {
+    type Value = SaveTarget;
+}
+
+/// The shape of the color area (one for all the pickers).
+struct ShapeKey;
+impl Key for ShapeKey {
+    type Value = PickerShape;
+}
+
+/// The hue, saturation and value of the picker `popup_id`.
+struct HsvKey;
+impl Key for HsvKey {
+    type Value = PickerMemory;
+}
+
+/// The hexadecimal text being typed in the picker `popup_id`.
+struct HexKey;
+impl Key for HexKey {
+    type Value = String;
+}
+
 fn picker_is_open(ctx: &egui::Context, id: egui::Id) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(id)).unwrap_or(false)
+    Slot::<OpenKey>::get(ctx, id).unwrap_or(false)
 }
 
 fn set_picker_open(ctx: &egui::Context, id: egui::Id, open: bool) {
-    ctx.data_mut(|data| {
-        data.insert_temp(id, open);
-        if !open {
-            // The picker always reopens folded onto the palette (#10).
-            data.remove::<bool>(custom_id(id));
-        }
-    });
+    Slot::<OpenKey>::set(ctx, id, open);
+    if !open {
+        // The picker always reopens folded onto the palette (#10).
+        Slot::<CustomKey>::remove(ctx, custom_id(id));
+    }
 }
 
 /// Key of the "Custom color" expander of the picker `popup_id` (#10).
@@ -617,10 +643,8 @@ fn picker_contents(
     let mut chosen: Option<[u8; 4]> = None;
 
     // -- Palette -------------------------------------------------------
-    let curve_palette_id = egui::Id::new("stokesforge_curve_palette");
-    let mut curve_palette: usize = ui
-        .memory(|memory| memory.data.get_temp(curve_palette_id))
-        .unwrap_or(0);
+    let mut curve_palette: usize =
+        Slot::<CurvePaletteKey>::get(ui.ctx(), egui::Id::NULL).unwrap_or(0);
     if usage == ColorUsage::Curves {
         // The curves tool: a choice of named palettes.
         egui::ComboBox::from_id_salt(popup_id.with("curve_palette"))
@@ -631,7 +655,7 @@ fn picker_contents(
                     ui.selectable_value(&mut curve_palette, index, curve_palette_name(index));
                 }
             });
-        ui.memory_mut(|memory| memory.data.insert_temp(curve_palette_id, curve_palette));
+        Slot::<CurvePaletteKey>::set(ui.ctx(), egui::Id::NULL, curve_palette);
     }
     let current = parse_hex(value);
     for section in palette(usage, curve_palette) {
@@ -651,10 +675,7 @@ fn picker_contents(
     // The color area, opacity, RGB/HSL and saving are hidden: the
     // "Custom color" checkbox at the end of the palette unfolds them (#10; a
     // checkbox since S-C5, #227).
-    let mut custom = ui
-        .ctx()
-        .data(|data| data.get_temp::<bool>(custom_id(popup_id)))
-        .unwrap_or(false);
+    let mut custom = Slot::<CustomKey>::get(ui.ctx(), custom_id(popup_id)).unwrap_or(false);
     ui.horizontal_wrapped(|ui| {
         if let Some(auto_label) = auto_label {
             if ui
@@ -671,8 +692,7 @@ fn picker_contents(
             ui.checkbox(&mut custom, tr!("color-custom"))
         });
     });
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(custom_id(popup_id), custom));
+    Slot::<CustomKey>::set(ui.ctx(), custom_id(popup_id), custom);
 
     // -- Saved colors ---------------------------------------------------
     ui.separator();
@@ -712,10 +732,8 @@ fn picker_contents(
         });
     }
     if custom {
-        let target_id = egui::Id::new("stokesforge_save_color_target");
-        let mut target: SaveTarget = ui
-            .memory(|memory| memory.data.get_temp(target_id))
-            .unwrap_or_default();
+        let mut target: SaveTarget =
+            Slot::<SaveTargetKey>::get(ui.ctx(), egui::Id::NULL).unwrap_or_default();
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(current.is_some(), egui::Button::new(tr!("color-save")))
@@ -740,7 +758,7 @@ fn picker_contents(
                     }
                 });
         });
-        ui.memory_mut(|memory| memory.data.insert_temp(target_id, target));
+        Slot::<SaveTargetKey>::set(ui.ctx(), egui::Id::NULL, target);
         ui.separator();
     }
 
@@ -748,8 +766,7 @@ fn picker_contents(
     let [r0, g0, b0, a0] = current.unwrap_or([0x80, 0x80, 0x80, 255]);
     let rgb = [r0, g0, b0];
     let memory_id = popup_id.with("hsv");
-    let mut memory = ui
-        .memory(|memory| memory.data.get_temp::<PickerMemory>(memory_id))
+    let mut memory = Slot::<HsvKey>::get(ui.ctx(), memory_id)
         .filter(|memory| memory.rgb == rgb)
         .unwrap_or(PickerMemory {
             rgb,
@@ -758,10 +775,8 @@ fn picker_contents(
     let mut new_rgb: Option<[u8; 3]> = None;
     let mut alpha = a0;
     if custom {
-        let shape_id = egui::Id::new("stokesforge_picker_shape");
-        let mut shape: PickerShape = ui
-            .memory(|memory| memory.data.get_temp(shape_id))
-            .unwrap_or_default();
+        let mut shape: PickerShape =
+            Slot::<ShapeKey>::get(ui.ctx(), egui::Id::NULL).unwrap_or_default();
         // Two views of the same color area: a small set of tabs, so the
         // common strip (#170, point 7), not selectable buttons.
         let mut chosen = shape;
@@ -778,7 +793,7 @@ fn picker_contents(
             || {},
         );
         shape = chosen;
-        ui.memory_mut(|m| m.data.insert_temp(shape_id, shape));
+        Slot::<ShapeKey>::set(ui.ctx(), egui::Id::NULL, shape);
 
         let (h, s, v) = &mut memory.hsv;
         let gestures = match shape {
@@ -866,21 +881,21 @@ fn picker_contents(
     // -- Hexadecimal: applied only when readable, on commit ----------------
     let hex_id = popup_id.with("hex");
     let [r1, g1, b1] = new_rgb.unwrap_or(rgb);
-    let mut hex_text: String = ui
-        .memory(|memory| memory.data.get_temp(hex_id))
-        .unwrap_or_else(|| to_hex([r1, g1, b1, alpha]));
+    let mut hex_text: String =
+        Slot::<HexKey>::get(ui.ctx(), hex_id).unwrap_or_else(|| to_hex([r1, g1, b1, alpha]));
     let hex_response = ui
         .horizontal(|ui| {
             ui.label(tr!("color-hex"));
+            // CARET-IN-VIEW(#681): popup field: a hex code in the colour popup, no scroll area
             let response = ui.add(egui::TextEdit::singleline(&mut hex_text).desired_width(90.0));
             help_text(ui, tr!("color-hex", "hint"));
             response
         })
         .inner;
     if hex_response.has_focus() {
-        ui.memory_mut(|memory| memory.data.insert_temp(hex_id, hex_text.clone()));
+        Slot::<HexKey>::set(ui.ctx(), hex_id, hex_text.clone());
     } else {
-        ui.memory_mut(|memory| memory.data.remove::<String>(hex_id));
+        Slot::<HexKey>::remove(ui.ctx(), hex_id);
     }
     if hex_response.lost_focus() {
         if let Some([r, g, b, a]) = parse_hex(&hex_text) {
@@ -900,7 +915,7 @@ fn picker_contents(
         *value = to_hex([r, g, b, alpha]);
         memory.rgb = [r, g, b];
     }
-    ui.memory_mut(|m| m.data.insert_temp(memory_id, memory));
+    Slot::<HsvKey>::set(ui.ctx(), memory_id, memory);
     if close {
         set_picker_open(ui.ctx(), popup_id, false);
     }
@@ -1229,11 +1244,7 @@ mod tests {
         for shape in [PickerShape::Square, PickerShape::Wheel] {
             for usage in [ColorUsage::Curves, ColorUsage::Text, ColorUsage::Background] {
                 let context = egui::Context::default();
-                context.memory_mut(|memory| {
-                    memory
-                        .data
-                        .insert_temp(egui::Id::new("stokesforge_picker_shape"), shape)
-                });
+                Slot::<ShapeKey>::set(&context, egui::Id::NULL, shape);
                 let mut env = PickerEnv {
                     project: SavedColors::default().with_added(usage, "#123456"),
                     user: SavedColors::default().with_added(usage, "#22aa4480"),
@@ -1248,8 +1259,7 @@ mod tests {
                             set_picker_open(ui.ctx(), popup_id, true);
                             // The color area is folded by default (#10): unfold
                             // it to exercise the whole content.
-                            ui.ctx()
-                                .data_mut(|data| data.insert_temp(custom_id(popup_id), true));
+                            Slot::<CustomKey>::set(ui.ctx(), custom_id(popup_id), true);
                         }
                         color_button(ui, "Color", &mut value, usage, Some("Auto"), &mut env);
                     });
@@ -1310,8 +1320,7 @@ mod tests {
                 let popup_id = ui.make_persistent_id(("stokesforge_color_popup", "Color"));
                 if open {
                     set_picker_open(ui.ctx(), popup_id, true);
-                    ui.ctx()
-                        .data_mut(|data| data.insert_temp(custom_id(popup_id), true));
+                    Slot::<CustomKey>::set(ui.ctx(), custom_id(popup_id), true);
                 }
                 color_button(
                     ui,
@@ -1394,13 +1403,7 @@ mod tests {
             "a click on Wheel moves the stroke there"
         );
         assert!(!under(&output, &tr!("color-shape-square")));
-        let kept: PickerShape = context
-            .memory(|memory| {
-                memory
-                    .data
-                    .get_temp(egui::Id::new("stokesforge_picker_shape"))
-            })
-            .unwrap();
+        let kept: PickerShape = Slot::<ShapeKey>::get(&context, egui::Id::NULL).unwrap();
         assert_eq!(kept, PickerShape::Wheel, "the choice stays in memory");
     }
 
@@ -1502,8 +1505,7 @@ mod tests {
                     set_picker_open(ui.ctx(), popup_id.get(), open);
                 }
                 if let Some(custom) = custom {
-                    ui.ctx()
-                        .data_mut(|data| data.insert_temp(custom_id(popup_id.get()), custom));
+                    Slot::<CustomKey>::set(ui.ctx(), custom_id(popup_id.get()), custom);
                 }
                 color_button(
                     ui,
@@ -1609,57 +1611,5 @@ mod tests {
                 .all(|&[r, g, b, _]| luminance([r, g, b]) < 0.2),
             "dark backgrounds"
         );
-    }
-
-    /// The saved colors published by the root into egui's memory
-    /// are read back, under [`saved_colors_id`], as the detached
-    /// windows read them (`(project, user)`): the project stays the
-    /// project, the user the user. The witness: the two sets
-    /// differ (one color each), a swap would show. A
-    /// new publication replaces the old one. The user's colors
-    /// go to a temporary file, never into the machine's
-    /// preferences.
-    #[test]
-    fn published_colors_read_back_with_project_and_user_in_place() {
-        use stokesforge_app_state::state::Action;
-        use stokesforge_core::Project;
-        use stokesforge_session::Session;
-
-        let dir = tempfile::tempdir().expect("temporary directory");
-        let session = Session::spawn(Project::new("Colors").unwrap(), None).unwrap();
-        let mut state = AppState::new(session.handle(), String::new()).unwrap();
-        state.use_user_colors_file(dir.path().join("colors.json"));
-        for (color, target) in [
-            ("#aa0000", SaveTarget::Project),
-            ("#00bb00", SaveTarget::User),
-        ] {
-            state.dispatch(Action::SaveColor {
-                usage: ColorUsage::Curves,
-                color: color.to_string(),
-                target,
-            });
-        }
-        let project = state.saved_colors(SaveTarget::Project);
-        let user = state.saved_colors(SaveTarget::User);
-        assert_eq!(project.get(ColorUsage::Curves), ["#aa0000"]);
-        assert_eq!(user.get(ColorUsage::Curves), ["#00bb00"]);
-
-        let context = egui::Context::default();
-        let read_back = |context: &egui::Context| -> Option<(SavedColors, SavedColors)> {
-            context.data(|data| data.get_temp(saved_colors_id()))
-        };
-        assert_eq!(read_back(&context), None, "nothing before the publication");
-        publish_saved_colors(&context, &state);
-        assert_eq!(read_back(&context), Some((project, user.clone())));
-
-        state.dispatch(Action::SaveColor {
-            usage: ColorUsage::Text,
-            color: "#0000cc".to_string(),
-            target: SaveTarget::Project,
-        });
-        publish_saved_colors(&context, &state);
-        let (project, read_user) = read_back(&context).expect("republished");
-        assert_eq!(project.get(ColorUsage::Text), ["#0000cc"], "republished");
-        assert_eq!(read_user, user);
     }
 }

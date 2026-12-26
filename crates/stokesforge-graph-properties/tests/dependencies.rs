@@ -14,6 +14,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "stokesforge-render",        // the diagnosis of typed texts, drawn bounds
     "stokesforge-render-egui",   // the figure layout the shell hands in
     "stokesforge-session",       // `Revision`, one type name, never re-exported
+    "stokesforge-ui-memory",     // typed access to egui memory (#715)
     "egui",                      // the drawing library (never eframe or winit)
     "i18n-embed-fl",             // `tr!` expands to `fl!`
 ];

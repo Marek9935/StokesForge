@@ -3,7 +3,7 @@ name: stokesforge-command
 description: Add or change an undoable StokesForge command, the only way to mutate the model. Use when a task creates, deletes, renames, moves or edits anything in the project (« ajoute une colonne » / "add a column", « renomme » / rename, « supprime » / delete), or adds a pub mutating method to stokesforge-core.
 ---
 
-Invariant 1: no model mutation outside a command (`docs/invariants.md` § 1. No model mutation outside a command). A `pub` mutating method added to `stokesforge-core` without its command opens a non-undoable write path. No test catches that today (`docs/invariants.md` names `b21`, which measures cost and identity instead): review is the only guard.
+Invariant 1: no model mutation outside a command (`docs/invariants.md` § 1. No model mutation outside a command). A `pub` mutating method added to `stokesforge-core` without its command opens a non-undoable write path. `stokesforge-arch-guard/tests/core_mutation.rs` fails on every new `pub fn …(&mut self` of `stokesforge-core/src` until its command exists and it is added to the frozen list `FROZEN` (a free `fn f(tree: &mut Tree)` is not seen: review).
 
 ## Read first
 
@@ -32,7 +32,7 @@ Object copy (#105–107) and definitive analysis corrections (#212) reuse existi
 | persistence | `.stf` round trip (`stokesforge-persistence/tests/roundtrip.rs`); additive field → regenerate the witness file (`tests/witness_files.rs`) |
 | column data write | the gesture added to the draws of `b14` and `b22`; structural gestures (rename, move, remove, paste, type change) are drawn by `b23` |
 | memory | `stokesforge-commands/tests/memory_pinning.rs` |
-| interface | `stokesforge-app-state/tests/shell.rs` for the `Action`; an action that opens a macro: the open-entries rule of #533 in `.claude/rules/app.md` |
+| interface | `stokesforge-app-state/tests/shell.rs` for the `Action`; an action that opens a macro: the open-entries rule of #533 in `.claude/rules/app-state.md` |
 
 Extend the dedicated batteries rather than duplicating them: `b5` (macros), `b12` (accepted no-op commands), `b14` (random sweep), `b18` (open macro); index in `stokesforge-robustness/src/lib.rs`.
 

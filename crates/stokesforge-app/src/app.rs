@@ -240,10 +240,7 @@ use file_drop::{
     begin_file_drop, finish_file_drop, open_project_in_new_window, remember_recent_imports,
 };
 use formula_functions_window::formula_functions_window;
-use graph_text_edit::{
-    annotation_editor_id, pending_format_id, pending_zone_font_id, text_editor_id,
-    AnnotationEditor, TextEditor,
-};
+use graph_text_edit::{forget_text_editing, is_editing_text};
 use graph_window::request_graph_export;
 use import_wizard::import_window;
 use keyboard_shortcuts_window::keyboard_shortcuts_window;
@@ -274,6 +271,7 @@ use stokesforge_core::{Node, NodeId};
 use stokesforge_render_egui::GraphView;
 use stokesforge_session::WindowGeometry;
 
+use crate::toolbar::publish_saved_colors;
 use crate::toolbar::{BarEnv, ToolbarLayout, ToolbarState};
 use stokesforge_app_state::errors;
 use stokesforge_app_state::i18n;
@@ -282,7 +280,6 @@ use stokesforge_app_state::state::{
     active_graph, Action, AppState, ImportDestination, StatusLevel, UnsavedChoice,
 };
 use stokesforge_app_state::tr;
-use stokesforge_widgets::color_picker::publish_saved_colors;
 
 /// Environment variable of the auto-close mechanism (see
 /// [`StokesForgeApp::new`]).
@@ -1842,14 +1839,7 @@ impl StokesForgeApp {
 
     /// Is a text being typed on a graph, in the main window or a detached one?
     fn graph_text_editing(&self, ctx: &egui::Context) -> bool {
-        let editing = |view: &GraphView| {
-            ctx.data(|data| {
-                data.get_temp::<TextEditor>(text_editor_id(view)).is_some()
-                    || data
-                        .get_temp::<AnnotationEditor>(annotation_editor_id(view))
-                        .is_some()
-            })
-        };
+        let editing = |view: &GraphView| is_editing_text(ctx, view);
         self.graph_views.values().any(&editing)
             || self
                 .detached_graphs
@@ -1867,14 +1857,7 @@ impl StokesForgeApp {
             // An entry in a detached viewport, or a graph text,
             // is not yet in the AppState snapshot. Signal it
             // to ask for confirmation even if the model is saved.
-            let graph_editing = |view: &GraphView| {
-                ctx.data(|data| {
-                    data.get_temp::<TextEditor>(text_editor_id(view)).is_some()
-                        || data
-                            .get_temp::<AnnotationEditor>(annotation_editor_id(view))
-                            .is_some()
-                })
-            };
+            let graph_editing = |view: &GraphView| is_editing_text(ctx, view);
             let pending_edits = pending_edits
                 || self.graph_views.values().any(&graph_editing)
                 || self
@@ -2752,19 +2735,12 @@ impl StokesForgeApp {
         self.floating_rects.clear();
         self.pm_selection.clear();
         self.pm_last_active_tab = None;
+        // In-place editors and deferred formats must not
+        // outlive the window they targeted. Keep the
+        // preferences and panel dimensions of the application.
+        forget_text_editing(ctx);
+        stokesforge_ui_memory::forget_scroll_areas(ctx);
         ctx.memory_mut(|memory| {
-            // In-place editors and deferred formats must not
-            // outlive the window they targeted. Keep the
-            // preferences and panel dimensions of the application.
-            memory.data.remove_by_type::<TextEditor>();
-            memory.data.remove_by_type::<AnnotationEditor>();
-            memory
-                .data
-                .remove::<Option<stokesforge_app_state::text_format::TextFormat>>(
-                    pending_format_id(),
-                );
-            memory.data.remove::<Option<String>>(pending_zone_font_id());
-            memory.data.remove_by_type::<egui::scroll_area::State>();
             if let Some(focused) = memory.focused() {
                 memory.surrender_focus(focused);
             }
@@ -3463,11 +3439,8 @@ mod tests {
         assert!(!commands.contains(&egui::ViewportCommand::Close));
         assert!(app.state.unsaved_pending().is_none(), "no question");
         assert!(app.state.plot_settings().is_some(), "Properties stays open");
-        let flash_start = egui::Id::new("stokesforge_plot_settings").with("flash_start");
         assert!(
-            context
-                .data(|data| data.get_temp::<f64>(flash_start))
-                .is_some(),
+            dialogs::flash_start(&context, egui::Id::new("stokesforge_plot_settings")).is_some(),
             "the cross flashes the dialog, like a click outside it"
         );
         app.state.cancel_plot_settings();
@@ -3828,12 +3801,7 @@ mod tests {
             original,
             (egui::pos2(200.0, 200.0), egui::vec2(80.0, 20.0)),
         );
-        let id = graph_text_edit::text_editor_id(view);
-        context.data_mut(|data| {
-            let mut editor: graph_text_edit::TextEditor = data.get_temp(id).unwrap();
-            editor.buffer = "Typed title".to_owned();
-            data.insert_temp(id, editor);
-        });
+        graph_text_edit::type_in_text_editor(context, view, "Typed title");
     }
 
     /// #577: Ctrl+S and the close of the window send the title typed on the graph
@@ -3976,12 +3944,8 @@ mod tests {
                 before.clone().unwrap_or_default(),
                 (egui::pos2(200.0, 200.0), egui::vec2(80.0, 20.0)),
             );
-            let id = graph_text_edit::text_editor_id(view);
-            context.data_mut(|data| {
-                let mut editor: graph_text_edit::TextEditor = data.get_temp(id).unwrap();
-                editor.buffer = "Typed title".to_owned();
-                data.insert_temp(id, editor);
-            });
+            graph_text_edit::type_in_text_editor(&context, view, "Typed title");
+            let view_id = view.id();
             let action = match gesture {
                 "undo" => Action::Undo,
                 "save_as" => Action::SaveAs {
@@ -3999,9 +3963,7 @@ mod tests {
                 "{gesture}"
             );
             assert_eq!(
-                context
-                    .data(|data| data.get_temp::<graph_text_edit::TextEditor>(id))
-                    .is_none(),
+                !graph_text_edit::text_editor_is_open_on(&context, view_id),
                 saved,
                 "{gesture}: editor closed only by a save"
             );
@@ -4031,12 +3993,7 @@ mod tests {
                 String::new(),
                 (egui::pos2(200.0, 200.0), egui::vec2(80.0, 20.0)),
             );
-            let id = graph_text_edit::text_editor_id(view);
-            context.data_mut(|data| {
-                let mut editor: graph_text_edit::TextEditor = data.get_temp(id).unwrap();
-                editor.buffer = "Typed title".to_owned();
-                data.insert_temp(id, editor);
-            });
+            graph_text_edit::type_in_text_editor(&context, view, "Typed title");
         }
         let dir = tempfile::tempdir().unwrap();
         app.dispatch_actions(
@@ -4104,6 +4061,102 @@ mod tests {
             .last()
             .unwrap();
         assert_eq!(app.floating_tabs, vec![Tab::Graph(graph)]);
+        session.shutdown().unwrap();
+    }
+
+    /// #721: a new project forgets the in-place editors open in two views and the
+    /// formats and font still waiting for a field; nothing of the previous project's
+    /// typing survives. Witness: drop one of the four removals of
+    /// `graph_text_edit::forget_text_editing` (each assertion below fails in turn).
+    #[test]
+    fn a_new_project_forgets_the_open_editors_and_the_pending_values() {
+        use stokesforge_app_state::text_format::TextFormat;
+        let (session, _graph) = plotted_graph();
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let context = egui::Context::default();
+        let views = [GraphView::new(), GraphView::new()];
+        let title = graph_text_edit::TextEditTarget::Title(stokesforge_plot::TextTarget::Title);
+        for view in &views {
+            graph_text_edit::start_text_editor(
+                &context,
+                view,
+                title,
+                "Spectrum".to_owned(),
+                (egui::pos2(200.0, 200.0), egui::vec2(80.0, 20.0)),
+            );
+        }
+        let note = stokesforge_plot::AnnotationSpec::new("Peak", 1.0, 2.0);
+        graph_text_edit::set_annotation_editor(
+            &context,
+            &views[0],
+            graph_text_edit::AnnotationEditor {
+                target: stokesforge_plot::AnnotationRef { panel: 0, index: 0 },
+                draft: note,
+                original: None,
+                focus: false,
+                anchor: None,
+            },
+        );
+        graph_text_edit::post_pending_format(&context, TextFormat::Bold);
+        graph_text_edit::post_pending_zone_font(&context, "Fira Sans".to_owned());
+        assert!(views
+            .iter()
+            .all(|view| graph_text_edit::is_editing_text(&context, view)));
+
+        app.forget_project_views(&context);
+
+        for view in &views {
+            assert!(graph_text_edit::text_editor(&context, view).is_none());
+            assert!(graph_text_edit::annotation_editor(&context, view).is_none());
+        }
+        assert_eq!(graph_text_edit::peek_pending_format(&context), None);
+        assert_eq!(graph_text_edit::peek_pending_zone_font(&context), None);
+        session.shutdown().unwrap();
+    }
+
+    /// #719: replacing the project sends every scroll area back to its origin (the
+    /// offset of the previous project's panels must not survive). Witness: remove the
+    /// `forget_scroll_areas` call of `forget_project_views`, the area keeps its state.
+    #[test]
+    fn a_new_project_forgets_the_scroll_offsets() {
+        let (session, _graph) = plotted_graph();
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let context = egui::Context::default();
+        let mut area = None;
+        let mut pass = |context: &egui::Context| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(300.0, 200.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let output = egui::ScrollArea::vertical()
+                        .id_salt("scrolled_area")
+                        .vertical_scroll_offset(120.0)
+                        .show(ui, |ui| ui.allocate_space(egui::vec2(100.0, 2000.0)));
+                    area = Some(output.id);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        pass(&context);
+        let id = area.unwrap();
+        assert!(
+            egui::scroll_area::State::load(&context, id).is_some(),
+            "the area was scrolled, egui keeps its state"
+        );
+
+        app.forget_project_views(&context);
+
+        assert!(
+            egui::scroll_area::State::load(&context, id).is_none(),
+            "no scroll state survives the replacement of the project"
+        );
         session.shutdown().unwrap();
     }
 

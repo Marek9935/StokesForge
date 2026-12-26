@@ -33,17 +33,19 @@ use stokesforge_widgets::number_field::number_field;
 use super::analysis_handles::calculation_handles;
 use super::dialogs::{modal_dialog, DialogOutcome, InteractiveSize};
 use super::graph_text_edit::{
-    add_annotation_at, annotation_editor_id, annotation_editor_ui, open_annotation_editor,
+    add_annotation_at, annotation_editor, annotation_editor_ui, open_annotation_editor,
     open_group_name_editor_in_graph, open_legend_entry_editor, open_series_name_editor,
-    open_text_editor, text_editor_id, text_editor_ui, AnnotationEditor, ContextText, TextEditor,
+    open_text_editor, text_editor, text_editor_ui, ContextText,
 };
 use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     selected_manager_set, series_shortcuts, ObjectManagerRequest,
 };
+use crate::toolbar::saved_colors;
 use stokesforge_graph_properties::plot_settings::PanelBounds;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
-use stokesforge_widgets::color_picker::{saved_colors_id, SavedColorRequest};
+use stokesforge_ui_memory::{Key, Slot};
+use stokesforge_widgets::color_picker::SavedColorRequest;
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
 };
@@ -155,14 +157,21 @@ fn spring_load_raise(ui: &egui::Ui, columns_over: bool) {
         && ctx.top_layer_id().is_some_and(|top| top != layer);
     let key = layer.id.with("spring_load");
     let now = ui.input(|input| input.time);
-    let mut since: Option<f64> = ctx.data(|data| data.get_temp(key)).flatten();
+    let mut since: Option<f64> = Slot::<SpringLoadKey>::get(ctx, key).flatten();
     if spring_load_step(&mut since, columns_over && behind, now) {
         ctx.move_to_top(layer);
         ctx.request_repaint();
     } else if let Some(left) = spring_load_remaining(since, now) {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
     }
-    ctx.data_mut(|data| data.insert_temp(key, since));
+    Slot::<SpringLoadKey>::set(ctx, key, since);
+}
+
+/// Since when the columns held over a covered graph window have been on its
+/// visible part (#504); per window.
+struct SpringLoadKey;
+impl Key for SpringLoadKey {
+    type Value = Option<f64>;
 }
 
 /// Opens the properties dialog of a graphic object: the Object Manager
@@ -177,17 +186,22 @@ pub(super) fn open_shape_properties(
     view.set_tool(stokesforge_render_egui::GraphTool::Pointer);
     view.select_shape(Some(target));
     if let Some(draft) = target.get(spec).cloned() {
-        ctx.data_mut(|data| {
-            data.insert_temp(
-                view.id().with("shape_properties"),
-                ShapeProperties {
-                    target,
-                    draft,
-                    macro_open: false,
-                },
-            )
-        });
+        Slot::<ShapePropertiesKey>::set(
+            ctx,
+            view.id().with("shape_properties"),
+            ShapeProperties {
+                target,
+                draft,
+                macro_open: false,
+            },
+        );
     }
+}
+
+/// The open properties dialog of a graphic object, per view.
+struct ShapePropertiesKey;
+impl Key for ShapePropertiesKey {
+    type Value = ShapeProperties;
 }
 
 #[derive(Clone)]
@@ -208,12 +222,11 @@ fn shape_properties_ui(
     actions: &mut Vec<Action>,
 ) {
     let id = view.id().with("shape_properties");
-    let Some(mut edit) = ctx.data(|data| data.get_temp::<ShapeProperties>(id)) else {
+    let Some(mut edit) = Slot::<ShapePropertiesKey>::get(ctx, id) else {
         return;
     };
-    let (project, user): (stokesforge_plot::SavedColors, stokesforge_plot::SavedColors) = ctx
-        .data(|data| data.get_temp(saved_colors_id()))
-        .unwrap_or_default();
+    let (project, user): (stokesforge_plot::SavedColors, stokesforge_plot::SavedColors) =
+        saved_colors(ctx).unwrap_or_default();
     let mut env = PickerEnv {
         project,
         user,
@@ -289,16 +302,16 @@ fn shape_properties_ui(
             if edit.macro_open {
                 actions.push(Action::EndShapeEdit { keep: true });
             }
-            ctx.data_mut(|data| data.remove::<ShapeProperties>(id));
+            Slot::<ShapePropertiesKey>::remove(ctx, id);
         }
         DialogOutcome::Cancel => {
             if edit.macro_open {
                 actions.push(Action::EndShapeEdit { keep: false });
             }
-            ctx.data_mut(|data| data.remove::<ShapeProperties>(id));
+            Slot::<ShapePropertiesKey>::remove(ctx, id);
         }
         DialogOutcome::Open => {
-            ctx.data_mut(|data| data.insert_temp(id, edit));
+            Slot::<ShapePropertiesKey>::set(ctx, id, edit);
         }
     }
 }
@@ -331,14 +344,18 @@ fn auto_margins_id() -> egui::Id {
 /// Publishes the user's margins of the automatic framing (#529), every frame by
 /// the root, so that a detached window (no `AppState`) draws with them too.
 pub(super) fn publish_auto_margins(ctx: &egui::Context, margins: stokesforge_render::AutoMargins) {
-    ctx.data_mut(|data| data.insert_temp(auto_margins_id(), margins));
+    Slot::<AutoMarginsKey>::set(ctx, auto_margins_id(), margins);
+}
+
+struct AutoMarginsKey;
+impl Key for AutoMarginsKey {
+    type Value = stokesforge_render::AutoMargins;
 }
 
 /// The margins [`publish_auto_margins`] published; the defaults before the
 /// first frame of the root.
 pub(super) fn published_auto_margins(ctx: &egui::Context) -> stokesforge_render::AutoMargins {
-    ctx.data(|data| data.get_temp(auto_margins_id()))
-        .unwrap_or_default()
+    Slot::<AutoMarginsKey>::get(ctx, auto_margins_id()).unwrap_or_default()
 }
 
 /// Body of [`graph_contents`], factored over a [`GraphView`] and a
@@ -668,7 +685,13 @@ fn publish_axis_bounds(ctx: &egui::Context, view: &GraphView, graph: NodeId) {
             hidden: panel.hidden_points,
         })
         .collect();
-    ctx.data_mut(|data| data.insert_temp(axis_bounds_id(graph), bounds));
+    Slot::<AxisBoundsKey>::set(ctx, axis_bounds_id(graph), bounds);
+}
+
+/// The bounds of every layer of a graph, as its last painted view published them.
+struct AxisBoundsKey;
+impl Key for AxisBoundsKey {
+    type Value = Vec<PanelBounds>;
 }
 
 /// Publishes bounds by hand: the tests of the properties window, which
@@ -679,14 +702,13 @@ pub(super) fn set_published_axis_bounds(
     graph: NodeId,
     bounds: Vec<PanelBounds>,
 ) {
-    ctx.data_mut(|data| data.insert_temp(axis_bounds_id(graph), bounds));
+    Slot::<AxisBoundsKey>::set(ctx, axis_bounds_id(graph), bounds);
 }
 
 /// The bounds published for every layer of `graph`; empty for lack of a
 /// painted view. The properties window reads them and hands them to its body.
 pub(super) fn published_all_axis_bounds(ctx: &egui::Context, graph: NodeId) -> Vec<PanelBounds> {
-    ctx.data(|data| data.get_temp::<Vec<PanelBounds>>(axis_bounds_id(graph)))
-        .unwrap_or_default()
+    Slot::<AxisBoundsKey>::get(ctx, axis_bounds_id(graph)).unwrap_or_default()
 }
 
 /// The bounds published for the layer `panel` of `graph`; `None` for lack of a
@@ -697,7 +719,7 @@ pub(super) fn published_axis_bounds(
     graph: NodeId,
     panel: usize,
 ) -> Option<PanelBounds> {
-    ctx.data(|data| data.get_temp::<Vec<PanelBounds>>(axis_bounds_id(graph)))?
+    Slot::<AxisBoundsKey>::get(ctx, axis_bounds_id(graph))?
         .into_iter()
         .find(|bounds| bounds.index == panel)
 }
@@ -708,24 +730,36 @@ pub(super) fn published_axis_bounds(
 /// it without a [`GraphView`], and the window that follows the figure compares
 /// the size with the previous one.
 fn publish_figure_layout(ctx: &egui::Context, graph: NodeId, layout: FigureLayout) {
-    ctx.data_mut(|data| data.insert_temp(figure_layout_id(graph), layout));
+    Slot::<FigureLayoutKey>::set(ctx, figure_layout_id(graph), layout);
+}
+
+/// The layout of the figure of a graph, as its view last laid it out.
+struct FigureLayoutKey;
+impl Key for FigureLayoutKey {
+    type Value = FigureLayout;
+}
+
+/// The area the figure of a graph is contained in.
+struct FigureAreaKey;
+impl Key for FigureAreaKey {
+    type Value = egui::Vec2;
 }
 
 /// Publishes the area the figure of `graph` is contained in (the window's
 /// content, controls left out): the window that follows the figure measures
 /// what its frame adds around it (#394).
 fn publish_figure_area(ctx: &egui::Context, graph: NodeId, area: egui::Vec2) {
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new(("stokesforge_figure_area", graph)), area));
+    Slot::<FigureAreaKey>::set(ctx, egui::Id::new(("stokesforge_figure_area", graph)), area);
 }
 
 /// The area `graph`'s figure was last contained in; `None` before a painted view.
 pub(super) fn published_figure_area(ctx: &egui::Context, graph: NodeId) -> Option<egui::Vec2> {
-    ctx.data(|data| data.get_temp(egui::Id::new(("stokesforge_figure_area", graph))))
+    Slot::<FigureAreaKey>::get(ctx, egui::Id::new(("stokesforge_figure_area", graph)))
 }
 
 /// The figure layout `graph` last published; `None` for lack of a painted view.
 pub(super) fn published_figure_layout(ctx: &egui::Context, graph: NodeId) -> Option<FigureLayout> {
-    ctx.data(|data| data.get_temp(figure_layout_id(graph)))
+    Slot::<FigureLayoutKey>::get(ctx, figure_layout_id(graph))
 }
 
 /// The stored position of the top-left corner of the image of `graph`, in page
@@ -750,12 +784,34 @@ fn figure_layout_id(graph: NodeId) -> egui::Id {
 /// (#161): readable from a workbook menu or a neighboring window, which
 /// have no access to the [`GraphView`]. The first layer for lack of a painted view.
 pub(super) fn published_active_panel(ctx: &egui::Context, graph: NodeId) -> usize {
-    ctx.data(|data| data.get_temp(active_panel_id(graph)))
-        .unwrap_or(0)
+    Slot::<ActivePanelKey>::get(ctx, active_panel_id(graph)).unwrap_or(0)
 }
 
-pub(super) fn active_panel_id(graph: NodeId) -> egui::Id {
+/// The active layer of a graph, as its last painted view published it.
+struct ActivePanelKey;
+impl Key for ActivePanelKey {
+    type Value = usize;
+}
+
+fn active_panel_id(graph: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_active_panel", graph))
+}
+
+/// Publishes the active layer by hand: the tests of the menus and windows
+/// that read [`published_active_panel`] have no painted view.
+#[cfg(test)]
+pub(super) fn set_published_active_panel(ctx: &egui::Context, graph: NodeId, panel: usize) {
+    Slot::<ActivePanelKey>::set(ctx, active_panel_id(graph), panel);
+}
+
+/// Publishes the layer selection by hand (see [`set_published_active_panel`]).
+#[cfg(test)]
+pub(super) fn set_published_layer_selection(
+    ctx: &egui::Context,
+    graph: NodeId,
+    layers: Vec<usize>,
+) {
+    Slot::<LayerSelectionKey>::set(ctx, layer_selection_id(graph), layers);
 }
 
 /// The other layers selected with Shift + click in `graph` (#398), as its last
@@ -763,11 +819,16 @@ pub(super) fn active_panel_id(graph: NodeId) -> egui::Id {
 /// not among them. Read by the Layout menu of the bar, which has no access to
 /// the [`GraphView`]. Empty on the grid and for lack of a painted view.
 pub(super) fn published_layer_selection(ctx: &egui::Context, graph: NodeId) -> Vec<usize> {
-    ctx.data(|data| data.get_temp(layer_selection_id(graph)))
-        .unwrap_or_default()
+    Slot::<LayerSelectionKey>::get(ctx, layer_selection_id(graph)).unwrap_or_default()
 }
 
-pub(super) fn layer_selection_id(graph: NodeId) -> egui::Id {
+/// The extra layers selected in a graph, as its last painted view published them.
+struct LayerSelectionKey;
+impl Key for LayerSelectionKey {
+    type Value = Vec<usize>;
+}
+
+fn layer_selection_id(graph: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_layer_selection", graph))
 }
 
@@ -786,10 +847,8 @@ fn layer_badges(
     let active = view.active_panel(spec);
     let extra = view.extra_layers(spec);
     let bases = spec.cell_bases();
-    ui.ctx().data_mut(|data| {
-        data.insert_temp(active_panel_id(graph), active);
-        data.insert_temp(layer_selection_id(graph), extra.clone());
-    });
+    Slot::<ActivePanelKey>::set(ui.ctx(), active_panel_id(graph), active);
+    Slot::<LayerSelectionKey>::set(ui.ctx(), layer_selection_id(graph), extra.clone());
     // Free placement (#398): a thin outline around each selected frame, the
     // reference included while other layers are selected. Interface overlay,
     // never exported.
@@ -883,15 +942,16 @@ fn layer_badges(
             {
                 view.toggle_extra_layer(index, spec);
                 let extra = view.extra_layers(spec);
-                ui.ctx()
-                    .data_mut(|data| data.insert_temp(layer_selection_id(graph), extra));
+                Slot::<LayerSelectionKey>::set(ui.ctx(), layer_selection_id(graph), extra);
             } else {
                 view.set_active_panel(index, spec);
                 view.clear_extra_layers();
-                ui.ctx().data_mut(|data| {
-                    data.insert_temp(active_panel_id(graph), index);
-                    data.insert_temp(layer_selection_id(graph), Vec::<usize>::new());
-                });
+                Slot::<ActivePanelKey>::set(ui.ctx(), active_panel_id(graph), index);
+                Slot::<LayerSelectionKey>::set(
+                    ui.ctx(),
+                    layer_selection_id(graph),
+                    Vec::<usize>::new(),
+                );
             }
         }
     }
@@ -905,6 +965,13 @@ fn display_backdrop(background: &str) -> Option<egui::Color32> {
     stokesforge_widgets::color_picker::parse_hex(background)
         .is_some_and(|[_, _, _, alpha]| alpha < 255)
         .then_some(egui::Color32::WHITE)
+}
+
+/// The [`ContextHit`] of a figure, written at the right-click and read while the
+/// menu is open.
+struct ContextHitKey;
+impl Key for ContextHitKey {
+    type Value = ContextHit;
 }
 
 /// What the right-click targeted in the figure, read **at the time of the click** and
@@ -1034,21 +1101,19 @@ fn graph_context_menu(
             point: pos.and_then(|pos| view.data_at(pos)),
             layer,
         };
-        ui.memory_mut(|memory| memory.data.insert_temp(hit_id, hit));
+        Slot::<ContextHitKey>::set(ui.ctx(), hit_id, hit);
     }
     let mut requests = Vec::new();
     let mut insert = None;
     response.context_menu(|ui| {
-        let hit: ContextHit =
-            ui.memory(|memory| memory.data.get_temp(hit_id))
-                .unwrap_or(ContextHit {
-                    target: PlotTarget::Background,
-                    object: None,
-                    legend_entry: None,
-                    pos: None,
-                    point: None,
-                    layer: None,
-                });
+        let hit: ContextHit = Slot::<ContextHitKey>::get(ui.ctx(), hit_id).unwrap_or(ContextHit {
+            target: PlotTarget::Background,
+            object: None,
+            legend_entry: None,
+            pos: None,
+            point: None,
+            layer: None,
+        });
         ui.weak(hit.target.label());
         let spec = stokesforge_core::compose::current_plot_spec(tree, graph_id);
         match (hit.object, hit.legend_entry, spec.as_ref()) {
@@ -1448,14 +1513,11 @@ fn annotation_interactions(
         }
     }
     // The editor of a title or a legend name, if one is open.
-    let text_editor: Option<TextEditor> = ui.ctx().data(|data| data.get_temp(text_editor_id(view)));
-    if let Some(editor) = text_editor {
+    if let Some(editor) = text_editor(ui.ctx(), view) {
         text_editor_ui(ui.ctx(), view, graph, editor, actions);
         return;
     }
-    let id = annotation_editor_id(view);
-    let editor: Option<AnnotationEditor> = ui.ctx().data(|data| data.get_temp(id));
-    match editor {
+    match annotation_editor(ui.ctx(), view) {
         Some(editor) => {
             let scale = stokesforge_core::compose::current_plot_spec(tree, graph)
                 .map_or(1.0, |spec| spec.graph_text().scale);
@@ -3089,9 +3151,7 @@ pub(super) mod tests {
                 assert!(actions.borrow().is_empty());
                 let id = view.borrow().id().with("shape_properties");
                 assert!(
-                    context
-                        .data(|data| data.get_temp::<ShapeProperties>(id))
-                        .is_some(),
+                    Slot::<ShapePropertiesKey>::get(&context, id).is_some(),
                     "Properties… opens the window of the targeted object"
                 );
             } else {
@@ -4000,8 +4060,7 @@ pub(super) mod tests {
         assert!(actions.is_empty(), "F2 does not act on the model");
         // #206: the editor opens in the graph, not in the tree.
         assert!(!group_rename_pending(&context, graph, group));
-        let editor: super::super::graph_text_edit::TextEditor = context
-            .data(|data| data.get_temp(text_editor_id(&f2_view)))
+        let editor = super::super::graph_text_edit::text_editor(&context, &f2_view)
             .expect("F2 opens the name editor in the graph");
         assert_eq!(
             editor.target,
@@ -4012,9 +4071,7 @@ pub(super) mod tests {
         view.select_series(Some(SeriesRef::new(0, 1)), &spec);
         let (_, context) = run(&mut view, key(egui::Key::F2, egui::Modifiers::NONE), false);
         assert!(!group_rename_pending(&context, graph, group));
-        assert!(context
-            .data(|data| data
-                .get_temp::<super::super::graph_text_edit::TextEditor>(text_editor_id(&view)))
+        assert!(super::super::graph_text_edit::text_editor(&context, &view)
             .is_some_and(|editor| editor.target
                 != super::super::graph_text_edit::TextEditTarget::GroupName(group)));
         session.shutdown().unwrap();
@@ -4126,5 +4183,53 @@ pub(super) mod tests {
         );
         assert!(low > 0.0 && low <= 1.0, "the lower bound is a value: {low}");
         session.shutdown().unwrap();
+    }
+
+    /// #504, #722: columns held over a window that is covered bring it to the top
+    /// once the delay is up, and the pointer leaving restarts the timer.
+    /// Witness: `since` never stored (remove the `Slot::set` of
+    /// `spring_load_raise`): the delay never elapses and the window stays behind.
+    #[test]
+    fn columns_held_over_a_covered_window_raise_it_once_and_leaving_restarts_the_timer() {
+        let ctx = stokesforge_ui_testkit::context();
+        let behind = egui::Id::new("behind");
+        let front = egui::Id::new("front");
+        let behind_layer =
+            egui::LayerId::new(super::super::window_chrome::FLOATING_WINDOW_ORDER, behind);
+        let pass = |time: f64, over: bool| {
+            let input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let order = super::super::window_chrome::FLOATING_WINDOW_ORDER;
+                egui::Area::new(behind).order(order).show(ui.ctx(), |ui| {
+                    spring_load_raise(ui, over);
+                    ui.label("behind");
+                });
+                egui::Area::new(front).order(order).show(ui.ctx(), |ui| {
+                    ui.label("front");
+                });
+            });
+            output.textures_delta.clear();
+            ctx.top_layer_id() == Some(behind_layer)
+        };
+        // The delay is 1 s: the timer runs from the first pass over the covered window.
+        assert!(
+            !pass(0.0, false),
+            "both windows exist, the front one on top"
+        );
+        assert!(!pass(0.1, true), "the timer starts");
+        assert!(!pass(0.9, true), "not before the delay");
+        assert!(
+            !pass(0.95, false),
+            "the pointer leaves: the timer is cleared"
+        );
+        assert!(!pass(1.0, true), "back: the timer starts again");
+        assert!(!pass(1.95, true), "0.95 s since coming back: not yet");
+        assert!(
+            pass(2.0, true),
+            "the delay is up: the window comes to the top"
+        );
     }
 }

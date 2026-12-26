@@ -23,7 +23,9 @@
 //! ([`keyboard_focus_outside_grid`]), the per-workbook header-row choice
 //! (`header_rows`, `set_header_rows`), the gutter width ([`forget_gutter_width`]),
 //! the "horizontal bar reserved" flag ([`horizontal_bar_reserved`]) and the held
-//! paste modifiers (`held_paste_modifiers`, in the widget kit). Column and row drag to a graph goes through egui
+//! paste modifiers (`held_paste_modifiers`, private to the grid). All of them go
+//! through `stokesforge-ui-memory` slots under key types private to this crate
+//! (#713). Column and row drag to a graph goes through egui
 //! drag and drop (`ColumnDragPayload`, `RowDragPayload`), which no key guard
 //! sees. Guards: Cargo and `no_egui_memory_key_is_shared_with_a_panel_crate`.
 //!
@@ -39,10 +41,11 @@ use stokesforge_app_state::column_move::{target_order, ColumnMove};
 use stokesforge_app_state::grid_autoscroll::{push_past, scroll_step};
 use stokesforge_app_state::selection::{GridCursor, Selection};
 use stokesforge_app_state::state::{
-    Action, AppState, ColumnDragPayload, ColumnTypeLock, GridMenu, GridZone, HeaderField,
-    MoveDirection, RowDragPayload,
+    Action, AppState, ColumnDragPayload, ColumnTypeLock, DeferredEnd, GridMenu, GridZone,
+    HeaderField, MoveDirection, RowDragPayload,
 };
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons;
 
 use super::send_to_graph::{
@@ -54,9 +57,9 @@ use stokesforge_shared_pieces::analysis_menu::{
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::inplace_edit;
 use stokesforge_widgets::keys::{
-    held_paste_modifiers, shortcut_text_backspace, shortcut_text_delete, SHORTCUT_COPY,
-    SHORTCUT_COPY_FULL_COLUMNS, SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE,
-    SHORTCUT_PASTE_ABSOLUTE, SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
+    shortcut_text_backspace, shortcut_text_delete, SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS,
+    SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE, SHORTCUT_PASTE_ABSOLUTE,
+    SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
 };
 use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
 
@@ -159,6 +162,97 @@ fn stacked_header_height(rows: HeaderRows) -> f32 {
     HEADER_HEIGHT_STACKED - hidden as f32 * HEADER_SUBROW_HEIGHT
 }
 
+// The grid's entries in egui memory (#713), each under a key type private to this
+// crate, kept per `Id` in a `Slot` of `stokesforge-ui-memory`. The `Id`
+// expressions at the call sites are unchanged: floating and detached copies of a
+// workbook keep their own entries (#457, #700).
+
+/// The header rows of a workbook, under [`header_rows_id`].
+struct HeaderRowsKey;
+impl Key for HeaderRowsKey {
+    type Value = HeaderRows;
+}
+
+/// Whether the horizontal bar's strip is reserved ([`horizontal_bar_reserved`]).
+struct HorizontalBarPresentKey;
+impl Key for HorizontalBarPresentKey {
+    type Value = bool;
+}
+
+/// The offset of a scroll bar put on hold for the next frame (the two mirrored
+/// bars, the follow of the keyboard cursor), under the bar's own `Id`.
+struct PendingBarOffsetKey;
+impl Key for PendingBarOffsetKey {
+    type Value = f32;
+}
+
+/// The cell whose `F(x)=` editor asks for the help icon (#410).
+struct FormulaHelpCellKey;
+impl Key for FormulaHelpCellKey {
+    type Value = Option<(NodeId, egui::Rect)>;
+}
+
+/// The anchor that claimed the keyboard focus last ([`keyboard_focus_outside_grid`]).
+struct FocusOwnerKey;
+impl Key for FocusOwnerKey {
+    type Value = egui::Id;
+}
+
+/// The rendered width of the row-number gutter of a sheet (#330).
+struct GutterWidthKey;
+impl Key for GutterWidthKey {
+    type Value = f32;
+}
+
+/// Whether the previous pass was a measuring pass (#337).
+struct SizingPassKey;
+impl Key for SizingPassKey {
+    type Value = bool;
+}
+
+/// What the table layout was built from, to know when it must be redone.
+type LayoutKey = (u64, Vec<NodeId>, Vec<Option<u32>>, (bool, bool));
+struct LayoutKeyMemory;
+impl Key for LayoutKeyMemory {
+    type Value = LayoutKey;
+}
+
+/// The pass in which the open editor was drawn by the table (#534).
+struct EditPaintedKey;
+impl Key for EditPaintedKey {
+    type Value = u64;
+}
+
+/// The painted column window of the previous frame: first column and ids.
+struct ColumnWindowKey;
+impl Key for ColumnWindowKey {
+    type Value = (usize, Vec<NodeId>);
+}
+
+struct FollowMemoryKey;
+impl Key for FollowMemoryKey {
+    type Value = FollowMemory;
+}
+
+/// The scroll `(horizontal, vertical)` asked for to follow the cursor or an
+/// autoscroll (#534, #535).
+struct FollowScrollKey;
+impl Key for FollowScrollKey {
+    type Value = (Option<f32>, Option<f32>);
+}
+
+/// The editor seen in the previous pass, to see its text or caret move (#681).
+struct FollowEditKey;
+impl Key for FollowEditKey {
+    type Value = Option<EditSeen>;
+}
+
+/// The zone a selection drag started in (#535).
+struct DragZoneKey;
+impl Key for DragZoneKey {
+    type Value = DragZone;
+}
+
 /// The rows a sheet really paints: the workbook's setting, except that the
 /// Results row exists only while a column of the sheet has a result (#564).
 fn painted_header_rows(ctx: &egui::Context, state: &AppState, sheet: NodeId) -> HeaderRows {
@@ -174,7 +268,7 @@ fn painted_header_rows(ctx: &egui::Context, state: &AppState, sheet: NodeId) -> 
 /// look: the default is read from the state's preferences, never from a channel
 /// the shell fills.
 fn header_rows(ctx: &egui::Context, state: &AppState, book: Option<NodeId>) -> HeaderRows {
-    book.and_then(|book| ctx.data(|data| data.get_temp::<HeaderRows>(header_rows_id(book))))
+    book.and_then(|book| Slot::<HeaderRowsKey>::get(ctx, header_rows_id(book)))
         .unwrap_or_else(|| {
             let (metadata, x_prime) = state.workbook_header_defaults();
             HeaderRows {
@@ -190,7 +284,7 @@ fn header_rows_id(book: NodeId) -> egui::Id {
 }
 
 fn set_header_rows(ctx: &egui::Context, book: NodeId, rows: HeaderRows) {
-    ctx.data_mut(|data| data.insert_temp(header_rows_id(book), rows));
+    Slot::<HeaderRowsKey>::set(ctx, header_rows_id(book), rows);
 }
 
 /// The workbook of a worksheet.
@@ -326,8 +420,7 @@ pub struct GridStrips {
 /// the workbook's parent `Ui`, the one [`grid_area`] receives.
 pub fn horizontal_bar_reserved(ui: &egui::Ui) -> bool {
     let id = ui.id().with("grid_horizontal_bar_present");
-    ui.memory(|memory| memory.data.get_temp::<bool>(id))
-        .unwrap_or(false)
+    Slot::<HorizontalBarPresentKey>::get(ui.ctx(), id).unwrap_or(false)
 }
 
 /// The grid and its mirrored bars (#700): the horizontal scroll area with its
@@ -359,10 +452,9 @@ pub fn grid_area(
     };
     let vertical_bar_id = grid_ui.id().with("grid_vertical_bar");
     let horizontal_bar_id = grid_ui.id().with("grid_horizontal_bar");
-    let pending_offset: Option<f32> =
-        grid_ui.memory_mut(|memory| memory.data.remove_temp(vertical_bar_id));
-    let pending_horizontal_offset: Option<f32> =
-        grid_ui.memory_mut(|memory| memory.data.remove_temp(horizontal_bar_id));
+    let pending_offset = Slot::<PendingBarOffsetKey>::take(grid_ui.ctx(), vertical_bar_id);
+    let pending_horizontal_offset =
+        Slot::<PendingBarOffsetKey>::take(grid_ui.ctx(), horizontal_bar_id);
     let mut reply = None;
     let scroll = show_horizontally_scrollable_grid(grid_ui, pending_horizontal_offset, |ui| {
         let grid = grid_contents(ui, state, actions, sheet, pending_offset, inputs);
@@ -373,21 +465,15 @@ pub fn grid_area(
     let ((follow_horizontal, follow_vertical), entry_refused) = reply.unwrap_or_default();
     // #534: the grid asked to follow its keyboard cursor: the offsets go through
     // the on-hold slots of the mirrored bars, applied by the next frame.
-    grid_ui.memory_mut(|memory| {
-        if let Some(offset) = follow_horizontal {
-            memory.data.insert_temp(horizontal_bar_id, offset);
-        }
-        if let Some(offset) = follow_vertical {
-            memory.data.insert_temp(vertical_bar_id, offset);
-        }
-    });
+    if let Some(offset) = follow_horizontal {
+        Slot::<PendingBarOffsetKey>::set(grid_ui.ctx(), horizontal_bar_id, offset);
+    }
+    if let Some(offset) = follow_vertical {
+        Slot::<PendingBarOffsetKey>::set(grid_ui.ctx(), vertical_bar_id, offset);
+    }
     let overflows = scroll.content_size.x > scroll.inner_rect.width() + 0.5;
     if overflows != horizontal_bar_present {
-        grid_ui.memory_mut(|memory| {
-            memory
-                .data
-                .insert_temp(horizontal_bar_present_id, overflows)
-        });
+        Slot::<HorizontalBarPresentKey>::set(grid_ui.ctx(), horizontal_bar_present_id, overflows);
         grid_ui.ctx().request_repaint();
     }
     let mut horizontal_bar_ui = bounded(strips.horizontal_bar);
@@ -449,7 +535,7 @@ fn show_grid_horizontal_bar<R>(
         });
     let dragged_offset = bar.state.offset.x;
     if (dragged_offset - grid_offset).abs() > 0.5 {
-        ui.memory_mut(|memory| memory.data.insert_temp(pending_id, dragged_offset));
+        Slot::<PendingBarOffsetKey>::set(ui.ctx(), pending_id, dragged_offset);
         ui.ctx().request_repaint();
     }
 }
@@ -507,7 +593,7 @@ fn show_grid_vertical_bar(
     let dragged_offset = bar.state.offset.y;
     if (dragged_offset - bar_offset).abs() > 0.5 {
         let table_offset = dragged_offset / scale;
-        ui.memory_mut(|memory| memory.data.insert_temp(pending_id, table_offset));
+        Slot::<PendingBarOffsetKey>::set(ui.ctx(), pending_id, table_offset);
         ui.ctx().request_repaint();
     }
 }
@@ -1689,8 +1775,9 @@ fn header_field_widget(
             // neighbouring column, so the field keeps the whole width of the cell.
             // The icon never takes the focus whose loss ends the edit.
             let id = stable_edit_id(ui.ctx(), ("header_edit", column.raw(), field as u8));
+            let deferred = edit.deferred_end.take().map(edit_end);
             let mut paint = |ui: &mut egui::Ui, width: f32| {
-                inplace_edit::show(
+                inplace_edit::show_pinned(
                     ui,
                     id,
                     egui::TextEdit::singleline(&mut edit.buffer)
@@ -1699,6 +1786,7 @@ fn header_field_widget(
                     opening,
                     inplace_edit::FocusLoss::Ends,
                     None,
+                    deferred,
                 )
             };
             // A text that will not compute tints the cell itself (#410): the fill
@@ -1719,9 +1807,11 @@ fn header_field_widget(
                 // The icon sits on the neighbouring cell, whose edge is only known
                 // once the header row is laid out: remember this cell, the table
                 // paints the icon afterwards (#410).
-                ui.ctx().data_mut(|data| {
-                    data.insert_temp(formula_help_cell_id(sheet), Some((column, rect)));
-                });
+                Slot::<FormulaHelpCellKey>::set(
+                    ui.ctx(),
+                    formula_help_cell_id(sheet),
+                    Some((column, rect)),
+                );
             }
             match shown.end {
                 None => {}
@@ -2127,7 +2217,7 @@ fn grid_focus_id(ui: &egui::Ui, sheet: NodeId) -> egui::Id {
 /// (see [`GRID_KEYS`]).
 fn claim_grid_focus(ctx: &egui::Context, anchor: egui::Id) {
     ctx.memory_mut(|memory| memory.request_focus(anchor));
-    ctx.data_mut(|data| data.insert_temp(grid_focus_owner_key(), anchor));
+    Slot::<FocusOwnerKey>::set(ctx, grid_focus_owner_key(), anchor);
 }
 
 /// True if a widget **other than a grid** has keyboard focus — typically a text
@@ -2139,7 +2229,7 @@ pub fn keyboard_focus_outside_grid(ctx: &egui::Context) -> bool {
     let Some(focused) = ctx.memory(|memory| memory.focused()) else {
         return false;
     };
-    let owner: Option<egui::Id> = ctx.data(|data| data.get_temp(grid_focus_owner_key()));
+    let owner = Slot::<FocusOwnerKey>::get(ctx, grid_focus_owner_key());
     owner != Some(focused)
 }
 
@@ -2236,9 +2326,7 @@ fn grid_pass(
     // gutter included: the gutter gives back the one it had in the previous frame
     // (temporary memory, per worksheet), otherwise every drag of a column would
     // bring it back to 90.
-    let gutter_width = ui
-        .ctx()
-        .data(|data| data.get_temp::<f32>(gutter_width_id(sheet)))
+    let gutter_width = Slot::<GutterWidthKey>::get(ui.ctx(), gutter_width_id(sheet))
         .unwrap_or(ROW_NUMBER_COLUMN_WIDTH);
     let window = visible_column_window(
         ui,
@@ -2272,13 +2360,12 @@ fn grid_pass(
     // therefore forgets its state on the frame that follows a measuring pass, and
     // `TableColumn::initial` gives back the stored widths.
     let sizing_memory = ui.id().with("stokesforge_grid_sizing_pass");
-    let after_sizing_pass = ui.data(|data| data.get_temp::<bool>(sizing_memory)) == Some(true);
-    ui.data_mut(|data| data.insert_temp(sizing_memory, ui.is_sizing_pass()));
-    type LayoutKey = (u64, Vec<NodeId>, Vec<Option<u32>>, (bool, bool));
+    let after_sizing_pass = Slot::<SizingPassKey>::get(ui.ctx(), sizing_memory) == Some(true);
+    Slot::<SizingPassKey>::set(ui.ctx(), sizing_memory, ui.is_sizing_pass());
     let layout_changed = after_sizing_pass
-        || ui.data(|data| data.get_temp::<LayoutKey>(layout_memory)) != Some(layout_key.clone());
+        || Slot::<LayoutKeyMemory>::get(ui.ctx(), layout_memory) != Some(layout_key.clone());
     if layout_changed {
-        ui.data_mut(|data| data.insert_temp(layout_memory, layout_key));
+        Slot::<LayoutKeyMemory>::set(ui.ctx(), layout_memory, layout_key);
     }
     arm_follow(ui, sheet);
     let mut table = TableBuilder::new(ui)
@@ -2404,6 +2491,8 @@ fn grid_pass(
     };
     // #534: after the keyboard, so that a move made in this very frame is seen.
     follow_cursor(ui, state, sheet, geometry);
+    // #681: an editor whose text or caret moved is brought into view too.
+    follow_edit(ui, state, sheet, geometry);
     // #535: last, so that a scroll asked by a drag wins over the keyboard's.
     grid_autoscroll(
         ui,
@@ -2435,12 +2524,12 @@ fn edit_painted_id(ctx: &egui::Context) -> egui::Id {
 /// Notes that the open editor was drawn by the table in this pass.
 fn mark_edit_painted(ctx: &egui::Context) {
     let (pass, id) = (ctx.cumulative_pass_nr(), edit_painted_id(ctx));
-    ctx.data_mut(|data| data.insert_temp(id, pass));
+    Slot::<EditPaintedKey>::set(ctx, id, pass);
 }
 
 fn edit_painted(ctx: &egui::Context) -> bool {
     let (pass, id) = (ctx.cumulative_pass_nr(), edit_painted_id(ctx));
-    ctx.data(|data| data.get_temp::<u64>(id)) == Some(pass)
+    Slot::<EditPaintedKey>::get(ctx, id) == Some(pass)
 }
 
 /// An open cell or header editor that the table did not build this pass (its row
@@ -2448,8 +2537,9 @@ fn edit_painted(ctx: &egui::Context) -> bool {
 /// code, in a Ui whose clip is empty (#534): egui keeps the focus of a widget
 /// that is registered each frame, so typing, Backspace, Enter, Tab and Escape act
 /// as in a visible editor and nothing is lost. An empty clip draws nothing and
-/// makes the `TextEdit` skip its scroll-to-cursor, so typing never moves the grid;
-/// only the cursor that Enter or Tab moves does (`follow_cursor`).
+/// makes the `TextEdit` skip its scroll-to-cursor: the grid follows the editor
+/// itself, when its text or caret moves (`follow_edit`, #681), like the cursor
+/// that Enter or Tab moves (`follow_cursor`).
 fn paint_unpainted_edit(
     ui: &mut egui::Ui,
     state: &mut AppState,
@@ -2604,7 +2694,7 @@ fn visible_column_window(
     view: (f32, f32),
 ) -> ColumnWindow {
     let memory = ui.id().with("stokesforge_grid_window");
-    let previous = ui.data(|data| data.get_temp::<(usize, Vec<NodeId>)>(memory));
+    let previous = Slot::<ColumnWindowKey>::get(ui.ctx(), memory);
     let mut window = column_window(widths, spacing, gutter, view);
     if let (Some((start, ids)), Some(dragged)) = (previous, ui.ctx().dragged_id()) {
         let end = start + ids.len();
@@ -2617,12 +2707,11 @@ fn visible_column_window(
             window = previous_window;
         }
     }
-    ui.data_mut(|data| {
-        data.insert_temp(
-            memory,
-            (window.start, column_ids[window.start..window.end].to_vec()),
-        );
-    });
+    Slot::<ColumnWindowKey>::set(
+        ui.ctx(),
+        memory,
+        (window.start, column_ids[window.start..window.end].to_vec()),
+    );
     window
 }
 
@@ -2731,9 +2820,7 @@ fn arm_follow(ui: &egui::Ui, sheet: NodeId) {
         )
     });
     let id = follow_memory_id(sheet);
-    let mut memory = ui
-        .data(|data| data.get_temp::<FollowMemory>(id))
-        .unwrap_or_default();
+    let mut memory = Slot::<FollowMemoryKey>::get(ui.ctx(), id).unwrap_or_default();
     memory.armed = if pointer {
         0
     } else if key {
@@ -2741,7 +2828,7 @@ fn arm_follow(ui: &egui::Ui, sheet: NodeId) {
     } else {
         memory.armed.saturating_sub(1)
     };
-    ui.data_mut(|data| data.insert_temp(id, memory));
+    Slot::<FollowMemoryKey>::set(ui.ctx(), id, memory);
 }
 
 /// Everything [`follow_cursor`] needs to place a cell.
@@ -2764,9 +2851,7 @@ struct FollowGeometry<'a> {
 fn follow_cursor(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: FollowGeometry<'_>) {
     let cursor = state.selection(sheet).and_then(Selection::grid_cursor);
     let id = follow_memory_id(sheet);
-    let mut memory = ui
-        .data(|data| data.get_temp::<FollowMemory>(id))
-        .unwrap_or_default();
+    let mut memory = Slot::<FollowMemoryKey>::get(ui.ctx(), id).unwrap_or_default();
     if memory.cursor == cursor {
         return;
     }
@@ -2775,7 +2860,7 @@ fn follow_cursor(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: Follo
     if follow {
         memory.armed = 0;
     }
-    ui.data_mut(|data| data.insert_temp(id, memory));
+    Slot::<FollowMemoryKey>::set(ui.ctx(), id, memory);
     let Some(cursor) = cursor.filter(|_| follow) else {
         return;
     };
@@ -2797,16 +2882,130 @@ fn follow_cursor(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: Follo
         )
     });
     if horizontal.is_some() || vertical.is_some() {
-        ui.data_mut(|data| data.insert_temp(follow_scroll_id(sheet), (horizontal, vertical)));
+        Slot::<FollowScrollKey>::set(ui.ctx(), follow_scroll_id(sheet), (horizontal, vertical));
         ui.ctx().request_repaint();
     }
+}
+
+/// Adds an autoscroll to the scroll already asked for in this pass (the keyboard
+/// follow of the same sheet): an axis given here replaces the one kept, an axis
+/// left out keeps it (#535).
+fn add_follow_scroll(
+    ctx: &egui::Context,
+    sheet: NodeId,
+    horizontal: Option<f32>,
+    vertical: Option<f32>,
+) {
+    Slot::<FollowScrollKey>::update(
+        ctx,
+        follow_scroll_id(sheet),
+        Default::default,
+        |(kept_x, kept_y)| {
+            *kept_x = horizontal.or(*kept_x);
+            *kept_y = vertical.or(*kept_y);
+        },
+    );
+}
+
+/// What the grid remembers of the open editor to see its text or caret move
+/// (#681): which editor it is, its buffer and its caret.
+#[derive(Clone, PartialEq)]
+struct EditSeen {
+    column: NodeId,
+    /// The row of a cell editor, `None` for a header field.
+    row: Option<usize>,
+    field: Option<u8>,
+    buffer: String,
+    caret: Option<egui::text::CCursorRange>,
+}
+
+/// Like Excel and LibreOffice: typing (or moving the caret) in an editor that
+/// is scrolled out of view brings it back with the smallest scroll, the same
+/// as the cursor moved by Enter or Tab ([`follow_cursor`]); a visible editor
+/// moves nothing. A header field follows on x only. The editor is a field of a
+/// table the grid scrolls itself, not of a scroll area of its own, so the text
+/// field helper does not follow here (`inplace_edit::show_pinned`): the scroll
+/// is asked of the grid, through the same on-hold offsets
+/// ([`take_follow_scroll`]). An editor just opened follows at once, however
+/// it opened (a keystroke, F2 on a cell scrolled out of view, a double click
+/// on a cell half hidden at an edge): the user sees where they will type
+/// (form 681-2).
+fn follow_edit(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: FollowGeometry<'_>) {
+    let ctx = ui.ctx();
+    let current = if let Some(edit) = state.editing() {
+        let id = stable_edit_id(ctx, ("cell_edit", edit.column.raw(), edit.row));
+        Some(EditSeen {
+            column: edit.column,
+            row: Some(edit.row),
+            field: None,
+            buffer: edit.buffer.clone(),
+            caret: edit_caret(ctx, id),
+        })
+    } else {
+        state.header_editing().map(|edit| {
+            let id = stable_edit_id(ctx, ("header_edit", edit.column.raw(), edit.field as u8));
+            EditSeen {
+                column: edit.column,
+                row: None,
+                field: Some(edit.field as u8),
+                buffer: edit.buffer.clone(),
+                caret: edit_caret(ctx, id),
+            }
+        })
+    };
+    let memory_id = egui::Id::new(("stokesforge_grid_follow_edit", sheet.raw()));
+    let before = Slot::<FollowEditKey>::get(ctx, memory_id);
+    Slot::<FollowEditKey>::set(ctx, memory_id, current.clone());
+    let Some(now) = current else {
+        return;
+    };
+    let moved = match before.flatten() {
+        Some(before) => {
+            (before.column, before.row, before.field) == (now.column, now.row, now.field)
+                && (before.buffer != now.buffer || before.caret != now.caret)
+        }
+        None => true,
+    };
+    if !moved {
+        return;
+    }
+    let Some(index) = geometry.column_ids.iter().position(|id| *id == now.column) else {
+        return;
+    };
+    let (left, right) = column_x_range(geometry.widths, geometry.spacing, geometry.gutter, index);
+    let horizontal = follow_offset(geometry.viewport.left, geometry.viewport.width, left, right);
+    let vertical = now.row.and_then(|row| {
+        follow_offset(
+            geometry.body_offset,
+            geometry.body_height,
+            row as f32 * ROW_HEIGHT,
+            (row + 1) as f32 * ROW_HEIGHT,
+        )
+    });
+    if horizontal.is_some() || vertical.is_some() {
+        // Keep each axis `follow_cursor` already asked for in this frame.
+        Slot::<FollowScrollKey>::update(
+            ctx,
+            follow_scroll_id(sheet),
+            Default::default,
+            |(asked_x, asked_y)| {
+                *asked_x = asked_x.or(horizontal);
+                *asked_y = asked_y.or(vertical);
+            },
+        );
+        ctx.request_repaint();
+    }
+}
+
+/// The caret and selection of the editor `id`, if egui has drawn it.
+fn edit_caret(ctx: &egui::Context, id: egui::Id) -> Option<egui::text::CCursorRange> {
+    egui::TextEdit::load_state(ctx, id).and_then(|state| state.cursor.char_range())
 }
 
 /// The scroll `(horizontal, vertical)` the grid of `sheet` asked for to follow the
 /// keyboard cursor, taken once (#534).
 fn take_follow_scroll(ctx: &egui::Context, sheet: NodeId) -> (Option<f32>, Option<f32>) {
-    ctx.data_mut(|data| data.remove_temp::<(Option<f32>, Option<f32>)>(follow_scroll_id(sheet)))
-        .unwrap_or_default()
+    Slot::<FollowScrollKey>::take(ctx, follow_scroll_id(sheet)).unwrap_or_default()
 }
 
 /// Part of the grid a selection drag started in (#535): it decides which axes
@@ -2843,12 +3042,12 @@ fn drag_marker_id(ctx: &egui::Context, sheet: NodeId) -> egui::Id {
 /// A selection drag has just started in `zone`.
 fn mark_drag(ctx: &egui::Context, sheet: NodeId, zone: DragZone) {
     let marker = drag_marker_id(ctx, sheet);
-    ctx.data_mut(|data| data.insert_temp(marker, zone));
+    Slot::<DragZoneKey>::set(ctx, marker, zone);
 }
 
 fn drag_zone(ctx: &egui::Context, sheet: NodeId) -> Option<DragZone> {
     let marker = drag_marker_id(ctx, sheet);
-    ctx.data(|data| data.get_temp::<DragZone>(marker))
+    Slot::<DragZoneKey>::get(ctx, marker)
 }
 
 /// A drag that started on the column letters is in progress (#629): wherever the
@@ -2925,7 +3124,7 @@ fn grid_autoscroll(
     let alive = zone.is_some() && down && focused && !grid_drag_in_progress(ctx);
     let (Some(zone), true) = (zone, alive) else {
         let marker = drag_marker_id(ctx, sheet);
-        ctx.data_mut(|data| data.remove::<DragZone>(marker));
+        Slot::<DragZoneKey>::remove(ctx, marker);
         return;
     };
     let Some(pos) = pointer else {
@@ -3014,13 +3213,7 @@ fn grid_autoscroll(
         .then(|| (offset_y + scroll_step(push.y, dt)).clamp(0.0, max_y))
         .filter(|to| (to - offset_y).abs() > 0.01);
     if horizontal_to.is_some() || vertical_to.is_some() {
-        let slot = follow_scroll_id(sheet);
-        ctx.data_mut(|data| {
-            let (kept_x, kept_y) = data
-                .get_temp::<(Option<f32>, Option<f32>)>(slot)
-                .unwrap_or_default();
-            data.insert_temp(slot, (horizontal_to.or(kept_x), vertical_to.or(kept_y)));
-        });
+        add_follow_scroll(ctx, sheet, horizontal_to, vertical_to);
     }
     if room_x || room_y {
         ctx.request_repaint();
@@ -3036,7 +3229,7 @@ fn gutter_width_id(sheet: NodeId) -> egui::Id {
 /// Forgets the gutter width of `sheet`: the next layout brings it back to its
 /// default width (reset of the whole worksheet, #330).
 pub fn forget_gutter_width(ctx: &egui::Context, sheet: NodeId) {
-    ctx.data_mut(|data| data.remove::<f32>(gutter_width_id(sheet)));
+    Slot::<GutterWidthKey>::remove(ctx, gutter_width_id(sheet));
 }
 
 /// Salt of the grid table: fixed, so without effect on the identifier of its
@@ -3148,10 +3341,7 @@ fn paint_formula_help_icon(
     extents: &[ColumnExtent],
 ) {
     let id = formula_help_cell_id(sheet);
-    let Some((column, cell)) = ui.ctx().data_mut(|data| {
-        data.remove_temp::<Option<(NodeId, egui::Rect)>>(id)
-            .flatten()
-    }) else {
+    let Some((column, cell)) = Slot::<FormulaHelpCellKey>::take(ui.ctx(), id).flatten() else {
         return;
     };
     let Some(index) = extents.iter().position(|(extent, _, _)| *extent == column) else {
@@ -3186,8 +3376,7 @@ fn grid_table_header(
         let width = ui.max_rect().width();
         // Not during a measuring pass (#337): its width is not the gutter's.
         if width > 0.0 && !ui.is_sizing_pass() {
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(gutter_width_id(sheet), width));
+            Slot::<GutterWidthKey>::set(ui.ctx(), gutter_width_id(sheet), width);
         }
         row_number_header_widget(ui, state, actions, pass);
     });
@@ -3538,8 +3727,8 @@ fn grid_keyboard(
             state.deselect_all(sheet);
         }
         if start_grid_typing(ui, state, sheet) {
-            // The keys of this batch belong to the edit just opened (deferred to
-            // its first frame), not to the selection.
+            // The keys of this batch belong to the edit just opened (kept in it
+            // until its first paint, #708), not to the selection.
             return;
         }
         navigate_grid_selection(ui, state, actions, sheet);
@@ -3570,42 +3759,51 @@ fn start_grid_typing(ui: &egui::Ui, state: &mut AppState, sheet: NodeId) -> bool
     if typed.is_empty() {
         return false;
     }
-    let opened =
-        if let Some((column, row)) = state.selection(sheet).and_then(Selection::single_cell) {
-            state.begin_edit(column, row);
-            if let Some(edit) = state.editing_mut() {
-                edit.buffer = typed;
-                edit.typed = true;
-            }
-            true
-        } else if let Some((column, field)) = state.selected_header_field(sheet) {
-            state.begin_header_edit(column, field);
-            if let Some(edit) = state.header_editing_mut() {
-                edit.buffer = typed;
-                edit.typed = true;
-            }
-            true
-        } else {
-            false
-        };
-    if opened {
-        // Enter or Tab pressed in the same batch as the character (a fast typist,
-        // a slow frame): the field is painted only next frame, which applies the
-        // key as if it came later (#440).
-        let (enter, tab, shift) = ui.input(|input| {
-            (
-                input.key_pressed(egui::Key::Enter),
-                input.key_pressed(egui::Key::Tab),
-                input.modifiers.shift,
-            )
-        });
-        if enter {
-            inplace_edit::defer_end(ui.ctx(), inplace_edit::EditEnd::Enter { shift });
-        } else if tab {
-            inplace_edit::defer_end(ui.ctx(), inplace_edit::EditEnd::Tab { shift });
+    // Enter or Tab pressed in the same batch as the character (a fast typist, a
+    // slow frame): kept in the edit just opened, the field is painted only next
+    // frame, which applies the key as if it came later (#440, #708).
+    let (enter, tab, shift) = ui.input(|input| {
+        (
+            input.key_pressed(egui::Key::Enter),
+            input.key_pressed(egui::Key::Tab),
+            input.modifiers.shift,
+        )
+    });
+    let deferred = if enter {
+        Some(DeferredEnd::Enter { shift })
+    } else if tab {
+        Some(DeferredEnd::Tab { shift })
+    } else {
+        None
+    };
+    if let Some((column, row)) = state.selection(sheet).and_then(Selection::single_cell) {
+        state.begin_edit(column, row);
+        if let Some(edit) = state.editing_mut() {
+            edit.buffer = typed;
+            edit.typed = true;
+            edit.deferred_end = deferred;
         }
+        true
+    } else if let Some((column, field)) = state.selected_header_field(sheet) {
+        state.begin_header_edit(column, field);
+        if let Some(edit) = state.header_editing_mut() {
+            edit.buffer = typed;
+            edit.typed = true;
+            edit.deferred_end = deferred;
+        }
+        true
+    } else {
+        false
     }
-    opened
+}
+
+/// The widget kit's end of entry for the one the edit kept (the state has no
+/// egui or kit type, #263).
+fn edit_end(end: DeferredEnd) -> inplace_edit::EditEnd {
+    match end {
+        DeferredEnd::Enter { shift } => inplace_edit::EditEnd::Enter { shift },
+        DeferredEnd::Tab { shift } => inplace_edit::EditEnd::Tab { shift },
+    }
 }
 
 fn navigate_grid_selection(
@@ -3681,6 +3879,44 @@ fn navigate_grid_selection(
         // Down is bounded to the entry row (`AppState::entry_row`): on the last data
         // row, Enter moves onto it and creates nothing.
         state.move_selection(sheet, MoveDirection::Down, false);
+    }
+}
+
+/// Shift and Alt held for a paste of this pass: held now **or** at the end of
+/// the previous pass of this viewport (#495). `Event::Paste` carries no
+/// modifiers, and `egui-winit` reads the clipboard while handling the V key: a
+/// slow clipboard owner (LibreOffice) blocks it long enough for the key
+/// releases to land in the same pass, so the end-of-pass modifiers alone would
+/// turn Ctrl+Alt+V into a plain paste. The value is remembered once per pass,
+/// so a second grid painted in the same pass reads the same answer.
+fn held_paste_modifiers(ctx: &egui::Context) -> egui::Modifiers {
+    #[derive(Clone, Copy, Default)]
+    struct Held {
+        pass: u64,
+        now: egui::Modifiers,
+        before: egui::Modifiers,
+    }
+    struct HeldPasteModifiersKey;
+    impl Key for HeldPasteModifiersKey {
+        type Value = Held;
+    }
+    let id = egui::Id::new(("grid_paste_modifiers", ctx.viewport_id()));
+    let (pass, now) = (ctx.cumulative_pass_nr(), ctx.input(|i| i.modifiers));
+    let stored = Slot::<HeldPasteModifiersKey>::get(ctx, id).unwrap_or_default();
+    // Only the pass just before counts: a value read many passes ago (the grid
+    // was not focused meanwhile) says nothing about the keys held now.
+    let before = if stored.pass == pass {
+        stored.before
+    } else if stored.pass + 1 == pass {
+        stored.now
+    } else {
+        egui::Modifiers::NONE
+    };
+    Slot::<HeldPasteModifiersKey>::set(ctx, id, Held { pass, now, before });
+    egui::Modifiers {
+        shift: now.shift || before.shift,
+        alt: now.alt || before.alt,
+        ..now
     }
 }
 
@@ -3959,7 +4195,8 @@ fn edit_cell_widget(
     // time: Enter on row 2 landed on row 4). Escape closes without writing
     // anything; any other end validates, and Enter/Shift+Enter/Tab/Shift+Tab also
     // move the selection, as in any spreadsheet.
-    let shown = inplace_edit::show(
+    let deferred = edit.deferred_end.take().map(edit_end);
+    let shown = inplace_edit::show_pinned(
         ui,
         id,
         egui::TextEdit::singleline(&mut edit.buffer)
@@ -3968,6 +4205,7 @@ fn edit_cell_widget(
         opening,
         inplace_edit::FocusLoss::Ends,
         None,
+        deferred,
     );
     if let Some(message) = refusal.as_deref().filter(|_| visible) {
         stokesforge_widgets::field_state::show_bubble(

@@ -11,6 +11,7 @@
 use stokesforge_app_state::state::{ImportFolder, ImportFolderChoice};
 use stokesforge_app_state::tr;
 use stokesforge_import::FilesLayout;
+use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
 use stokesforge_widgets::theme;
@@ -117,6 +118,16 @@ pub(super) fn folder_label(choices: &[ImportFolderChoice], folder: &ImportFolder
     }
 }
 
+/// Memory key of the "focus already asked for the New folder name" flag (#716).
+struct NameFocusAskedKey;
+impl Key for NameFocusAskedKey {
+    type Value = bool;
+}
+
+fn name_focus_id() -> egui::Id {
+    egui::Id::new("stokesforge_import_folder_name_focused")
+}
+
 /// The "Folder:" menu: the folders as an indented list (root first), then
 /// "New Folder…", which brings a name field into the menu.
 pub(super) fn folder_menu(
@@ -166,14 +177,15 @@ pub(super) fn folder_menu(
         }
         if let ImportFolder::New { parent, name } = current {
             let mut typed = name.clone();
-            let field = egui::TextEdit::singleline(&mut typed)
-                .hint_text(tr!("import-folder-name-hint"))
-                .desired_width(180.0);
-            let response = ui.add(field);
-            let asked = egui::Id::new("stokesforge_import_folder_name_focused");
-            if !ui.data(|data| data.get_temp::<bool>(asked).unwrap_or(false)) {
+            let response = stokesforge_widgets::text_in_view::add(
+                ui,
+                egui::TextEdit::singleline(&mut typed)
+                    .hint_text(tr!("import-folder-name-hint"))
+                    .desired_width(180.0),
+            );
+            if !Slot::<NameFocusAskedKey>::get(ui.ctx(), name_focus_id()).unwrap_or(false) {
                 response.request_focus();
-                ui.data_mut(|data| data.insert_temp(asked, true));
+                Slot::<NameFocusAskedKey>::set(ui.ctx(), name_focus_id(), true);
             }
             if response.changed() {
                 pick = Some(ImportFolder::New {
@@ -182,13 +194,53 @@ pub(super) fn folder_menu(
                 });
             }
         } else {
-            ui.data_mut(|data| {
-                data.insert_temp(
-                    egui::Id::new("stokesforge_import_folder_name_focused"),
-                    false,
-                )
-            });
+            Slot::<NameFocusAskedKey>::set(ui.ctx(), name_focus_id(), false);
         }
     });
     pick
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_core::Project;
+    use stokesforge_ui_testkit::{context, image};
+
+    /// Focus is asked once when the New folder name appears, not again on the
+    /// next passes; leaving New and coming back asks again. Witness: with the
+    /// `false` write of the else branch removed, coming back asks nothing.
+    #[test]
+    fn the_new_folder_name_asks_for_focus_once_per_appearance() {
+        let root = Project::new("T").unwrap().tree().root();
+        let new = ImportFolder::New {
+            parent: root,
+            name: String::new(),
+        };
+        let existing = ImportFolder::Existing(root);
+        let ctx = context();
+        let pass = |current: &ImportFolder| {
+            image(&ctx, Vec::new(), |ui| {
+                folder_menu(ui, &[], current);
+            });
+        };
+        let focused = || ctx.memory(|memory| memory.focused());
+
+        pass(&new);
+        pass(&new);
+        assert!(focused().is_some(), "the field took the focus");
+        // The user clicks elsewhere: the next pass must not ask again.
+        ctx.memory_mut(|memory| {
+            if let Some(id) = memory.focused() {
+                memory.surrender_focus(id);
+            }
+        });
+        pass(&new);
+        pass(&new);
+        assert!(focused().is_none(), "not asked a second time");
+        // Leaving New resets the flag; coming back asks again.
+        pass(&existing);
+        pass(&new);
+        pass(&new);
+        assert!(focused().is_some(), "asked again after coming back");
+    }
 }

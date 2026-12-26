@@ -12,6 +12,7 @@ use stokesforge_app_state::state::{
 };
 use stokesforge_app_state::tr;
 use stokesforge_import::origin::OriginDesignation;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::Icon;
 use stokesforge_widgets::menu_sections::caret_button;
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
@@ -463,6 +464,12 @@ fn badge_width(ui: &egui::Ui) -> f32 {
         + 4.0
 }
 
+/// Memory key of the last column clicked in a sheet (#716).
+struct LastColumnKey;
+impl Key for LastColumnKey {
+    type Value = usize;
+}
+
 /// The columns of an open sheet. Only the rows on screen are painted: the
 /// others only take their height, so a thousand columns cost a few dozen
 /// widgets, and nothing is cut off.
@@ -569,7 +576,7 @@ fn column_row(
     let shift = ui.input(|input| input.modifiers.shift);
     let target = !column.ticked;
     if clicked {
-        let last = ui.data(|data| data.get_temp::<usize>(last_id));
+        let last = Slot::<LastColumnKey>::get(ui.ctx(), last_id);
         match last {
             Some(last) if shift && last < columns.len() => {
                 requested.push(Action::SetOriginColumnRange {
@@ -588,7 +595,7 @@ fn column_row(
                 column: index,
             }),
         }
-        ui.data_mut(|data| data.insert_temp(last_id, index));
+        Slot::<LastColumnKey>::set(ui.ctx(), last_id, index);
     }
     for response in menu_targets {
         response.context_menu(|ui| {
@@ -632,15 +639,59 @@ mod tests {
     /// `[[ ]]`: the #556 check, moved here from the shell's window test, which
     /// ran it in a child process forced to the pseudo-locale and could not reach
     /// these private functions once the body left it). Witness: a badge that
-    /// ignores the width of the names makes `{text} is cut`.
+    /// ignores the width of the names makes `{text} is cut`. The pseudo-locale
+    /// pass runs in a child process ([`the_role_badge_fits_in_the_pseudo_locale`]):
+    /// a lib test never switches the process language (#729).
     #[test]
     fn the_role_badge_is_wide_enough_for_the_longest_role_name() {
-        use stokesforge_app_state::i18n::{set_language, test_language, Language};
+        use stokesforge_app_state::i18n::{test_language, Language};
         let _language = test_language(Language::English);
-        for language in [Language::English, Language::PseudoEnglish] {
-            set_language(language);
-            role_names_fit_the_badge();
-        }
+        role_names_fit_the_badge();
+    }
+
+    /// Body of [`the_role_badge_fits_in_the_pseudo_locale`]: runs only in the
+    /// child process, started with `STOKESFORGE_LANG=en-XA`.
+    #[test]
+    #[ignore = "run in a subprocess by the_role_badge_fits_in_the_pseudo_locale"]
+    fn the_role_badge_fits_in_the_process_language() {
+        use stokesforge_app_state::i18n::{self, Language};
+        assert_eq!(i18n::language(), Language::PseudoEnglish);
+        println!("role badge checked in {}", i18n::language().tag());
+        role_names_fit_the_badge();
+    }
+
+    /// Reruns [`the_role_badge_fits_in_the_process_language`] in a child process
+    /// in the pseudo-locale; the child must succeed and say it ran in that
+    /// language (witness: a child that ran nothing prints no marker).
+    #[test]
+    fn the_role_badge_fits_in_the_pseudo_locale() {
+        use stokesforge_app_state::i18n::{Language, LANGUAGE_VARIABLE};
+        let executable = std::env::current_exe().unwrap();
+        let module = module_path!()
+            .split_once("::")
+            .map_or(module_path!(), |(_, rest)| rest);
+        let name = format!("{module}::the_role_badge_fits_in_the_process_language");
+        let output = std::process::Command::new(&executable)
+            .args([
+                name.as_str(),
+                "--exact",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(LANGUAGE_VARIABLE, Language::PseudoEnglish.tag())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert!(
+            stdout.contains(&format!(
+                "role badge checked in {}",
+                Language::PseudoEnglish.tag()
+            )),
+            "the child did not run in the pseudo-locale:\n{stdout}"
+        );
     }
 
     fn role_names_fit_the_badge() {
@@ -667,5 +718,110 @@ mod tests {
             }
         });
         output.textures_delta.clear();
+    }
+
+    fn column(name: &str) -> OriginColumnView {
+        OriginColumnView {
+            short_name: name.to_owned(),
+            long_name: name.to_owned(),
+            unit: String::new(),
+            designation: OriginDesignation::Y,
+            ticked: true,
+            reads_unticked: Vec::new(),
+            read_by: None,
+        }
+    }
+
+    /// One pass of the column rows of `sheet`, the pointer events given with the
+    /// shift key `shift`; returns the painted texts and the actions pushed.
+    fn pass(
+        ctx: &egui::Context,
+        sheet: usize,
+        events: Vec<egui::Event>,
+        shift: bool,
+    ) -> (Vec<stokesforge_ui_testkit::Text>, Vec<Action>) {
+        let columns = [column("Time"), column("Abs"), column("Sig")];
+        let at = SheetAt {
+            file: 0,
+            book: 0,
+            sheet,
+        };
+        let mut requested = Vec::new();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(600.0, 400.0),
+            )),
+            events: std::iter::once(egui::Event::ModifiersChanged(if shift {
+                egui::Modifiers::SHIFT
+            } else {
+                egui::Modifiers::NONE
+            }))
+            .chain(events)
+            .collect(),
+            time: Some(ctx.input(|input| input.time) + 0.1),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(raw, |ui| column_rows(ui, at, &columns, &mut requested));
+        output.textures_delta.clear();
+        (stokesforge_ui_testkit::texts(&output.shapes), requested)
+    }
+
+    /// A click on the name of column `name` of `sheet`, with or without shift;
+    /// returns the actions of the release pass.
+    fn click_column(ctx: &egui::Context, sheet: usize, name: &str, shift: bool) -> Vec<Action> {
+        let at = pass(ctx, sheet, Vec::new(), shift)
+            .0
+            .into_iter()
+            .find(|text| text.text == name)
+            .map(|text| text.center)
+            .expect("the column is painted");
+        pass(ctx, sheet, vec![egui::Event::PointerMoved(at)], shift);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: if shift {
+                egui::Modifiers::SHIFT
+            } else {
+                egui::Modifiers::NONE
+            },
+        };
+        pass(ctx, sheet, vec![button(true)], shift);
+        pass(ctx, sheet, vec![button(false)], shift).1
+    }
+
+    /// The last column clicked is kept per sheet: Shift+click in the sheet of the
+    /// last click is a range, in another sheet it is a plain click. Witness: with
+    /// the sheet left out of the `Id`, the Shift+click in sheet B is a range.
+    #[test]
+    fn the_last_clicked_column_is_per_sheet() {
+        let ctx = egui::Context::default();
+        pass(&ctx, 0, Vec::new(), false);
+        let first = click_column(&ctx, 0, "Time", false);
+        assert!(matches!(
+            first[..],
+            [Action::ToggleOriginColumn { column: 0, .. }]
+        ));
+        let same_sheet = click_column(&ctx, 0, "Sig", true);
+        assert!(
+            matches!(
+                same_sheet[..],
+                [Action::SetOriginColumnRange { from: 0, to: 2, .. }]
+            ),
+            "{same_sheet:?}"
+        );
+        let other_sheet = click_column(&ctx, 1, "Sig", true);
+        assert!(
+            matches!(
+                other_sheet[..],
+                [Action::ToggleOriginColumn {
+                    sheet: 1,
+                    column: 2,
+                    ..
+                }]
+            ),
+            "{other_sheet:?}"
+        );
     }
 }

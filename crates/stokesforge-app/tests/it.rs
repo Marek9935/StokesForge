@@ -12,6 +12,7 @@ mod edit_object_flag;
 mod extension_examples;
 mod labels;
 mod server_bench;
+mod source_rules;
 mod version_flag;
 mod wayland_bridge;
 mod wayland_covered_root;

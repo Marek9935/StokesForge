@@ -15,6 +15,7 @@ use stokesforge_app_state::state::{
 };
 use stokesforge_app_state::tr;
 use stokesforge_import::{BlockSplit, DateOrder, DecimalStyle, Encoding, Separator};
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::check::{self, CheckCmd};
 use super::{encoding_label, same_variant, GridOut, GridUi};
@@ -430,9 +431,11 @@ fn separator_menu(
                 ui.horizontal(|ui| {
                     ui.label(tr!("import-grid-other-char"));
                     let mut text = c.to_string();
-                    if ui
-                        .add(egui::TextEdit::singleline(&mut text).desired_width(40.0))
-                        .changed()
+                    if stokesforge_widgets::text_in_view::add(
+                        ui,
+                        egui::TextEdit::singleline(&mut text).desired_width(40.0),
+                    )
+                    .changed()
                     {
                         if let Some(ch) = text.chars().last() {
                             *c = ch;
@@ -447,9 +450,11 @@ fn separator_menu(
                     .map(usize::to_string)
                     .collect::<Vec<_>>()
                     .join(",");
-                if ui
-                    .add(egui::TextEdit::singleline(&mut text).desired_width(200.0))
-                    .changed()
+                if stokesforge_widgets::text_in_view::add(
+                    ui,
+                    egui::TextEdit::singleline(&mut text).desired_width(200.0),
+                )
+                .changed()
                 {
                     *widths = text
                         .split(',')
@@ -956,6 +961,12 @@ fn key_of(state: &AppState, view: &CheckView, row: &FoundRow) -> Option<String> 
 
 // -- Advanced ----------------------------------------------------------------------
 
+/// Memory key of the draft of an Advanced text field (#716).
+struct DraftKey;
+impl Key for DraftKey {
+    type Value = String;
+}
+
 /// A text field whose draft survives the frames while it has the focus (the
 /// recipe stores the parsed value, which would eat a trailing comma as you
 /// type). Returns the new text when the user changed it.
@@ -964,18 +975,18 @@ fn draft_text(ui: &mut egui::Ui, salt: &str, current: &str, width: f32) -> Optio
     let draft_id = id.with("draft");
     let editing = ui.memory(|memory| memory.has_focus(id));
     let mut text = if editing {
-        ui.data(|data| data.get_temp::<String>(draft_id))
-            .unwrap_or_else(|| current.to_string())
+        Slot::<DraftKey>::get(ui.ctx(), draft_id).unwrap_or_else(|| current.to_string())
     } else {
         current.to_string()
     };
-    let response = ui.add(
+    let response = stokesforge_widgets::text_in_view::add(
+        ui,
         egui::TextEdit::singleline(&mut text)
             .id(id)
             .desired_width(width),
     );
     if response.has_focus() || response.changed() {
-        ui.data_mut(|data| data.insert_temp(draft_id, text.clone()));
+        Slot::<DraftKey>::set(ui.ctx(), draft_id, text.clone());
     }
     response.changed().then_some(text)
 }
@@ -1134,5 +1145,45 @@ fn advanced_fold(ui: &mut egui::Ui, state: &mut AppState) {
         for sentence in &sentences {
             ui.add(egui::Label::new(format!("• {sentence}")).wrap());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_ui_testkit::{context, image, texts};
+
+    /// While the field has the focus, what is typed ("1,", which the recipe
+    /// would parse back to "1") stays on the next pass; without the focus the
+    /// field shows the recipe value. Witness: with the draft never stored, the
+    /// next pass shows "1".
+    #[test]
+    fn a_focused_draft_is_kept_and_an_unfocused_field_shows_the_recipe_value() {
+        let ctx = context();
+        let field = std::cell::Cell::new(egui::Id::NULL);
+        let pass = |events: Vec<egui::Event>| {
+            let shapes = image(&ctx, events, |ui| {
+                field.set(ui.make_persistent_id(("stokesforge_import_advanced_text", "salt")));
+                draft_text(ui, "salt", "1", 120.0);
+            });
+            texts(&shapes)
+                .into_iter()
+                .map(|t| t.text)
+                .collect::<Vec<_>>()
+        };
+        pass(Vec::new());
+        ctx.memory_mut(|memory| memory.request_focus(field.get()));
+        pass(Vec::new());
+        pass(Vec::new());
+        assert!(ctx.memory(|memory| memory.has_focus(field.get())));
+        pass(vec![egui::Event::Text(",".to_owned())]);
+        let shown = pass(Vec::new());
+        assert!(shown.iter().any(|t| t == "1,"), "draft kept: {shown:?}");
+        ctx.memory_mut(|memory| memory.surrender_focus(field.get()));
+        let shown = pass(Vec::new());
+        assert!(
+            shown.iter().any(|t| t == "1") && !shown.iter().any(|t| t == "1,"),
+            "recipe value without the focus: {shown:?}"
+        );
     }
 }

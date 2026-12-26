@@ -4,7 +4,7 @@
 //! - `plot_settings`: the entry points [`plot_settings::plot_settings_contents`]
 //!   and [`plot_settings::column_metadata_contents`], the tab strip, the pages
 //!   and the editors per family, the Typst formula fields; its public types are
-//!   what the shell hands in ([`plot_settings::Published`],
+//!   what the shell hands in ([`plot_settings::BodyInputs`],
 //!   [`plot_settings::PanelBounds`]) and what it takes back
 //!   ([`plot_settings::BodyOutcome`]);
 //! - `curve_settings`: the Series page (list and editor side by side);
@@ -22,6 +22,10 @@
 //! the sources (the cap on the `pub` items `A5`, the egui memory keys, the panel
 //! dependencies) live in `stokesforge-app/tests/guards.rs`; the allow list of
 //! dependencies in `tests/dependencies.rs`.
+//!
+//! The state the panel keeps between frames (its own, never shared) reaches egui
+//! memory only through `stokesforge-ui-memory`, one private key type per entry
+//! (#715); the crate carries no `disallowed_methods` allow.
 
 #![cfg_attr(
     not(test),

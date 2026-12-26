@@ -41,7 +41,7 @@
 //!
 //! When a text of the canvas is being edited, a pick or an Escape in the Format
 //! bar gives focus **and selection** back to that editor
-//! ([`take_return_focus`], read by `graph_text_edit`): egui shrinks the
+//! ([`FontField::hand_back`], kept by the shell for `graph_text_edit`): egui shrinks the
 //! selection of a field painted without focus (#242), so the editor restores
 //! what it kept. Without an editor, the field keeps the focus, so that Delete
 //! or a letter never reaches the graph or the grid.
@@ -49,10 +49,12 @@
 use stokesforge_app_state::font_search::{self, Direction, Row, Section};
 use stokesforge_app_state::tr;
 use stokesforge_render_egui::FamilyEntry;
+use stokesforge_ui_memory::{Key, Slot};
 
 use crate::field_state;
 use crate::keys;
 use crate::list_frame;
+use crate::target_page::TargetPage;
 
 /// Height of the open list, in points (fixed: it never shrinks, S-N1).
 const LIST_HEIGHT: f32 = 280.0;
@@ -68,6 +70,11 @@ pub struct FontField {
     pub picked: Option<String>,
     /// The list is open: the caller shows no tooltip, it would cover the rows.
     pub open: bool,
+    /// The text editor that must get the focus back: `Some(return_to)` on the
+    /// pass of a pick or an Escape when `return_to` was given, `None` otherwise.
+    /// The caller keeps the request for the editor, which is painted after it
+    /// (#707); the field itself has not asked for the focus then.
+    pub hand_back: Option<egui::Id>,
 }
 
 /// Where the list must scroll to on its next painting.
@@ -103,6 +110,11 @@ struct State {
     just_opened: bool,
 }
 
+struct StateKey;
+impl Key for StateKey {
+    type Value = State;
+}
+
 /// How a frame closes the list.
 #[derive(Debug)]
 enum Exit {
@@ -133,10 +145,32 @@ pub fn font_field(
         current,
         stokesforge_render_egui::available_families(),
         return_to,
+        None,
     )
 }
 
-/// [`font_field`] over an explicit list of families (the tests').
+/// [`font_field`] on the page of a target (the page's method, #706).
+pub(crate) fn font_field_on_page(
+    ui: &mut egui::Ui,
+    page: &TargetPage,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    width: f32,
+    current: Option<&str>,
+    return_to: Option<egui::Id>,
+) -> FontField {
+    font_field_in(
+        ui,
+        id_salt,
+        width,
+        current,
+        stokesforge_render_egui::available_families(),
+        return_to,
+        Some(page),
+    )
+}
+
+/// [`font_field`] over an explicit list of families (the tests'), on the page
+/// of a target or on an ordinary page (`None`).
 pub(crate) fn font_field_in(
     ui: &mut egui::Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
@@ -144,14 +178,14 @@ pub(crate) fn font_field_in(
     current: Option<&str>,
     families: &[FamilyEntry],
     return_to: Option<egui::Id>,
+    page: Option<&TargetPage>,
 ) -> FontField {
     let ctx = ui.ctx().clone();
-    let id = field_state::field_id(ui, id_salt);
+    let id = field_state::field_id_in(ui, page, id_salt);
     let state_id = id.with("font_list");
     let enabled = ui.is_enabled();
     let mut state = if enabled {
-        ctx.data(|data| data.get_temp::<State>(state_id))
-            .unwrap_or_default()
+        Slot::<StateKey>::get(&ctx, state_id).unwrap_or_default()
     } else {
         State::default()
     };
@@ -235,7 +269,8 @@ pub(crate) fn font_field_in(
     } else {
         String::new()
     };
-    let response = ui.add(
+    let response = crate::text_in_view::add(
+        ui,
         egui::TextEdit::singleline(&mut buffer)
             .id(id)
             .hint_text(hint)
@@ -341,6 +376,7 @@ pub(crate) fn font_field_in(
 
     // — How the frame ends. —
     let mut picked = None;
+    let mut hand_back = None;
     let ended = exit.is_some();
     match exit {
         None => {}
@@ -350,7 +386,7 @@ pub(crate) fn font_field_in(
                 picked = (Some(name.as_str()) != current).then_some(name);
             }
             state = State::default();
-            give_focus_back(&ctx, &response, return_to, &mut state);
+            hand_back = hand_back_request(&response, return_to, &mut state);
         }
     }
     // A closing and a selection of the text show a frame late.
@@ -359,14 +395,15 @@ pub(crate) fn font_field_in(
     }
     let open = state.open;
     if enabled {
-        ctx.data_mut(|data| data.insert_temp(state_id, state));
+        Slot::<StateKey>::set(&ctx, state_id, state);
     } else {
-        ctx.data_mut(|data| data.remove::<State>(state_id));
+        Slot::<StateKey>::remove(&ctx, state_id);
     }
     FontField {
         response,
         picked,
         open,
+        hand_back,
     }
 }
 
@@ -415,53 +452,19 @@ fn open_whole(state: &mut State, whole: &[Row<'_>], current: Option<&str>) {
     );
 }
 
-/// After a pick or an Escape: the editor of the canvas gets the focus back
-/// (with its selection), otherwise the field keeps it with its text selected.
-fn give_focus_back(
-    ctx: &egui::Context,
+/// After a pick or an Escape: the editor of the canvas is to get the focus back
+/// (the request is returned, the caller keeps it), otherwise the field keeps it
+/// with its text selected.
+fn hand_back_request(
     response: &egui::Response,
     return_to: Option<egui::Id>,
     state: &mut State,
-) {
-    match return_to {
-        Some(editor) => {
-            let asked = ctx.cumulative_pass_nr();
-            ctx.data_mut(|data| data.insert_temp(return_focus_slot(), (editor, asked)));
-        }
-        None => {
-            state.select_all = true;
-            response.request_focus();
-        }
+) -> Option<egui::Id> {
+    if return_to.is_none() {
+        state.select_all = true;
+        response.request_focus();
     }
-}
-
-/// Passes during which a painted editor takes the focus back: a row clicked took
-/// the focus at its press, and egui lets go of that vanished widget after the first
-/// request, so one request is not enough. An editor that is gone (closed meanwhile)
-/// never receives a request: the ask expires (#554).
-const RETURN_PASSES: u64 = 3;
-
-fn return_focus_slot() -> egui::Id {
-    egui::Id::new("stokesforge_font_list_return_focus")
-}
-
-/// Whether the font field asked for the focus to go back to the text editor
-/// `field` (the request expires after a few passes). Read by the editor when it is painted,
-/// which is after the bar: it then restores the selection it kept (#242) and
-/// takes the focus.
-pub fn take_return_focus(ctx: &egui::Context, field: egui::Id) -> bool {
-    let now = ctx.cumulative_pass_nr();
-    ctx.data_mut(
-        |data| match data.get_temp::<(egui::Id, u64)>(return_focus_slot()) {
-            Some((editor, asked)) if now > asked + RETURN_PASSES => {
-                let _ = editor;
-                data.remove::<(egui::Id, u64)>(return_focus_slot());
-                false
-            }
-            Some((editor, _)) => editor == field,
-            None => false,
-        },
-    )
+    return_to
 }
 
 /// Consumes the key `shortcut` of the registry.
@@ -652,6 +655,10 @@ mod tests {
         id: Option<egui::Id>,
         field: egui::Rect,
         picks: Vec<String>,
+        /// The editor to give the focus back to, as the caller would pass it.
+        return_to: Option<egui::Id>,
+        /// What each pass returned as `hand_back`.
+        hand_backs: Vec<Option<egui::Id>>,
         output: egui::FullOutput,
         /// The keys still in the input once the field was placed (not consumed).
         left_over: Vec<egui::Key>,
@@ -674,6 +681,8 @@ mod tests {
                 id: None,
                 field: egui::Rect::NOTHING,
                 picks: Vec::new(),
+                return_to: None,
+                hand_backs: Vec::new(),
                 output: egui::FullOutput::default(),
                 left_over: Vec::new(),
             };
@@ -698,14 +707,18 @@ mod tests {
             let mut field = egui::Rect::NOTHING;
             let mut id = None;
             let mut picked = None;
+            let mut hand_back = None;
+            let return_to = self.return_to;
             let mut left_over = Vec::new();
             let mut output = self.ctx.run_ui(input, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(20.0);
                     id = Some(field_state::field_id(ui, "font"));
-                    let result = font_field_in(ui, "font", 110.0, Some(&current), families, None);
+                    let result =
+                        font_field_in(ui, "font", 110.0, Some(&current), families, return_to, None);
                     field = result.response.rect;
                     picked = result.picked;
+                    hand_back = result.hand_back;
                 });
                 left_over = ui.input(|input| {
                     input
@@ -721,6 +734,7 @@ mod tests {
                 });
             });
             self.left_over = left_over;
+            self.hand_backs.push(hand_back);
             output.textures_delta.clear();
             self.output = output;
             self.field = field;
@@ -757,8 +771,7 @@ mod tests {
         }
 
         fn state(&self) -> State {
-            self.ctx
-                .data(|data| data.get_temp::<State>(self.id.expect("id").with("font_list")))
+            Slot::<StateKey>::get(&self.ctx, self.id.expect("id").with("font_list"))
                 .unwrap_or_default()
         }
 
@@ -947,6 +960,69 @@ mod tests {
         assert!(bench.focused(), "no focus lost to the canvas");
     }
 
+    /// #707: with an editor to go back to, a pick returns its identifier on the
+    /// pass of the pick only, and the field does not ask for the focus itself.
+    /// Witness: a request returned on every pass while the list is closed.
+    #[test]
+    fn a_pick_with_an_editor_returns_its_request_on_that_pass_only() {
+        let editor = egui::Id::new("an editor");
+        let mut bench = Bench::new("Ubuntu");
+        bench.return_to = Some(editor);
+        bench.focus();
+        bench.typed("fira");
+        assert!(bench.open());
+        assert!(
+            bench.hand_backs.iter().all(Option::is_none),
+            "nothing asked before the pick"
+        );
+        bench.image(vec![plain(egui::Key::Enter)]);
+        assert_eq!(bench.picks, vec!["Fira Code".to_owned()]);
+        assert_eq!(
+            bench.hand_backs.last(),
+            Some(&Some(editor)),
+            "the pick pass"
+        );
+        assert!(
+            !bench.state().select_all,
+            "the field does not take the focus for itself"
+        );
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        assert_eq!(
+            &bench.hand_backs[bench.hand_backs.len() - 2..],
+            [None, None]
+        );
+    }
+
+    /// #707: an Escape asks the same way. Witness: same as the pick.
+    #[test]
+    fn an_escape_with_an_editor_returns_its_request_on_that_pass_only() {
+        let editor = egui::Id::new("an editor");
+        let mut bench = Bench::new("Ubuntu");
+        bench.return_to = Some(editor);
+        bench.focus();
+        bench.typed("fira");
+        bench.image(vec![plain(egui::Key::Escape)]);
+        assert_eq!(bench.hand_backs.last(), Some(&Some(editor)));
+        bench.image(Vec::new());
+        assert_eq!(bench.hand_backs.last(), Some(&None));
+    }
+
+    /// #707: without an editor, a pick returns no request and the field keeps
+    /// the focus with its text selected. Witness: the two branches swapped.
+    #[test]
+    fn a_pick_without_an_editor_returns_nothing_and_the_field_keeps_the_focus() {
+        let mut bench = Bench::new("Ubuntu");
+        bench.focus();
+        bench.typed("fira");
+        bench.image(vec![plain(egui::Key::Enter)]);
+        assert_eq!(bench.picks, vec!["Fira Code".to_owned()]);
+        assert!(bench.hand_backs.iter().all(Option::is_none));
+        assert!(bench.state().select_all, "the field selects its text");
+        bench.image(Vec::new());
+        assert!(bench.focused());
+    }
+
     #[test]
     fn a_click_elsewhere_or_tab_closes_gives_the_old_name_back_and_picks_nothing() {
         let mut bench = Bench::new("Ubuntu");
@@ -966,6 +1042,24 @@ mod tests {
         assert!(!bench.open());
         assert!(bench.painted("Ubuntu"));
         assert!(bench.picks.is_empty());
+    }
+
+    /// #707: a click elsewhere or Tab asks nothing of the editor either, even
+    /// with one named. Witness: `return_to` returned on `Exit::Leave` too.
+    #[test]
+    fn a_click_elsewhere_or_tab_with_an_editor_returns_no_request() {
+        let mut bench = Bench::new("Ubuntu");
+        bench.return_to = Some(egui::Id::new("an editor"));
+        bench.focus();
+        bench.typed("fira");
+        bench.click(egui::pos2(550.0, 450.0));
+        assert!(!bench.open());
+        bench.focus();
+        bench.typed("fira");
+        bench.image(vec![plain(egui::Key::Tab)]);
+        bench.image(Vec::new());
+        assert!(!bench.open());
+        assert!(bench.hand_backs.iter().all(Option::is_none));
     }
 
     #[test]
@@ -1205,9 +1299,9 @@ mod tests {
                             draft: Some("fira".to_owned()),
                             ..State::default()
                         };
-                        ui.ctx().data_mut(|data| data.insert_temp(id, held));
+                        Slot::<StateKey>::set(ui.ctx(), id, held);
                     }
-                    let field = font_field_in(ui, "font", 110.0, None, &families, None);
+                    let field = font_field_in(ui, "font", 110.0, None, &families, None, None);
                     assert!(field.picked.is_none());
                 });
             });
@@ -1218,7 +1312,7 @@ mod tests {
             });
             assert!(!painted_list, "no list under a disabled field");
         }
-        let held = ctx.data(|data| data.get_temp::<State>(state_id.expect("id")));
+        let held = Slot::<StateKey>::get(&ctx, state_id.expect("id"));
         assert!(held.is_none(), "the draft is dropped");
     }
 }

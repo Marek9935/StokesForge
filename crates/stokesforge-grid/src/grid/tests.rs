@@ -9,7 +9,7 @@
 //! name a private item of the grid, directly or through a helper; positions are
 //! measured from the frame, with no tab strip above or below.
 
-use stokesforge_ui_testkit::frame_in_after;
+use stokesforge_ui_testkit::{frame_in_after, frame_of};
 
 use super::*;
 use stokesforge_core::{Column, Project};
@@ -54,6 +54,9 @@ struct Bench {
     step: Option<f64>,
     /// The time of the last timed frame.
     clock: f64,
+    /// Paint the next frames as a measuring pass (`Ui::is_sizing_pass`), as the
+    /// first frame of an `egui::Window` is (#337).
+    sizing_pass: bool,
 }
 
 impl Bench {
@@ -125,6 +128,7 @@ impl Bench {
             viewport: egui::ViewportId::ROOT,
             step: None,
             clock: 0.0,
+            sizing_pass: false,
         };
         for _ in 0..3 {
             bench.image(Vec::new());
@@ -136,6 +140,7 @@ impl Bench {
         self.actions.clear();
         let (state, actions, sheet) = (&mut self.state, &mut self.actions, self.sheet);
         let mut neighbor = false;
+        let sizing_pass = self.sizing_pass;
         let clipboard = self.clipboard.clone();
         let inputs = GridInputs {
             keyboard_elsewhere: self.keyboard_elsewhere,
@@ -156,7 +161,13 @@ impl Bench {
             time,
             |ui| {
                 neighbor = ui.button("before").has_focus();
-                paint_grid(ui, state, actions, sheet, &inputs);
+                let mut builder = egui::UiBuilder::new();
+                if sizing_pass {
+                    builder = builder.sizing_pass();
+                }
+                ui.scope_builder(builder, |ui| {
+                    paint_grid(ui, state, actions, sheet, &inputs);
+                });
             },
         );
         self.neighbor_focused = neighbor;
@@ -1960,6 +1971,66 @@ fn scroll_right_by(bench: &mut Bench, delta: f32) {
     }
 }
 
+/// #681: a header field edited in the right margin column (one column beyond
+/// the viewport, under a positive clip, so out of sight) comes back when typed
+/// into: the grid scrolls horizontally to its column and does not move
+/// vertically. Witness: no `follow_edit`, or one that follows on a buffer
+/// change only (the keys of the next test).
+#[test]
+fn typing_in_a_header_field_beyond_the_right_edge_brings_its_column_into_view() {
+    let mut bench = wide_bench(1000, true);
+    scroll_right_by(&mut bench, 2000.0);
+    // The last column whose letter is painted straddles the right edge of the
+    // viewport; the next one is the right margin column, wholly out of sight.
+    let last = *painted_letters(&bench).last().expect("painted columns");
+    let edge = letter_fill(&bench, last);
+    assert!(edge.right() >= viewport_right(&bench), "{edge:?}");
+    let margin = last + 1;
+    bench
+        .state
+        .begin_header_edit(bench.columns[margin], HeaderField::XPrime);
+    for _ in 0..4 {
+        bench.image(Vec::new());
+    }
+    assert!(bench.state.header_editing().is_some(), "the edit is open");
+    // A cell near the middle of the view: it moves with any vertical scroll
+    // and stays painted after the small horizontal one.
+    let probe = bench
+        .texts()
+        .into_iter()
+        .filter(|text| text.len() >= 3 && text.chars().all(|c| c.is_ascii_digit()))
+        .find(|text| {
+            bench
+                .center_of(text)
+                .is_some_and(|at| at.x > 700.0 && at.x < 1000.0 && at.y > 100.0)
+        })
+        .expect("a cell near the middle of the view");
+    let rows = bench.center_of(&probe).map(|at| at.y);
+    assert!(rows.is_some(), "the probe cell is painted");
+    bench.image(vec![egui::Event::Text("abc".to_owned())]);
+    for _ in 0..10 {
+        bench.image(Vec::new());
+    }
+    let typed = bench.state.header_editing().map(|edit| edit.buffer.clone());
+    assert!(
+        typed
+            .as_deref()
+            .is_some_and(|buffer| buffer.contains("abc")),
+        "the keys reached the field: {typed:?}"
+    );
+    let cell = letter_fill(&bench, margin);
+    assert!(
+        cell.right() <= viewport_right(&bench) + 1.0
+            && cell.right() > viewport_right(&bench) - 12.0,
+        "the column ends on the right edge: {cell:?}"
+    );
+    assert_eq!(
+        bench.center_of(&probe).map(|at| at.y),
+        rows,
+        "no vertical move"
+    );
+}
+
 /// At offset 0 of a 1000-column worksheet only the visible columns (and one
 /// margin column) are painted: no letter of column 1000. Not a witness of the
 /// table's content (egui does not emit a text outside the clip rectangle, so
@@ -2493,4 +2564,185 @@ fn menu_entry<'a>(menu: &'a [MenuEntry], label: &str) -> &'a MenuEntry {
                     .is_some_and(|rest| rest.starts_with(" Ctrl+"))
         })
         .unwrap_or_else(|| panic!("entry {label:?} missing from {menu:#?}"))
+}
+
+/// One pass of a bare context with `modifiers` held at its end, reading the
+/// paste modifiers `calls` times.
+fn paste_modifiers_pass(
+    context: &egui::Context,
+    modifiers: egui::Modifiers,
+    calls: usize,
+) -> Vec<egui::Modifiers> {
+    let mut read = Vec::new();
+    frame_of(
+        context,
+        egui::vec2(100.0, 100.0),
+        vec![egui::Event::ModifiersChanged(modifiers)],
+        |ui| {
+            for _ in 0..calls {
+                read.push(held_paste_modifiers(ui.ctx()));
+            }
+        },
+    );
+    read
+}
+
+/// #495: only the pass just before counts: Alt held on pass N, a pass N+1 in
+/// which nobody asks, then pass N+2 without Alt: no Alt (witness:
+/// `stored.pass + 1 == pass` turned into `<`).
+#[test]
+fn an_alt_two_passes_old_is_forgotten() {
+    let context = egui::Context::default();
+    let alt = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+    assert!(paste_modifiers_pass(&context, alt, 1)[0].alt);
+    paste_modifiers_pass(&context, egui::Modifiers::COMMAND, 0);
+    assert!(!paste_modifiers_pass(&context, egui::Modifiers::COMMAND, 1)[0].alt);
+}
+
+/// A second grid painted in the same pass reads the same answer: Alt held on
+/// pass N, released in N+1, two reads in N+1 both have Alt (witness: remove
+/// the `stored.pass == pass` branch).
+#[test]
+fn two_reads_in_one_pass_give_the_same_alt() {
+    let context = egui::Context::default();
+    let alt = egui::Modifiers::COMMAND | egui::Modifiers::ALT;
+    paste_modifiers_pass(&context, alt, 1);
+    let read = paste_modifiers_pass(&context, egui::Modifiers::COMMAND, 2);
+    assert!(read[0].alt && read[1].alt, "{read:?}");
+}
+
+// --- Memory entries (#713) --------------------------------------------
+
+/// #337: the frame after a measuring pass forgets the table's state, and the
+/// stored widths come back. A measuring pass shrinks the columns; the next
+/// normal frame paints the stored width again. Witness: the sizing-pass flag
+/// never written (`Slot::<SizingPassKey>::set` removed): the shrunk width stays.
+#[test]
+fn the_frame_after_a_sizing_pass_gives_the_stored_widths_back() {
+    let mut bench = Bench::new();
+    let column = bench.columns[1];
+    bench.state.dispatch(Action::SetColumnWidth {
+        column,
+        width: 120.0,
+    });
+    let_frames_pass(&mut bench);
+    assert!(nearly_equal(painted_width(&bench, 1), 120.0));
+    bench.sizing_pass = true;
+    bench.image(Vec::new());
+    bench.sizing_pass = false;
+    let_frames_pass(&mut bench);
+    assert!(
+        nearly_equal(painted_width(&bench, 1), 120.0),
+        "after the measuring pass: {:?}",
+        painted_widths(&bench, 3)
+    );
+}
+
+/// `forget_gutter_width` forgets the width of its sheet only. Witness: a key
+/// without the sheet (the two sheets share one width, A's reset takes B's).
+#[test]
+fn forgetting_the_gutter_width_of_one_sheet_leaves_the_other() {
+    let mut project = Project::new("Gutters").unwrap();
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).unwrap();
+    let (a, b) = (
+        project.add_worksheet(book, None).unwrap(),
+        project.add_worksheet(book, None).unwrap(),
+    );
+    let context = egui::Context::default();
+    Slot::<GutterWidthKey>::set(&context, gutter_width_id(a), 120.0);
+    Slot::<GutterWidthKey>::set(&context, gutter_width_id(b), 140.0);
+    forget_gutter_width(&context, a);
+    assert_eq!(
+        Slot::<GutterWidthKey>::get(&context, gutter_width_id(a)),
+        None
+    );
+    assert_eq!(
+        Slot::<GutterWidthKey>::get(&context, gutter_width_id(b)),
+        Some(140.0)
+    );
+}
+
+/// An autoscroll in the pass of a keyboard follow keeps both axes: the axis the
+/// autoscroll gives replaces the kept one, the other stays. Witness: a plain
+/// `set` instead of the merge in `add_follow_scroll` (the kept axis is lost).
+#[test]
+fn an_autoscroll_and_a_keyboard_follow_in_one_pass_keep_both_axes() {
+    let mut project = Project::new("Follow").unwrap();
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).unwrap();
+    let sheet = project.add_worksheet(book, None).unwrap();
+    let context = egui::Context::default();
+    let id = follow_scroll_id(sheet);
+    Slot::<FollowScrollKey>::set(&context, id, (Some(10.0), None));
+    add_follow_scroll(&context, sheet, None, Some(20.0));
+    assert_eq!(
+        Slot::<FollowScrollKey>::get(&context, id),
+        Some((Some(10.0), Some(20.0)))
+    );
+    add_follow_scroll(&context, sheet, Some(30.0), None);
+    assert_eq!(
+        take_follow_scroll(&context, sheet),
+        (Some(30.0), Some(20.0))
+    );
+    assert_eq!(
+        take_follow_scroll(&context, sheet),
+        (None, None),
+        "taken once"
+    );
+}
+
+/// The columns hidden by the horizontal scroll: a handle dragged in a scrolled
+/// sheet, then released, sends a width that changes the layout, and the next
+/// frames compute the column window again (fewer columns fit) instead of
+/// keeping the one of the drag. Witness: `visible_column_window` keeping the
+/// stored window whenever its columns are the same (the `dragged_id` and
+/// `on_a_handle` conditions removed): the list of painted columns stays as before.
+#[test]
+fn a_layout_change_after_a_handle_drag_computes_the_column_window_again() {
+    let mut bench = wide_bench(1000, false);
+    scroll_right_by(&mut bench, 20000.0);
+    let before = painted_letters(&bench);
+    assert!(before[0] > 100, "scrolled: {before:?}");
+    let (_, sent) = resize(&mut bench, before[3], 400.0);
+    assert!(!sent.is_empty(), "the width is sent on release");
+    let_frames_pass(&mut bench);
+    let after = painted_letters(&bench);
+    assert!(
+        after.len() < before.len(),
+        "a wider column leaves room for fewer: {} then {}",
+        before.len(),
+        after.len()
+    );
+}
+
+/// While a resize handle of the table is dragged, the window of the previous
+/// frame is kept even though the view moved: the stored window is really read.
+/// Without a drag the window follows the view. Witness: the
+/// `Slot::<ColumnWindowKey>::set` of `visible_column_window` removed (nothing
+/// stored, the window follows the view during the drag).
+#[test]
+fn the_column_window_of_the_previous_frame_is_kept_while_a_handle_is_dragged() {
+    let bench = Bench::with_shape(100, 2, |c, r| f64::from(c * 100 + r));
+    let ids = bench.columns.clone();
+    let widths = vec![54.0_f32; ids.len()];
+    let context = egui::Context::default();
+    frame_of(&context, egui::vec2(400.0, 300.0), Vec::new(), |ui| {
+        let first = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (0.0, 600.0));
+        let moved = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (2000.0, 2600.0));
+        assert_ne!(
+            first.start, moved.start,
+            "no drag: the window follows the view"
+        );
+        // Store the first window again, then drag one of its handles.
+        visible_column_window(ui, &ids, &widths, 8.0, 90.0, (0.0, 600.0));
+        ui.ctx()
+            .set_dragged_id(resize_handle_id(table_state_id(ui), 1));
+        let kept = visible_column_window(ui, &ids, &widths, 8.0, 90.0, (2000.0, 2600.0));
+        assert_eq!(
+            (kept.start, kept.end),
+            (first.start, first.end),
+            "kept during the drag"
+        );
+    });
 }

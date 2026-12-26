@@ -14,11 +14,11 @@ Read from `stokesforge-ui-texts` when writing a key. Overview and the *why*: `do
 
 ## What the compiler checks, and what it does not
 
-`fl!` reads the `en` catalogue at compile time (through the calling crate's `i18n.toml`; both crates set `domain = "stokesforge_app"`): **an unknown key or an undeclared argument does not compile**. It does not see a key present in one language only, different arguments between languages (the `i18n.rs` tests), nor a hard-coded literal (the guard below).
+`fl!` reads the `en` catalogue at compile time (through the calling crate's `i18n.toml`; every UI crate sets `domain = "stokesforge_app"`): **an unknown key or an undeclared argument does not compile**. It does not see a key present in one language only, different arguments between languages (the `i18n.rs` tests), nor a hard-coded literal (the guard below).
 
 ## Language choice
 
-`STOKESFORGE_LANG` (`en`, `fr`, `en-XA`), then the `language` preference of `preferences.json`, otherwise **English**; the system language is not followed (user's decision). File › Language switches without restart (`choose_language` → `i18n::set_language`, then `Preferences::save_language`). A test comparing an exact text pins English; a test that changes the global language has its own binary (`stokesforge-app-state/tests/language_switch.rs`).
+`STOKESFORGE_LANG` (`en`, `fr`, `en-XA`), then the `language` preference of `preferences.json`, otherwise **English**; the system language is not followed (user's decision). File › Language switches without restart (`choose_language` → `i18n::set_language`, then `Preferences::save_language`). A test comparing an exact text pins English; a test that changes the global language has its own binary (`stokesforge-app-state/tests/language.rs`, e.g. `language_switch.rs`, `texts_french.rs`), never a unit test in `src/` (arch-guard, #729).
 
 ## Pseudo-language `en-XA`
 
