@@ -52,9 +52,9 @@ fail on purpose when someone crosses a boundary by accident, and they are the
 ones to understand before changing them.
 
 - `stokesforge-shared-pieces/tests/dependencies.rs`, `stokesforge-graph-properties/tests/dependencies.rs` (#670), `stokesforge-analysis-forms/tests/dependencies.rs` (#672), `stokesforge-import-wizard/tests/dependencies.rs` (#671), `stokesforge-grid/tests/dependencies.rs` (#700: no `arboard`, no `eframe`, no other panel; the shared pieces' list gains `stokesforge-analysis`):
-  dependency allow-lists of the five UI crates above the kit (egui, never eframe or winit;
+  dependency allow-lists of the UI crates above the kit (egui, never eframe or winit;
   Graph Properties adds the shared pieces and `stokesforge-session` for `Revision`;
-  the four migrated panel crates (Graph Properties, the Analysis body, the Import wizard, the grid) name `stokesforge-ui-memory` for their own state (#714, #715);
+  each of them names `stokesforge-ui-memory` for its own state (#714, #715);
   the Analysis body adds the shared pieces and `stokesforge-analysis`, no session;
   the Import wizard adds `stokesforge-import`, no session): every addition to `Cargo.toml` is added to the list on purpose (witness: remove one entry), through `stokesforge-arch-guard`
 - `*/tests/no_ui_dependency.rs` (every crate that must stay UI-free, including `stokesforge-extensions` since #616 and `stokesforge-app-state` since #263: no `egui`, no `eframe`, no `winit`, no `stokesforge-clipboard`):
@@ -175,8 +175,7 @@ ones to understand before changing them.
   Witness: a fake source that calls it is refused, a comment is not;
   proven mutant: the call added to `recent.rs` fails the guard
 - `stokesforge-arch-guard/tests/memory_allow.rs` (#702):
-  where `#![allow(clippy::disallowed_methods)]` may stand, on code with comments and strings masked: at the root of a crate of `UNMIGRATED_MEMORY_CRATES` (empty since #715) or of `stokesforge-ui-memory`, or on a function of `ITEM_MEMORY_ALLOWS` (`file`, `fn`, issue;
-  empty since #709 moved the last one, the kit's `held_paste_modifiers`, into the grid), whose line cites the issue;
+  where `#![allow(clippy::disallowed_methods)]` may stand, on code with comments and strings masked: at the root of a crate of `UNMIGRATED_MEMORY_CRATES` or of `stokesforge-ui-memory`, or on a function of `ITEM_MEMORY_ALLOWS` (`file`, `fn`, issue), whose line cites the issue;
   nowhere else;
   `allow(clippy::style)`, `allow(clippy::all)`, `allow(warnings)` (also `expect`) and a crate or workspace manifest lint table (`[lints.clippy]`, `[workspace.lints.clippy]`, `[workspace.lints.rust]`) that sets `disallowed_methods`, `style`, `all` or `warnings` to `allow` fail;
   a `clippy.toml` in a crate that names egui must repeat the whole `disallowed-methods` list of the root file (clippy takes the nearest file and does not merge;
@@ -460,7 +459,7 @@ ones to understand before changing them.
   How it reads: by function name and by the way the name is written (`.name(` a method, `name(` a free function, `X::name` either, a field or a bare variable nothing;
   a bare `name(` of a name the function binds itself, as a parameter, a `let` or a closure parameter, is that local and no mention;
   a turbofish `name::<Vec<u8>>(` is skipped as a balanced `<…>`);
-  a body reaches memory through the text markers of the not-yet-migrated crates (`get_temp`, `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`, `data_mut(`, `.data(`, `.data.`, `remove::<`) or through the turbofish forms `Slot::<`, `Mailbox::<`, `PassLocal::<` (every call site of the repo uses them) and the whole identifiers `forget_scroll_areas`, `set_panel_state` of `stokesforge-ui-memory` (`SlotKey` alone is no door;
+  a body reaches memory through the raw egui memory text markers (`get_temp`, `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`, `data_mut(`, `.data(`, `.data.`, `remove::<`) or through the turbofish forms `Slot::<`, `Mailbox::<`, `PassLocal::<` (every call site of the repo uses them) and the whole identifiers `forget_scroll_areas`, `set_panel_state` of `stokesforge-ui-memory` (`SlotKey` alone is no door;
   for the egui drag-and-drop state (#710), the word `DragAndDrop`, a call to an identifier that starts with `dnd_` (`dnd_hover_payload`, `dnd_set_drag_payload`;
   `object_dnd` and `project_dnd` are module names, no door) or a call to `dragged_id` is a door, so `widgets/` `dragging` and `reorder_move` are listed `Read` doors;
   `every_ui_memory_import_keeps_its_names` refuses a `use … as …` of the crate, a `use egui::DragAndDrop as …` and a `type` alias over `Slot`, `Mailbox` or `PassLocal`;
