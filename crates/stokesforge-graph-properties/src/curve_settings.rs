@@ -3130,7 +3130,7 @@ mod tests {
     /// Witness: the `*panel = base` of the release that gathers nothing removed:
     /// "a block taken past a row and brought back over it" fails here (the draft
     /// stays half moved) and not on the Object Manager.
-    /// Witness: the `take_abandoned` restore of `series_list` removed: "Escape
+    /// Witness: the `given_up` restore at the head of `series_list` removed: "Escape
     /// during a block drag" fails here and not on the Object Manager.
     #[test]
     fn the_series_list_answers_the_gesture_table() {

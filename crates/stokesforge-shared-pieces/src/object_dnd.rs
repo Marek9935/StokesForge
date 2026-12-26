@@ -242,6 +242,7 @@ fn action_of(graph: NodeId, drop: Drop) -> Action {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stokesforge_plot::PanelSpec;
 
     /// The slot is read only while a row drag payload exists: a state left
     /// behind with no drag in progress is not a live drag.
@@ -276,6 +277,40 @@ mod tests {
                 current: 0,
             },
         );
+        forget_abandoned(&ctx, &mut slot);
+        assert!(slot.is_none());
+    }
+
+    /// The two-pass rule: a block drag of the series window given up with a
+    /// draft to put back is kept one pass (`given_up`), then emptied; any
+    /// other slot is emptied at once. Witness: `!live.given_up` dropped from
+    /// the guard: the slot is never emptied (#701 broken).
+    #[test]
+    fn a_given_up_block_drag_is_kept_one_pass_then_forgotten() {
+        let ctx = egui::Context::default();
+        let item = DragItem::Series {
+            panel: 0,
+            origin: 0,
+            current: 0,
+        };
+        let mut slot = None;
+        begin_block_in_draft(&mut slot, item, Block::new(vec![1]), &PanelSpec::default());
+        forget_abandoned(&ctx, &mut slot);
+        assert!(slot.as_ref().is_some_and(|live| live.given_up));
+        forget_abandoned(&ctx, &mut slot);
+        assert!(slot.is_none());
+
+        // The Object Manager's slot (a graph) and a slot without `base`.
+        let mut slot = None;
+        begin_block(
+            &mut slot,
+            Some(NodeId::from_raw(1)),
+            item,
+            Block::new(vec![1]),
+        );
+        forget_abandoned(&ctx, &mut slot);
+        assert!(slot.is_none());
+        begin_block(&mut slot, None, item, Block::new(vec![1]));
         forget_abandoned(&ctx, &mut slot);
         assert!(slot.is_none());
     }

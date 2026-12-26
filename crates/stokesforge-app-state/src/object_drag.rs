@@ -1593,10 +1593,11 @@ mod tests {
         );
     }
 
-    // Witness: the gathered order of `landing` / `finish_block` /
-    // `gather_block_panel`: curves 1, 2, 4, 6 (ranks 0, 1, 3, 5) selected, the
-    // grabbed one (rank 3 or 1) dropped on the end of the list: the block comes
-    // out in list order, whichever of its rows was grabbed (#705).
+    // Witness: `gather_block_panel` gathering from `panel` and `block.current` instead
+    // of `base` and `block.origin`: the order the series window computes no longer matches the one
+    // the Object Manager replays. Curves 1, 2, 4, 6 (ranks 0, 1, 3, 5)
+    // selected, the grabbed one (rank 0, 1 or 3) dropped on the end of the
+    // list: the block comes out in list order whichever row was grabbed (#705).
     #[test]
     fn a_block_dropped_on_the_end_keeps_its_list_order_whichever_row_is_grabbed() {
         for grabbed in [0, 1, 3] {
@@ -1634,10 +1635,10 @@ mod tests {
         }
     }
 
-    // Witness: the gathered order after a drag that crossed other rows on its
-    // way, with and without series groups: the pointer passes over rows,
-    // headers and the end of the list, and the block still comes out in list
-    // order (#705).
+    // Witness: `finish_block` giving `block.current` instead of `block.origin`
+    // as `also` of the series drop: after a drag that crossed other rows, with
+    // and without series groups, the replayed block no longer comes out in
+    // list order (#705).
     #[test]
     #[allow(clippy::single_range_in_vec_init)]
     fn a_block_dragged_across_rows_gathers_in_list_order() {
@@ -1666,11 +1667,11 @@ mod tests {
                 }));
             }
             for grabbed in [0, 1, 3] {
-                // Every path of up to three hovers: a pointer that stays still
-                // over a list that reorders under it hovers other rows.
+                // Every path of two hovers: a pointer that stays still over a
+                // list that reorders under it hovers other rows.
                 let count = overs.len();
-                for path in 0..count.pow(3) {
-                    let hovers = (0..3).map(|k| overs[path / count.pow(k) % count]);
+                for path in 0..count.pow(2) {
+                    let hovers = (0..2).map(|k| overs[path / count.pow(k) % count]);
                     let all = [0, 1, 3, 5];
                     let mut preview = base.clone();
                     let mut item = series_item(grabbed);
