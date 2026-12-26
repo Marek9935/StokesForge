@@ -448,7 +448,7 @@ ones to understand before changing them.
 - `stokesforge-app/tests/guards.rs`:
   a panel file never names `StokesForgeApp` or a handle to it (`no_panel_names_the_central_app`, #667, witness `the_central_app_guard_sees_a_panel_naming_it`;
   the list also holds `app/workbook.rs`, #700: the worksheet grid left it with its crate, which Cargo covers;
-  the two lot-1 guards on the grid (`the_grid_calls_only_listed_shell_modules`, `no_grid_memory_key_is_written_elsewhere`) went with the move: the allow list of `stokesforge-grid/tests/dependencies.rs` holds the first, `no_egui_memory_key_is_shared_with_a_panel_crate` the second);
+  what the grid may name is held by the allow list of `stokesforge-grid/tests/dependencies.rs`, its memory keys by `no_egui_memory_key_is_shared_with_a_panel_crate`);
   A5, the `pub` items of each UI crate (the shell, `stokesforge-widgets`, `stokesforge-ui-memory`, `stokesforge-shared-pieces`, `stokesforge-graph-properties`, `stokesforge-analysis-forms`, `stokesforge-import-wizard`, `stokesforge-grid`, `stokesforge-ui-testkit`) stay at the exact number of `PUB_CAPS` (`pub_items_stay_capped`, #669, witness `the_pub_cap_counts_pub_items_only`: `pub(crate)` and `pub` under `#[cfg(test)]` do not count), so a new door into a crate shows in review (the widget kit never names the shell: Cargo refuses widgets → app);
   a panel crate shares no egui memory key with another source (`no_egui_memory_key_is_shared_with_a_panel_crate`, #670: a string literal inside an `Id::new(…)` of a panel prefix (`graph-properties/`, `analysis-forms/`, `import-wizard/`, `grid/`, list `PANEL_PREFIXES`) appears in no `Id::new(…)` of another prefix;
   witness `the_memory_key_guard_sees_a_key_shared_with_a_panel_crate`;
@@ -494,7 +494,6 @@ ones to understand before changing them.
   witness `the_weak_guard_sees_a_weak_written_in_place`, proven mutant: `.weak()` back in the worksheet header text fails it);
   a `rfd::` only in `file_picker.rs` of `stokesforge-app-state` (`no_rfd_picker_outside_the_module`, #192, witness `the_picker_guard_sees_an_rfd_outside_the_module`);
   no integration test (of the two `tests/` folders) calls `AppState::new` (`no_integration_test_uses_appstate_new`);
-  the old guard "state modules do not name egui" (`MODULES_SANS_EGUI`, #255) is removed: since #263 the compiler and `stokesforge-app-state/tests/no_ui_dependency.rs` hold the boundary;
   no free size of an interactive window without `// FREE-SIZE(#300): <justification>` in the 12 preceding lines (`no_free_size_without_justification`, #300, S-F11, witness `the_sizes_guard_sees_a_bare_free_size`, proven mutation: marker removed);
   every `stokesforge_…` identifier passed to a `modal_*` appears in `docs/windows.md` and every line of the catalog has its call, without reading the sizes (`the_window_catalog_and_the_code_agree`, #300, witness `the_catalog_guard_sees_a_deviation`, proven mutation: catalog line removed);
   the witnesses of the source reader
