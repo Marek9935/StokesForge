@@ -36,6 +36,7 @@ pub(super) fn begin_resize(ctx: &egui::Context, direction: egui::ResizeDirection
     hand_over(ctx, egui::ViewportCommand::BeginResize(direction));
 }
 
+#[allow(clippy::disallowed_methods)] // #725: the shell registers its egui plugin here
 fn hand_over(ctx: &egui::Context, command: egui::ViewportCommand) {
     ctx.send_viewport_cmd(command);
     ctx.add_plugin(OsGesturePlugin::default());
