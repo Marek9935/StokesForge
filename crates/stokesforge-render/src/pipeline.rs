@@ -2662,8 +2662,10 @@ pub type FrameSizes = (Vec<f64>, Vec<f64>);
 /// The frame sizes a **legacy** graph (nothing stored) is drawn with, in
 /// points: `(widths, heights)`, one per grid column and row, the largest of the
 /// frames of the cells when they differ (#394, G7). What the application stores
-/// before it replaces a legacy spec, so that the plot areas stay exactly what
-/// they were and only what is edited moves. Measured on `probe` like the
+/// before it replaces a legacy spec, so that no plot area shrinks and only what
+/// is edited moves; a cell whose bands are larger than its neighbours' gets the
+/// larger plot area too, so the figure grows by the difference (#742, chosen
+/// over keeping the figure size). Measured on `probe` like the
 /// figure. `None` if the graph already stores frames, or its grid is the
 /// compact fallback (too many cells to be an editable grid).
 pub fn legacy_frames<DB: DrawingBackend>(

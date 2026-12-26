@@ -1494,8 +1494,11 @@ the graph title grows or shrinks the *image*, never the frame.
   spec, the reference being the spec as it is *now*. The application
   (`AppState::execute`: `SetPlotSpec`, `EditPlotSpec`, `AddGraph`; Add Layer and
   Delete before they edit the grid) and `pyst` (`bridge::set_graph_spec`,
-  `plot`) call it, so the edit moves the bands and never the plot areas; nothing
-  is written at load, nothing is added to the history. A new graph is created
+  `plot`) call it, so the edit moves the bands and never shrinks a plot area;
+  where the cells of a row (column) have different bands, the largest plot area
+  is kept, the others grow to it and the figure grows by the difference (the
+  demo's Axes graph, 480 × 360 to 480 × 412 pt; PlotTypes, to 513 × 364 pt),
+  kept on purpose (#742: no plot area shrinks); nothing is written at load, nothing is added to the history. A new graph is created
   legacy and fixed at once: its figure is exactly 480 × 360 pt, explicit
   (frame 392 × 284 pt without a title); the default theme then gives it its
   own size (`docs/application/graph.md`). An automatic legend
