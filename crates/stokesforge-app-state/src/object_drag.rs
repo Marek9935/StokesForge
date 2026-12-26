@@ -262,8 +262,8 @@ impl Block {
 
 /// [`step`] for a grabbed element that takes `block` along (#705): only the
 /// grabbed element moves, the rows of the block stay at their own place (they
-/// are drawn dimmed, and the grabbed row carries a "+N" badge). The block is
-/// gathered at the release only ([`finish_block`], [`gather_block_panel`]).
+/// are not drawn until the release, and the grabbed row carries a "+N" badge).
+/// The block is gathered at the release only ([`finish_block`], [`gather_block_panel`]).
 /// Returns the grabbed element and the companions at their ranks in the
 /// preview. The block holds series ranks, group numbers, text ranks or shape
 /// ranks, following the grabbed element; a row of the block hovered does
