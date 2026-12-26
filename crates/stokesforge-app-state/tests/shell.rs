@@ -16342,6 +16342,31 @@ fn the_formula_help_is_remembered() {
     assert!(!second.show_column_formula_help());
 }
 
+/// #697: the general box of the help icons hides both icons while unticked and
+/// keeps their own boxes, which come back when it is ticked again; it is
+/// remembered. Witness: a general box that writes `false` into both boxes
+/// loses them once ticked again.
+#[test]
+fn the_general_help_box_hides_both_icons_and_keeps_their_boxes() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (session, _state, _sheet, _columns) = kinetics(dir.path());
+    let file = dir.path().join("preferences.json");
+    let mut first = state_on_preferences(&session, dir.path(), &file);
+    assert!(first.show_help_icons(), "ticked by default");
+    first.dispatch(Action::SetShowColumnFormulaHelp(false));
+    first.dispatch(Action::SetShowHelpIcons(false));
+    assert!(!first.show_formula_help(), "general box off: hidden");
+    assert!(!first.show_column_formula_help());
+    assert!(first.formula_help_ticked(), "its own box is kept");
+    assert!(!first.column_formula_help_ticked());
+    let mut second = state_on_preferences(&session, dir.path(), &file);
+    assert!(!second.show_help_icons(), "remembered");
+    assert!(!second.show_formula_help());
+    second.dispatch(Action::SetShowHelpIcons(true));
+    assert!(second.show_formula_help(), "back as it was set");
+    assert!(!second.show_column_formula_help(), "back as it was set");
+}
+
 // -- Layout of the fixed panels (#148, lot B) --
 
 /// `Action::RememberPanelLayout` writes the layout, outside the project and the

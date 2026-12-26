@@ -25,21 +25,6 @@ use super::dialogs::{
 };
 use stokesforge_ui_memory::{Key, Slot};
 
-/// Key, in the egui context, of "the formula help icon is hidden" (#148), kept
-/// by the window: the Preferences read it (`formula_help_hidden`).
-const FORMULA_HELP_HIDDEN: &str = "stokesforge_formula_help_hidden";
-
-/// Is the formula help icon hidden, as Graph Properties last left it? The
-/// Preferences hand it to the legend Template field (#148).
-pub(super) fn formula_help_hidden(ctx: &egui::Context) -> bool {
-    Slot::<FormulaHelpHiddenKey>::get(ctx, egui::Id::new(FORMULA_HELP_HIDDEN)).unwrap_or(false)
-}
-
-struct FormulaHelpHiddenKey;
-impl Key for FormulaHelpHiddenKey {
-    type Value = bool;
-}
-
 /// The last row the Series list chose (`None`: none), to let it through once.
 struct LastListSelectionKey;
 impl Key for LastListSelectionKey {
@@ -136,13 +121,6 @@ pub(super) fn plot_settings_window(
         dedup_list_selection(ctx, None);
         return WindowOutcome::default();
     };
-    // The preference of the formula help icon, kept for the Preferences
-    // (`formula_help_hidden`) and handed to the body below.
-    Slot::<FormulaHelpHiddenKey>::set(
-        ctx,
-        egui::Id::new(FORMULA_HELP_HIDDEN),
-        !state.show_formula_help(),
-    );
     // Cloned before borrowing `state` mutably for the draft: a cloned
     // `Arc<Tree>` is a reference counter, not a copy.
     let tree = state.tree().clone();
@@ -278,10 +256,7 @@ mod tests {
     };
     use stokesforge_session::Session;
 
-    use super::{
-        column_metadata_window, plot_settings_window, Drawings, FormulaHelpHiddenKey, NoteDraftKey,
-        FORMULA_HELP_HIDDEN,
-    };
+    use super::{column_metadata_window, plot_settings_window, Drawings, NoteDraftKey};
     use stokesforge_app_state::i18n::{self, pseudo, Language, LANGUAGE_VARIABLE};
     use stokesforge_app_state::state::{
         series_list_label, Action, AppState, PlotAxis, PlotSettingsTab,
@@ -5207,30 +5182,25 @@ mod tests {
         })
     }
 
-    /// The window hands the preference to the fields it paints: it keeps the
-    /// key the Preferences read, and the icon of a formula field loses its
-    /// reminder once the preference is off. Witness: handing the body `false`
-    /// whatever the preference leaves the reminder in the second case.
+    /// The window hands the preference to the fields it paints: the icon of a
+    /// formula field loses its reminder once the preference is off. Witness:
+    /// handing the body `false` whatever the preference leaves the reminder in
+    /// the second case.
     #[test]
-    fn the_window_publishes_the_formula_help_preference() {
+    fn the_window_hands_the_formula_help_preference_to_its_fields() {
         let context = stokesforge_ui_testkit::context();
         egui_extras::install_image_loaders(&context);
         stokesforge_widgets::theme::install(&context);
         context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         let mut h = harness(|_| {});
         h.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let hidden = |context: &egui::Context| {
-            Slot::<FormulaHelpHiddenKey>::get(context, egui::Id::new(FORMULA_HELP_HIDDEN))
-        };
         paint_window(&context, &mut h.state, Vec::new());
-        assert_eq!(hidden(&context), Some(false));
         assert!(
             memo_on_the_axis_title_row(&mut h, &context),
             "shown: the reminder"
         );
         h.state.dispatch(Action::SetShowFormulaHelp(false));
         paint_window(&context, &mut h.state, Vec::new());
-        assert_eq!(hidden(&context), Some(true));
         assert!(
             !memo_on_the_axis_title_row(&mut h, &context),
             "hidden: no reminder"
