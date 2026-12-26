@@ -193,7 +193,7 @@ Sources: `app/object_manager_ui.rs`, `widgets/list_row.rs`, `widgets/reorder_lis
 
 | Gesture | On | Effect |
 |---|---|---|
-| Click | row (OM) | selects the object (and activates it, for a layer) |
+| Click | row, or layer / group / axes header (OM) | selects the object (and activates it, for a layer) and gives the panel the keyboard focus; never the graph header (#726) |
 | Delete | layer node (OM) | deletes the cell and its overlay layers (an overlay layer alone); the last cell is refused (#357) |
 | Click | row (PM) | selects the window or the folder, and nothing else: no opening, no expansion (#423) |
 | Ctrl + click | row (PM) | toggles the row in the selection |
