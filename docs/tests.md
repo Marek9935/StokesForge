@@ -58,7 +58,7 @@ ones to understand before changing them.
   `stokesforge-grid/tests/dependencies.rs` (#700: no `arboard`, no `eframe`, no other panel; the shared pieces' list gains `stokesforge-analysis`):
   dependency allow-lists of the UI crates above the kit (egui, never eframe or winit;
   Graph Properties adds the shared pieces and `stokesforge-session` for `Revision`;
-  each of them names `stokesforge-ui-memory` for its own state (#714, #715);
+  each of them names `stokesforge-ui-memory` for its own state (#702, #714, #715);
   the Analysis body adds the shared pieces and `stokesforge-analysis`, no session;
   the Import wizard adds `stokesforge-import`, no session): every addition to `Cargo.toml` is added to the list on purpose (witness: remove one entry), through `stokesforge-arch-guard`
 - `*/tests/no_ui_dependency.rs` (every crate that must stay UI-free, including `stokesforge-extensions` since #616 and `stokesforge-app-state` since #263: no `egui`, no `eframe`, no `winit`, no `stokesforge-clipboard`):
@@ -633,7 +633,7 @@ ones to understand before changing them.
   not seen, on purpose: a private wrapper `fn` that takes or returns a storage type by value, called under another name from another crate);
   it is a named list, not a proof, and two same-name functions of one crate merge;
   `no_memory_key_type_is_bare_pub` refuses a bare `pub` type that implements `stokesforge_ui_memory::Key`, the type read as the last segment of a path (the key stays private to its crate);
-  the root `clippy.toml` forbids the `IdTypeMap` methods (`disallowed-methods`) outside `stokesforge-ui-memory`, and `stokesforge-arch-guard/tests/memory_allow.rs` keeps the allows of the lint to the listed places (its own entry below);
+  the root `clippy.toml` forbids the `IdTypeMap` methods (`disallowed-methods`) outside `stokesforge-ui-memory`, and `stokesforge-arch-guard/tests/memory_allow.rs` keeps the allows of the lint to the listed places (its own entry);
   `every_drag_payload_of_a_panel_crate_is_listed` does the same for the egui drag-and-drop payload types a panel or shared piece sets or reads (`PANEL_DRAG_PAYLOADS`: `ColumnDragPayload`, `RowDragPayload`, the kit's `RowDrag`;
   the type comes from a turbofish or the head of a struct literal at the set site, a bare variable at a set site is unreadable and is counted per file, exactly, in `UNREADABLE_PAYLOAD_SETS`: `grid/grid.rs` 2, another count or a stale file fails);
   witnesses `the_memory_door_guard_sees_a_door_and_a_stale_entry`, `the_door_guard_sees_drag_state` (a `DragAndDrop` call, directly or through one private hop, a `dnd_*` and a `dragged_id` call are doors;
@@ -912,7 +912,7 @@ ones to understand before changing them.
   The three tests of the #457 patch (root drains a covered child, no occlusion report of a covered child) went with the patch of `vendor/winit`.
   Under the Vulkan backend this compositor stops answering frame callbacks to every window, hence GL.
   `PROBE_X11=1` runs the same under mutter's Xwayland.
-  The real application is measured by the `covering` scenario of `server_bench` (next row)
+  The real application is measured by the `covering` scenario of `server_bench` (its own entry)
 - `stokesforge-app/tests/server_bench.rs` + `examples/server_bench.rs` (#475 step 1, lot L4; step 2 L4 adds the `reattach` scenario and the test `a_covering_detached_graph_reattaches_itself`: a detached graph maximised over the root, Reattach clicked from a bench thread,
   `click_to_gone` <= 500 ms,
   root `ui` delta <= 1 until then,
@@ -970,9 +970,7 @@ ones to understand before changing them.
   witness: `cached == spec` dropped), `the_first_paint_while_picking_learns_the_refusal_count_without_flashing` (witness: flash on first sight), `a_drag_is_kept_between_passes_and_forgotten_on_release` in `analysis_handles.rs` (a drag of an analysis handle on a painted graph;
   witness: `Drag` removed at every pass)
 - `stokesforge-app/src/app/project_manager.rs` (tests), `stokesforge-app-state/tests/project_objects.rs`:
-  selectable folders (#170, point 4): `a_click_on_a_folder_selects_it_without_expanding_it` (#423),
-  `a_click_on_an_open_folder_selects_it_without_collapsing_it`,
-  `a_double_click_toggles_the_folder_once` (#423, closed or open at the start),
+  selectable folders (#170, point 4; the plain click and the double-click are the #423 tests of the keyboard navigation entry): `a_click_on_an_open_folder_selects_it_without_collapsing_it`,
   `the_triangle_collapses_an_open_folder`,
   `a_selected_folder_carries_background_bar_and_hover_like_a_window`,
   `delete_and_f2_act_on_a_selected_folder` (`DeleteObjects([dossier])`, in-place rename),
@@ -1403,7 +1401,7 @@ formulas, and saves and reloads them through the `.stf` side field.
 Ignored tests state why in their reason string: `#[ignore = "bug: #N …"]` is a
 known bug (the issue number is the handle; lift the ignore when it is fixed),
 `#[ignore = "design: #433 point N …"]` is behavior awaiting a decision, and
-`#[ignore = "bench: …"]` is a timing bench run by hand, `#[ignore = "manual: …"]` is a check that needs a real compositor or device (run by hand, see its row above). The proptests of these
+`#[ignore = "bench: …"]` is a timing bench run by hand, `#[ignore = "manual: …"]` is a check that needs a real compositor or device (run by hand, see its entry in § Guards not to break). The proptests of these
 files use a fixed seed (`rng_seed: Fixed(412)`) so that a failure replays.
 
 The oracle does not see an error **common** to both modes (calculation order,
