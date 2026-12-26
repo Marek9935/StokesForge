@@ -402,12 +402,15 @@ impl PlotSpec {
 
     /// The graph-wide text settings, sanitized (#545): a blank family is none,
     /// a missing or non-finite scale is 100 %, any other is clamped to
-    /// [`GraphText::SCALE_RANGE`]. The stored base (#634) is sanitized too.
+    /// [`GraphText::SCALE_RANGE`]. The stored base (#634) is sanitized too; a
+    /// base family equal to the embedded default reads as no family (the
+    /// ordinary text path), so a base of `GraphBase::current()` draws like no
+    /// base (#740). A graph `text_font` always wins, whatever its value.
     pub fn graph_text(&self) -> GraphText<'_> {
         let family = self.text_font.trim();
         // The graph family, else the one stored in the base (#634).
         let family = if family.is_empty() {
-            self.base.as_ref().and_then(GraphBase::family_name)
+            self.base.as_ref().and_then(GraphBase::chosen_family)
         } else {
             Some(family)
         };
@@ -657,6 +660,31 @@ impl Default for PlotSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A base family equal to the embedded default reads as no family (#740),
+    /// a graph font always wins. Witness: the comparison removed (first two
+    /// cases), or applied to `text_font` too (last case).
+    #[test]
+    fn the_embedded_default_family_of_the_base_reads_as_none() {
+        let mut spec = PlotSpec {
+            base: Some(GraphBase::current()),
+            ..PlotSpec::default()
+        };
+        assert_eq!(spec.graph_text().family, None);
+        spec.base = Some(GraphBase {
+            family: " Noto Sans ".into(),
+            ..GraphBase::current()
+        });
+        assert_eq!(spec.graph_text().family, None);
+        spec.base = Some(GraphBase {
+            family: "Fira Sans".into(),
+            ..GraphBase::current()
+        });
+        assert_eq!(spec.graph_text().family, Some("Fira Sans"));
+        spec.base = Some(GraphBase::current());
+        spec.text_font = "Noto Sans".into();
+        assert_eq!(spec.graph_text().family, Some("Noto Sans"));
+    }
 
     /// A new graph has no background: "no color" is the default.
     #[test]
