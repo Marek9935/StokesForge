@@ -74,6 +74,7 @@ pub(super) fn graph_drop_target(
     actions: &mut Vec<Action>,
     graph_views: &mut HashMap<NodeId, GraphView>,
     graph_id: NodeId,
+    front: bool,
 ) {
     let tab_rect = ui.max_rect();
     // A `Response` covering the whole tab, even with `Sense::hover()`,
@@ -131,7 +132,7 @@ pub(super) fn graph_drop_target(
             actions.push(drop_rows_action(&payload, graph_id, panel));
         }
     }
-    graph_contents(ui, state, actions, graph_views, graph_id);
+    graph_contents(ui, state, actions, graph_views, graph_id, front);
     spring_load_raise(ui, columns_over);
     if hovering {
         super::file_drop::set_drop_target(ui.ctx(), ui.layer_id());
@@ -332,9 +333,10 @@ fn graph_contents(
     actions: &mut Vec<Action>,
     graph_views: &mut HashMap<NodeId, GraphView>,
     graph_id: NodeId,
+    front: bool,
 ) {
     let view = graph_views.entry(graph_id).or_default();
-    graph_view_contents(ui, view, state.snapshot(), graph_id, actions);
+    graph_view_in(ui, view, state.snapshot(), graph_id, actions, front);
 }
 
 fn auto_margins_id() -> egui::Id {
@@ -374,6 +376,21 @@ pub(super) fn graph_view_contents(
     graph_id: NodeId,
     actions: &mut Vec<Action>,
 ) {
+    graph_view_in(ui, view, snapshot, graph_id, actions, true);
+}
+
+/// [`graph_view_contents`] for a graph that is, or is not, the content window in
+/// front of its viewport (#727): a graph behind reads none of the figure's keys
+/// (Delete, series and group shortcuts, annotation Delete) so that they reach the
+/// window in front. A detached graph and a maximized one are always in front.
+fn graph_view_in(
+    ui: &mut egui::Ui,
+    view: &mut GraphView,
+    snapshot: &Snapshot,
+    graph_id: NodeId,
+    actions: &mut Vec<Action>,
+    front: bool,
+) {
     // The data an extension previews is drawn in place of the snapshot's, for
     // this graph's layout and paint only (#617).
     let extensions = super::extension_panel::published(ui.ctx());
@@ -391,7 +408,7 @@ pub(super) fn graph_view_contents(
         super::extension_panel::bands_of(&extensions, graph_id)
     };
     if bands.is_empty() {
-        graph_figure_contents(ui, view, snapshot, graph_id, actions);
+        graph_figure_contents(ui, view, snapshot, graph_id, actions, front);
         return;
     }
     let full = ui.available_rect_before_wrap();
@@ -404,7 +421,7 @@ pub(super) fn graph_view_contents(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     figure_ui.set_clip_rect(ui.clip_rect().intersect(figure));
-    graph_figure_contents(&mut figure_ui, view, snapshot, graph_id, actions);
+    graph_figure_contents(&mut figure_ui, view, snapshot, graph_id, actions, front);
     super::extension_panel::paint_bands(ui, strip, &bands, actions);
     ui.advance_cursor_after_rect(full);
 }
@@ -416,6 +433,7 @@ fn graph_figure_contents(
     snapshot: &Snapshot,
     graph_id: NodeId,
     actions: &mut Vec<Action>,
+    front: bool,
 ) {
     let available = ui.available_size_before_wrap();
     // Page Layout Mode (#426): the view is fed with the unit, the snapping
@@ -522,13 +540,14 @@ fn graph_figure_contents(
                 layer_badges(&figure_ui, view, &spec, graph_id, outer);
             }
             graph_context_menu(ui, view, &snapshot.tree, graph_id, actions);
-            annotation_interactions(ui, view, &snapshot.tree, graph_id, actions);
+            annotation_interactions(ui, view, &snapshot.tree, graph_id, actions, front);
             if let Some(spec) =
                 stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph_id)
             {
                 calculation_handles(ui, view, &snapshot.tree, graph_id, &spec, actions);
             }
             if !layout_mode
+                && front
                 && !keyboard_focus_outside_grid(ui.ctx())
                 && !super::project_manager::owns_keyboard(ui.ctx())
             {
@@ -1382,6 +1401,7 @@ fn annotation_interactions(
     tree: &Tree,
     graph: NodeId,
     actions: &mut Vec<Action>,
+    front: bool,
 ) {
     for event in view.take_events() {
         match event {
@@ -1525,8 +1545,10 @@ fn annotation_interactions(
         }
         None => {
             // Delete removes the selected text, when no field has
-            // focus (otherwise the key belongs to the input).
-            let typing = keyboard_focus_outside_grid(ui.ctx())
+            // focus (otherwise the key belongs to the input), and only in the
+            // window in front of its viewport (#727).
+            let typing = !front
+                || keyboard_focus_outside_grid(ui.ctx())
                 || super::project_manager::owns_keyboard(ui.ctx());
             let set = selected_manager_set(view);
             if set.len() > 1
@@ -1881,6 +1903,7 @@ pub(super) mod tests {
                     &mut actions,
                     &mut graph_views,
                     graph,
+                    true,
                 );
             });
             output.textures_delta.clear();
@@ -1954,7 +1977,7 @@ pub(super) mod tests {
                             false,
                             HeaderPlacement::Floating,
                         );
-                        graph_drop_target(ui, &state, &mut actions, &mut graph_views, graph);
+                        graph_drop_target(ui, &state, &mut actions, &mut graph_views, graph, true);
                     },
                     |_, _| {},
                 );
@@ -2722,7 +2745,7 @@ pub(super) mod tests {
                     ui.ctx().content_rect(),
                     false,
                     |ui| {
-                        graph_drop_target(ui, &state, &mut actions, &mut graph_views, graph);
+                        graph_drop_target(ui, &state, &mut actions, &mut graph_views, graph, true);
                     },
                     |_, _| {},
                 );
@@ -2918,6 +2941,7 @@ pub(super) mod tests {
                             &mut actions,
                             &mut graph_views.borrow_mut(),
                             graph,
+                            true,
                         );
                     },
                     |_, _| {},
@@ -3006,7 +3030,7 @@ pub(super) mod tests {
                         ui.ctx().content_rect(),
                         false,
                         |ui| {
-                            graph_drop_target(ui, &state, &mut actions, views, graph);
+                            graph_drop_target(ui, &state, &mut actions, views, graph, true);
                         },
                         |_, _| {},
                     );
@@ -3747,7 +3771,7 @@ pub(super) mod tests {
                 ..Default::default()
             };
             let mut output = context.run_ui(input, |ui| {
-                annotation_interactions(ui, &mut view, &tree, graph, &mut actions);
+                annotation_interactions(ui, &mut view, &tree, graph, &mut actions, true);
             });
             output.textures_delta.clear();
             actions
@@ -3810,7 +3834,7 @@ pub(super) mod tests {
                     if typing && first {
                         field.request_focus();
                     }
-                    annotation_interactions(ui, view, &tree, graph, &mut actions);
+                    annotation_interactions(ui, view, &tree, graph, &mut actions, true);
                 });
                 output.textures_delta.clear();
             }
@@ -3925,7 +3949,7 @@ pub(super) mod tests {
                 ..Default::default()
             };
             let mut output = context.run_ui(input, |ui| {
-                annotation_interactions(ui, &mut view, &tree, graph, &mut actions);
+                annotation_interactions(ui, &mut view, &tree, graph, &mut actions, true);
             });
             output.textures_delta.clear();
         }

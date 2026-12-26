@@ -159,6 +159,8 @@ mod figure_copy;
 mod file_drop;
 mod format;
 mod formula_functions_window;
+#[cfg(test)]
+mod front_keys_tests;
 mod graph_targets;
 mod graph_text_edit;
 mod graph_window;

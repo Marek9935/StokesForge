@@ -835,7 +835,8 @@ History: #227, #237 (width "a few digits"), #241 (Results panel).
 - **Single key registry** in `keys.rs` (S-K1: F2, Del,
   Esc, Enter…); no `consume_key` elsewhere.
 - **Del** deletes the selection right away, undoable, everywhere (S-K2):
-  Project Manager, Object Manager, figure. The grid keeps its exception
+  Project Manager, Object Manager, figure (the figure **in front** of its
+  viewport: a graph behind a window takes none of the figure's keys, #727). The grid keeps its exception
   (empty first); sheet tabs have no Del (the menu is enough,
   `keys.rs`).
 - **Double-click** (S-K3 → S-R7): text or name (cell, tab, title) → in-place

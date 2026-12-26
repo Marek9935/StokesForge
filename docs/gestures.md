@@ -194,7 +194,7 @@ Sources: `app/object_manager_ui.rs`, `widgets/list_row.rs`, `widgets/reorder_lis
 
 | Gesture | On | Effect |
 |---|---|---|
-| Click | row (OM) | selects the object (and activates it, for a layer) |
+| Click | row, or layer / group / axes header (OM) | selects the object (and activates it, for a layer) and gives the panel the keyboard focus; never the graph header (#726) |
 | Ctrl + click | curve, text, shape or group row (OM) | toggles the row in the selection; the row toggled in is the lead (#705). A row of another layer or of another kind (curves, free objects, groups), is replaced by the row alone |
 | Shift + click | curve, text, shape or group row (OM) | range anchor → row in list order (texts, then shapes), clipped to the kind and the layer; the clicked row is the lead (#705) |
 | Right-click | curve, text, shape or group row (OM), object of the figure | inside the selection of several: keeps it and makes that object the lead (Edit Text, Rename, Ungroup and Select Members act on it, Delete on the whole selection); outside: replaces it by the object (#705) |
@@ -256,6 +256,7 @@ Sources: `app/window_chrome.rs`, `app/dialogs.rs`, `app/window_detach.rs`,
 | Click | title bar icon | minimizes, detaches (workbook and graph only), closes (depending on the icon) |
 | Click | window behind | brings it to the front (the click also acts on what it targets in the window) |
 | Click outside a modal dialog | background | blocked; the outline blinks |
+| Keys (Delete, Esc, arrows, typing, Ctrl+C/X/V) | window in front | go to the window in front of its viewport only (#727); a window behind takes none, whatever it holds selected |
 
 ## Fields and selectors
 

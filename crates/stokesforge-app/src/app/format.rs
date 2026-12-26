@@ -882,6 +882,7 @@ mod tests {
                             &mut Vec::new(),
                             &mut app.graph_views,
                             graph,
+                            true,
                         );
                     });
                 },
