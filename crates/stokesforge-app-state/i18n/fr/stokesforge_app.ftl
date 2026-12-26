@@ -1748,6 +1748,7 @@ history-plot-remove-object = Supprimer l'objet
 history-plot-reorder-object = Réordonner les objets
 history-plot-rename-group = Renommer le groupe
 history-plot-dissolve-group = Dissoudre le groupe
+history-plot-group-series = Grouper les séries
 history-plot-remove-group = Supprimer le groupe
 history-plot-reorder-group = Réordonner le groupe
 history-plot-closed-frame = Modifier le cadre fermé
