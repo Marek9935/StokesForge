@@ -132,31 +132,32 @@ fn starts_a_block(t: &str) -> bool {
             .any(|p| t.starts_with(p))
 }
 
-/// Words of every UTF-8 file under `dirs` of `root`, skipping `target/` and
-/// hidden directories.
-fn word_set(root: &Path, dirs: &[&str]) -> HashSet<String> {
+/// Words of the UTF-8 files of a `git ls-files -z` listing (paths relative to
+/// `root`); an untracked file is not in the listing, so it hides nothing.
+fn word_set(root: &Path, listing: &str) -> HashSet<String> {
     let mut set = HashSet::new();
-    let mut stack: Vec<PathBuf> = dirs.iter().map(|d| root.join(d)).collect();
-    while let Some(p) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&p) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            let path = e.path();
-            let name = e.file_name().to_string_lossy().into_owned();
-            let Ok(kind) = e.file_type() else { continue };
-            if kind.is_dir() {
-                if name != "target" && !name.starts_with('.') {
-                    stack.push(path);
-                }
-            } else if kind.is_file() {
-                if let Ok(text) = fs::read_to_string(&path) {
-                    words(&text, &mut set);
-                }
-            }
+    for rel in listing.split('\0').filter(|r| !r.is_empty()) {
+        if let Ok(text) = fs::read_to_string(root.join(rel)) {
+            words(&text, &mut set);
         }
     }
     set
+}
+
+fn tracked_listing(root: &Path) -> String {
+    let out = std::process::Command::new("git")
+        .args([
+            "ls-files", "-z", "--", "crates", "scripts", ".github", "python",
+        ])
+        .current_dir(root)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git ls-files failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 fn real_doc() -> String {
@@ -169,7 +170,12 @@ fn the_names_of_the_guards_section_exist_in_the_code() {
     let doc = real_doc();
     let sec = section(&doc);
     assert!(sec.len() > 10, "section `## Guards not to break` not found");
-    let known = word_set(&root(), &["crates", "scripts", ".github", "python"]);
+    let listing = tracked_listing(&root());
+    assert!(
+        listing.len() > 1000,
+        "no tracked file listed by git ls-files"
+    );
+    let known = word_set(&root(), &listing);
     let errors = name_errors(&sec, &known);
     assert!(errors.is_empty(), "stale names:\n{}", errors.join("\n"));
 }
@@ -177,7 +183,9 @@ fn the_names_of_the_guards_section_exist_in_the_code() {
 #[test]
 fn the_guards_section_keeps_its_layout() {
     let doc = real_doc();
-    let errors = layout_errors(&section(&doc));
+    let sec = section(&doc);
+    assert!(sec.len() > 10, "section `## Guards not to break` not found");
+    let errors = layout_errors(&sec);
     assert!(errors.is_empty(), "layout:\n{}", errors.join("\n"));
 }
 
@@ -239,21 +247,19 @@ fn section_bounds_witness() {
 fn word_set_witness() {
     let dir = std::env::temp_dir().join(format!("guard_doc_names_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    for sub in [
-        "crates/a/src",
-        "crates/target",
-        ".github/x",
-        "crates/.hidden",
-    ] {
-        fs::create_dir_all(dir.join(sub)).unwrap();
-    }
-    fs::write(dir.join("crates/a/src/lib.rs"), "fn walked_name_here() {}").unwrap();
-    fs::write(dir.join("crates/target/t.rs"), "fn in_target_dir() {}").unwrap();
-    fs::write(dir.join("crates/.hidden/h.rs"), "fn in_hidden_dir() {}").unwrap();
-    fs::write(dir.join(".github/x/w.yml"), "run: WORKFLOW_WORD").unwrap();
+    fs::create_dir_all(dir.join("crates/a")).unwrap();
+    fs::write(dir.join("crates/a/lib.rs"), "fn tracked_name_here() {}").unwrap();
+    fs::write(
+        dir.join("crates/a/scratch.rs"),
+        "fn untracked_name_here() {}",
+    )
+    .unwrap();
     fs::write(dir.join("crates/a/bin.dat"), [0xff, 0xfe, 0x00]).unwrap();
-    let set = word_set(&dir, &["crates", ".github", "scripts"]);
+    let set = word_set(
+        &dir,
+        "crates/a/lib.rs\0crates/a/bin.dat\0crates/a/gone.rs\0",
+    );
     let _ = fs::remove_dir_all(&dir);
-    assert!(set.contains("walked_name_here") && set.contains("WORKFLOW_WORD"));
-    assert!(!set.contains("in_target_dir") && !set.contains("in_hidden_dir"));
+    assert!(set.contains("tracked_name_here"));
+    assert!(!set.contains("untracked_name_here"));
 }
