@@ -1330,8 +1330,8 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
 - **Legacy graphs (G7).** Opening one changes nothing and writes nothing. Its
   first edit, whatever it is (a field, a title, an axis, a layer, a curve), fixes
   the frames it was drawn with in the very command of the edit
-  (`AppState::with_fixed_frames`, `frame_sizes::fix_from`); the figure keeps its size: where the cells of a
-  column or row had different bands, the frame is the share minus the largest bands, so a cell with smaller bands gets a smaller plot area (#742). Add Layer and Delete
+  (`AppState::with_fixed_frames`, `frame_sizes::fix_from`); where the cells of a
+  column or row had different frames, the largest is kept. Add Layer and Delete
   fix them before they edit the grid.
 - A new graph is created legacy and fixed at once (`frame_sizes::fix_new`), so
   its figure is exactly 480 × 360 pt, explicit; a title added later grows the

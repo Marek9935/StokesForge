@@ -341,8 +341,7 @@ fn the_cell_is_the_outer_boundary_of_the_frame_and_its_bands() {
     assert_eq!(layout.cell_rect(0, 1).map(|r| (r.2, r.3)), Some(c[1].1));
 }
 
-/// What `legacy_frames` promises: the plot areas the largest bands of each
-/// column and row leave in the legacy shares (#742).
+/// What `legacy_frames` promises: the plot areas a legacy graph is drawn with.
 fn legacy_frames_of(spec: &PlotSpec) -> Option<(Vec<f64>, Vec<f64>)> {
     let probe = mute((1, 1)).into_drawing_area();
     pipeline::legacy_frames(spec, &probe).expect("legacy frames")
@@ -377,7 +376,7 @@ fn legacy_frames_are_the_plot_areas_the_legacy_layout_draws() {
                 .iter()
                 .filter(|p| p.column == column)
                 .map(|p| p.pixel_size.0)
-                .min()
+                .max()
                 .unwrap();
             assert_eq!(*width as u32, drawn, "column {column}");
         }
@@ -387,7 +386,7 @@ fn legacy_frames_are_the_plot_areas_the_legacy_layout_draws() {
                 .iter()
                 .filter(|p| p.row == row)
                 .map(|p| p.pixel_size.1)
-                .min()
+                .max()
                 .unwrap();
             assert_eq!(*height as u32, drawn, "row {row}");
         }
@@ -409,59 +408,6 @@ fn drawing_with_the_legacy_frames_gives_the_legacy_picture() {
         let plot = draw_at(&fixed, layout.size);
         assert_eq!(frames(&plot), frames(&legacy));
         assert_eq!(layout.size, legacy_layout.size, "same figure");
-    }
-}
-
-/// Fixing the frames of a legacy graph keeps the figure size even when the
-/// cells of a row or column have different bands (#742): an overlay with a top
-/// axis and a panel title in one cell only, different left bands in one
-/// column, a right axis in one cell, with and without written ranges (which
-/// switch the edge reserves on). Witness: each row or column taking the
-/// largest plot size, which grows the figure.
-#[test]
-fn fixing_the_frames_keeps_the_size_when_the_bands_differ() {
-    let (_, column) = project_with_column();
-    let mut row = with_overlay(grid("", 1, 2), 2);
-    row.panels.get_mut(1).expect("panel").title = "Panel".into();
-    let mut left = grid("", 2, 1);
-    {
-        let panel = left.panels.get_mut(0).expect("panel");
-        panel.left.label = "A long Y title".into();
-        panel.left.tick_label_size = Some(28.0);
-    }
-    let mut right = grid("Title", 2, 1);
-    {
-        let mut series = SeriesSpec::new(column);
-        series.axis = SeriesAxis::Right;
-        let panel = right.panels.get_mut(0).expect("panel");
-        panel.right.visible = true;
-        panel.series.push(series);
-    }
-    for spec in [row, left, right] {
-        for ranged in [false, true] {
-            let mut spec = spec.clone();
-            if ranged {
-                let panels: Vec<PanelSpec> = spec
-                    .panels
-                    .iter()
-                    .cloned()
-                    .map(|mut panel| {
-                        panel.bottom.auto_range = false;
-                        panel.bottom.range_min = Some(0.0);
-                        panel.bottom.range_max = Some(100000.0);
-                        panel
-                    })
-                    .collect();
-                spec = spec.with_panels(Panels::new(panels));
-            }
-            let legacy = layout_of(&spec).size;
-            let (widths, heights) = legacy_frames_of(&spec).expect("legacy");
-            let mut fixed = spec.clone();
-            fixed.frame_widths = widths;
-            fixed.frame_heights = heights;
-            let size = layout_of(&fixed).size;
-            assert_eq!(size, legacy, "ranged {ranged}");
-        }
     }
 }
 

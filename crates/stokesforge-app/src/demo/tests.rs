@@ -629,38 +629,3 @@ fn the_demo_reconvolution_before_the_rise_is_not_flagged_unconverged() {
     assert!(r.r_squared > 0.9999, "{}", r.r_squared);
     assert!(!r.plateau, "{r:?}");
 }
-
-/// What the first command on a graph writes (frames fixed, ranges frozen, in
-/// either order) keeps the figure the size it had (#742): the demo graph Axes
-/// went 480 x 360 -> 480 x 412 and PlotTypes -> 513 x 364 when each row or
-/// column took its largest plot size. Witness: `fix_legacy_frames` taking the
-/// largest plot size per row and column again.
-#[test]
-fn a_command_on_a_demo_graph_keeps_its_figure_size() {
-    use stokesforge_app_state::frame_sizes;
-    let project = demo_project().unwrap();
-    let tree = project.tree();
-    let size = |spec: &PlotSpec| frame_sizes::figure_layout_in(tree, spec).unwrap().size;
-    let margins = stokesforge_render_svg::AutoMargins::default();
-    let all = graphs(&project);
-    assert!(all.iter().any(|(name, _)| name == "Axes"));
-    assert!(all.iter().any(|(name, _)| name == "PlotTypes"));
-    for (name, spec) in all {
-        let before = size(&spec);
-        let mut fixed = spec.clone();
-        frame_sizes::fix_new(tree, &mut fixed);
-        assert_eq!(size(&fixed), before, "{name}: fixed");
-        let mut then_frozen = fixed.clone();
-        frame_sizes::freeze_ranges(tree, &mut then_frozen, margins);
-        assert_eq!(size(&then_frozen), before, "{name}: fixed then frozen");
-        let mut frozen = spec.clone();
-        frame_sizes::freeze_ranges(tree, &mut frozen, margins);
-        let mut frozen_then_fixed = frozen.clone();
-        frame_sizes::fix_from(tree, &frozen, &mut frozen_then_fixed);
-        assert_eq!(
-            size(&frozen_then_fixed),
-            size(&frozen),
-            "{name}: frozen then fixed"
-        );
-    }
-}

@@ -6,8 +6,7 @@
 //! bands added around it, so a legacy spec is given its frames *before it is
 //! replaced*: the frames it is drawn with are written into the new spec, which
 //! is then "the same picture, computed at opening, then fixed" (G7). The
-//! figure keeps its size (a cell whose bands are smaller than its column's or
-//! row's gets a smaller plot area, #742) and only what the edit changes moves. Core
+//! plot areas keep their exact size and only what the edit changes moves. Core
 //! does not measure text, so the measured values come from the caller:
 //! `stokesforge_render_svg::fix_legacy_frames`, measured as the screen and the
 //! exports measure.
