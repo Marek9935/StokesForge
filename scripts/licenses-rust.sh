@@ -11,7 +11,12 @@ OUTPUT_FILE="$1"
 [[ "$OUTPUT_FILE" = /* ]] || OUTPUT_FILE="$PWD/$OUTPUT_FILE"
 cd "$REPO_ROOT"
 if ! sha256sum --check --status vendor/crate-license-notices/checksums.sha256; then
-    echo "[licences] ERROR: update the supplementary notices to match Cargo.lock" >&2
+    notices=vendor/crate-license-notices
+    {
+        echo "[licences] ERROR: update the supplementary notices to match Cargo.lock"
+        echo "  Only workspace crates changed: sha256sum Cargo.lock $notices/NOTICE.txt $notices/provenance.json > $notices/checksums.sha256"
+        echo "  A third-party crate added or updated: see $notices/README.md (Updating)"
+    } >&2
     exit 1
 fi
 # shellcheck source=licenses-tools.env
