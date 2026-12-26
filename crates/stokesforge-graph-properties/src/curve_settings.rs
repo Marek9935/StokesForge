@@ -571,6 +571,17 @@ fn series_list(
     drag: &mut Option<Live>,
 ) -> bool {
     let mut commit = false;
+    // A block drag given up (Escape): the draft where the grabbed row walked
+    // alone goes back to what it was when the row was grabbed (#705).
+    if let Some(object_dnd::Restore { base, item, block }) =
+        object_dnd::take_abandoned(ui.ctx(), layer)
+    {
+        if *panel != base {
+            *panel = base;
+            commit = true;
+        }
+        follow_block(panel, sel, drag, item, &block, &[]);
+    }
     let live = object_dnd::live(ui.ctx(), drag).filter(|live| live.graph.is_none());
     let dnd = ListDnd {
         layer,
@@ -751,6 +762,10 @@ fn series_list(
             .filter(|live| live.graph.is_none() && !live.block.is_empty())
             .and_then(|live| Some((live.item, live.block.clone(), live.base.clone()?)));
         if let Some((item, block, base)) = held {
+            // This release is handled here: the drag is not a given-up one.
+            if let Some(live) = drag.as_mut() {
+                live.base = None;
+            }
             if let Some((item, block, _)) = gather_block_panel(panel, &base, item, &block) {
                 // The selection is rebuilt from the block's ranks (a curve
                 // page) or from the group numbers, which do not change.
@@ -2514,6 +2529,8 @@ mod tests {
             .with_size(egui::vec2(900.0, 600.0))
             .build_ui_state(
                 |ui, bench: &mut Bench| {
+                    // As the shell does at the start of every pass.
+                    object_dnd::forget_abandoned(ui.ctx(), &mut bench.drag);
                     let mut env = PickerEnv::default();
                     let mut actions = Vec::new();
                     bench.committed |= curve_settings_page(
@@ -3111,6 +3128,8 @@ mod tests {
     /// Witness: the `*panel = base` of the release that gathers nothing removed:
     /// "a block taken past a row and brought back over it" fails here (the draft
     /// stays half moved) and not on the Object Manager.
+    /// Witness: the `take_abandoned` restore of `series_list` removed: "Escape
+    /// during a block drag" fails here and not on the Object Manager.
     #[test]
     fn the_series_list_answers_the_gesture_table() {
         let mut surface = SeriesListSurface {

@@ -96,10 +96,59 @@ pub fn live(ctx: &egui::Context, slot: &Option<Live>) -> Option<Live> {
 
 /// Empties the slot when no row drag payload exists any more (Escape, a
 /// release outside the window): called by the shell once per root pass.
+///
+/// The series window edits its draft during a block drag: the draft of such a
+/// drag given up is put aside for [`take_abandoned`], which the window calls in
+/// the same pass, so that Escape brings every row back (#705). A release that
+/// the window has handled left no `base` behind.
 pub fn forget_abandoned(ctx: &egui::Context, slot: &mut Option<Live>) {
-    if !dragging(ctx) {
-        *slot = None;
+    if dragging(ctx) {
+        return;
     }
+    let Some(live) = slot.take() else {
+        return;
+    };
+    if let (None, false, Some(base)) = (live.graph, live.block.is_empty(), live.base) {
+        let (item, block) = object_drag::at_origin(live.item, &live.block);
+        let abandoned = Abandoned {
+            pass: ctx.cumulative_pass_nr(),
+            restore: Restore { base, item, block },
+        };
+        ctx.data_mut(|data| data.insert_temp(egui::Id::new(ABANDONED), abandoned));
+    }
+}
+
+/// Where the draft of a block drag given up waits for the series window.
+const ABANDONED: &str = "object_dnd_abandoned_draft";
+
+#[derive(Clone)]
+struct Abandoned {
+    pass: u64,
+    restore: Restore,
+}
+
+/// A block drag of the series window given up (Escape, a release outside the
+/// window): the draft as it was grabbed, the grabbed row and its block at
+/// their starting ranks.
+#[derive(Clone)]
+pub struct Restore {
+    pub base: PanelSpec,
+    pub item: DragItem,
+    pub block: Block,
+}
+
+/// The block drag of the series window that was just given up, if it was on
+/// layer `layer`: the window puts its draft back. Only the pass that gave it up
+/// (or the next one) sees it, never a later window.
+pub fn take_abandoned(ctx: &egui::Context, layer: usize) -> Option<Restore> {
+    let id = egui::Id::new(ABANDONED);
+    let abandoned = ctx.data_mut(|data| {
+        let found = data.get_temp::<Abandoned>(id);
+        data.remove::<Abandoned>(id);
+        found
+    })?;
+    let fresh = ctx.cumulative_pass_nr() <= abandoned.pass + 1;
+    (fresh && abandoned.restore.item.panel() == layer).then_some(abandoned.restore)
 }
 
 /// The dragged item changes place (series window).

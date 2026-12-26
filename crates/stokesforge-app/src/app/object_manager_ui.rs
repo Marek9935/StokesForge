@@ -3461,6 +3461,41 @@ mod tests {
         }
     }
 
+    /// Escape during a block drag (#705, #701): the others come back at their
+    /// place, nothing is pushed to the model and the drag slot ends empty, also
+    /// when the button is released afterwards. Witness: the `hidden` rows
+    /// still skipped once the payload is gone, or the release after Escape
+    /// gathering the block.
+    #[test]
+    fn escape_during_a_block_drag_pushes_nothing_and_empties_the_slot() {
+        use egui_kittest::kittest::Queryable;
+        let (project, graph, spec, mut model) = five_series();
+        let at = |index| T::Series(SeriesRef::new(0, index));
+        model.mark(at(3), &[at(0), at(1), at(3)]);
+        let mut harness = bench_with(
+            (project, graph, spec, model),
+            ObjectManagerSettings::default(),
+        );
+        let to = hold(&mut harness, "C3", top_of("C4"));
+        assert!(harness.state().drag.is_some(), "the drag is live");
+        assert_eq!(painted_curves(&harness), vec![2, 4, 3]);
+        harness.key_press(egui::Key::Escape);
+        harness.step();
+        harness.drop_at(to);
+        harness.run();
+        assert!(harness.state().actions.is_empty(), "nothing is pushed");
+        assert!(harness.state().drag.is_none(), "the slot is emptied");
+        assert_eq!(painted_curves(&harness), vec![0, 1, 2, 3, 4]);
+        for count in 1..5 {
+            assert!(
+                harness
+                    .query_by_label(&tr!("object-drag-badge", count = count))
+                    .is_none(),
+                "no badge"
+            );
+        }
+    }
+
     /// A curve grabbed alone floats without a badge. Witness: the badge
     /// painted whatever the block (a "+0").
     #[test]

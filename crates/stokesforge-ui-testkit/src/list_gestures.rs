@@ -222,6 +222,18 @@ const TABLE: &[Case] = &[
         badge: None,
     },
     Case {
+        name: "Escape during a block drag: the others come back, nothing moved, the selection kept",
+        gestures: &[
+            click(1),
+            ctrl(3),
+            Gesture::Hold { row: 1, onto: 0 },
+            Gesture::Cancel,
+        ],
+        selection: &[1, 3],
+        order: SAME,
+        badge: None,
+    },
+    Case {
         name: "a drag of one row carries no badge",
         gestures: &[click(1), Gesture::Hold { row: 2, onto: 0 }],
         selection: &[2],
