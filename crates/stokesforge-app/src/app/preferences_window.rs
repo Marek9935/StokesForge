@@ -43,7 +43,7 @@ use stokesforge_plot::LegendTextFrom;
 use stokesforge_render_svg::SvgTextMode;
 use stokesforge_shared_pieces::legend_template::legend_template_field;
 use stokesforge_ui_memory::{Key, Slot};
-use stokesforge_widgets::form::{choice, form, ChoiceOption};
+use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_beside;
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::reorder_list::{move_before, reorder_move, reorder_row};
@@ -345,31 +345,68 @@ fn display_page(
     });
 }
 
-/// Display › Interface: the formula syntax help icon of the text fields, and the
-/// "?" of the `F(x)=` cell (#404).
+/// Display › Interface: the general box of the help icons (#697), then the two
+/// it governs: the formula syntax help icon of the text fields, and the "?" of
+/// the `F(x)=` cell (#404). Unticked, the general box greys the two boxes,
+/// their tick kept (S-G4).
 fn interface_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
-    let mut help = state.show_formula_help();
+    let mut icons = state.show_help_icons();
+    let icons_before = icons;
+    let mut help = state.formula_help_ticked();
     let before = help;
-    let mut column_help = state.show_column_formula_help();
+    let mut column_help = state.column_formula_help_ticked();
     let column_before = column_help;
     form(ui, "preferences_display_interface", |rows| {
         rows.checkbox(
+            &mut icons,
+            tr!("preferences-show-help-icons"),
+            Some(tr!("preferences-show-help-icons", "hint")),
+        );
+        governed_checkbox(
+            rows,
+            icons,
             &mut help,
             tr!("preferences-show-formula-help"),
-            Some(tr!("preferences-show-formula-help", "hint")),
+            tr!("preferences-show-formula-help", "hint"),
         );
-        rows.checkbox(
+        governed_checkbox(
+            rows,
+            icons,
             &mut column_help,
             tr!("preferences-show-column-formula-help"),
-            Some(tr!("preferences-show-column-formula-help", "hint")),
+            tr!("preferences-show-column-formula-help", "hint"),
         );
     });
+    if icons != icons_before {
+        actions.push(Action::SetShowHelpIcons(icons));
+    }
     if help != before {
         actions.push(Action::SetShowFormulaHelp(help));
     }
     if column_help != column_before {
         actions.push(Action::SetShowColumnFormulaHelp(column_help));
     }
+}
+
+/// A box under the general box of the help icons, indented, greyed with its
+/// reason while that box is unticked (S-G1, S-G2: the reason on the box
+/// itself).
+fn governed_checkbox(
+    rows: &mut Form<'_>,
+    enabled: bool,
+    value: &mut bool,
+    label: String,
+    hint: String,
+) {
+    rows.field(|ui| {
+        // The field row is horizontal: the indent is a space, egui's own width.
+        ui.add_space(ui.spacing().indent);
+        ui.add_enabled_ui(enabled, |ui| {
+            help_beside(ui, hint, |ui| ui.checkbox(value, label))
+        })
+        .inner
+        .on_disabled_hover_text(tr!("disabled-help-icons-off"));
+    });
 }
 
 /// Display › Object Manager: what the panel lists and which groups start
@@ -1640,6 +1677,42 @@ mod tests {
             .click();
         harness.run();
         assert_eq!(harness.state().state.length_unit(), LengthUnit::Mm);
+    }
+
+    /// #697: the general box greys the two help boxes, which keep their tick,
+    /// and hides both icons. Witness: boxes left enabled under an unticked
+    /// general box fail the first check.
+    #[test]
+    fn the_general_help_box_greys_the_two_help_boxes() {
+        let mut harness = bench();
+        go_to_display(&mut harness, &tr!("preferences-display-interface"));
+        let formula = tr!("preferences-show-formula-help");
+        let column = tr!("preferences-show-column-formula-help");
+        let greyed = |harness: &egui_kittest::Harness<'static, Bench>, label: &str| {
+            use egui_kittest::kittest::NodeT as _;
+            harness.get_by_label(label).accesskit_node().is_disabled()
+        };
+        assert!(!greyed(&harness, &formula));
+        harness
+            .get_by_label(&tr!("preferences-show-help-icons"))
+            .click();
+        harness.run();
+        harness.run();
+        assert!(!harness.state().state.show_help_icons());
+        assert!(greyed(&harness, &formula));
+        assert!(greyed(&harness, &column));
+        assert!(!harness.state().state.show_formula_help(), "hidden");
+        assert!(
+            harness.state().state.formula_help_ticked(),
+            "its tick is kept"
+        );
+        harness
+            .get_by_label(&tr!("preferences-show-help-icons"))
+            .click();
+        harness.run();
+        harness.run();
+        assert!(!greyed(&harness, &column));
+        assert!(harness.state().state.show_column_formula_help(), "back");
     }
 
     /// In Display, the formula help and the decimal comma of new graphs.

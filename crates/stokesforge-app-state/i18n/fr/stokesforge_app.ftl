@@ -2504,6 +2504,9 @@ preferences-graphs-margin-bottom = Bas (%)
     .hint = Espace au bord bas de la zone de tracé, en % de l'étendue des données, même sur un axe inversé. Un nouveau graphique écrit ses plages une fois. Par défaut 1.
 preferences-graphs-margin-top = Haut (%)
     .hint = Espace au bord haut de la zone de tracé, en % de l'étendue des données, même sur un axe inversé. Un nouveau graphique écrit ses plages une fois. Par défaut 5.
+preferences-show-help-icons = Afficher les icônes d'aide
+    .hint = Affiche les icônes « ? » des formules : l'aide de syntaxe des formules et l'aide de F(x)=. Décochée, les deux sont masquées, quelle que soit leur propre case.
+disabled-help-icons-off = Cochez d'abord Afficher les icônes d'aide
 preferences-show-formula-help = Afficher l'aide de syntaxe des formules
     .hint = Affiche l'icône « ? » à côté des champs de texte qui acceptent une formule (titres, étiquettes, unités). Masquée, les champs gardent leur propre rappel.
 preferences-show-column-formula-help = Afficher l'aide de F(x)=
