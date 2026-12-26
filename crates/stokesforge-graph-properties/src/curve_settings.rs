@@ -42,8 +42,8 @@ use stokesforge_plot::{
 
 use stokesforge_app_state::click_select::{self, Click, ClickState};
 use stokesforge_app_state::object_drag::{
-    gather_block_panel, group_order, groups_can_move, move_block, step_block_panel, step_panel,
-    Block, DragItem, DropOver,
+    at_origin, gather_block_panel, group_order, groups_can_move, move_block, step_block_panel,
+    step_panel, Block, DragItem, DropOver,
 };
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::state::{series_list_entry, Action, SaveTarget};
@@ -756,6 +756,15 @@ fn series_list(
                 // page) or from the group numbers, which do not change.
                 follow_block(panel, sel, drag, item, &block, &[]);
                 commit = true;
+            } else {
+                // Nothing to gather: the block is where it was grabbed, and the
+                // draft, where the grabbed row alone walked, goes back to it.
+                if *panel != base {
+                    *panel = base;
+                    commit = true;
+                }
+                let (item, block) = at_origin(item, &block);
+                follow_block(panel, sel, drag, item, &block, &[]);
             }
         }
     }
@@ -3099,6 +3108,9 @@ mod tests {
     /// Witness: `series_row`'s `grab_block` replaced by `vec![index]`: "a
     /// selected row dragged takes the selection along" fails for the curves
     /// here and not on the Object Manager.
+    /// Witness: the `*panel = base` of the release that gathers nothing removed:
+    /// "a block taken past a row and brought back over it" fails here (the draft
+    /// stays half moved) and not on the Object Manager.
     #[test]
     fn the_series_list_answers_the_gesture_table() {
         let mut surface = SeriesListSurface {

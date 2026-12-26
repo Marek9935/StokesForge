@@ -209,6 +209,19 @@ const TABLE: &[Case] = &[
         badge: None,
     },
     Case {
+        name: "a block taken past a row and brought back over it is released where it started: nothing moves",
+        gestures: &[
+            click(0),
+            ctrl(1),
+            Gesture::Hold { row: 0, onto: 2 },
+            Gesture::HoverOn { onto: 2 },
+            Gesture::Release,
+        ],
+        selection: &[0, 1],
+        order: SAME,
+        badge: None,
+    },
+    Case {
         name: "a drag of one row carries no badge",
         gestures: &[click(1), Gesture::Hold { row: 2, onto: 0 }],
         selection: &[2],

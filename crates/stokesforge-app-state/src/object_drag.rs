@@ -349,6 +349,31 @@ pub fn step_block_panel(
     ))
 }
 
+/// The grabbed element and its block as they were when the row was grabbed
+/// (#705): every row at its rank of the start, for a drag given up or a
+/// release that gathers nothing.
+pub fn at_origin(item: DragItem, block: &Block) -> (DragItem, Block) {
+    let item = match item {
+        DragItem::Series { panel, origin, .. } => DragItem::Series {
+            panel,
+            origin,
+            current: origin,
+        },
+        DragItem::Text { panel, origin, .. } => DragItem::Text {
+            panel,
+            origin,
+            current: origin,
+        },
+        DragItem::Shape { panel, origin, .. } => DragItem::Shape {
+            panel,
+            origin,
+            current: origin,
+        },
+        group @ DragItem::Group { .. } => group,
+    };
+    (item, Block::new(block.origin.clone()))
+}
+
 /// The rows of the block, at their place in the preview: what the lists do not
 /// draw during the gesture (#705).
 pub fn block_targets(item: DragItem, block: &Block) -> Vec<VisibilityTarget> {
