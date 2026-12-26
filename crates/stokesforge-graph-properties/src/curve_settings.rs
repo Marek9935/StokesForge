@@ -2559,6 +2559,19 @@ mod tests {
         name: &str,
         onto: &str,
     ) -> egui::Pos2 {
+        hold_to(harness, name, |harness| {
+            let target = handle(harness, onto);
+            egui::pos2(target.center().x, target.top() + 1.0)
+        })
+    }
+
+    /// [`hold`] onto a place read once the list has closed up on the rows
+    /// grabbed along.
+    fn hold_to(
+        harness: &mut egui_kittest::Harness<'static, Bench>,
+        name: &str,
+        place: impl FnOnce(&egui_kittest::Harness<'static, Bench>) -> egui::Pos2,
+    ) -> egui::Pos2 {
         let from = handle(harness, name).center();
         harness.hover_at(from);
         harness.step();
@@ -2569,8 +2582,7 @@ mod tests {
         harness.hover_at(from + egui::vec2(20.0, 0.0));
         harness.step();
         // The target is read once the list has closed up on the rows grabbed along.
-        let target = handle(harness, onto);
-        let to = egui::pos2(target.center().x, target.top() + 1.0);
+        let to = place(harness);
         for _ in 0..3 {
             harness.hover_at(to);
             harness.step();
@@ -2960,8 +2972,53 @@ mod tests {
                     self.holding = Some(hold(self.harness(), &from, &onto));
                     return;
                 }
+                Gesture::DragToEnd { row } => {
+                    // The pointer goes down the list, over every row still
+                    // drawn, as a hand does, before it reaches the end.
+                    let from = self.label(row);
+                    hold_to(self.harness(), &from, |harness| {
+                        harness.get_by_label(&from).rect().center()
+                    });
+                    for next in 0..stokesforge_ui_testkit::list_gestures::ROWS {
+                        let label = self.label(next);
+                        let harness = self.harness();
+                        let Some(node) = harness.query_by_label(&label) else {
+                            continue;
+                        };
+                        let rect = node.rect();
+                        harness.hover_at(egui::pos2(rect.center().x, rect.top() + 1.0));
+                        harness.step();
+                    }
+                    let rect = self.harness().get_by_label(&tr!("object-drag-end")).rect();
+                    let to = egui::pos2(rect.center().x, rect.top() + 1.0);
+                    for _ in 0..3 {
+                        self.harness().hover_at(to);
+                        self.harness().step();
+                    }
+                    self.harness().drop_at(to);
+                    self.harness().run();
+                }
                 Gesture::Release => {
                     let to = self.holding.take().expect("a held pointer");
+                    self.harness().drop_at(to);
+                    self.harness().run();
+                }
+                Gesture::HoverOn { onto } => {
+                    let onto = self.label(onto);
+                    let harness = self.harness();
+                    let target = handle(harness, &onto);
+                    let to = egui::pos2(target.center().x, target.top() + 1.0);
+                    for _ in 0..3 {
+                        harness.hover_at(to);
+                        harness.step();
+                    }
+                    self.holding = Some(to);
+                    return;
+                }
+                Gesture::Cancel => {
+                    let to = self.holding.take().expect("a held pointer");
+                    self.harness().key_press(egui::Key::Escape);
+                    self.harness().step();
                     self.harness().drop_at(to);
                     self.harness().run();
                 }

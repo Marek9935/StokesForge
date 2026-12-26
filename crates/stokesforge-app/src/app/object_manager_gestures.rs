@@ -77,6 +77,29 @@ impl ObjectManagerSurface {
         }
     }
 
+    /// The row labelled `from` grabbed and taken onto the top of the label
+    /// `onto`; the pointer's place is returned.
+    fn grab_and_hover(&mut self, from: &str, onto: &str) -> egui::Pos2 {
+        let harness = self.harness();
+        let start = harness.get_by_label(from).rect().center();
+        harness.hover_at(start);
+        harness.step();
+        harness.drag_at(start);
+        harness.step();
+        harness.hover_at(start + egui::vec2(14.0, 0.0));
+        harness.step();
+        harness.hover_at(start + egui::vec2(20.0, 0.0));
+        harness.step();
+        // The target is read once: the list reorders under the pointer.
+        let rect = harness.get_by_label(onto).rect();
+        let to = egui::pos2(rect.center().x, rect.top() + 1.0);
+        for _ in 0..3 {
+            harness.hover_at(to);
+            harness.step();
+        }
+        to
+    }
+
     fn harness(&mut self) -> &mut egui_kittest::Harness<'static, Shell> {
         self.harness.as_mut().expect("opened")
     }
@@ -169,29 +192,57 @@ impl ListSurface for ObjectManagerSurface {
             }
             Gesture::Drag { row, onto } | Gesture::Hold { row, onto } => {
                 let (from, onto) = (self.label(row), self.label(onto));
+                let to = self.grab_and_hover(&from, &onto);
+                if matches!(gesture, Gesture::Hold { .. }) {
+                    self.holding = Some(to);
+                    return;
+                }
+                self.harness().drop_at(to);
+                self.harness().run();
+            }
+            Gesture::DragToEnd { row } => {
+                // The pointer goes down the list, over every row still drawn,
+                // as a hand does, before it reaches the end.
+                let from = self.label(row);
+                let end = stokesforge_app_state::tr!("object-drag-end");
+                self.grab_and_hover(&from, &from);
+                for next in 0..ROWS {
+                    let label = self.label(next);
+                    let harness = self.harness();
+                    let Some(node) = harness.query_by_label(&label) else {
+                        continue;
+                    };
+                    let rect = node.rect();
+                    harness.hover_at(egui::pos2(rect.center().x, rect.top() + 1.0));
+                    harness.step();
+                }
+                let rect = self.harness().get_by_label(&end).rect();
+                let to = egui::pos2(rect.center().x, rect.top() + 1.0);
+                for _ in 0..3 {
+                    self.harness().hover_at(to);
+                    self.harness().step();
+                }
+                self.harness().drop_at(to);
+                self.harness().run();
+            }
+            Gesture::HoverOn { onto } => {
+                let onto = self.label(onto);
                 let harness = self.harness();
-                let start = harness.get_by_label(&from).rect().center();
-                harness.hover_at(start);
-                harness.step();
-                harness.drag_at(start);
-                harness.step();
-                harness.hover_at(start + egui::vec2(14.0, 0.0));
-                harness.step();
-                harness.hover_at(start + egui::vec2(20.0, 0.0));
-                harness.step();
-                // The target is read once: the list reorders under the pointer.
                 let rect = harness.get_by_label(&onto).rect();
                 let to = egui::pos2(rect.center().x, rect.top() + 1.0);
                 for _ in 0..3 {
                     harness.hover_at(to);
                     harness.step();
                 }
-                if matches!(gesture, Gesture::Hold { .. }) {
-                    self.holding = Some(to);
-                    return;
-                }
-                harness.drop_at(to);
-                harness.run();
+                self.holding = Some(to);
+                return;
+            }
+            Gesture::Cancel => {
+                let to = self.holding.take().expect("a held pointer");
+                self.harness().key_press(egui::Key::Escape);
+                self.harness().step();
+                self.harness().drop_at(to);
+                self.harness().run();
             }
             Gesture::Release => {
                 let to = self.holding.take().expect("a held pointer");

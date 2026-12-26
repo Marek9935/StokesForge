@@ -3360,6 +3360,107 @@ mod tests {
         );
     }
 
+    /// Six curves C0..C5 in one layer, the ranges of `grouped` made groups.
+    fn six_series(grouped: &[std::ops::Range<usize>]) -> Fixture {
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let mut panel = PanelSpec::default();
+        for name in ["C0", "C1", "C2", "C3", "C4", "C5"] {
+            let mut series = SeriesSpec::new(NodeId::from_raw(900));
+            series.name = name.into();
+            panel.series.push(series);
+        }
+        for range in grouped {
+            panel
+                .group_series(&range.clone().collect::<Vec<_>>())
+                .unwrap();
+        }
+        let spec = PlotSpec::default().with_panels(panel);
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let model = stokesforge_app_state::object_manager::object_tree(
+            project.tree(),
+            graph,
+            Some(SeriesRef::new(0, 0)),
+        )
+        .unwrap();
+        (project, graph, spec, model)
+    }
+
+    /// Curves 1, 2, 4 and 6 selected (C0, C1, C3, C5), one grabbed and taken
+    /// down the list, over every row, to "End of the list" and released: the
+    /// four land together in list order whichever row was grabbed, in a flat
+    /// layer and with groups (#705). Witness: the gathering of the release
+    /// (`finish_block`) putting the grabbed row first among the block.
+    #[test]
+    fn a_block_dropped_on_the_end_of_the_list_keeps_its_list_order() {
+        use egui_kittest::kittest::Queryable;
+        let patterns: [&[std::ops::Range<usize>]; 4] = [&[], &[0..6], &[0..3, 3..6], &[1..3, 4..6]];
+        for grouped in patterns {
+            for grabbed in [1usize, 3] {
+                let (project, graph, spec, mut model) = six_series(grouped);
+                let at = |index| T::Series(SeriesRef::new(0, index));
+                model.mark(at(grabbed), &[at(0), at(1), at(3), at(5)]);
+                let mut harness = bench_with(
+                    (project, graph, spec.clone(), model),
+                    ObjectManagerSettings::default(),
+                );
+                let name = format!("C{grabbed}");
+                let from = handle(&harness, &name).center();
+                harness.hover_at(from);
+                harness.step();
+                harness.drag_at(from);
+                harness.step();
+                harness.hover_at(from + egui::vec2(14.0, 0.0));
+                harness.step();
+                harness.hover_at(from + egui::vec2(20.0, 0.0));
+                harness.step();
+                for row in 0..6 {
+                    let label = format!("C{row}");
+                    let Some(node) = harness.query_by_label(&label) else {
+                        continue;
+                    };
+                    let rect = node.rect();
+                    harness.hover_at(egui::pos2(rect.center().x, rect.top() + 1.0));
+                    harness.step();
+                }
+                let end = handle(&harness, &tr!("object-drag-end"));
+                let to = egui::pos2(end.center().x, end.top() + 1.0);
+                for _ in 0..3 {
+                    harness.hover_at(to);
+                    harness.step();
+                }
+                harness.drop_at(to);
+                harness.run();
+                let actions = std::mem::take(&mut harness.state_mut().actions);
+                let [Action::PlaceSeries {
+                    source,
+                    also,
+                    group,
+                    position,
+                    ..
+                }] = actions.as_slice()
+                else {
+                    panic!("{grouped:?}, grabbed {grabbed}: {actions:?}");
+                };
+                let mut placed = spec.panels[0].clone();
+                let mut moved = also.clone();
+                moved.push(source.index);
+                let order = placed
+                    .place_series_block(&moved, *group, *position)
+                    .unwrap();
+                let selected: Vec<usize> = order
+                    .into_iter()
+                    .filter(|old| [0, 1, 3, 5].contains(old))
+                    .collect();
+                assert_eq!(
+                    selected,
+                    [0, 1, 3, 5],
+                    "{grouped:?}, grabbed {grabbed}: {actions:?}"
+                );
+            }
+        }
+    }
+
     /// A curve grabbed alone floats without a badge. Witness: the badge
     /// painted whatever the block (a "+0").
     #[test]

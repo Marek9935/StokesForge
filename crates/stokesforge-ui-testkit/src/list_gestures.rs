@@ -34,8 +34,17 @@ pub enum Gesture {
     /// pointer then held there: the list is observed in the middle of the
     /// drag.
     Hold { row: usize, onto: usize },
+    /// The pointer held by [`Gesture::Hold`] taken onto the upper half of the
+    /// row `onto`, as the list stands now (the rows moved under the pointer),
+    /// and held there.
+    HoverOn { onto: usize },
     /// The pointer held by [`Gesture::Hold`] is released where it is.
     Release,
+    /// The row grabbed and dropped on « End of the list ».
+    DragToEnd { row: usize },
+    /// Escape pressed while the pointer is held by [`Gesture::Hold`]: the drag
+    /// is abandoned.
+    Cancel,
     /// Move Up of what is selected (a block moves one step together).
     MoveUp,
     /// Move Down of what is selected.
@@ -179,6 +188,27 @@ const TABLE: &[Case] = &[
         badge: None,
     },
     Case {
+        name: "a block dropped on the end of the list lands in list order, whichever row was grabbed (the last of the block)",
+        gestures: &[click(0), ctrl(1), ctrl(3), Gesture::DragToEnd { row: 3 }],
+        selection: &[0, 1, 3],
+        order: &[2, 4, 0, 1, 3],
+        badge: None,
+    },
+    Case {
+        name: "a block dropped on the end of the list lands in list order, whichever row was grabbed (a middle row)",
+        gestures: &[click(0), ctrl(1), ctrl(3), Gesture::DragToEnd { row: 1 }],
+        selection: &[0, 1, 3],
+        order: &[2, 4, 0, 1, 3],
+        badge: None,
+    },
+    Case {
+        name: "a block dropped on a row below it lands after that row",
+        gestures: &[click(0), ctrl(1), Gesture::Drag { row: 0, onto: 2 }],
+        selection: &[0, 1],
+        order: &[2, 0, 1, 3, 4],
+        badge: None,
+    },
+    Case {
         name: "a drag of one row carries no badge",
         gestures: &[click(1), Gesture::Hold { row: 2, onto: 0 }],
         selection: &[2],
@@ -310,7 +340,9 @@ mod tests {
                     Gesture::Hold { row, onto } => {
                         assert!(*row < ROWS && *onto < ROWS && row != onto, "{}", case.name)
                     }
-                    Gesture::Release | Gesture::MoveUp | Gesture::MoveDown => {}
+                    Gesture::DragToEnd { row } => assert!(*row < ROWS, "{}", case.name),
+                    Gesture::HoverOn { onto } => assert!(*onto < ROWS, "{}", case.name),
+                    Gesture::Release | Gesture::Cancel | Gesture::MoveUp | Gesture::MoveDown => {}
                 }
             }
         }

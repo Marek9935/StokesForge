@@ -1568,6 +1568,122 @@ mod tests {
         );
     }
 
+    // Witness: the gathered order of `landing` / `finish_block` /
+    // `gather_block_panel`: curves 1, 2, 4, 6 (ranks 0, 1, 3, 5) selected, the
+    // grabbed one (rank 3 or 1) dropped on the end of the list: the block comes
+    // out in list order, whichever of its rows was grabbed (#705).
+    #[test]
+    fn a_block_dropped_on_the_end_keeps_its_list_order_whichever_row_is_grabbed() {
+        for grabbed in [0, 1, 3] {
+            let base = lone_series(6);
+            let block_of =
+                |all: &[usize]| Block::new(all.iter().copied().filter(|r| *r != grabbed).collect());
+            let mut preview = base.clone();
+            let (item, block) = step_block(
+                &mut preview,
+                series_item(grabbed),
+                &block_of(&[0, 1, 3, 5]),
+                DropOver::End { panel: 0 },
+            )
+            .unwrap();
+            let want = vec![2, 4, 0, 1, 3, 5];
+            let drop = finish_block(&base, &preview, item, &block).unwrap();
+            let mut replayed = base.panels[0].clone();
+            let Drop::Series {
+                source,
+                also,
+                group,
+                position,
+            } = drop
+            else {
+                panic!("a series drop");
+            };
+            let mut all = also.clone();
+            all.push(source.index);
+            let order = replayed.place_series_block(&all, group, position).unwrap();
+            assert_eq!(order, want, "the Object Manager gathers, grabbed {grabbed}");
+            let mut draft = preview.panels[0].clone();
+            let (_, _, order) =
+                gather_block_panel(&mut draft, &base.panels[0], item, &block).unwrap();
+            assert_eq!(order, want, "the series window gathers, grabbed {grabbed}");
+        }
+    }
+
+    // Witness: the gathered order after a drag that crossed other rows on its
+    // way, with and without series groups: the pointer passes over rows,
+    // headers and the end of the list, and the block still comes out in list
+    // order (#705).
+    #[test]
+    fn a_block_dragged_across_rows_gathers_in_list_order() {
+        let patterns: [&[std::ops::Range<usize>]; 5] =
+            [&[], &[0..6], &[0..3], &[0..3, 3..6], &[1..3, 4..6]];
+        for grouped in patterns {
+            let mut layer = lone_series(6).panels[0].clone();
+            let groups: Vec<u32> = grouped
+                .iter()
+                .map(|range| {
+                    layer
+                        .group_series(&range.clone().collect::<Vec<_>>())
+                        .unwrap()
+                })
+                .collect();
+            let base = PlotSpec::empty("T").with_panels(Panels::new(vec![layer]));
+            let mut overs: Vec<DropOver> = (0..6)
+                .flat_map(|i| [over_series(i, false), over_series(i, true)])
+                .chain([DropOver::End { panel: 0 }])
+                .collect();
+            for group in groups {
+                overs.extend([false, true].map(|after| DropOver::Header {
+                    panel: 0,
+                    group,
+                    after,
+                }));
+            }
+            for grabbed in [0, 1, 3] {
+                // Every path of up to three hovers: a pointer that stays still
+                // over a list that reorders under it hovers other rows.
+                let count = overs.len();
+                for path in 0..count.pow(3) {
+                    let hovers = (0..3).map(|k| overs[path / count.pow(k) % count]);
+                    let all = [0, 1, 3, 5];
+                    let mut preview = base.clone();
+                    let mut item = series_item(grabbed);
+                    let mut block =
+                        Block::new(all.iter().copied().filter(|r| *r != grabbed).collect());
+                    for over in hovers.clone() {
+                        if let Some((i, b)) = step_block(&mut preview, item, &block, over) {
+                            (item, block) = (i, b);
+                        }
+                    }
+                    let Some(Drop::Series {
+                        source,
+                        also,
+                        group,
+                        position,
+                    }) = finish_block(&base, &preview, item, &block)
+                    else {
+                        continue;
+                    };
+                    let mut placed = base.panels[0].clone();
+                    let mut moved = also.clone();
+                    moved.push(source.index);
+                    let order = placed.place_series_block(&moved, group, position).unwrap();
+                    let selected: Vec<usize> = order
+                        .iter()
+                        .copied()
+                        .filter(|old| all.contains(old))
+                        .collect();
+                    assert_eq!(
+                        selected,
+                        all,
+                        "{grouped:?} grouped, grabbed {grabbed}, over {:?}: {order:?}",
+                        hovers.collect::<Vec<_>>()
+                    );
+                }
+            }
+        }
+    }
+
     // Witness: the `replay` check of `finish_block` removed: a drop that
     // changes nothing is asked of the model.
     #[test]
