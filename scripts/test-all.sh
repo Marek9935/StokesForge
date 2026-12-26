@@ -48,7 +48,13 @@ if [ -f scripts/french-guard.py ]; then python3 scripts/french-guard.py; fi
 # #589: a changed Cargo.lock needs the supplements reviewed, or the CI job `licenses` goes red.
 notices=vendor/crate-license-notices
 if [ -f "$notices/checksums.sha256" ] && ! sha256sum --check --quiet "$notices/checksums.sha256"; then
-    echo "test-all: license supplements are stale, see $notices/README.md (Updating)" >&2
+    # #735: say how to refresh the fingerprints; a new workspace crate needs nothing more.
+    {
+        echo "test-all: license supplements are stale: Cargo.lock, NOTICE.txt or provenance.json changed since $notices/checksums.sha256."
+        echo "  Only workspace crates changed (a crate added, a version bumped): refresh the fingerprints with"
+        echo "    sha256sum Cargo.lock $notices/NOTICE.txt $notices/provenance.json > $notices/checksums.sha256"
+        echo "  A third-party crate added or updated: review the supplements first, see $notices/README.md (Updating)."
+    } >&2
     exit 1
 fi
 
