@@ -7,6 +7,7 @@
 
 mod config_dir;
 mod core_mutation;
+mod guard_doc_names;
 mod lib_language;
 mod line_endings;
 mod memory_allow;
