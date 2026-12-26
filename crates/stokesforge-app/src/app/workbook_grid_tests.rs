@@ -272,7 +272,7 @@ impl Bench {
                 if let Some(earlier) = in_frame {
                     earlier(ui.ctx());
                 }
-                book_contents(ui, state, actions, book);
+                book_contents(ui, state, actions, book, true);
                 if let Some(modal) = modal {
                     cancelled |= modal.paint(ui.ctx(), state, actions);
                 }
@@ -1187,7 +1187,7 @@ fn a_focused_foreign_field_keeps_tab_and_the_arrows() {
                 if frame < 3 {
                     ui.ctx().memory_mut(|memory| memory.request_focus(field_id));
                 }
-                book_contents(ui, state, actions, book);
+                book_contents(ui, state, actions, book, true);
             });
             output.textures_delta.clear();
         }

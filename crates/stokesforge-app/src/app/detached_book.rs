@@ -582,7 +582,7 @@ fn paint_frame(
         }
         // The content may overflow, but it must modify neither the Frame nor
         // the viewport's clip rectangle.
-        show_window_contents_bounded(ui, |ui| book_contents(ui, state, own, book));
+        show_window_contents_bounded(ui, |ui| book_contents(ui, state, own, book, true));
     });
     (header_actions, frame)
 }
