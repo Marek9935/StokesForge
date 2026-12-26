@@ -21,6 +21,7 @@
 use eframe::egui;
 
 /// Registers the plugin; once is enough (a second call is ignored).
+#[allow(clippy::disallowed_methods)] // #725: the shell registers its egui plugin here
 pub(super) fn install(ctx: &egui::Context) {
     ctx.add_plugin(ViewportGhostFilter);
 }

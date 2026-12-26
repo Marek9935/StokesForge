@@ -34,6 +34,10 @@ read it before touching rendering, history or the actor.
 
 `aidevdesk-builds`, `aidevdesk-forms`, `aidevdesk-trials`, `aidevdesk-work`, `gitlab-issues` and `release-wait` (the folders of `.claude/skills/` holding an `.aidevdesk-stamp`) are synced from AIDevDesk: never edited here, a sync overwrites them. Boundary (#678): a StokesForge skill, rule or `CLAUDE.md` line may **specify** how one of them applies here (which command, file, setting or project rule) and point to it, never copy, correct or work around it. A problem in one of them (a contradiction, a stale rule, a missing behaviour) is reported on the AIDevDesk project (`aidevdesk ticket new --project aidevdesk --title "…" --body-file body.md`, not a GitLab issue); when AIDevDesk offers no place for a project behaviour, that report asks for one (a setting, a hook, a project section) instead of a twisted rule here.
 
+## Committing `.claude/` (#736)
+
+Claude Code's auto-mode classifier reviews every edit and commit of `.claude/rules.md`, `.claude/rules/`, `.claude/skills/` and `.claude/agents/` (its built-in Self-Modification rule). The user decided (form 736-1) to allow, in their own settings (`~/.claude/settings.json`, `autoMode.allow`, after `"$defaults"`), routine edits of these files in this repository and its worktrees whose content grants no permission and changes no hook or auto-mode behaviour; `.claude/settings*.json` and hooks stay outside it. A project `.claude/settings.json` cannot hold that rule (Claude Code reads `autoMode` only from user or managed settings), and no agent writes it. A commit refused anyway is never retried by another path: leave the change as `_stokesforge/<n>-<what>.patch`, say so in the report and on the item (`aidevdesk item set --what`), and the user decides.
+
 ## `docs/archive/`
 
 Code comments cite documents by their file name
