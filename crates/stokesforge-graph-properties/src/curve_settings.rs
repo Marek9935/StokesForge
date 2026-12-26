@@ -573,14 +573,15 @@ fn series_list(
     let mut commit = false;
     // A block drag given up (Escape): the draft where the grabbed row walked
     // alone goes back to what it was when the row was grabbed (#705).
-    if let Some(object_dnd::Restore { base, item, block }) =
-        object_dnd::take_abandoned(ui.ctx(), layer)
-    {
-        if *panel != base {
-            *panel = base;
-            commit = true;
+    if let Some(live) = drag.take_if(|live| live.given_up && live.graph.is_none()) {
+        if let Some(base) = live.base {
+            let (item, block) = at_origin(live.item, &live.block);
+            if *panel != base {
+                *panel = base;
+                commit = true;
+            }
+            follow_block(panel, sel, drag, item, &block, &[]);
         }
-        follow_block(panel, sel, drag, item, &block, &[]);
     }
     let live = object_dnd::live(ui.ctx(), drag).filter(|live| live.graph.is_none());
     let dnd = ListDnd {
@@ -2702,6 +2703,7 @@ mod tests {
             },
             preview: None,
             base: None,
+            given_up: false,
         });
         let target = handle(&harness, "B");
         for _ in 0..3 {

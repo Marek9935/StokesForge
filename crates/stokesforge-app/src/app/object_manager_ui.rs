@@ -3401,6 +3401,7 @@ mod tests {
     /// layer and with groups (#705). Witness: the gathering of the release
     /// (`finish_block`) putting the grabbed row first among the block.
     #[test]
+    #[allow(clippy::single_range_in_vec_init)]
     fn a_block_dropped_on_the_end_of_the_list_keeps_its_list_order() {
         use egui_kittest::kittest::Queryable;
         let patterns: [&[std::ops::Range<usize>]; 4] = [&[], &[0..6], &[0..3, 3..6], &[1..3, 4..6]];
@@ -3711,6 +3712,7 @@ mod tests {
             },
             preview: None,
             base: None,
+            given_up: false,
         });
         let to = handle(&harness, "Last").center();
         for _ in 0..3 {
@@ -4210,6 +4212,7 @@ mod tests {
             },
             preview: Some(spec),
             base: None,
+            given_up: false,
         });
         bench.root(Pass::root());
         assert!(bench.app.drag_live.is_none(), "the stale slot is emptied");

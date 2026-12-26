@@ -1639,6 +1639,7 @@ mod tests {
     // headers and the end of the list, and the block still comes out in list
     // order (#705).
     #[test]
+    #[allow(clippy::single_range_in_vec_init)]
     fn a_block_dragged_across_rows_gathers_in_list_order() {
         let patterns: [&[std::ops::Range<usize>]; 5] =
             [&[], &[0..6], &[0..3], &[0..3, 3..6], &[1..3, 4..6]];
