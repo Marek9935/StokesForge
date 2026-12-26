@@ -51,14 +51,6 @@ fn spec_with(project: &mut Project, bar: Option<ColorBarSpec>, x_primes: &[f64])
     spec_edited(project, bar, x_primes, |_| {})
 }
 
-/// Today's constants with no family: draws exactly as a graph with no base.
-fn legacy_base() -> GraphBase {
-    GraphBase {
-        family: String::new(),
-        ..GraphBase::current()
-    }
-}
-
 fn bar() -> ColorBarSpec {
     ColorBarSpec {
         segments: vec![ColorBarSegment::new(1)],
@@ -92,9 +84,9 @@ fn a_graph_without_base_draws_like_one_holding_the_constants() {
     let mut project = Project::new("Base").expect("project");
     let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
     let legacy = export(&spec, &project);
-    // The legacy reading is the constants without a family (a family of the
-    // base switches the ticks to the Typst path): ticks, sizes, metrics equal.
-    spec.base = Some(legacy_base());
+    // The embedded default family reads as no family (#740), so the ticks stay
+    // on the ordinary path: ticks, sizes, metrics equal.
+    spec.base = Some(GraphBase::current());
     assert_eq!(export(&spec, &project), legacy);
 }
 
@@ -115,28 +107,28 @@ fn the_stored_base_is_what_the_graph_is_drawn_with() {
             "title",
             GraphBase {
                 title_size: 40.0,
-                ..legacy_base()
+                ..GraphBase::current()
             },
         ),
         (
             "layer title",
             GraphBase {
                 panel_title_size: 40.0,
-                ..legacy_base()
+                ..GraphBase::current()
             },
         ),
         (
             "axis title",
             GraphBase {
                 axis_title_size: 30.0,
-                ..legacy_base()
+                ..GraphBase::current()
             },
         ),
         (
             "label",
             GraphBase {
                 label_size: 20.0,
-                ..legacy_base()
+                ..GraphBase::current()
             },
         ),
     ];
@@ -161,7 +153,7 @@ fn the_stored_base_is_what_the_graph_is_drawn_with() {
         title_size: 40.0,
         axis_title_size: 30.0,
         label_size: 20.0,
-        ..legacy_base()
+        ..GraphBase::current()
     });
     assert_eq!(export(&by_hand, &project), without);
 }
@@ -175,7 +167,7 @@ fn the_legend_metrics_start_from_the_base() {
     let constants = export(&spec, &project);
     spec.base = Some(GraphBase {
         legend_swatch_length: 60.0,
-        ..legacy_base()
+        ..GraphBase::current()
     });
     assert_ne!(export(&spec, &project), constants);
 }
@@ -221,18 +213,18 @@ fn a_typed_end_is_kept_and_no_data_writes_nothing() {
 fn the_base_family_is_the_default_family() {
     let mut project = Project::new("Family").expect("project");
     let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
-    spec.base = Some(legacy_base());
+    spec.base = Some(GraphBase::current());
     let plain = export(&spec, &project);
     spec.base = Some(GraphBase {
         family: "Fira Sans".into(),
-        ..legacy_base()
+        ..GraphBase::current()
     });
     let fira = export(&spec, &project);
     assert_ne!(fira, plain);
     // The graph-level family wins over the base's.
     spec.text_font = "Libertinus Sans".into();
     let graph_level = export(&spec, &project);
-    spec.base = Some(legacy_base());
+    spec.base = Some(GraphBase::current());
     assert_eq!(export(&spec, &project), graph_level);
 }
 
@@ -243,16 +235,16 @@ fn the_base_family_is_the_default_family() {
 fn the_base_tick_marks_are_pixels_and_a_hand_set_value_wins() {
     let mut project = Project::new("Ticks").expect("project");
     let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
-    spec.base = Some(legacy_base());
+    spec.base = Some(GraphBase::current());
     let constants = export(&spec, &project);
     spec.base = Some(GraphBase {
         tick_length: 9.0,
-        ..legacy_base()
+        ..GraphBase::current()
     });
     assert_ne!(export(&spec, &project), constants);
     spec.base = Some(GraphBase {
         tick_width: 3.0,
-        ..legacy_base()
+        ..GraphBase::current()
     });
     assert_ne!(export(&spec, &project), constants);
     // A base value draws exactly like the same value typed on every axis
@@ -267,12 +259,12 @@ fn the_base_tick_marks_are_pixels_and_a_hand_set_value_wins() {
                 axis.minor_tick_length = Some(if length.is_some() { 5.0 } else { 3.0 });
             }
         });
-        typed.base = Some(legacy_base());
+        typed.base = Some(GraphBase::current());
         let mut based = spec_edited(&mut project, None, &[0.0, 5.0], |_| {});
         based.base = Some(GraphBase {
             tick_length: length.unwrap_or(5.0),
             tick_width: width.unwrap_or(1.0),
-            ..legacy_base()
+            ..GraphBase::current()
         });
         assert_eq!(export(&based, &project), export(&typed, &project));
     }
@@ -290,10 +282,10 @@ fn the_base_tick_marks_are_pixels_and_a_hand_set_value_wins() {
         tick_length: 9.0,
         minor_tick_share: 1.0,
         tick_width: 3.0,
-        ..legacy_base()
+        ..GraphBase::current()
     });
     let mut other = by_hand.clone();
-    other.base = Some(legacy_base());
+    other.base = Some(GraphBase::current());
     assert_eq!(export(&by_hand, &project), export(&other, &project));
 }
 
@@ -329,11 +321,11 @@ fn the_stored_ink_follows_its_background_only() {
 fn the_base_colour_bar_thickness_is_drawn() {
     let mut project = Project::new("Bar").expect("project");
     let mut spec = spec_with(&mut project, Some(bar()), &[3.0, 57.0]);
-    spec.base = Some(legacy_base());
+    spec.base = Some(GraphBase::current());
     let constants = export(&spec, &project);
     spec.base = Some(GraphBase {
         color_bar_thickness: 30.0,
-        ..legacy_base()
+        ..GraphBase::current()
     });
     assert_ne!(export(&spec, &project), constants);
 }
@@ -554,11 +546,11 @@ fn the_legend_margin_comes_from_the_base() {
     assert_eq!((frame.2, frame.1), (area.2 - 8, area.1 + 8), "no base");
     spec.base = Some(GraphBase {
         legend_margin: 20.0,
-        ..legacy_base()
+        ..GraphBase::current()
     });
     let (frame, area) = legend_frame(&project, &spec);
     assert_eq!((frame.2, frame.1), (area.2 - 20, area.1 + 20));
-    spec.base = Some(legacy_base());
+    spec.base = Some(GraphBase::current());
     assert_eq!(legend_frame(&project, &spec).0 .2, area.2 - 8);
 }
 
@@ -573,11 +565,11 @@ fn the_base_tick_rule_keeps_rescaling_with_the_plot_area() {
     small.frame_widths = vec![60.0];
     small.frame_heights = vec![60.0];
     let legacy = export(&small, &project);
-    small.base = Some(legacy_base());
+    small.base = Some(GraphBase::current());
     assert_eq!(export(&small, &project), legacy);
     small.base = Some(GraphBase {
         tick_length_share: 0.2,
-        ..legacy_base()
+        ..GraphBase::current()
     });
     assert_ne!(export(&small, &project), legacy);
 }
@@ -612,4 +604,34 @@ fn hidden_points_counts_with_every_range_frozen() {
     assert_eq!(counts.total, 1);
     assert_eq!(counts.panels.len(), 1);
     assert_eq!(counts.panels[0].bottom, 1);
+}
+
+/// Writing the base never changes the Typst export either (#740): the family
+/// of `GraphBase::current()` is the embedded default, which reads as none, so
+/// the ticks stay on the ordinary path, on a regular axis and on one whose
+/// ticks are tight on a ~104 px frame. Witness: `graph_text` reading the raw
+/// family (the ticks go through Typst and one figure differs).
+#[test]
+fn a_base_of_the_constants_draws_the_same_through_typst() {
+    use stokesforge_render_svg::{render_to_string_with_typst, SvgTextMode};
+    let mut project = Project::new("Base").expect("project");
+    let plain = spec_edited(&mut project, None, &[0.0, 5.0], |panel| {
+        panel.left.auto_range = false;
+        panel.left.range_min = Some(0.0);
+        panel.left.range_max = Some(99.0);
+    });
+    let mut based = plain.clone();
+    based.base = Some(GraphBase::current());
+    let draw = |spec: &PlotSpec| {
+        let plot = resolve_spec(project.tree(), spec);
+        render_to_string_with_typst(
+            &plot,
+            (480, 140),
+            &TextMeasurer::default(),
+            &FontChoice::default(),
+            SvgTextMode::Text,
+        )
+        .expect("export")
+    };
+    assert_eq!(draw(&plain), draw(&based));
 }

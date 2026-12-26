@@ -88,6 +88,9 @@ pub struct GraphBase {
 
 impl GraphBase {
     /// The default family name stored in a new base: the embedded default.
+    /// A base family equal to it (after trim) reads as no family through
+    /// [`Self::chosen_family`]: the ordinary text path, so writing the base
+    /// never changes the drawing (#740).
     pub const DEFAULT_FAMILY: &'static str = "Noto Sans";
 
     /// Today's rules, as values: what the software writes at creation and
@@ -188,10 +191,19 @@ impl GraphBase {
         }
     }
 
-    /// The family, or `None` when blank.
+    /// The family as stored, or `None` when blank (raw reader; see
+    /// [`Self::chosen_family`] for the one the drawing uses).
     pub fn family_name(&self) -> Option<&str> {
         let family = self.family.trim();
         (!family.is_empty()).then_some(family)
+    }
+
+    /// The family the base asks for: [`Self::family_name`], except that the
+    /// embedded default ([`Self::DEFAULT_FAMILY`], exact match after trim)
+    /// reads as none, so a base of [`Self::current`] draws like no base (#740).
+    pub fn chosen_family(&self) -> Option<&str> {
+        self.family_name()
+            .filter(|family| *family != Self::DEFAULT_FAMILY)
     }
 
     /// Replaces the base by today's constants ("Update base", #634).

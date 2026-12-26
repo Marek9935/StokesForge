@@ -604,3 +604,31 @@ fn every_text_of_a_figure_keeps_a_live_texture_at_every_scale() {
         }
     }
 }
+
+/// Writing the base never changes the screen drawing (#740): a base of
+/// `GraphBase::current()` carries the embedded default family, which reads as
+/// no family, so the ticks stay on the epaint path. Witness: `graph_text`
+/// reading the raw family (the tick texts become Typst meshes).
+#[test]
+fn a_base_of_the_constants_draws_the_same_on_screen() {
+    let (project, plain) = project_with_legend(["A", "B"]);
+    let mut based = plain.clone();
+    based.base = Some(stokesforge_plot::GraphBase::current());
+    let (a, _) = screen(&project, &plain, true);
+    let (b, _) = screen(&project, &based, true);
+    let texts = |shapes: &[Shape]| {
+        shapes
+            .iter()
+            .filter(|s| matches!(s, Shape::Text(_)))
+            .count()
+    };
+    let meshes = |shapes: &[Shape]| {
+        shapes
+            .iter()
+            .filter(|s| matches!(s, Shape::Mesh(_)))
+            .count()
+    };
+    assert_eq!(texts(&a), texts(&b), "text shapes");
+    assert_eq!(meshes(&a), meshes(&b), "meshes");
+    assert_eq!(screen_origins(&a), screen_origins(&b), "origins");
+}
