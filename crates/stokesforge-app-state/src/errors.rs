@@ -1608,35 +1608,6 @@ pub mod formula {
                 wrong_count("log", &[1], 2, Some("logx")),
                 "Function log takes 1 argument (found 2). Use logx instead"
             );
-            // The same sentences in French: the singular of the CLDR rule
-            // covers 0 as well, which the catalog must not turn into "0 argument".
-            crate::i18n::set_language(crate::i18n::Language::French);
-            assert_eq!(
-                wrong_count("pi", &[0], 1, None),
-                // lang: fr
-                "La fonction pi attend aucun argument (reçu\u{a0}: 1)"
-            );
-            assert_eq!(
-                wrong_count("if", &[3], 2, None),
-                // lang: fr
-                "La fonction if attend 3 arguments (reçu\u{a0}: 2)"
-            );
-            assert_eq!(
-                wrong_count("f", &[1, 2], 3, None),
-                // lang: fr
-                "La fonction f attend 1 ou 2 arguments (reçu\u{a0}: 3)"
-            );
-            assert_eq!(
-                wrong_count("f", &[1, 2, 3], 4, None),
-                // lang: fr
-                "La fonction f attend 1, 2 ou 3 arguments (reçu\u{a0}: 4)"
-            );
-            assert_eq!(
-                wrong_count("abs", &[1], 2, None),
-                // lang: fr
-                "La fonction abs attend 1 argument (reçu\u{a0}: 2)"
-            );
-            crate::i18n::set_language(crate::i18n::Language::English);
             assert_eq!(
                 error_message(&FormulaError::NotAFunction("A".into())),
                 "A is a column, not a function. To multiply, write A*(...)"
@@ -1926,9 +1897,6 @@ pub mod analysis {
                 });
                 assert!(deconvolution.starts_with("This signal cannot be deconvolved"));
             }
-            let _language = crate::i18n::test_language(crate::i18n::Language::French);
-            assert!(error_message(&AnalysisError::ModelXOutOfRange).contains("modèle"));
-            assert!(error_message(&AnalysisError::FittedValueOutOfRange).contains("plage"));
         }
 
         /// #438: a number literal beyond the f64 range of a model has the

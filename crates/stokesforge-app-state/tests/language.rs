@@ -7,3 +7,4 @@ mod language_switch;
 mod load_discarded;
 mod low_r2_text;
 mod raw_data_sheet_fr;
+mod texts_french;
