@@ -1258,6 +1258,7 @@ Gestures go through egui events, never through a direct call of the
 | F2 no longer opens the group rename | same |
 | `.stf`: empty group names kept on load | `an_empty_group_name_is_dropped_at_load` (`stokesforge-persistence/src/convert.rs`) |
 | `.stf`: `#[serde(default)]` removed from `group_names` (old file unreadable) | `a_layer_without_group_names_reads_back_with_its_groups` |
+| `reorder_by_slots` no longer drops the colour-bar segment of a group that regrouping emptied (#720) | `emptying_a_group_by_regrouping_drops_its_segment` (`stokesforge-plot/src/panel.rs`) |
 
 ## Copy/paste of cells (#259)
 

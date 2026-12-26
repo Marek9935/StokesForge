@@ -554,7 +554,7 @@ impl PanelSpec {
     }
 
     /// Sorts the series in the order of the slots `slots`, then forgets the
-    /// names of vanished groups. Returns the final rank of the series `index`
+    /// names, gradients and colour-bar segments of vanished groups. Returns the final rank of the series `index`
     /// (rank before the call), which a move changes.
     fn apply_slots(&mut self, slots: &[SeriesSlot], index: usize) -> usize {
         let order = self.reorder_by_slots(slots);
@@ -581,6 +581,17 @@ impl PanelSpec {
             .retain(|id, _| self.series.iter().any(|s| s.group == Some(*id)));
         self.group_gradients
             .retain(|id, _| self.series.iter().any(|s| s.group == Some(*id)));
+        if let Some(bar) = &mut self.color_bar {
+            let vanished: Vec<u32> = bar
+                .segments
+                .iter()
+                .map(|segment| segment.group)
+                .filter(|group| !self.series.iter().any(|s| s.group == Some(*group)))
+                .collect();
+            for group in vanished {
+                bar.remove_group(group);
+            }
+        }
         order
     }
 
@@ -1744,6 +1755,35 @@ mod color_bar_tests {
         let mut panel = panel_with_bar();
         assert!(!panel.dissolve_group(7));
         assert_eq!(groups_of_the_bar(&panel), [1, 2]);
+    }
+
+    /// A group emptied by `group_series` or `set_series_group` drops its
+    /// segment like a dissolved one; the segment of a surviving group stays.
+    /// Witness: remove the prune in `reorder_by_slots`.
+    #[test]
+    fn emptying_a_group_by_regrouping_drops_its_segment() {
+        // Group 1 = ranks 0 and 1: both taken into a new group.
+        let mut panel = panel_with_bar();
+        let new = panel.group_series(&[0, 1]).unwrap();
+        assert_ne!(new, 1);
+        assert_eq!(groups_of_the_bar(&panel), [2]);
+
+        // Only one member of group 1 taken: its segment stays.
+        let mut panel = panel_with_bar();
+        panel.group_series(&[0, 2]).unwrap();
+        assert_eq!(groups_of_the_bar(&panel), [1, 2]);
+
+        // Group 2 emptied one member at a time.
+        let mut panel = panel_with_bar();
+        panel.set_series_group(2, None).unwrap();
+        assert_eq!(groups_of_the_bar(&panel), [1, 2]);
+        let rank = panel
+            .series
+            .iter()
+            .position(|s| s.group == Some(2))
+            .unwrap();
+        panel.set_series_group(rank, None).unwrap();
+        assert_eq!(groups_of_the_bar(&panel), [1]);
     }
 
     fn block_series(n: u64) -> SeriesSpec {
