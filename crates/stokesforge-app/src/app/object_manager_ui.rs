@@ -1732,7 +1732,10 @@ pub(super) fn apply_object_request(
             // A click on a layer, group or axes header leaves nothing selected
             // in the figure: the layer is the target of Delete, Enter, F2 and
             // Ctrl+arrows no longer act on the object selected before (#726).
-            if matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_)) {
+            // With nothing selected it changes nothing, the active tool included.
+            if matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_))
+                && selected_manager_target(view).is_some()
+            {
                 view.select_annotation(None, &spec);
             }
         }
@@ -3563,6 +3566,27 @@ mod tests {
             stokesforge_ui_testkit::painted(&output, &tr!("action-properties")),
             "the menu is open"
         );
+    }
+
+    /// #726: a header click with nothing selected only makes the layer active:
+    /// the drawing tool stays. Witness: clearing unconditionally resets it to the
+    /// pointer.
+    #[test]
+    fn a_layer_header_click_with_nothing_selected_keeps_the_tool() {
+        let (project, graph, spec, _) = two_layers(None);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut view = GraphView::new();
+        view.set_tool(stokesforge_render_egui::GraphTool::ZoomBox);
+        apply_object_request(
+            &ctx,
+            &mut view,
+            project.tree(),
+            graph,
+            ObjectManagerRequest::Select(T::Panel(1)),
+            &mut Vec::new(),
+        );
+        assert_eq!(view.tool(), stokesforge_render_egui::GraphTool::ZoomBox);
+        assert_eq!(view.active_panel(&spec), 1);
     }
 
     #[test]
