@@ -1727,6 +1727,9 @@ menu-selected-content = Selection
     .disabled = Select a curve, a text or an object first
 action-rename-series = Rename
 action-rename-group = Rename
+action-group-series =
+    Group
+    .hint = Gathers the selected series into one series group
 action-ungroup-series =
     Ungroup
     .hint = Turns every series of this group into a single series; each keeps its style

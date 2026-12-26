@@ -1726,6 +1726,9 @@ menu-selected-content = Sélection
     .disabled = Sélectionnez d'abord une courbe, un texte ou un objet
 action-rename-series = Renommer
 action-rename-group = Renommer
+action-group-series =
+    Grouper
+    .hint = Réunit les séries sélectionnées en un groupe de séries
 action-ungroup-series =
     Dissoudre le groupe
     .hint = Chaque série de ce groupe devient une série simple ; elle garde son style

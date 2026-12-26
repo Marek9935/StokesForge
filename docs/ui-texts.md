@@ -242,6 +242,7 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Position | Position | Corner of the legend: Top left…; Reset Position / «Réinitialiser la position»: puts a title or the legend back at its default place | Emplacement | G |
 | Series | Série | Plotted data of a Y column | Courbe, Trace, Plot, Jeu de données | G (Q3) |
 | Series Group | Groupe de séries | Series added together (or gathered by hand) that are set together; collapsible node of the Object Manager and of the series list, named "Group n" until it is renamed (#177, #197) | Groupe de courbes | G |
+| Group | Grouper | Right-click entry of a series in the Object Manager only (not on the figure): gathers the selected single series of one layer into one new series group, in one history entry (#720; key `action-group-series`, history `history-plot-group-series`). Absent with one series selected; a series already in a group is taken out of it. Opposite of « Ungroup » | Regrouper, Fusionner | G |
 | Ungroup | Dissoudre le groupe | Each series of the group becomes a single series, style kept; deletes nothing (#197). Not to be confused with « Delete Group » / « Supprimer le groupe », which also removes the series | Dégrouper, Éclater | G |
 | Delete Group | Supprimer le groupe | Removes the group and all its series from the graph (#197); in menus, it is « Delete » / « Supprimer » applied to the group | Effacer le groupe | G |
 | Select Members | Sélectionner les membres | Selects the group: the handles of all its series are shown (#197) | Sélectionner le groupe | G |

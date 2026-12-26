@@ -1143,7 +1143,7 @@ in `stokesforge-plot` (read before writing, as requested):
   = series window opened on its first series, right-click
   (`object_node_menu`: Select Members, Rename, Move Up / Down, Ungroup, Hide,
   Delete, Properties…; on a curve, Group gathers the selected curves of the
-  layer into one new group, #720). In the series window, the group header follows the
+  layer into one new group, Object Manager only, #720). In the series window, the group header follows the
   same rule (#208): highlighted when its group page is shown, a click
   chooses that page (#510); the double-click of a group in the Object Manager
   opens it. Del deletes the group **and its series** (the

@@ -1258,6 +1258,9 @@ Gestures go through egui events, never through a direct call of the
 | F2 no longer opens the group rename | same |
 | `.stf`: empty group names kept on load | `an_empty_group_name_is_dropped_at_load` (`stokesforge-persistence/src/convert.rs`) |
 | `.stf`: `#[serde(default)]` removed from `group_names` (old file unreadable) | `a_layer_without_group_names_reads_back_with_its_groups` |
+| the `many` gate of the Group entry removed: the entry shows with a single curve | `the_group_entry_needs_two_selected_curves` (`app/object_manager_ui.rs`) |
+| the `surface` gate of the Group entry removed: it shows on the figure's right-click and under Graph › Selection | `the_group_entry_is_offered_in_the_object_manager_only` (`app/object_manager_ui.rs`) |
+| `GroupSeries` missing from the `history_selections` list: the selection stays on ranks 0 and 2 (A and B) | `grouping_keeps_the_selected_series_selected_at_their_new_ranks` (`app/object_manager_ui.rs`) |
 | the segment of a group emptied by `GroupSeries` stays on the bar, or its name or gradient stay stored | `grouping_members_of_a_group_takes_them_out_of_it` |
 | the sort of `sources` dropped in the `GroupSeries` handler (C before A) | `grouping_selected_series_is_one_undoable_edit` (`stokesforge-app-state/tests/shell.rs`) |
 | `reorder_by_slots` no longer drops the colour-bar segment of a group that regrouping emptied (#720) | `emptying_a_group_by_regrouping_drops_its_segment` (`stokesforge-plot/src/panel.rs`) |

@@ -2180,6 +2180,7 @@ impl StokesForgeApp {
                 | Action::PlaceSeriesGroup { .. }
                 | Action::ReorderObject { .. }
                 | Action::UngroupSeries { .. }
+                | Action::GroupSeries { .. }
                 | Action::RemovePlotObject {
                     target: stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(_),
                     ..
