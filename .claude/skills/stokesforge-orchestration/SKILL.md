@@ -27,6 +27,13 @@ Your first prompt says so and gives that session's id: you are a package orchest
 
 An overlap (`aidevdesk status` lists the items touching the same files) is information only (a code dependency is a stack instead: `stokesforge-feature`, stacked work packages), and the merge queue orders the merges: `.claude/skills/aidevdesk-work/SKILL.md` § While working. Your part: send each package one `SendMessage` naming the other and the common files, never an order to wait; ask the user only when they disagree on a behaviour.
 
+## Prepared merges
+
+Once a branch's merge is prepared (`aidevdesk merge prepare`), the hub brings the target into it and tests again by itself (`.claude/skills/aidevdesk-trials/SKILL.md` § Merge); any commit on it fails its run ("the branch moved") and costs a second gate (#733: five failures, about two hours, on a stack of 15):
+
+1. Never ask a package to sync a prepared branch or stack (`aidevdesk git sync`, rebase), even after another merge of that stack. It syncs only after a failure the hub reported.
+2. A late fix that blocks nothing (a docs line, a comment) is never committed on a prepared branch: it goes to the target after the merge, in a follow-up item.
+
 ## After a merge
 
 When `aidevdesk status N` reads it done, `glab issue view N` shows it closed (or `aidevdesk release-wait list` shows it waiting for a release) and `git worktree list` no longer lists its worktree, offer to archive its session (a `mcp__ccd_turn__wrap_up` button). Archive only on the user's yes; archiving is refused while that session runs background work.
