@@ -20,6 +20,8 @@
 //!   Only files of `stokesforge-app` are accepted; the function must hold a plugin or
 //!   cache call (else stale) and no `IdTypeMap` access, because the allow is
 //!   lint-wide and would re-open the map there.
+//!   The crate-root allow of `stokesforge-ui-memory` opens plugins and caches there
+//!   too: a plugin or cache in that crate is seen by review only.
 //!
 //! The guard keeps the lists and the sources equal, on the code with comments and
 //! strings masked:
