@@ -1142,12 +1142,13 @@ in `stokesforge-plot` (read before writing, as requested):
   selected; the handles of all its curves are painted), double-click
   = series window opened on its first series, right-click
   (`object_node_menu`: Select Members, Rename, Move Up / Down, Ungroup, Hide,
-  Delete, Properties…). In the series window, the group header follows the
+  Delete, Properties…; on a curve, Group gathers the selected curves of the
+  layer into one new group, Object Manager only, #720). In the series window, the group header follows the
   same rule (#208): highlighted when its group page is shown, a click
   chooses that page (#510); the double-click of a group in the Object Manager
   opens it. Del deletes the group **and its series** (the
   gesture distinct from dissolving it); Ctrl+↑/↓ moves it as a block. Actions:
-  `RenameSeriesGroup`, `UngroupSeries`, `MoveSeriesGroup`, `MoveSeries`,
+  `RenameSeriesGroup`, `GroupSeries`, `UngroupSeries`, `MoveSeriesGroup`, `MoveSeries`,
   `RemovePlotObject`.
   Former description of the list: (`egui::ScrollArea` bounded in height,
   `selectable_label` per series, label `state::series_list_label`: the name

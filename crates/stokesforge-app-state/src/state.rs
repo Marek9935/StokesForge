@@ -1474,6 +1474,14 @@ pub enum Action {
         group: stokesforge_plot::SeriesGroupRef,
         name: String,
     },
+    /// Gathers several single series of a layer into one new series group
+    /// (#720): one history entry. `sources` are ranks in the layer, in any
+    /// order (sorted here); a series already in a group is taken out of it.
+    GroupSeries {
+        graph: NodeId,
+        panel: usize,
+        sources: Vec<usize>,
+    },
     /// Dissolves a series group: its series stay, plain, with their
     /// style (#197). Deleting the group and its series goes through
     /// [`Action::RemovePlotObject`].
@@ -8167,6 +8175,19 @@ impl AppState {
                     spec.panels
                         .get_mut(group.panel)
                         .is_some_and(|panel| panel.rename_group(group.group, &name))
+                })
+            }
+            Action::GroupSeries {
+                graph,
+                panel,
+                mut sources,
+            } => {
+                sources.sort_unstable();
+                sources.dedup();
+                self.edit_plot_object(graph, PlotEditKind::GroupSeries, |spec| {
+                    spec.panels
+                        .get_mut(panel)
+                        .is_some_and(|panel| panel.group_series(&sources).is_some())
                 })
             }
             Action::UngroupSeries { graph, group } => {

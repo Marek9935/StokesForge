@@ -103,7 +103,7 @@ one), `dissolve_group` (the series stay, style kept), `remove_group`,
 `rename_group`, `move_series` (stays in its group, jumps over a whole group),
 `move_group`, `apply_group_gradient`. A group is still not a node nor a command:
 the interface goes through `EditPlotSpec` (patterns `RenameGroup`,
-`DissolveGroup`, `RemoveGroup`, `ReorderGroup`, `ReorderSeries`), `pyst` through
+`DissolveGroup`, `GroupSeries`, `RemoveGroup`, `ReorderGroup`, `ReorderSeries`), `pyst` through
 `SetPlotSpec` (`group_series` gathers series into a new group, #196; surface:
 `docs/python-and-scripting.md`, § Series groups).
 

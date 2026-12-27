@@ -39,7 +39,7 @@ use super::graph_text_edit::{
 };
 use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
-    selected_manager_set, series_shortcuts, ObjectManagerRequest,
+    selected_manager_set, series_shortcuts, MenuSurface, ObjectManagerRequest,
 };
 use crate::toolbar::saved_colors;
 use stokesforge_graph_properties::plot_settings::PanelBounds;
@@ -1138,6 +1138,7 @@ fn graph_context_menu(
         match (hit.object, hit.legend_entry, spec.as_ref()) {
             (Some(object), _, Some(spec)) => object_node_menu(
                 ui,
+                MenuSurface::Figure,
                 graph_id,
                 object,
                 &selected_manager_set(view),
@@ -3618,6 +3619,7 @@ pub(super) mod tests {
             let mut output = context.run_ui(input, |ui| {
                 object_node_menu(
                     ui,
+                    MenuSurface::Figure,
                     graph,
                     VisibilityTarget::Shape(object),
                     &[],
@@ -3708,6 +3710,7 @@ pub(super) mod tests {
                 let mut output = context.run_ui(input, |ui| {
                     object_node_menu(
                         ui,
+                        MenuSurface::Figure,
                         graph,
                         VisibilityTarget::Shape(object),
                         &[],

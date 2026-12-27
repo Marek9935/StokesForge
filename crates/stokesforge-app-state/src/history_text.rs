@@ -144,6 +144,7 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
             PlotEditKind::ReorderObject => tr!("history-plot-reorder-object"),
             PlotEditKind::RenameGroup => tr!("history-plot-rename-group"),
             PlotEditKind::DissolveGroup => tr!("history-plot-dissolve-group"),
+            PlotEditKind::GroupSeries => tr!("history-plot-group-series"),
             PlotEditKind::RemoveGroup => tr!("history-plot-remove-group"),
             PlotEditKind::ReorderGroup => tr!("history-plot-reorder-group"),
             PlotEditKind::ClosedFrame => tr!("history-plot-closed-frame"),

@@ -89,6 +89,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | General | Général |
 | Graph | Graphique |
 | Graph Properties… | Propriétés du graphique… |
+| Group | Grouper |
 | Help | Aide |
 | Hide | Masquer |
 | Horizontal Center | Centre horizontal |

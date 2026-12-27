@@ -370,6 +370,15 @@ fn block_can_move(
     })
 }
 
+/// Where [`object_node_menu`] is painted: the figure's right-click and
+/// Graph › Selection paint the same menu as the Object Manager minus its own
+/// entries (Group, #720).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MenuSurface {
+    ObjectManager,
+    Figure,
+}
+
 /// **The** menu of a graph object (#152): the same on a right click in the
 /// figure, on its Object Manager node and under Graph › Selection (which wraps
 /// it in its submenu; the right click shows it flat). Sections of the grammar
@@ -379,7 +388,7 @@ fn block_can_move(
 ///    Edit Text / Reset Position (texts),
 ///    Select Members (group);
 /// 2. organize — Rename (curve, group), Move Up/Down (curve, group),
-///    Ungroup (group), Hide (curve), Bring to Front / Send to Back (object),
+///    Group (curve, greyed unless two are selected, #720), Ungroup (group), Hide (curve), Bring to Front / Send to Back (object),
 ///    Hide (text, axis, group);
 ///    Closed Frame (layer and axes group, toggle, #344);
 /// 3. delete — Delete (curve, free text, object), Delete Group (group
@@ -388,6 +397,7 @@ fn block_can_move(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn object_node_menu(
     ui: &mut egui::Ui,
+    surface: MenuSurface,
     graph: NodeId,
     target: T,
     set: &[T],
@@ -569,6 +579,24 @@ pub(super) fn object_node_menu(
                         });
                         ui.close();
                     }
+                }
+                // Gathers the selected curves of this layer into one group
+                // (#720): the Object Manager only, and absent with a single
+                // curve.
+                if many
+                    && surface == MenuSurface::ObjectManager
+                    && ui
+                        .add_enabled(exists, egui::Button::new(tr!("action-group-series")))
+                        .on_hover_text(tr!("action-group-series", "hint"))
+                        .on_disabled_hover_text(tr!("disabled-object-gone"))
+                        .clicked()
+                {
+                    actions.push(Action::GroupSeries {
+                        graph,
+                        panel: series.panel,
+                        sources: sources.clone(),
+                    });
+                    ui.close();
                 }
             }
             if let T::SeriesGroup(group) = target {
@@ -1234,6 +1262,7 @@ impl ObjectManagerPaint<'_> {
         response.context_menu(|ui| {
             object_node_menu(
                 ui,
+                MenuSurface::ObjectManager,
                 self.graph,
                 target,
                 &self.set,
@@ -1498,6 +1527,7 @@ impl ObjectManagerPaint<'_> {
                         response.context_menu(|ui| {
                             object_node_menu(
                                 ui,
+                                MenuSurface::ObjectManager,
                                 self.graph,
                                 target,
                                 &self.set,
@@ -1706,6 +1736,7 @@ impl ObjectManagerPaint<'_> {
                             response.context_menu(|ui| {
                                 object_node_menu(
                                     ui,
+                                    MenuSurface::ObjectManager,
                                     self.graph,
                                     T::Series(target),
                                     &self.set,
@@ -2028,6 +2059,7 @@ fn object_manager_object_row(
                     response.context_menu(|ui| {
                         object_node_menu(
                             ui,
+                            MenuSurface::ObjectManager,
                             graph,
                             object.target,
                             &dnd.set,
@@ -2529,6 +2561,7 @@ mod tests {
                         let mut requests = Vec::new();
                         object_node_menu(
                             ui,
+                            MenuSurface::ObjectManager,
                             NodeId::from_raw(1),
                             T::Panel(0),
                             &[],
@@ -3890,6 +3923,52 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// Grouping two selected series selects the new group row, not the series
+    /// (#720); an invalid grouping leaves the selection alone. Witness: remove
+    /// the `grouped_selection` arm of `dispatch_action`.
+    #[test]
+    fn grouping_selected_series_selects_the_new_group() {
+        use stokesforge_render_egui::ObjectRef;
+        let (session, mut app, graph, ctx) = shell_with_series(&[11, 12, 13, 14], 0);
+        let spec = spec_of(&app, graph);
+        app.with_graph_view(graph, |view| {
+            view.select_series_set(SeriesRef::new(0, 0), &[SeriesRef::new(0, 2)], None, &spec)
+        });
+        // Nothing to group (rank outside the layer): the selection stays.
+        app.dispatch_action(
+            &ctx,
+            Action::GroupSeries {
+                graph,
+                panel: 0,
+                sources: vec![0, 9],
+            },
+        );
+        assert_eq!(selection_set(&app, graph).len(), 2);
+        app.dispatch_action(
+            &ctx,
+            Action::GroupSeries {
+                graph,
+                panel: 0,
+                sources: vec![2, 0],
+            },
+        );
+        let panel = &spec_of(&app, graph).panels[0];
+        let id = panel.series[0].group.expect("A is grouped");
+        assert_eq!(panel.series[1].group, Some(id));
+        let group = stokesforge_plot::SeriesGroupRef::new(0, id);
+        assert_eq!(
+            app.read_graph_view(graph, |view| view.selected_group())
+                .unwrap(),
+            Some(group)
+        );
+        assert_eq!(
+            app.read_graph_view(graph, |view| view.selected_object_set())
+                .unwrap(),
+            vec![ObjectRef::Group(group)]
+        );
+        session.shutdown().unwrap();
+    }
+
     fn selection_set(app: &crate::app::StokesForgeApp, graph: NodeId) -> Vec<SeriesRef> {
         app.read_graph_view(graph, |view| view.selected_series_set())
             .unwrap()
@@ -4543,6 +4622,100 @@ mod tests {
                 sources: vec![0, 1],
             }]
         );
+    }
+
+    /// Group in the menu of two selected curves (#720): one `GroupSeries` with
+    /// both ranks; with one curve the entry is absent. Witness: the `many`
+    /// gate removed (the single curve would show the entry).
+    #[test]
+    fn the_group_entry_needs_two_selected_curves() {
+        let (project, graph, spec, mut model) = three_series();
+        let ctx = stokesforge_ui_testkit::context();
+        let first = T::Series(SeriesRef::new(0, 0));
+        // One curve: no entry.
+        {
+            let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+            paint(Vec::new());
+            let (output, _, _) = paint(Vec::new());
+            let row = text_center(&output, "Second");
+            click_menu(&paint, row, egui::PointerButton::Secondary);
+            let (output, _, _) = paint(Vec::new());
+            let has = |text: String| {
+                output.shapes.iter().any(
+                    |shape| matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == text),
+                )
+            };
+            assert!(has(tr!("action-rename-series")));
+            assert!(!has(tr!("action-group-series")));
+        }
+        model.mark(first, &[first, T::Series(SeriesRef::new(0, 1))]);
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        let row = text_center(&output, "Second");
+        click_menu(&paint, row, egui::PointerButton::Secondary);
+        let (output, _, _) = paint(Vec::new());
+        let at = text_center(&output, &tr!("action-group-series"));
+        let (_, actions, _) = click_menu(&paint, at, egui::PointerButton::Primary);
+        assert_eq!(
+            actions,
+            vec![Action::GroupSeries {
+                graph,
+                panel: 0,
+                sources: vec![0, 1],
+            }]
+        );
+    }
+
+    /// Group is the Object Manager's own entry (#720): the same two selected
+    /// curves give it in the Object Manager and not on the figure's right
+    /// click or under Graph > Selection. Witness: the `surface` gate removed.
+    #[test]
+    fn the_group_entry_is_offered_in_the_object_manager_only() {
+        use egui_kittest::kittest::Queryable;
+        let (_project, _graph, spec, _model) = three_series();
+        let set = [
+            T::Series(SeriesRef::new(0, 0)),
+            T::Series(SeriesRef::new(0, 1)),
+        ];
+        let menu = |surface: MenuSurface| {
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(500.0, 400.0))
+                .build_ui_state(
+                    move |ui, spec: &mut PlotSpec| {
+                        let mut actions = Vec::new();
+                        let mut requests = Vec::new();
+                        object_node_menu(
+                            ui,
+                            surface,
+                            NodeId::from_raw(1),
+                            set[1],
+                            &set,
+                            spec,
+                            Shown::BASE,
+                            &mut actions,
+                            &mut requests,
+                        );
+                    },
+                    spec.clone(),
+                );
+            harness
+                .ctx
+                .set_fonts(stokesforge_render_egui::font_definitions());
+            stokesforge_widgets::theme::install(&harness.ctx);
+            harness.run();
+            harness
+        };
+        let label = tr!("action-group-series");
+        assert!(menu(MenuSurface::ObjectManager)
+            .query_by_label(&label)
+            .is_some());
+        let figure = menu(MenuSurface::Figure);
+        assert!(figure.query_by_label(&label).is_none());
+        assert!(figure
+            .query_by_label(&tr!("action-show-graph-data"))
+            .is_some());
     }
 
     /// Analysis of a selection of curves: the union in plotting order, none when
