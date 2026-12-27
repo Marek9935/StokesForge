@@ -10,6 +10,7 @@ Each package runs in its own session, which owns its AIDevDesk item: colour, for
 1. Read the live state: `aidevdesk status`. The `[policy] colours` cap of `.aidevdesk.toml`: issues of one code zone become one package, with `Parent: #N` in each sub-issue (skill `gitlab-issues`: claimed without a branch, the parent becomes their umbrella and they become its steps).
 2. One issue is one batch, split only beyond about one agent-day. One session per package: `mcp__ccd_session__start_session`, `context` "fresh", prompt « lance #N », then the line « Tu es un chantier, pas l'orchestrateur général : si tu lances un autre chantier, préviens la session qui t'a lancé. », then what the user said about it.
 3. The user asks you to code a package here: start its session instead. Only on « ici » insisted, run `stokesforge-feature` yourself, item and colour included.
+4. An issue you would open follows `stokesforge-bug-report` step 7 (#745); an idea it leaves as a proposal goes, by `SendMessage`, to the follow-up form of the package it came from.
 
 ## Relay a note
 
