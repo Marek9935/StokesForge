@@ -42,7 +42,8 @@ use super::graph_window::{
     graph_properties_menu, published_active_panel, published_figure_size, published_layer_selection,
 };
 use super::object_manager_ui::{
-    object_manager_settings_menu, object_node_menu, selected_manager_target, ObjectManagerRequest,
+    object_manager_settings_menu, object_node_menu, selected_manager_target, MenuSurface,
+    ObjectManagerRequest,
 };
 use super::tab::Tab;
 use super::tab::{active_tab_kind, tab_title};
@@ -610,6 +611,7 @@ impl StokesForgeApp {
                     ui.menu_button(tr!("menu-selected-content"), |ui| {
                         object_node_menu(
                             ui,
+                            MenuSurface::Figure,
                             graph,
                             target,
                             &set,

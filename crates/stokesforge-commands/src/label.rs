@@ -307,6 +307,8 @@ pub enum PlotEditKind {
     RenameGroup,
     /// A series group dissolved: its series stay (#197).
     DissolveGroup,
+    /// Several single series gathered into one new group (#720).
+    GroupSeries,
     /// A series group deleted with its series (#197).
     RemoveGroup,
     /// A series group moved as a block (#197).
@@ -358,7 +360,7 @@ pub enum PlotEditKind {
     UpdateBase,
 }
 impl PlotEditKind {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Visibility,
         Self::RenameSeries,
         Self::ReorderSeries,
@@ -368,6 +370,7 @@ impl PlotEditKind {
         Self::ReorderObject,
         Self::RenameGroup,
         Self::DissolveGroup,
+        Self::GroupSeries,
         Self::RemoveGroup,
         Self::ReorderGroup,
         Self::ClosedFrame,
@@ -404,6 +407,7 @@ impl std::fmt::Display for PlotEditKind {
             Self::ReorderObject => "Reorder Object",
             Self::RenameGroup => "Rename Group",
             Self::DissolveGroup => "Ungroup Series",
+            Self::GroupSeries => "Group Series",
             Self::RemoveGroup => "Delete Group",
             Self::ReorderGroup => "Reorder Group",
             Self::ClosedFrame => "Change Closed Frame",
