@@ -2,7 +2,8 @@
 //!
 //! The workspace `clippy.toml` refuses egui's memory methods everywhere; the only
 //! crate that may touch the `IdTypeMap` is `stokesforge-ui-memory`. An exception
-//! is one of two kinds, each listed here with the issue that removes it:
+//! is one of three kinds; the first two are temporary, each listed here with the
+//! issue that removes it:
 //!
 //! - a crate that has not been migrated yet carries `#![allow(clippy::disallowed_methods)]`
 //!   at its root (`src/lib.rs`, `src/main.rs`), listed in `UNMIGRATED_MEMORY_CRATES`
@@ -10,7 +11,17 @@
 //!   declare a crate that cannot migrate at once);
 //! - a function of a migrated crate that still reaches the map carries
 //!   `#[allow(clippy::disallowed_methods)]` on the function, listed in
-//!   `ITEM_MEMORY_ALLOWS` as `(file, function, issue)`.
+//!   `ITEM_MEMORY_ALLOWS` as `(file, function, issue)`;
+//! - permanent (#725): the root `clippy.toml` also refuses egui's plugin entry points
+//!   (`Context::add_plugin`, `with_plugin`, `plugin`, `plugin_opt`, `plugin_or_default`,
+//!   `on_begin_pass`, `on_end_pass`) and `CacheStorage::cache`. A shell function that
+//!   registers a plugin carries `#[allow(clippy::disallowed_methods)]` with a `//`
+//!   reason on the same line, listed in `PLUGIN_SITES` as `(file, function, why)`.
+//!   Only files of `stokesforge-app` are accepted; the function must hold a plugin or
+//!   cache call (else stale) and no `IdTypeMap` access, because the allow is
+//!   lint-wide and would re-open the map there.
+//!   The crate-root allow of `stokesforge-ui-memory` opens plugins and caches there
+//!   too: a plugin or cache in that crate is seen by review only.
 //!
 //! The guard keeps the lists and the sources equal, on the code with comments and
 //! strings masked:
@@ -41,6 +52,24 @@ const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[];
 /// The functions of a migrated crate that still reach egui memory:
 /// `(file, function, issue)`. Remove the entry in the commit that migrates it.
 const ITEM_MEMORY_ALLOWS: &[(&str, &str, &str)] = &[];
+
+/// The shell functions that may call egui's plugin or cache entry points (#725),
+/// permanent: `(file, function, why)`. Only files of `stokesforge-app` are accepted.
+const PLUGIN_SITES: &[(&str, &str, &str)] = &[
+    (
+        "stokesforge-app/src/app/os_gesture.rs",
+        "hand_over",
+        "hands a window drag or resize to the OS and keeps the pointer release the OS swallows",
+    ),
+    (
+        "stokesforge-app/src/app/viewport_ghosts.rs",
+        "install",
+        "drops the viewports the shell closed from the output before eframe sees it",
+    ),
+];
+
+/// The only crate whose files may be listed in `PLUGIN_SITES`.
+const PLUGIN_CRATE: &str = "stokesforge-app";
 
 /// The key of the workspace root `Cargo.toml` in the map of files.
 const WORKSPACE_MANIFEST: &str = "workspace/Cargo.toml";
@@ -77,6 +106,19 @@ const ACCESS_MARKERS: &[&str] = &[
     ".remove_temp(",
     ".remove_temp_raw(",
     ".remove_by_type::<",
+];
+
+/// What a call to a plugin or cache entry point looks like in masked code.
+const PLUGIN_MARKERS: &[&str] = &[
+    ".add_plugin(",
+    ".with_plugin(",
+    ".plugin::<",
+    ".plugin(",
+    ".plugin_opt",
+    ".plugin_or_default",
+    ".on_begin_pass(",
+    ".on_end_pass(",
+    ".cache::<",
 ];
 
 /// The text with comments and string or character literals blanked (one space per
@@ -161,6 +203,10 @@ fn mask(text: &str) -> String {
 
 fn has_access(masked: &str) -> bool {
     ACCESS_MARKERS.iter().any(|marker| masked.contains(marker))
+}
+
+fn has_plugin_call(masked: &str) -> bool {
+    PLUGIN_MARKERS.iter().any(|marker| masked.contains(marker))
 }
 
 /// The attributes of masked code as `(line, text without whitespace, end offset)`.
@@ -274,6 +320,7 @@ fn memory_allow_errors(
     files: &BTreeMap<String, String>,
     listed: &[&str],
     item_allows: &[(&str, &str, &str)],
+    plugin_sites: &[(&str, &str, &str)],
 ) -> Vec<String> {
     let mut errors = Vec::new();
     let egui_crates: Vec<&str> = files
@@ -288,6 +335,9 @@ fn memory_allow_errors(
     let mut crates_with_access: BTreeMap<&str, bool> = BTreeMap::new();
     let mut item_allows_seen: Vec<(String, String)> = Vec::new();
     let mut item_allows_with_access: Vec<(String, String)> = Vec::new();
+    let mut plugin_seen: Vec<(String, String)> = Vec::new();
+    let mut plugin_with_call: Vec<(String, String)> = Vec::new();
+    let mut plugin_with_access: Vec<(String, String)> = Vec::new();
     for (path, text) in files {
         let Some((krate, inside)) = path.split_once('/') else {
             continue;
@@ -324,6 +374,34 @@ fn memory_allow_errors(
             } else {
                 None
             };
+            let plugin_item = if attribute == ITEM_ALLOW && krate == PLUGIN_CRATE {
+                function_after(&masked, end).filter(|(name, _)| {
+                    plugin_sites
+                        .iter()
+                        .any(|(file, function, _)| *file == path.as_str() && function == name)
+                })
+            } else {
+                None
+            };
+            if let Some((name, body)) = plugin_item {
+                let raw = raw_lines.get(line).copied().unwrap_or("");
+                if !raw.contains("//") {
+                    errors.push(format!(
+                        "{path}:{}: the allow on `fn {name}` must carry its reason in a `//` \
+                         comment on the same line",
+                        line + 1
+                    ));
+                }
+                let key = (path.clone(), name.to_owned());
+                if has_plugin_call(body) {
+                    plugin_with_call.push(key.clone());
+                }
+                if has_access(body) {
+                    plugin_with_access.push(key.clone());
+                }
+                plugin_seen.push(key);
+                continue;
+            }
             if let Some((name, body, issue)) = listed_item {
                 let raw = raw_lines.get(line).copied().unwrap_or("");
                 if !raw.contains(issue) {
@@ -342,7 +420,8 @@ fn memory_allow_errors(
             errors.push(format!(
                 "{path}:{}: `{attribute}`: `disallowed_methods` is allowed only at the crate root \
                  of a listed unmigrated crate or of {DOOR_CRATE} (UNMIGRATED_MEMORY_CRATES), or on a \
-                 listed function (ITEM_MEMORY_ALLOWS); `allow(clippy::style)` and \
+                 listed function (ITEM_MEMORY_ALLOWS or, for a plugin call of {PLUGIN_CRATE}, \
+                 PLUGIN_SITES); `allow(clippy::style)` and \
                  `allow(clippy::all)` are refused too",
                 line + 1
             ));
@@ -375,6 +454,32 @@ fn memory_allow_errors(
             errors.push(format!(
                 "{file}: stale entry, `fn {function}` has no access to egui memory left: remove \
                  its allow and its entry in ITEM_MEMORY_ALLOWS"
+            ));
+        }
+    }
+    for (file, function, _) in plugin_sites {
+        if !file.starts_with(&format!("{PLUGIN_CRATE}/")) {
+            errors.push(format!(
+                "{file}: `fn {function}` is listed in PLUGIN_SITES but only files of \
+                 {PLUGIN_CRATE} are accepted"
+            ));
+            continue;
+        }
+        let key = ((*file).to_owned(), (*function).to_owned());
+        if !plugin_seen.contains(&key) {
+            errors.push(format!(
+                "{file}: `fn {function}` is listed in PLUGIN_SITES but carries no \
+                 `{ITEM_ALLOW}`: remove the entry"
+            ));
+        } else if !plugin_with_call.contains(&key) {
+            errors.push(format!(
+                "{file}: stale entry, `fn {function}` has no plugin or cache call left: remove \
+                 its allow and its entry in PLUGIN_SITES"
+            ));
+        } else if plugin_with_access.contains(&key) {
+            errors.push(format!(
+                "{file}: `fn {function}` reaches egui memory under a lint-wide allow: move that \
+                 access to stokesforge-ui-memory or into another function"
             ));
         }
     }
@@ -484,7 +589,7 @@ fn listed() -> Vec<&'static str> {
 #[test]
 fn the_memory_allow_stands_only_where_it_is_listed() {
     let files = read_crates(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
-    let errors = memory_allow_errors(&files, &listed(), ITEM_MEMORY_ALLOWS);
+    let errors = memory_allow_errors(&files, &listed(), ITEM_MEMORY_ALLOWS, PLUGIN_SITES);
     assert!(
         errors.is_empty(),
         "memory allow errors:\n{}",
@@ -533,7 +638,7 @@ fn tree(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn errors_of(files: &BTreeMap<String, String>, listed: &[&str]) -> Vec<String> {
-    memory_allow_errors(files, listed, &[])
+    memory_allow_errors(files, listed, &[], &[])
 }
 
 const ROOT_WITH_ALLOW: &str = "#![allow(clippy::disallowed_methods)] // #1\npub mod a;\n";
@@ -567,7 +672,7 @@ fn witness_the_allow_on_an_unlisted_item_is_refused() {
 fn witness_a_listed_item_allow_is_clean() {
     let files = tree(&[("a/src/m.rs", ITEM_WITH_ACCESS)]);
     assert_eq!(
-        memory_allow_errors(&files, &[], ITEM_ENTRY),
+        memory_allow_errors(&files, &[], ITEM_ENTRY, &[]),
         Vec::<String>::new()
     );
 }
@@ -578,7 +683,7 @@ fn witness_a_listed_item_allow_without_its_issue_on_the_line_is_refused() {
         "a/src/m.rs",
         "#[allow(clippy::disallowed_methods)]\nfn f(ctx: &egui::Context) { ctx.data(|d| d.get_temp::<u8>(id)); }\n",
     )]);
-    let errors = memory_allow_errors(&files, &[], ITEM_ENTRY);
+    let errors = memory_allow_errors(&files, &[], ITEM_ENTRY, &[]);
     assert_eq!(errors.len(), 1, "{errors:#?}");
     assert!(errors[0].contains("cite its issue"));
 }
@@ -586,14 +691,14 @@ fn witness_a_listed_item_allow_without_its_issue_on_the_line_is_refused() {
 #[test]
 fn witness_a_listed_item_without_its_allow_or_without_access_is_stale() {
     let no_allow = tree(&[("a/src/m.rs", "fn f() {}\n")]);
-    let errors = memory_allow_errors(&no_allow, &[], ITEM_ENTRY);
+    let errors = memory_allow_errors(&no_allow, &[], ITEM_ENTRY, &[]);
     assert_eq!(errors.len(), 1, "{errors:#?}");
     assert!(errors[0].contains("carries no"));
     let no_access = tree(&[(
         "a/src/m.rs",
         "#[allow(clippy::disallowed_methods)] // #9\nfn f() { let x = 1; }\n",
     )]);
-    let errors = memory_allow_errors(&no_access, &[], ITEM_ENTRY);
+    let errors = memory_allow_errors(&no_access, &[], ITEM_ENTRY, &[]);
     assert_eq!(errors.len(), 1, "{errors:#?}");
     assert!(errors[0].contains("stale"));
 }
@@ -604,7 +709,7 @@ fn witness_the_allow_of_another_function_of_a_listed_file_is_refused() {
         "a/src/m.rs",
         "#[allow(clippy::disallowed_methods)] // #9\nfn g(ctx: &egui::Context) { ctx.data(|d| d.get_temp::<u8>(id)); }\n",
     )]);
-    let errors = memory_allow_errors(&files, &[], ITEM_ENTRY);
+    let errors = memory_allow_errors(&files, &[], ITEM_ENTRY, &[]);
     assert!(
         errors.iter().any(|e| e.starts_with("a/src/m.rs:1")),
         "{errors:#?}"
@@ -829,4 +934,81 @@ fn witness_a_clippy_toml_of_a_crate_without_egui_is_not_read() {
     files.insert("c/clippy.toml".to_owned(), "msrv = \"1.80\"\n".to_owned());
     files.insert(WORKSPACE_CLIPPY.to_owned(), FENCE.to_owned());
     assert_eq!(errors_of(&files, &[]), Vec::<String>::new());
+}
+
+const PLUGIN_ENTRY: &[(&str, &str, &str)] = &[("stokesforge-app/src/m.rs", "install", "why")];
+const PLUGIN_ITEM: &str = "#[allow(clippy::disallowed_methods)] // #725: plugin\npub(super) fn install(ctx: &egui::Context) { ctx.add_plugin(P); }\n";
+
+fn plugin_errors(files: &BTreeMap<String, String>) -> Vec<String> {
+    memory_allow_errors(files, &[], &[], PLUGIN_ENTRY)
+}
+
+#[test]
+fn the_plugin_sites_are_shell_files() {
+    for (file, _, why) in PLUGIN_SITES {
+        assert!(file.starts_with("stokesforge-app/"), "{file}");
+        assert!(!why.is_empty());
+    }
+}
+
+#[test]
+fn witness_a_listed_plugin_site_with_its_allow_is_clean() {
+    let files = tree(&[("stokesforge-app/src/m.rs", PLUGIN_ITEM)]);
+    assert_eq!(plugin_errors(&files), Vec::<String>::new());
+    // The same site, not listed: refused.
+    let errors = errors_of(&files, &[]);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].contains("stokesforge-app/src/m.rs:1"));
+}
+
+#[test]
+fn witness_a_plugin_site_that_reaches_the_memory_map_is_refused() {
+    let files = tree(&[(
+        "stokesforge-app/src/m.rs",
+        "#[allow(clippy::disallowed_methods)] // #725: plugin\npub(super) fn install(ctx: &egui::Context) { ctx.add_plugin(P); ctx.data(|d| d.get_temp::<u8>(id)); }\n",
+    )]);
+    let errors = plugin_errors(&files);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].contains("reaches egui memory"));
+}
+
+#[test]
+fn witness_a_plugin_site_without_a_call_or_without_its_allow_is_stale() {
+    let no_call = tree(&[(
+        "stokesforge-app/src/m.rs",
+        "#[allow(clippy::disallowed_methods)] // #725: plugin\npub(super) fn install(ctx: &egui::Context) { let x = 1; }\n",
+    )]);
+    let errors = plugin_errors(&no_call);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].contains("stale"));
+    let no_allow = tree(&[(
+        "stokesforge-app/src/m.rs",
+        "pub(super) fn install(ctx: &egui::Context) { ctx.add_plugin(P); }\n",
+    )]);
+    let errors = plugin_errors(&no_allow);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].contains("carries no"));
+}
+
+#[test]
+fn witness_a_plugin_site_outside_the_shell_is_refused() {
+    let files = tree(&[("a/src/m.rs", PLUGIN_ITEM)]);
+    let errors = memory_allow_errors(&files, &[], &[], &[("a/src/m.rs", "install", "why")]);
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("only files of stokesforge-app")),
+        "{errors:#?}"
+    );
+}
+
+#[test]
+fn witness_a_plugin_allow_without_a_reason_comment_is_refused() {
+    let files = tree(&[(
+        "stokesforge-app/src/m.rs",
+        "#[allow(clippy::disallowed_methods)]\npub(super) fn install(ctx: &egui::Context) { ctx.add_plugin(P); }\n",
+    )]);
+    let errors = plugin_errors(&files);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].contains("reason"));
 }
