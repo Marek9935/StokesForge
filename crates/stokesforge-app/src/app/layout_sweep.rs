@@ -61,7 +61,14 @@ fn dialogs(bench: &Bench) -> Vec<(String, Action)> {
 /// #686: every page the tree of Graph Properties leads to, on both layers of
 /// a graph with an overlay and a color bar: name, tab, layer, axis, sub-tab.
 fn tree_pages() -> Vec<(String, PlotSettingsTab, usize, PlotAxis, AxisSection)> {
-    let mut all = Vec::new();
+    // One page for the whole graph, with a block per axis of both layers.
+    let mut all = vec![(
+        "Essentials".to_string(),
+        PlotSettingsTab::Essentials,
+        0,
+        PlotAxis::Bottom,
+        AxisSection::Scale,
+    )];
     for layer in 0..2 {
         for tab in [
             PlotSettingsTab::PlotArea,

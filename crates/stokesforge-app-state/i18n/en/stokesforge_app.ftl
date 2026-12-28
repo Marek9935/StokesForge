@@ -966,6 +966,7 @@ plot-tab-plot-area = Plot Area
 plot-tab-axes = Axes
 plot-tab-series = Series
 plot-tab-legend = Legend
+plot-tab-essentials = Essentials
 plot-tab-theme = Theme
 plot-tab-size = Page
 plot-tab-reference-lines = Reference lines

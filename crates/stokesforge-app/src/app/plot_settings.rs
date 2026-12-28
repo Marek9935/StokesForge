@@ -411,11 +411,11 @@ mod tests {
     /// The page anchors of the window tests: what the layout of the window
     /// decides is read here only.
     fn tree_anchor(painted: &[Text]) -> egui::Pos2 {
-        text_exact(painted, &tr!("plot-tab-general")).center
+        text_exact(painted, &tr!("plot-tab-essentials")).center
     }
 
     fn has_tree(painted: &[Text]) -> bool {
-        painted.iter().any(|t| t.text == tr!("plot-tab-general"))
+        painted.iter().any(|t| t.text == tr!("plot-tab-essentials"))
     }
 
     /// Where the top of the axis page is painted, `NAN` when scrolled away.
@@ -645,15 +645,23 @@ mod tests {
             // The tree is beside every page, the Series window excepted.
             if tab != PlotSettingsTab::Series {
                 for row in [
+                    PlotSettingsTab::Essentials.label(),
                     PlotSettingsTab::Graph.label(),
                     PlotSettingsTab::Size.label(),
                     PlotSettingsTab::Legend.label(),
-                    PlotSettingsTab::Theme.label(),
+                    // Theme, last, is below the fold at the default size.
                 ] {
                     assert!(is_painted(&painted, &row), "{tab:?}: no row {row:?}");
                 }
             }
             for (owner, label) in own_labels() {
+                // Essentials shows rows of these two pages (#686), some below
+                // the fold.
+                if tab == PlotSettingsTab::Essentials
+                    && matches!(owner, PlotSettingsTab::Axes | PlotSettingsTab::Legend)
+                {
+                    continue;
+                }
                 assert_eq!(
                     is_painted(&painted, &label),
                     owner == tab,
@@ -1020,7 +1028,18 @@ mod tests {
             tab = PlotAxis::Top.label()
         );
         assert!(!is_painted(&painted, &reason), "witness: no bubble yet");
-        let hovered = hover_nth(&context, &mut harness.state, &axis_row(PlotAxis::Bottom), 1);
+        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        let pos = layer_row(&context, &mut harness.state, 1, &axis_row(PlotAxis::Bottom));
+        paint_window(
+            &context,
+            &mut harness.state,
+            vec![egui::Event::PointerMoved(pos)],
+        );
+        let hovered = paint_window(
+            &context,
+            &mut harness.state,
+            vec![egui::Event::PointerMoved(pos)],
+        );
         assert!(is_painted(&hovered, &reason), "{reason:?}");
         click_node(&context, &mut harness.state, 1, &axis_row(PlotAxis::Bottom));
         assert_eq!(

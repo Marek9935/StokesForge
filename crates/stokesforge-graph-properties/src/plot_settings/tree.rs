@@ -138,7 +138,10 @@ impl Drawn<'_> {
 fn is_current(node: SettingsNode, current: SettingsNode) -> bool {
     use PlotSettingsTab as Tab;
     node.tab == current.tab
-        && (matches!(node.tab, Tab::Graph | Tab::Size | Tab::Theme) || node.layer == current.layer)
+        && (matches!(
+            node.tab,
+            Tab::Essentials | Tab::Graph | Tab::Size | Tab::Theme
+        ) || node.layer == current.layer)
         && (node.tab != Tab::Axes || node.axis == current.axis)
 }
 
@@ -201,6 +204,7 @@ pub(super) fn settings_tree(
                 rects: Vec::new(),
                 picked: &mut picked,
             };
+            drawn.row(ui, global(Tab::Essentials));
             drawn.row(ui, global(Tab::Graph));
             drawn.row(ui, global(Tab::Size));
             for layer in 0..spec.panels.len() {

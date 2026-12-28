@@ -22,6 +22,7 @@ use axes_page::{
     axes_settings_page, range_field, take_auto_asked, take_range_touched, target_axis,
     write_auto_range,
 };
+use essentials::{essentials_page, Essentials};
 use fields::{FormulaHelpHiddenKey, FORMULA_HELP_HIDDEN_IN_BODY};
 use graph_page::graph_settings_page;
 use legend_page::{legend_editor, legend_row_columns};
@@ -49,6 +50,7 @@ mod axis_scale;
 mod axis_ticks;
 mod axis_title;
 mod curve_fields;
+mod essentials;
 mod fields;
 mod graph_page;
 mod legend_page;
@@ -506,6 +508,39 @@ pub fn plot_settings_contents(
                 });
                 outcome.list_anchor = edit.series_click.anchor.map(as_curve);
             }
+        } else if chosen_tab == PlotSettingsTab::Essentials {
+            let layout = dialog_layout(
+                ui.ctx(),
+                settings.graph,
+                spec,
+                published.clone(),
+                (&bind_tree, revision),
+            );
+            commit |= essentials_page(
+                ui,
+                spec,
+                Essentials {
+                    tree: &bind_tree,
+                    layout: layout.as_ref(),
+                    size_lock: &mut size_lock,
+                    unit,
+                    bounds,
+                    pick: &pick,
+                },
+            );
+            for (layer, place) in take_range_touched(ui.ctx()) {
+                if !pick.refused() {
+                    if let Some(field) = range_field(spec, layer, place) {
+                        outcome.range_write.push((layer, field));
+                    }
+                }
+            }
+            // Each Auto computes from the draft the typed bounds are in.
+            for (layer, place) in take_auto_asked(ui.ctx()) {
+                if let Some(before) = target_axis(spec, layer, place).map(|axis| axis.clone()) {
+                    commit |= write_auto_range(spec, layer, place, &before, &bind_tree, margins);
+                }
+            }
         } else if chosen_tab == PlotSettingsTab::Theme {
             // The picker scrolls and the controls stay in view at the foot of
             // the page (#542): no common scrolling.
@@ -618,6 +653,7 @@ pub fn plot_settings_contents(
                         // These have their own layout: see above.
                         PlotSettingsTab::Axes
                         | PlotSettingsTab::Series
+                        | PlotSettingsTab::Essentials
                         | PlotSettingsTab::Theme => {}
                     }
                 });

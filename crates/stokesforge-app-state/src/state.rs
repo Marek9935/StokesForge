@@ -3618,6 +3618,8 @@ pub fn active_graph(active: ActiveTabKind) -> Option<NodeId> {
 /// order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PlotSettingsTab {
+    /// The few settings changed most (#686): the graph, each axis, the legend.
+    Essentials,
     /// The whole graph: title, background.
     Graph,
     /// The figure: its size and the placement of its layers.
@@ -3642,7 +3644,8 @@ pub enum PlotSettingsTab {
 impl PlotSettingsTab {
     /// The tabs of the graph window, in display order (the series
     /// have their own window, #179).
-    pub const ALL: [PlotSettingsTab; 8] = [
+    pub const ALL: [PlotSettingsTab; 9] = [
+        PlotSettingsTab::Essentials,
         PlotSettingsTab::Graph,
         PlotSettingsTab::Size,
         PlotSettingsTab::PlotArea,
@@ -3656,6 +3659,7 @@ impl PlotSettingsTab {
     /// Label of the tab.
     pub fn label(self) -> String {
         match self {
+            PlotSettingsTab::Essentials => tr!("plot-tab-essentials"),
             PlotSettingsTab::Graph => tr!("plot-tab-general"),
             PlotSettingsTab::Size => tr!("plot-tab-size"),
             PlotSettingsTab::ReferenceLines => tr!("plot-tab-reference-lines"),

@@ -237,7 +237,7 @@ pub(super) fn axis_scale_rows(
         let options = scale_options();
         let mut scale = axis.scale;
         if form.row(tr!("plot-axes-scale"), |ui| {
-            choice(ui, "plot_axis_scale", &mut scale, &options)
+            choice(ui, ("plot_axis_scale", at), &mut scale, &options)
         }) {
             set_scale(axis, scale);
             commit = true;

@@ -965,6 +965,7 @@ plot-tab-plot-area = Zone de tracé
 plot-tab-axes = Axes
 plot-tab-series = Séries
 plot-tab-legend = Légende
+plot-tab-essentials = Essentiels
 plot-tab-theme = Thème
 plot-tab-size = Page
 plot-tab-reference-lines = Lignes de référence

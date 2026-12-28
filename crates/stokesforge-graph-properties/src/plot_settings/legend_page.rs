@@ -36,7 +36,7 @@ pub(super) fn legend_editor(
 ) -> bool {
     form_fixed(ui, LABEL_WIDTH, |form| {
         let mut commit = form.checkbox(&mut legend.visible, tr!("plot-legend-show"), None);
-        commit |= legend_position_row(form, legend);
+        commit |= legend_position_row(form, legend, "plot_config_legend_position");
         commit |= legend_text_editor(form, &mut legend.text, row_columns);
         commit |= legend_font_section(form, legend, scale, env);
         commit |= legend_frame_section(form, legend, env);
@@ -50,6 +50,7 @@ pub(super) fn legend_editor(
 pub(super) fn legend_position_row(
     form: &mut Form<'_>,
     legend: &mut stokesforge_plot::LegendSpec,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
 ) -> bool {
     let dragged = legend.is_dragged();
     let mut shown = (!dragged).then_some(legend.position);
@@ -68,7 +69,7 @@ pub(super) fn legend_position_row(
         );
     }
     let picked = form.row(tr!("plot-legend-position"), |ui| {
-        choice(ui, "plot_config_legend_position", &mut shown, &options)
+        choice(ui, id_salt, &mut shown, &options)
     });
     if let (true, Some(place)) = (picked, shown) {
         legend.set_position(place);

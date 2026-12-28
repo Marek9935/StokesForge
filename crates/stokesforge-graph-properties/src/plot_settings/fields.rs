@@ -137,11 +137,27 @@ pub(crate) fn formula_field(
     hint: &str,
     value: &mut String,
 ) -> bool {
+    salted_formula_field(form, None, label, hint, value)
+}
+
+/// [`formula_field`] with an id of its own, for a page that shows the same row
+/// for several targets.
+pub(super) fn salted_formula_field(
+    form: &mut Form<'_>,
+    id_salt: Option<egui::Id>,
+    label: &str,
+    hint: &str,
+    value: &mut String,
+) -> bool {
     form.row(label, |ui| {
         let width = FieldWidth::Full.points(ui) - ICON_SIZE - ui.spacing().item_spacing.x;
         let response = stokesforge_widgets::text_in_view::add(
             ui,
-            egui::TextEdit::singleline(value).desired_width(width),
+            match id_salt {
+                Some(salt) => egui::TextEdit::singleline(value).id_salt(salt),
+                None => egui::TextEdit::singleline(value),
+            }
+            .desired_width(width),
         );
         // S-T3: once the text is committed (field left), the Typst error is painted
         // on the field; the graph, for its part, falls back to the raw text. No red
