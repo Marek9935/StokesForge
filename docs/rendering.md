@@ -720,8 +720,7 @@ grows around it; at the built-in sizes every band is today's constant, to the
 pixel. Only a **graph scale** under 100 % shrinks the default bands
 (`BandShrink`: tick depth, title zone and area times the scale, the growth rule
 then measured against the scaled built-in size), so small text keeps its axis
-title close to the ticks; at 100 % and above nothing moves. The hit test moves
-the axis-title band by the same growth or loss (`AxisArea::title_grow`, signed).
+title close to the ticks; at 100 % and above nothing moves.
 
 ## `stokesforge-render-egui` — the screen
 
@@ -833,13 +832,17 @@ plot area along the axis direction and is placed at its band.
 `AxisArea::offset` is the distance from the band to the plot area, which
 `hit::axis_component_at` counts.
 
-**Axis line as a target (#385).** The edge of the plot area also picks the axis
-(`Axis { panel, side }`, like the tick band): a strip inward from the edge,
-`AXIS_LINE_TOLERANCE_POINTS` (4) **screen points** wide, so the caller passes
-`4 / display_scale` figure pixels to `hit::component_at_with_tolerance`
-(`GraphView::component_at` does; HiDPI and enlarged figures keep the same
-strip). Clamped to a quarter of the plot area; none for a band with
-`offset > 0` or an edge with no axis area (`size == 0`); nearest edge wins in a
+**Target of an axis (#385, #746).** Outside the frame, an axis is picked over its
+tick marks and its numbers, as deep as they were really drawn
+(`AxisArea::reach`, measured by the pipeline), plus `AXIS_OUTER_MARGIN_POINTS`
+(4). The rest of the band reserved for it picks nothing: it is the background of
+the figure, except the axis title, picked on its own text (`TextTarget`). Inside
+the frame, a strip along the edge picks the axis too,
+`AXIS_LINE_TOLERANCE_POINTS` (2) wide. Both tolerances are **screen points**: the
+caller passes `1 / display_scale`, the figure pixels of one point, to
+`hit::component_at_scaled` (`GraphView::component_at` does; HiDPI and enlarged
+figures keep the same target). The strip is clamped to a quarter of the plot
+area; none for a band with `offset > 0` or an edge with no axis area (`size == 0`); nearest edge wins in a
 corner. All axis gestures go through `component_at`, so they work there too.
 On the strip a curve under the pointer beats the axis (#529: double-click
 looks for a shape, then a curve, then the axis; a marker on the frame edge is

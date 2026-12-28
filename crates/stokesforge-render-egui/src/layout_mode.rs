@@ -65,7 +65,7 @@ use stokesforge_render::{
 
 use crate::handle_follow::{follow_step, glide_step, AxisFollow};
 
-use crate::{FramePreview, GraphEvent, GraphView};
+use crate::{press_point, FramePreview, GraphEvent, GraphView};
 
 /// Room the host must leave around the figure, and let its clip rectangle
 /// reach: the interaction area grows by that much in the mode. It also sizes
@@ -1512,9 +1512,7 @@ impl GraphView {
         view: &LayoutView,
         pos: Pos2,
     ) -> bool {
-        let origin = context
-            .input(|input| input.pointer.press_origin())
-            .unwrap_or(pos - response.drag_delta());
+        let origin = press_point(response, pos);
         let Some(scale) = self.display_scale().filter(|scale| *scale > 0.0) else {
             return false;
         };

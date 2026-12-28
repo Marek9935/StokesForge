@@ -20,7 +20,7 @@ use stokesforge_plot::{AnnotationRef, AnnotationSpec, PlotSpec, SeriesAxis, Shap
 use stokesforge_render::PanelTransform;
 
 use crate::set_resize::Resize;
-use crate::{GraphEvent, GraphView, ObjectRef};
+use crate::{press_point, GraphEvent, GraphView, ObjectRef};
 
 /// A moved member, as the figure previews it and the event carries it.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,12 +120,7 @@ impl GraphView {
             if !response.drag_started_by(PointerButton::Primary) {
                 return false;
             }
-            // egui's drag starts some pixels after the press: `drag_delta`
-            // only holds the last frame's travel.
-            let origin = response
-                .ctx
-                .input(|input| input.pointer.press_origin())
-                .unwrap_or(pos - response.drag_delta());
+            let origin = press_point(response, pos);
             let Some(press) = self.figure_position(origin) else {
                 return false;
             };

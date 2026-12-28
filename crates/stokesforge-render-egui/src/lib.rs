@@ -145,8 +145,7 @@ pub use stokesforge_render::{
 // (see `stokesforge_render::interact`, generic over the backend), this crate
 // only consumes it with egui types.
 pub use stokesforge_render::{
-    component_at_with_tolerance, nearest_on_curve, AxisSide, Gesture, PanelTransform,
-    PlotComponent, AXIS_LINE_TOLERANCE_POINTS,
+    component_at_scaled, nearest_on_curve, AxisSide, Gesture, PanelTransform, PlotComponent,
 };
 pub use typst_screen::{formula_label, FormulaTexture, TextureSet, TypstScreen};
 // Typst on the text model side (compilation, escaping): the interface needs
@@ -442,6 +441,17 @@ fn paint_width_handles(painter: &Painter, handles: [Pos2; 2]) {
 
 /// Maximum distance, in egui points, at which a width handle is grabbed.
 const WIDTH_HANDLE_RADIUS: f32 = 7.0;
+
+/// Where the button of the drag in progress went down, `pos` being the pointer
+/// now. egui only calls it a drag some pixels after the press, and
+/// `drag_delta` holds the last frame's travel alone: what was hit and the
+/// travel of the gesture are both taken from here (#758).
+pub(crate) fn press_point(response: &Response, pos: Pos2) -> Pos2 {
+    response
+        .ctx
+        .input(|input| input.pointer.press_origin())
+        .unwrap_or_else(|| pos - response.drag_delta())
+}
 
 /// Maximum distance, in pixels, at which a point is still "designated" by
 /// the cursor (task R7.2). Beyond that, nobody is under the mouse.
@@ -2152,14 +2162,14 @@ impl GraphView {
         self.response.as_ref()
     }
 
-    /// The graph component (title, plot area, axis, axis title) under the
+    /// The graph component (title, plot area, axis) under the
     /// egui pixel `pos`, looked up in the **last** drawn figure — same
     /// imperceptible one-frame lag as [`Self::panel_at`].
     pub fn component_at(&self, pos: Pos2) -> Option<PlotComponent> {
         let pos = self.figure_position(pos)?;
-        // The axis-line strip keeps the same width on screen (#385).
-        let tolerance = AXIS_LINE_TOLERANCE_POINTS / self.display_scale().unwrap_or(1.0) as f64;
-        component_at_with_tolerance(self.last.as_ref()?, pos.x as f64, pos.y as f64, tolerance)
+        // The tolerances around an axis keep their size on screen (#385, #746).
+        let point = 1.0 / self.display_scale().unwrap_or(1.0) as f64;
+        component_at_scaled(self.last.as_ref()?, pos.x as f64, pos.y as f64, point)
     }
 
     /// The point designated by the cursor at the last painted frame, if
@@ -2609,12 +2619,11 @@ impl GraphView {
         context: &egui::Context,
         spec: &PlotSpec,
     ) -> Option<NavDrag> {
-        let (primary, middle, command, press) = context.input(|input| {
+        let (primary, middle, command) = context.input(|input| {
             (
                 input.pointer.button_down(PointerButton::Primary),
                 input.pointer.button_down(PointerButton::Middle),
                 input.modifiers.command,
-                input.pointer.press_origin(),
             )
         });
         let down =
@@ -2627,11 +2636,9 @@ impl GraphView {
             });
         }
         if self.nav_drag.is_none() {
-            let origin = press.or_else(|| {
-                response
-                    .interact_pointer_pos()
-                    .map(|pos| pos - response.drag_delta())
-            });
+            let origin = response
+                .interact_pointer_pos()
+                .map(|pos| press_point(response, pos));
             let wants_pan = middle
                 || (primary
                     && command
@@ -2982,23 +2989,9 @@ impl GraphView {
 
         if self.tool == GraphTool::ZoomBox && !pan && response.dragged_by(PointerButton::Primary) {
             if let Some(pos) = response.interact_pointer_pos() {
-                // **Do not** rely on `drag_started_by` to capture the start
-                // point: on a widget sensitive to click *and* drag, `egui`
-                // postpones the "click or drag" decision as long as the
-                // movement does not settle it
-                // (`egui::interaction::interact`, comment *"the mouse
-                // first is pressed, it could be either [...] so we postpone
-                // the decision"*) — `drag_started_by` only becomes true at the
-                // frame where the decision falls, and `interact_pointer_pos()`
-                // already carries the **current** position at that moment, not
-                // that of the initial press. `drag_delta()` stays reliable
-                // (it is the movement of **this** frame, whatever the date of
-                // the decision): `pos - drag_delta()` thus recovers the real
-                // start point the first time `dragged_by` is seen, without
-                // depending on `drag_started_by` at all.
                 let start = self
                     .drag_box
-                    .map_or_else(|| pos - response.drag_delta(), |(start, _)| start);
+                    .map_or_else(|| press_point(response, pos), |(start, _)| start);
                 self.drag_box = Some((start, pos));
             }
         }
@@ -3075,17 +3068,13 @@ impl GraphView {
             return self.annotation_drag.is_some();
         };
         if self.annotation_drag.is_none() {
+            let origin = press_point(response, pos);
             // A handle of the selected shape wins over a text lying on it, and a
             // shape's drag in progress keeps the gesture: its handle has left
             // the press point by the second frame (#731).
-            let press = response.ctx.input(|input| input.pointer.press_origin());
-            if self.shape_drag.is_some()
-                || press.is_some_and(|press| self.on_resize_handle(press, spec))
-            {
+            if self.shape_drag.is_some() || self.on_resize_handle(origin, spec) {
                 return false;
             }
-            // The real start point, as for the rubber-band rectangle.
-            let origin = pos - response.drag_delta();
             let handle = self
                 .selected_annotation
                 .filter(|target| self.width_handle_at(*target, origin));
@@ -3209,7 +3198,7 @@ impl GraphView {
             return self.text_drag.is_some();
         };
         if self.text_drag.is_none() {
-            let origin = pos - response.drag_delta();
+            let origin = press_point(response, pos);
             let handle = self
                 .selected_text
                 .filter(|target| self.text_width_handle_at(*target, origin));
