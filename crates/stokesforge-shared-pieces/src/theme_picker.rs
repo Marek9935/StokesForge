@@ -305,7 +305,7 @@ fn tile(
         );
     }
     if response.has_focus() {
-        paint_focus_outline(ui, rect);
+        paint_focus_outline(ui, rect, selected);
     }
     response.on_hover_ui(|ui| large_view(ui, drawings, texts, item, &shown))
 }

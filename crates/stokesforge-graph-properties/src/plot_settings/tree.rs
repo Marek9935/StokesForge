@@ -8,7 +8,7 @@ use stokesforge_app_state::state::{PlotAxis, PlotSettingsTab};
 use stokesforge_app_state::tr;
 use stokesforge_plot::PlotSpec;
 use stokesforge_widgets::keys::{KEY_ARROW_DOWN, KEY_ARROW_UP};
-use stokesforge_widgets::list_row::{neighbour, paint_focus_outline, tree_row};
+use stokesforge_widgets::list_row::{neighbour, tree_row};
 use stokesforge_widgets::target_page::Pick;
 use stokesforge_widgets::theme::{dimmed_text, page_scroll_area};
 use stokesforge_widgets::tree_lines::{begin_tree, tree_children};
@@ -96,7 +96,6 @@ fn layer_rows(spec: &PlotSpec, layer: usize, current: SettingsNode) -> (Row, Vec
 /// What the rows of one pass report.
 struct Drawn<'a> {
     current: SettingsNode,
-    focused: bool,
     anchor: egui::Id,
     /// The rows that can be chosen, top to bottom, and where they are.
     enabled: Vec<SettingsNode>,
@@ -116,9 +115,6 @@ impl Drawn<'_> {
             (None, Some(full)) => response.on_hover_text(full),
             (None, None) => response,
         };
-        if selected && self.focused {
-            paint_focus_outline(ui, response.rect);
-        }
         if response.clicked() {
             if selected {
                 ui.memory_mut(|memory| memory.request_focus(self.anchor));
@@ -198,7 +194,6 @@ pub(super) fn settings_tree(
             ui.spacing_mut().indent = INDENT;
             let mut drawn = Drawn {
                 current,
-                focused,
                 anchor,
                 enabled: Vec::new(),
                 rects: Vec::new(),

@@ -151,14 +151,19 @@ pub(super) fn salted_formula_field(
 ) -> bool {
     form.row(label, |ui| {
         let width = FieldWidth::Full.points(ui) - ICON_SIZE - ui.spacing().item_spacing.x;
-        let response = stokesforge_widgets::text_in_view::add(
-            ui,
-            match id_salt {
-                Some(salt) => egui::TextEdit::singleline(value).id_salt(salt),
-                None => egui::TextEdit::singleline(value),
-            }
-            .desired_width(width),
-        );
+        // Each arm calls the helper itself: the #681 guard reads the enclosing call.
+        let response = match id_salt {
+            Some(salt) => stokesforge_widgets::text_in_view::add(
+                ui,
+                egui::TextEdit::singleline(value)
+                    .id_salt(salt)
+                    .desired_width(width),
+            ),
+            None => stokesforge_widgets::text_in_view::add(
+                ui,
+                egui::TextEdit::singleline(value).desired_width(width),
+            ),
+        };
         // S-T3: once the text is committed (field left), the Typst error is painted
         // on the field; the graph, for its part, falls back to the raw text. No red
         // while typing, where the markup is necessarily unfinished.

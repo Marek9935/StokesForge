@@ -324,9 +324,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `a_paste_into_a_closed_folder_opens_it`;
   app-state `tests/project_objects.rs` cut and paste = move (`cut_then_paste_of_the_same_text_moves_the_node_in_one_history_entry`, text from elsewhere, descendant and name refusals),
   `enter_opens_the_window_and_toggles_the_folder`,
-  `the_keyboard_cursor_row_has_the_focus_outline`,
   `the_neighbor_row_is_bounded_and_without_a_cursor_we_start_from_one_end` (`neighbour`);
-  Object Manager side `arrows_and_enter_walk_through_the_object_manager_rows` (neighbor Select, Properties on Enter, Ctrl+↓ = `MoveSeries` without selection) and `the_selected_row_has_the_focus_outline_when_the_panel_is_focused`;
+  Object Manager side `arrows_and_enter_walk_through_the_object_manager_rows` (neighbor Select, Properties on Enter, Ctrl+↓ = `MoveSeries` without selection); kit `a_selected_row_never_has_the_focus_outline`;
   proven mutants (#423):
   open or expand on a plain click,
   close instead of toggle on double-click,
@@ -341,7 +340,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   mark not cleared by Copy,
   descendant and name-taken checks,
   move not run;
-  proven mutants: navigation on `order` instead of the visible rows, arrow read without being consumed, Shift or Alt+↓ variant not consumed, Enter removed, focus outline removed (PM and OM), neighbor not bounded, neighbor without a cursor
+  proven mutants: navigation on `order` instead of the visible rows, arrow read without being consumed, Shift or Alt+↓ variant not consumed, Enter removed, focus outline painted on a selected row (kit), neighbor not bounded, neighbor without a cursor
 - `stokesforge-app/src/app/{project_manager,object_manager_ui,results_pane}.rs` (tests, #723: the three modules reach egui memory only through `stokesforge-ui-memory`, key types private to each module):
   `forget_views_closes_the_name_fields_of_both_panels` (witness: drop the `PmMemory` removal in `forget_views`: both name fields stay open and the focus stays),
   `a_paste_after_forget_views_follows_the_selection_rule` (witness: drop the paste-parent removal: Paste goes into the stale folder),
