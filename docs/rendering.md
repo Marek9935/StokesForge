@@ -498,14 +498,15 @@ Reciprocal (1 to 10 with none, in `x + offset` for the latter).
 
 ### Reference lines (#665)
 
-`AxisSpec::reference_lines` (`Vec<ReferenceLine>`, a struct so a style can be
-added later) holds straight lines at data values, drawn across the plot area
+`AxisSpec::reference_lines` (`Vec<ReferenceLine>`: value, colour, dash) holds straight lines at data values, drawn across the plot area
 **without the grid** (Origin's Reference Lines). `pipeline` draws them in **one**
 place for both backends (invariant 5), after the axes and the grid Plotters
 drew in the same mesh pass and **before the series**, so they are under the
-curves. Look: the scale colour (`AxisSpec::tick_color`, or the graph's axes
-colour) at 50 % opacity (`REFERENCE_LINE_OPACITY`: more than the grid's 20 % and
-10 %, less than the axis line), one pixel, solid. A line is drawn only when the
+curves. Look: one pixel, with the line's dash (`LineStyle`: Solid, Dash, Dot,
+cut by `paint::dashes`, #686). Its colour, when empty or unreadable (Auto), is
+the scale colour (`AxisSpec::tick_color`, or the graph's axes colour) at 50 %
+opacity (`REFERENCE_LINE_OPACITY`: more than the grid's 20 % and 10 %, less than
+the axis line), dashed or not; a picked colour is drawn exactly as picked. A line is drawn only when the
 axis scale accepts the value (`scale::forward` gives an image: `AxisTransform::accepts`,
 so 0 is drawn on Linear and on Offset Reciprocal, not on Log, Ln, Log2,
 Reciprocal, Probability, Probit, Logit) **and** its image lies strictly inside

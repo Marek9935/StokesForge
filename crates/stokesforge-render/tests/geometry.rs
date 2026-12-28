@@ -1764,6 +1764,41 @@ fn a_reference_line_at_zero_crosses_the_plot_area_at_its_pixel() {
     );
 }
 
+/// #686: each line takes its own colour and dash. The first is out of range,
+/// so only the red dashes of the second are drawn, as picked (not faded).
+/// Witness: the styles paired with the positions by index.
+#[test]
+fn a_picked_colour_and_dash_belong_to_their_own_line() {
+    let (_, strokes) = with_left_lines(vec![-1.0, 0.0, 1.0], |axis| {
+        axis.auto_range = false;
+        axis.range_min = Some(-1.0);
+        axis.range_max = Some(1.0);
+        axis.reference_lines = lines(&[5.0, 0.0]);
+        axis.reference_lines[1].color = "#ff0000".to_string();
+        axis.reference_lines[1].style = stokesforge_plot::LineStyle::Dash;
+    });
+    let red: Vec<&Stroke> = strokes
+        .iter()
+        .filter(|s| s.color == (255, 0, 0, 1.0))
+        .collect();
+    assert!(red.len() > 1, "dashes: {strokes:#?}");
+    assert!(red.iter().all(|s| s.points[0].1 == red[0].points[0].1));
+    assert!(reference_strokes(&strokes).is_empty(), "nothing faded");
+}
+
+/// #686: an automatic line is the one stroke it was, in the faded ink of the
+/// axis.
+#[test]
+fn an_automatic_reference_line_is_one_faded_stroke() {
+    let (_, strokes) = with_left_lines(vec![-1.0, 0.0, 1.0], |axis| {
+        axis.tick_color = "#336699".to_string();
+        axis.reference_lines = lines(&[0.0]);
+    });
+    let found = reference_strokes(&strokes);
+    assert_eq!(found.len(), 1, "{strokes:#?}");
+    assert_eq!(found[0].1.color, (0x33, 0x66, 0x99, 0.5));
+}
+
 /// A non-zero value works: 2.5 on 0..10 sits a quarter of the way up.
 /// Witness: the value ignored (always 0).
 #[test]
