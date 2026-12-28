@@ -2990,13 +2990,7 @@ fn a_hidden_member_is_left_out_of_the_box() {
 /// always written.
 #[test]
 fn a_text_of_a_resized_set_moves_and_only_its_width_scales() {
-    let text = |index| {
-        stokesforge_render_egui::ObjectRef::Annotation(stokesforge_plot::AnnotationRef {
-            panel: 0,
-            index,
-        })
-    };
-    let mut set = Set::new(resize_figure(false, &[]), &[text(0), text(1)]);
+    let mut set = Set::new(resize_figure(false, &[]), &[text_ref(0), text_ref(1)]);
     let boxes = |set: &Set| {
         [0, 1].map(|index| {
             let target = stokesforge_plot::AnnotationRef { panel: 0, index };
@@ -3070,4 +3064,85 @@ fn a_click_on_a_set_handle_keeps_the_set_and_the_zoom() {
     assert_eq!(set.view.last_drawn().unwrap().x_range(), zoomed);
     let events = set.view.take_events();
     assert!(events.is_empty(), "{events:?}");
+}
+
+/// A text rotated by 90 degrees: the box fits its rotated outline, and a side
+/// handle in X, across the text, leaves its width alone. Witnesses: cos and
+/// sin swapped in `SetMap::width`; the rotation ignored in `set_box`.
+#[test]
+fn a_rotated_text_keeps_its_width_across_and_bounds_the_box() {
+    let (session, graph) = resize_figure(false, &[]);
+    let handle = session.handle();
+    let snapshot = handle.snapshot().unwrap();
+    let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    spec.panels.get_mut(0).unwrap().annotations[1].rotation = 90.0;
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    let mut set = Set::new((session, graph), &[text_ref(0), text_ref(1)]);
+    let outline = |index| {
+        let target = stokesforge_plot::AnnotationRef { panel: 0, index };
+        let (centre, size, rotation) = set.view.annotation_screen_box(target).unwrap();
+        let size = if rotation == 90.0 {
+            egui::vec2(size.y, size.x)
+        } else {
+            size
+        };
+        Rect::from_center_size(centre, size)
+    };
+    let bounds = outline(0).union(outline(1));
+    let sides = [
+        egui::pos2(bounds.min.x - PAD, bounds.center().y),
+        egui::pos2(bounds.max.x + PAD, bounds.center().y),
+    ];
+    let (shapes, _) = painted_shapes(&set.context, &mut set.view, &set.snapshot, set.graph);
+    for side in sides {
+        assert!(
+            shapes
+                .iter()
+                .any(|shape| matches!(shape, egui::Shape::Rect(rect)
+                    if rect.fill == egui::Color32::WHITE
+                        && (rect.rect.center() - side).length() < 1.0)),
+            "a handle at {side:?}"
+        );
+    }
+    set.drag(sides[1], sides[1] + egui::vec2(bounds.width(), 0.0), false);
+    let (annotations, _) = set.moved();
+    assert_eq!(annotations[1].1.width, Some(0.2));
+    assert!(annotations[1].1.x > set.spec().panels[0].annotations[1].x);
+}
+
+/// On a small set where a corner and a side are both in reach, the corner
+/// wins even when the side is nearer. Witness: the side comparison of
+/// `set_box_handle_at` removed.
+#[test]
+fn a_corner_wins_over_a_nearer_side() {
+    let lines = [
+        (line(20.0, 30.0, 30.0, 30.0), false),
+        (line(40.0, 31.0, 50.0, 31.0), false),
+    ];
+    let mut set = Set::new(resize_figure(false, &lines), &[shape_ref(0), shape_ref(1)]);
+    let bounds = set.bounds(&[0, 1]);
+    let corner = bounds.max + Vec2::splat(PAD);
+    let side = egui::pos2(corner.x, bounds.center().y);
+    let press = side + (corner - side) * 0.4;
+    let (to_side, to_corner) = ((press - side).length(), (press - corner).length());
+    assert!(
+        to_side < to_corner && to_corner < 8.0,
+        "{to_side} {to_corner}"
+    );
+    set.drag(press, press + bounds.size(), false);
+    let (_, shapes) = set.moved();
+    let [(_, a), (_, b)] = shapes.as_slice() else {
+        panic!("two shapes");
+    };
+    assert!(b.x2 - a.x1 > 45.0, "X scaled: {a:?} {b:?}");
+    assert!(b.y1 - a.y1 > 1.5, "Y scaled: {a:?} {b:?}");
+}
+
+fn text_ref(index: usize) -> stokesforge_render_egui::ObjectRef {
+    stokesforge_render_egui::ObjectRef::Annotation(stokesforge_plot::AnnotationRef {
+        panel: 0,
+        index,
+    })
 }
