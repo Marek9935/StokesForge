@@ -61,8 +61,9 @@ pub(crate) const LIST_ROW_MARK: f32 = 3.0;
 /// (`interact_size.y`) and the 18 px swatch without clipping them.
 pub const LIST_ROW_HEIGHT: f32 = 24.0;
 
-/// Inner margins of a row painted by [`list_row`].
-const LIST_ROW_PADDING: egui::Vec2 = egui::vec2(6.0, 3.0);
+/// Inner margins of a row painted by [`list_row`]; a composed row whose label
+/// comes first (no checkbox) takes the horizontal one too.
+pub const LIST_ROW_PADDING: egui::Vec2 = egui::vec2(6.0, 3.0);
 
 /// Gap between the icon and the label.
 const LIST_ROW_GAP: f32 = 5.0;

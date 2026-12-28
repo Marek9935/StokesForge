@@ -54,6 +54,7 @@ use stokesforge_widgets::keys::{
 use stokesforge_widgets::list_row::{
     list_row_grip, list_row_text, list_row_text_color, neighbour, raise_to_list_row_height,
     read_navigation, restore_row_height, with_list_row_height, ListRowBackground, NavKey,
+    LIST_ROW_PADDING,
 };
 use stokesforge_widgets::menu_sections::MenuSections;
 use stokesforge_widgets::reorder_list::reorder_row_badged;
@@ -1089,9 +1090,10 @@ pub(super) fn object_manager_contents(
         actions,
     );
     // The lead of a selection of several curves is the one last clicked, not the
-    // last row painted (#705).
+    // last row painted (#705). The keyboard acts on visible rows only (#737):
+    // with the lead folded away it has no target.
     if let Some(lead) = model.lead {
-        selected = Some(lead);
+        selected = paint.visible.borrow().contains(&lead).then_some(lead);
     }
     if ui.memory(|m| m.focused()) == Some(focus) {
         // ↑ ↓: the neighboring visible selectable row; Enter: its properties,
@@ -1238,7 +1240,8 @@ struct ObjectManagerPaint<'a> {
 fn layer_holds_selection(layer: &LayerRow) -> bool {
     series_holds_selection(layer)
         || layer.series_selected
-        || layer.axes_selected
+        // "Axes" is listed only with its rows (Show Axes).
+        || (layer.axes_selected && !layer.axes.is_empty())
         || layer
             .axes
             .iter()
@@ -1258,15 +1261,17 @@ fn series_holds_selection(layer: &LayerRow) -> bool {
 impl ObjectManagerPaint<'_> {
     /// Whether the folded node about to be painted stands in for the selected
     /// row it hides (#737): a picture only, never the lead. It is recorded for
-    /// ↑ and ↓; `has_lead` takes the record from an earlier node.
+    /// ↑ and ↓; `has_lead` takes the record from an earlier node. A node still
+    /// folding paints its rows, so it lights only once its body is gone.
     fn stand_in(
         &self,
+        ctx: &egui::Context,
         state: &egui::collapsing_header::CollapsingState,
         holds: bool,
         listed: bool,
         has_lead: bool,
     ) -> bool {
-        let lit = holds && !state.is_open();
+        let lit = holds && !state.is_open() && state.openness(ctx) <= 0.0;
         if lit && (self.stand.get().is_none() || has_lead) {
             self.stand.set(Some((self.visible.borrow().len(), listed)));
         }
@@ -1434,7 +1439,7 @@ impl ObjectManagerPaint<'_> {
             id,
             self.settings.group_open(ObjectManagerGroup::Layers),
         );
-        let lit = self.stand_in(&state, layer_holds_selection(layer), true, false);
+        let lit = self.stand_in(ui.ctx(), &state, layer_holds_selection(layer), true, false);
         let (layer_toggle, _, _) = state
             .show_header(ui, |ui| {
                 self.header(
@@ -1491,7 +1496,7 @@ impl ObjectManagerPaint<'_> {
             id,
             self.settings.group_open(ObjectManagerGroup::Plots),
         );
-        let lit = self.stand_in(&state, series_holds_selection(layer), true, false);
+        let lit = self.stand_in(ui.ctx(), &state, series_holds_selection(layer), true, false);
         let (group_toggle, _, _) = state
             .show_header(ui, |ui| {
                 self.header(
@@ -1584,6 +1589,7 @@ impl ObjectManagerPaint<'_> {
         );
         let members = || group.members.iter().map(|rank| &layer.series[*rank]);
         let lit = self.stand_in(
+            ui.ctx(),
             &state,
             members().any(|series| series.selected),
             true,
@@ -1747,6 +1753,7 @@ impl ObjectManagerPaint<'_> {
             self.settings.group_open(ObjectManagerGroup::Axes),
         );
         let lit = self.stand_in(
+            ui.ctx(),
             &state,
             layer.axes.iter().any(|row| row.selected),
             true,
@@ -1799,12 +1806,17 @@ impl ObjectManagerPaint<'_> {
             self.settings.group_open(ObjectManagerGroup::Objects),
         );
         let holds = objects.iter().any(|row| row.selected);
-        let lit = self.stand_in(&state, holds, false, false);
+        let lit = self.stand_in(ui.ctx(), &state, holds, false, false);
         let (toggle, _, _) = state
             .show_header(ui, |ui| {
                 let background = ListRowBackground::reserve(ui);
                 let row = with_list_row_height(ui, |ui| {
-                    ui.horizontal(|ui| ui.label(list_row_text(&tr!("object-manager-objects"), lit)))
+                    ui.horizontal(|ui| {
+                        // No checkbox: the label keeps the padding of a list
+                        // row, clear of the accent strip.
+                        ui.add_space(LIST_ROW_PADDING.x);
+                        ui.label(list_row_text(&tr!("object-manager-objects"), lit))
+                    })
                 })
                 .response
                 .rect;
@@ -5443,7 +5455,7 @@ mod tests {
                     self.graph,
                     selection,
                     self.settings.show_scales,
-                    true,
+                    self.settings.show_objects,
                 )
                 .unwrap();
                 let set = selected_manager_set(&view);
@@ -5545,6 +5557,12 @@ mod tests {
         /// Folds or unfolds the node whose header reads `text`: a click on the
         /// triangle of its row.
         fn toggle(&self, text: &str) {
+            self.click_triangle(text);
+            self.paint(Vec::new());
+        }
+
+        /// The click of [`Self::toggle`], with no frame after it.
+        fn click_triangle(&self, text: &str) {
             let output = self.paint(Vec::new()).0;
             let y = text_center(&output, text).y;
             let pos = output
@@ -5570,7 +5588,6 @@ mod tests {
             self.paint(vec![egui::Event::PointerMoved(pos)]);
             self.paint(vec![event(true)]);
             self.paint(vec![event(false)]);
-            self.paint(Vec::new());
         }
     }
 
@@ -5617,28 +5634,163 @@ mod tests {
         assert_ne!(bold, vec![axes]);
         bench.settings.show_scales = false;
         assert_eq!(bench.selected(), (0, Vec::new()), "Show Axes off");
-    }
 
-    /// #737: a lit ancestor is only a picture. Delete from the focused tree
-    /// does not remove the layer standing in for a folded curve. Witness: the
-    /// header setting `lead` from `lit` too: Delete removes layer 1.
-    #[test]
-    fn delete_never_removes_the_node_that_stands_in() {
-        let bench = ViewBench::new(2);
-        // The click gives the tree the focus; the curve is then selected.
-        bench.click(&layer_text(2));
-        bench.toggle(&layer_text(1));
-        bench.click(&layer_text(2));
+        // "Axes" chosen, then Show Axes off with the layer folded: the header
+        // is not listed, so nothing stands in for it.
+        bench.settings.show_scales = true;
         bench
             .view
             .borrow_mut()
-            .select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
-        assert_eq!(bench.selected(), lit(&layer_text(1)));
-        assert_eq!(bench.focus_outlines(), 1);
-        for name in [egui::Key::Delete, egui::Key::Enter, egui::Key::F2] {
-            let (_, actions, requests) = bench.press(name);
-            assert!(actions.is_empty(), "{name:?}: {actions:?}");
-            assert!(requests.is_empty(), "{name:?}");
+            .choose_tree_node(Some(TreeNode::Axes(0)));
+        bench.toggle(&layer_text(1));
+        assert_eq!(bench.selected(), lit(&layer_text(1)), "folded on Axes");
+        bench.settings.show_scales = false;
+        assert_eq!(bench.selected(), (0, Vec::new()), "no Axes row");
+
+        // A text selected with Show Objects off has no row either.
+        let (mut project, graph, mut spec, _) = layers(1, None);
+        spec.panels
+            .get_mut(0)
+            .unwrap()
+            .annotations
+            .push(stokesforge_plot::AnnotationSpec::new("Peak", 0.0, 0.0));
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let mut bench = ViewBench::of(project, graph, spec);
+        bench.settings.show_objects = false;
+        bench.view.borrow_mut().select_annotation(
+            Some(stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 }),
+            &bench.spec,
+        );
+        assert_eq!(bench.selected(), (0, Vec::new()), "Show Objects off");
+    }
+
+    /// #737: while a node folds, its rows are still painted, so it does not
+    /// light yet: never two highlighted rows. Witness: `stand_in` reading
+    /// `is_open` alone.
+    #[test]
+    fn a_folding_node_lights_only_once_its_rows_are_gone() {
+        let bench = ViewBench::new(1);
+        bench.click("Curve 0");
+        bench.ctx.all_styles_mut(|style| style.animation_time = 0.2);
+        let series = tr!("object-manager-group");
+        bench.click_triangle(&series);
+        let mut frames = Vec::new();
+        for _ in 0..30 {
+            frames.push(bench.selected());
+        }
+        assert!(frames.iter().all(|(count, _)| *count == 1), "{frames:?}");
+        assert_eq!(frames.first(), Some(&lit("Curve 0")), "still folding");
+        assert_eq!(frames.last(), Some(&lit(&series)));
+    }
+
+    /// #737: the "Objects" row has no checkbox; its label stays clear of the
+    /// accent strip. Witness: drop its `add_space`.
+    #[test]
+    fn the_lit_objects_label_is_clear_of_the_accent_strip() {
+        let (mut project, graph, mut spec, _) = layers(1, None);
+        spec.panels
+            .get_mut(0)
+            .unwrap()
+            .annotations
+            .push(stokesforge_plot::AnnotationSpec::new("Peak", 0.0, 0.0));
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let bench = ViewBench::of(project, graph, spec);
+        bench.view.borrow_mut().select_annotation(
+            Some(stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 }),
+            &bench.spec,
+        );
+        let output = bench.paint(Vec::new()).0;
+        let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
+        let label = output
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Text(text) if text.galley.text() == tr!("object-manager-objects") => {
+                    Some(item.shape.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .expect("Objects");
+        assert!(
+            label.left() >= marks[0].right() + 2.0,
+            "{label:?} {marks:?}"
+        );
+    }
+
+    /// #737: a lit ancestor is only a picture, and the keyboard never acts on
+    /// a row that is not visible: with one or several curves folded away,
+    /// Delete removes neither the layer standing in nor the curves. Witness:
+    /// the header setting `lead` from `lit` too (Delete removes layer 1); the
+    /// hidden `model.lead` kept as the keyboard target (several curves).
+    #[test]
+    fn delete_never_removes_the_node_that_stands_in() {
+        for curves in [1, 2] {
+            let (mut project, graph, mut spec, _) = layers(2, None);
+            if curves == 2 {
+                let mut series = SeriesSpec::new(NodeId::from_raw(900));
+                series.name = "Curve 9".into();
+                spec.panels.get_mut(0).unwrap().series.push(series);
+                project.set_plot_spec(graph, spec.clone()).unwrap();
+            }
+            let bench = ViewBench::of(project, graph, spec);
+            // The click gives the tree the focus; the curves are then selected.
+            bench.click(&layer_text(2));
+            bench.toggle(&layer_text(1));
+            bench.click(&layer_text(2));
+            {
+                let mut view = bench.view.borrow_mut();
+                view.select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+                if curves == 2 {
+                    view.toggle_series(SeriesRef::new(0, 1), &bench.spec);
+                }
+            }
+            assert_eq!(selected_manager_set(&bench.view.borrow()).len(), curves);
+            assert_eq!(bench.selected(), lit(&layer_text(1)), "{curves}");
+            assert_eq!(bench.focus_outlines(), 1);
+            for (name, modifiers) in [
+                (egui::Key::Delete, egui::Modifiers::NONE),
+                (egui::Key::Enter, egui::Modifiers::NONE),
+                (egui::Key::F2, egui::Modifiers::NONE),
+                (egui::Key::ArrowUp, egui::Modifiers::COMMAND),
+                (egui::Key::ArrowDown, egui::Modifiers::COMMAND),
+                (egui::Key::ArrowDown, egui::Modifiers::SHIFT),
+            ] {
+                bench.paint(Vec::new());
+                let (_, actions, requests) = bench.paint(vec![key(name, modifiers)]);
+                assert!(actions.is_empty(), "{curves} {name:?}: {actions:?}");
+                assert!(requests.is_empty(), "{curves} {name:?}");
+            }
+        }
+    }
+
+    /// #737: a folded series group stands in for its selected members: one
+    /// lights its group only, members in two folded groups light both, and
+    /// Delete never removes a group. Witness: the group's `stand_in` answering
+    /// false; the hidden `model.lead` kept as the keyboard target.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)]
+    fn a_folded_series_group_stands_in_for_its_members() {
+        for members in [&[0usize][..], &[0, 3]] {
+            let (project, graph, spec, _) = six_series(&[0..3, 3..6]);
+            let bench = ViewBench::of(project, graph, spec);
+            let group = |number: usize| tr!("curve-group-name", number = number);
+            bench.click("C0");
+            bench.toggle(&group(1));
+            bench.toggle(&group(2));
+            // The click gives the tree the focus back after the folds.
+            bench.click(&tr!("object-manager-group"));
+            {
+                let mut view = bench.view.borrow_mut();
+                view.select_series(Some(SeriesRef::new(0, members[0])), &bench.spec);
+                for member in &members[1..] {
+                    view.toggle_series(SeriesRef::new(0, *member), &bench.spec);
+                }
+            }
+            let names: Vec<String> = (1..=members.len()).map(group).collect();
+            assert_eq!(bench.selected(), (members.len(), names));
+            let (_, actions, requests) = bench.press(egui::Key::Delete);
+            assert!(actions.is_empty(), "{members:?}: {actions:?}");
+            assert!(requests.is_empty(), "{members:?}");
         }
     }
 

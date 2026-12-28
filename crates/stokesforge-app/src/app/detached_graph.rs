@@ -59,7 +59,7 @@ use stokesforge_session::Snapshot;
 use super::figure_copy::request_figure_copy;
 use super::file_drop::{begin_file_drop, finish_file_drop};
 use super::graph_window::graph_view_contents;
-use super::object_manager_ui::selected_manager_target;
+use super::object_manager_ui::selected_tree_target;
 use super::server::{lock_app_from_viewport, wake};
 use super::tab::{tab_title, tab_title_from_tree, Tab};
 use super::window_chrome::{
@@ -494,7 +494,7 @@ fn paint_frame(
         // The content may overflow, but it must modify neither the Frame nor
         // the viewport's clip rectangle.
         show_window_contents_bounded(ui, |ui| {
-            let before = selected_manager_target(&window.view);
+            let before = selected_tree_target(&window.view);
             // Ctrl+C in this viewport: the figure of **this** graph (#149).
             request_figure_copy(ui.ctx(), &window.view, &snapshot.tree, graph, own);
             graph_view_contents(ui, &mut window.view, snapshot, graph, own);
@@ -505,7 +505,7 @@ fn paint_frame(
                 window.view.display_scale(),
                 window.mode_maximize.is_some(),
             );
-            selection_moved = before != selected_manager_target(&window.view);
+            selection_moved = before != selected_tree_target(&window.view);
         });
     });
     (header_actions, frame, selection_moved)
@@ -822,6 +822,75 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// #737: a click in the detached graph that only chooses a row of the
+    /// Object Manager (an axis, an empty layer) wakes the root and the
+    /// detached Object Manager. Witness: `paint_frame` comparing
+    /// `selected_manager_target` (objects only).
+    #[test]
+    fn a_header_chosen_in_the_detached_graph_wakes_the_other_windows() {
+        use stokesforge_render_egui::PlotComponent;
+        let mut bench = Bench::with_every_window();
+        bench.start_every_window();
+        let graph = bench.graph;
+        let settle = |bench: &mut Bench| {
+            for _ in 0..8 {
+                bench.root(Pass::root());
+                for window in Window::ALL {
+                    bench.child_in(bench.id_of(window), Pass::child().focused(false));
+                }
+            }
+        };
+        type Wanted = fn(Option<PlotComponent>) -> bool;
+        let targets: [(&str, Wanted); 2] = [
+            ("axis", |c| matches!(c, Some(PlotComponent::Axis { .. }))),
+            ("empty layer", |c| {
+                matches!(c, Some(PlotComponent::PlotArea { .. }))
+            }),
+        ];
+        for (what, wanted) in targets {
+            settle(&mut bench);
+            let id = bench.id_of(Window::Graph);
+            // The focus the window takes wakes the others too: taken first.
+            bench.child_in(id, Pass::child());
+            bench.child_in(id, Pass::child());
+            let view = &mut bench.app.detached_graphs.get_mut(&graph).unwrap().view;
+            view.choose_tree_node(None);
+            let panel = view.last_drawn().expect("drawn").panels[0].clone();
+            // Inside the plot area, its edges (the axis lines) included.
+            let at = (0..=panel.pixel_size.1 as i32)
+                .flat_map(|y| (0..=panel.pixel_size.0 as i32).map(move |x| (x, y)))
+                .map(|(x, y)| {
+                    egui::pos2(
+                        (panel.pixel_origin.0 + x) as f32,
+                        (panel.pixel_origin.1 + y) as f32,
+                    )
+                })
+                .find(|at| wanted(view.component_at(*at)))
+                .unwrap_or_else(|| panic!("{what}"));
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            bench.child_in(
+                id,
+                Pass::child().events(vec![egui::Event::PointerMoved(at), button(true)]),
+            );
+            for _ in 0..3 {
+                bench.child_in(id, Pass::child());
+                bench.root(Pass::root().focused(false));
+            }
+            let output = bench.child_in(id, Pass::child().events(vec![button(false)]));
+            let chosen = bench.app.detached_graphs[&graph].view.chosen_tree_node();
+            assert!(chosen.is_some(), "{what}");
+            for other in [egui::ViewportId::ROOT, bench.id_of(Window::ObjectManager)] {
+                assert_eq!(delay(&output, other), Duration::ZERO, "{what}: {other:?}");
+            }
+        }
+        bench.finish();
     }
 
     /// A bench on the native Wayland path: the windows close themselves.

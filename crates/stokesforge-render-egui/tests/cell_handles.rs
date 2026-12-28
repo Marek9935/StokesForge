@@ -10,7 +10,7 @@ use egui::{Pos2, Rect};
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{
-    FreeFrame, LayerPlacement, LineSpec, PanelSpec, Panels, PlotSpec, SeriesSpec,
+    FreeFrame, LayerPlacement, LineSpec, OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec,
 };
 use stokesforge_render::{AxisSide, PlotComponent};
 use stokesforge_render_egui::{font_definitions, GraphEvent, GraphView};
@@ -103,6 +103,26 @@ impl Fixture {
                 spec: free,
             })
             .expect("free spec");
+        fixture
+    }
+
+    /// Layer 0 and a layer overlaid on it, with its own axes (#167): the X
+    /// axis on top and the Y axis on the right.
+    fn overlaid() -> Self {
+        let fixture = Self::new(false);
+        let mut spec = spec_of(&fixture);
+        let base = spec.panels[0].clone();
+        let mut overlay = PanelSpec::overlay_on(&base, OverlaySpec::SECOND_AXES);
+        overlay.series = base.series.clone();
+        spec.panels = Panels::new([base, overlay]);
+        fixture
+            .session
+            .handle()
+            .execute(stokesforge_commands::Command::SetPlotSpec {
+                graph: fixture.graph,
+                spec,
+            })
+            .expect("overlay spec");
         fixture
     }
 
@@ -1142,6 +1162,54 @@ fn point_of(view: &GraphView, wanted: impl Fn(PlotComponent, Pos2) -> bool) -> O
         .find(|at| view.component_at(*at).is_some_and(|c| wanted(c, *at)))
 }
 
+/// A plain click on each of `cases` (drawn rank, side), on the line and on the
+/// tick labels, chooses that axis of the layer at its rank in the spec.
+fn axis_clicks_choose_their_row(
+    context: &egui::Context,
+    view: &mut GraphView,
+    fixture: &Fixture,
+    cases: &[(usize, AxisSide)],
+    mut time: f64,
+) -> f64 {
+    use stokesforge_render_egui::TreeNode;
+    let spec = spec_of(fixture);
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    for &(rank, side) in cases {
+        let panel = &drawn[rank];
+        let plot = Rect::from_min_size(
+            Pos2::new(panel.pixel_origin.0 as f32, panel.pixel_origin.1 as f32),
+            egui::vec2(panel.pixel_size.0 as f32, panel.pixel_size.1 as f32),
+        );
+        // Inside the plot area is the line, outside are the tick labels.
+        for line in [true, false] {
+            let what = format!("drawn layer {rank}, {side:?}, line: {line}");
+            let at = point_of(view, |component, at| {
+                component == PlotComponent::Axis { panel: rank, side }
+                    && plot.contains(at) == line
+                    // A curve glued to the axis takes the click.
+                    && view.series_at(at, &spec).is_none()
+            })
+            .unwrap_or_else(|| panic!("a point of the axis: {what}"));
+            view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+            view.set_active_panel((panel.index + 1) % drawn.len(), &spec);
+            click_with(context, view, fixture, at, egui::Modifiers::NONE, time);
+            time += 1.0;
+            let spec_side = match side {
+                AxisSide::Bottom => stokesforge_plot::AxisSide::Bottom,
+                _ => stokesforge_plot::AxisSide::Left,
+            };
+            assert_eq!(view.selected_series(), None, "{what}");
+            assert_eq!(view.active_panel(&spec), panel.index, "{what}");
+            assert_eq!(
+                view.chosen_tree_node(),
+                Some(TreeNode::Axis(panel.index, spec_side)),
+                "{what}"
+            );
+        }
+    }
+    time
+}
+
 /// #737: a plain click on an axis, its line or its tick labels, activates the
 /// axis's layer and chooses the axis row in the Object Manager, clearing the
 /// selected curve; an axis title, Ctrl + click and Shift + click choose no
@@ -1166,53 +1234,28 @@ fn a_click_on_an_axis_chooses_that_axis_in_the_object_manager() {
         })
         .expect("titled spec");
     let (context, mut view) = ready(&fixture);
-    let spec = spec_of(&fixture);
-    let drawn = view.last_drawn().expect("drawn").panels.clone();
-    let mut time = 1.0;
-    for (rank, side) in [
+    let both = [
         (0, AxisSide::Bottom),
         (1, AxisSide::Bottom),
         (0, AxisSide::Left),
-    ] {
-        let panel = &drawn[rank];
-        let plot = Rect::from_min_size(
-            Pos2::new(panel.pixel_origin.0 as f32, panel.pixel_origin.1 as f32),
-            egui::vec2(panel.pixel_size.0 as f32, panel.pixel_size.1 as f32),
-        );
-        // Inside the plot area is the line, outside are the tick labels.
-        for line in [true, false] {
-            let what = format!("layer {rank}, {side:?}, line: {line}");
-            let at = point_of(&view, |component, at| {
-                component == PlotComponent::Axis { panel: rank, side }
-                    && plot.contains(at) == line
-                    // A curve glued to the axis takes the click.
-                    && view.series_at(at, &spec).is_none()
-            })
-            .expect("a point of the axis");
-            view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
-            view.set_active_panel(1 - panel.index, &spec);
-            click_with(
-                &context,
-                &mut view,
-                &fixture,
-                at,
-                egui::Modifiers::NONE,
-                time,
-            );
-            time += 1.0;
-            let spec_side = match side {
-                AxisSide::Bottom => stokesforge_plot::AxisSide::Bottom,
-                _ => stokesforge_plot::AxisSide::Left,
-            };
-            assert_eq!(view.selected_series(), None, "{what}");
-            assert_eq!(view.active_panel(&spec), panel.index, "{what}");
-            assert_eq!(
-                view.chosen_tree_node(),
-                Some(TreeNode::Axis(panel.index, spec_side)),
-                "{what}"
-            );
-        }
-    }
+    ];
+    let mut time = 1.0;
+    time = axis_clicks_choose_their_row(&context, &mut view, &fixture, &both, time);
+    // The layer at spec rank 0 drawn over the other: the drawing order differs
+    // from the spec order.
+    let stacked = Fixture::free_two_layers_at((400.0, 40.0), (1, 0));
+    let (stacked_context, mut stacked_view) = ready(&stacked);
+    axis_clicks_choose_their_row(&stacked_context, &mut stacked_view, &stacked, &both, 1.0);
+    let overlaid = Fixture::overlaid();
+    let (overlay_context, mut overlay_view) = ready(&overlaid);
+    let overlay_axes = [(1, AxisSide::Bottom), (1, AxisSide::Left)];
+    axis_clicks_choose_their_row(
+        &overlay_context,
+        &mut overlay_view,
+        &overlaid,
+        &overlay_axes,
+        1.0,
+    );
     let at = point_of(&view, |component, _| {
         component
             == PlotComponent::Axis {
