@@ -7432,7 +7432,7 @@ fn plot_columns_sends_y3_and_y4_to_their_own_numbered_layers() {
     assert_eq!(after.panels[2].series.len(), 1);
 }
 
-/// #168: "New Layer" refuses a fourth overlaid layer; a two-axes layer takes
+/// #168: "New Axis Layer" refuses a fourth overlaid layer; a two-axes layer takes
 /// the first free role number.
 #[test]
 fn add_layer_numbers_two_axes_layers_and_stops_at_three_overlays() {
@@ -8007,7 +8007,7 @@ fn dropping_a_y2_takes_the_displayed_mirror_in_the_same_undo_step() {
     assert_eq!(state.plot_spec(graph).unwrap(), before, "both come back");
 }
 
-/// #396: same rule for "New Layer": the mirror goes off only on a side the new
+/// #396: same rule for "New Axis Layer": the mirror goes off only on a side the new
 /// layer really draws (a linked scale draws nothing).
 #[test]
 fn add_layer_takes_the_mirror_only_where_it_draws_an_axis() {
