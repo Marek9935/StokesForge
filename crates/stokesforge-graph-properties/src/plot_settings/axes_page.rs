@@ -25,32 +25,43 @@ use stokesforge_widgets::target_page::{Pick, TargetPage};
 pub(super) struct RangeTouchedKey;
 
 impl Key for RangeTouchedKey {
-    type Value = (usize, PlotAxis);
+    type Value = Vec<(usize, PlotAxis)>;
 }
 
 pub(super) struct AutoAskedKey;
 
 impl Key for AutoAskedKey {
-    type Value = (usize, PlotAxis);
+    type Value = Vec<(usize, PlotAxis)>;
 }
 
 pub(super) fn range_touched_id() -> egui::Id {
     egui::Id::new("stokesforge_axis_range_touched")
 }
 
-/// Did From, To or Auto of an axis page act since the last call?
-pub(super) fn take_range_touched(ctx: &egui::Context) -> Option<(usize, PlotAxis)> {
-    Slot::<RangeTouchedKey>::take(ctx, range_touched_id())
+/// The axes whose From, To or Auto acted since the last call.
+pub(super) fn take_range_touched(ctx: &egui::Context) -> Vec<(usize, PlotAxis)> {
+    Slot::<RangeTouchedKey>::take(ctx, range_touched_id()).unwrap_or_default()
 }
 
 pub(super) fn auto_asked_id() -> egui::Id {
     egui::Id::new("stokesforge_axis_auto_asked")
 }
 
-/// Did the Auto button of an axis page get clicked since the last call? The
-/// editor only says so; the page that owns the whole draft computes (#529).
-pub(super) fn take_auto_asked(ctx: &egui::Context) -> Option<(usize, PlotAxis)> {
-    Slot::<AutoAskedKey>::take(ctx, auto_asked_id())
+/// The axes whose Auto button was clicked since the last call. The editor only
+/// says so; the page that owns the whole draft computes (#529).
+pub(super) fn take_auto_asked(ctx: &egui::Context) -> Vec<(usize, PlotAxis)> {
+    Slot::<AutoAskedKey>::take(ctx, auto_asked_id()).unwrap_or_default()
+}
+
+/// Adds `at` to a one-shot list: several axes may act in the same pass.
+pub(super) fn note_axis<K: Key<Value = Vec<(usize, PlotAxis)>>>(
+    ctx: &egui::Context,
+    id: egui::Id,
+    at: (usize, PlotAxis),
+) {
+    let mut list = Slot::<K>::get(ctx, id).unwrap_or_default();
+    list.push(at);
+    Slot::<K>::set(ctx, id, list);
 }
 
 /// The axis of the draft the page of `place` edits, with the rule of

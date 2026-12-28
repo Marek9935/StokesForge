@@ -53,7 +53,7 @@ pub(super) struct WindowOutcome {
     /// The row the Series list chose, once per change, to select on its graph (#510).
     pub(super) list_selection: Option<ListSelection>,
     /// The range written in the Axes page this frame (#583).
-    pub(super) range_write: Option<RangeWrite>,
+    pub(super) range_write: Vec<RangeWrite>,
 }
 
 /// Lets the row chosen in the Series list through once per change, so the
@@ -189,7 +189,11 @@ pub(super) fn plot_settings_window(
     };
     WindowOutcome {
         list_selection,
-        range_write: body.range_write.map(|(layer, field)| (graph, layer, field)),
+        range_write: body
+            .range_write
+            .into_iter()
+            .map(|(layer, field)| (graph, layer, field))
+            .collect(),
     }
 }
 /// The "Note" window of a column (#565, formerly the read-only metadata
@@ -289,7 +293,7 @@ mod tests {
         let outcome = plot_settings_window(ctx, state, drawings, &mut None);
         SEEN.with(|seen| {
             let mut seen = seen.borrow_mut();
-            if let Some(write) = outcome.range_write {
+            for &write in &outcome.range_write {
                 if !seen.range_writes.contains(&write) {
                     seen.range_writes.push(write);
                 }

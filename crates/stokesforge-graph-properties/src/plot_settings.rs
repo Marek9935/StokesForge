@@ -86,8 +86,8 @@ pub struct BodyOutcome {
     pub list_others: Vec<stokesforge_app_state::object_manager::VisibilityTarget>,
     /// The start of the next Shift range in the list (#705).
     pub list_anchor: Option<stokesforge_app_state::object_manager::VisibilityTarget>,
-    /// The layer and the field whose range was typed or asked for this frame.
-    pub range_write: Option<(usize, AxisSide)>,
+    /// The layers and fields whose range was typed or asked for this frame.
+    pub range_write: Vec<(usize, AxisSide)>,
 }
 
 /// The bounds that the last draw kept for the axes of a layer, in
@@ -535,17 +535,17 @@ pub fn plot_settings_contents(
             );
             // A range typed or asked for removes the zoom of that axis (#583),
             // unless a field refused its draft this pass (#498).
-            if let Some((layer, place)) = take_range_touched(ui.ctx()) {
+            for (layer, place) in take_range_touched(ui.ctx()) {
                 if !pick.refused() {
                     if let Some(field) = range_field(spec, layer, place) {
-                        outcome.range_write = Some((layer, field));
+                        outcome.range_write.push((layer, field));
                     }
                 }
             }
             // The Auto button computes once and writes (#529).
-            if let Some((layer, place)) = take_auto_asked(ui.ctx()) {
-                if let Some(before) = before {
-                    commit = write_auto_range(spec, layer, place, &before, &bind_tree, margins);
+            for (layer, place) in take_auto_asked(ui.ctx()) {
+                if let Some(before) = &before {
+                    commit = write_auto_range(spec, layer, place, before, &bind_tree, margins);
                 }
             }
         } else {
@@ -1153,7 +1153,7 @@ mod tests {
             let painted = texts(&shapes);
             assert!(is_painted(&painted, &own), "{tab:?}: {own:?} not painted");
             assert!(
-                outcome.range_write.is_none(),
+                outcome.range_write.is_empty(),
                 "{tab:?}: no gesture, no write"
             );
             assert_eq!(

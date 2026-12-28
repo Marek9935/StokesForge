@@ -1085,8 +1085,8 @@ impl StokesForgeApp {
     /// A range written in the Axes page, or by a script, replaces the zoom of
     /// that axis only (#583), so it shows at once. Not a model change: the
     /// zoom stays out of the history. Same path for docked and detached views.
-    fn drop_zoom_of_written_ranges(&mut self, window_write: Option<plot_settings::RangeWrite>) {
-        let writes = window_write
+    fn drop_zoom_of_written_ranges(&mut self, window_writes: Vec<plot_settings::RangeWrite>) {
+        let writes = window_writes
             .into_iter()
             .chain(self.state.take_script_range_writes())
             .collect::<Vec<_>>();
@@ -3939,7 +3939,7 @@ mod tests {
             app.with_graph_view(graph, |view| {
                 view.set_framing(0, Framing::xy((2.0, 3.0), (-1.0, 1.0)))
             });
-            app.drop_zoom_of_written_ranges(Some((graph, 0, AxisSide::Bottom)));
+            app.drop_zoom_of_written_ranges(vec![(graph, 0, AxisSide::Bottom)]);
             let framed = app
                 .with_graph_view(graph, |view| view.framed_spec(&spec))
                 .unwrap();

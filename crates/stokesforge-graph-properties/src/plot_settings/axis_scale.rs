@@ -1,11 +1,10 @@
 //! The Scale block of an axis: type, offset, range.
 
-use super::axes_page::{auto_asked_id, range_touched_id, AutoAskedKey, RangeTouchedKey};
+use super::axes_page::{auto_asked_id, note_axis, range_touched_id, AutoAskedKey, RangeTouchedKey};
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::PlotAxis;
 use stokesforge_app_state::tr;
 use stokesforge_plot::AxisSpec;
-use stokesforge_ui_memory::Slot;
 use stokesforge_widgets::form::{choice, ChoiceOption, Form};
 use stokesforge_widgets::number_field::format_value;
 use stokesforge_widgets::target_page::DraftFields;
@@ -323,10 +322,10 @@ pub(super) fn axis_scale_rows(
                     .clicked()
                 {
                     auto_asked = true;
-                    Slot::<AutoAskedKey>::set(ui.ctx(), auto_asked_id(), at);
+                    note_axis::<AutoAskedKey>(ui.ctx(), auto_asked_id(), at);
                 }
                 if changed || auto_asked {
-                    Slot::<RangeTouchedKey>::set(ui.ctx(), range_touched_id(), at);
+                    note_axis::<RangeTouchedKey>(ui.ctx(), range_touched_id(), at);
                 }
             });
         });
