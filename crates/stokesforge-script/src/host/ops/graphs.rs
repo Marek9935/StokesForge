@@ -50,8 +50,8 @@
 use serde_json::{json, Value};
 use stokesforge_core::NodeId;
 use stokesforge_plot::{
-    AxisScale, BinCount, LegendPosition, LengthUnit, PlotType, SeriesAxis, SeriesSpec,
-    MAX_FIGURE_EXTENT, MAX_FRAME_SIZE, MIN_FRAME_SIZE,
+    AxisScale, BinCount, LegendPosition, LengthUnit, LineStyle, PlotType, ReferenceLine,
+    SeriesAxis, SeriesSpec, MAX_FIGURE_EXTENT, MAX_FRAME_SIZE, MIN_FRAME_SIZE,
 };
 
 use super::dispatch::{Answer, Refusal};
@@ -179,6 +179,49 @@ fn panel_raw(args: &Value) -> Result<Panel, HostError> {
         (Some(2), Some(row), Some(column)) => Ok((row, column)),
         _ => Err(invalid("panel must be a (row, column) pair of integers")),
     }
+}
+
+/// One item of `x_reference_lines` / `y_reference_lines`: a finite number (a
+/// data value, whatever the scale: one it cannot place is kept and not drawn),
+/// or a dict `{"value", "color", "line_style"}` (#686).
+fn reference_line(key: &str, item: &Value) -> Result<ReferenceLine, HostError> {
+    let invalid = |what: &str| HostError::InvalidValue(format!("{key}: {what}"));
+    let number = |value: &Value| {
+        value
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| invalid("a line is a finite number or a dict with a finite 'value'"))
+    };
+    let Some(fields) = item.as_object() else {
+        return Ok(ReferenceLine::new(number(item)?));
+    };
+    let value = fields
+        .get("value")
+        .ok_or_else(|| invalid("a dict needs a 'value'"))?;
+    let mut line = ReferenceLine::new(number(value)?);
+    for (name, field) in fields {
+        match name.as_str() {
+            "value" => {}
+            "color" => {
+                let text = field
+                    .as_str()
+                    .filter(|t| t.is_empty() || stokesforge_plot::parse_hex(t).is_some())
+                    .ok_or_else(|| {
+                        invalid("color must be a hexadecimal RGB or RGBA color, or an empty string")
+                    })?;
+                line.color = text.to_owned();
+            }
+            "line_style" => {
+                line.style = field
+                    .as_str()
+                    .and_then(|name| line_style_from(name).ok())
+                    .filter(|style| !matches!(style, LineStyle::None | LineStyle::DashDot))
+                    .ok_or_else(|| invalid("line_style must be solid, dash or dot"))?;
+            }
+            _ => return Err(invalid("a dict has the keys value, color and line_style")),
+        }
+    }
+    Ok(line)
 }
 
 /// A number, or a number JSON cannot carry (the strings `"nan"`, `"inf"` and
@@ -689,19 +732,13 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
             "x_grid" => changes.x.grid = Some(boolean()?),
             "y_grid" => changes.y.grid = Some(boolean()?),
             "x_reference_lines" | "y_reference_lines" => {
-                // A list of finite numbers: the data values, whatever the scale
-                // (a value it cannot place is kept and not drawn).
                 let items = value
                     .as_array()
-                    .ok_or_else(|| invalid(format!("{key} must be a list of numbers")))?;
+                    .ok_or_else(|| invalid(format!("{key} must be a list")))?;
                 let lines = items
                     .iter()
-                    .map(|item| {
-                        item.as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                            invalid(format!("{key} must be a list of finite numbers"))
-                        })
-                    })
-                    .collect::<Result<Vec<f64>, _>>()?;
+                    .map(|item| reference_line(key, item))
+                    .collect::<Result<Vec<_>, _>>()?;
                 if key == "x_reference_lines" {
                     changes.x.reference_lines = Some(lines);
                 } else {

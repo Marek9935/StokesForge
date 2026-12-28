@@ -464,6 +464,11 @@ const INPUTS: &[Input] = &[
         refusal: true,
     },
     Input {
+        name: "reference_line_style",
+        body: "pyst.set_graph(g, x_reference_lines=[{'value': 1, 'line_style': v}])",
+        refusal: true,
+    },
+    Input {
         name: "symbol",
         body: "pyst.plot(b, a, symbol=v)",
         refusal: true,
