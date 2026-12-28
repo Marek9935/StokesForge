@@ -228,7 +228,7 @@ when no series is attached to it, it controls `AxisSpec::mirror`
 (`AxisRef::is_mirror`), and is disabled when an overlaid layer of the checkbox
 occupies this side (`AxisRef::blocked`). The checkbox of the
 "Axes" group controls its axes and stays mixed as long as a mirror is unchecked; its
-Properties open the Axes tab (Top and Right pages: `mirror_axis_editor`,
+Properties open the axis page (Top and Right axes: `mirror_axis_editor`,
 "Show mirror axis", "Show tick labels", "Show
 ticks", their direction, the subticks and the "Advanced" block of the
 tick marks, no title or axis color). **Closed frame** (#344):
@@ -246,8 +246,8 @@ named "Top Axis" if `x_top`, its Y axis named "Right Axis" if `y_right`,
 each controlling the `AxisSpec` `bottom` / `left` that carries it; its dead
 `right` / `top` rows do not exist. Which layer holds which side of the cell (the
 mirror "blocked" by an overlay, the name where the axis is drawn) is the rule of
-`stokesforge_app_state::cell_sides`, the same one that greys the tabs of Graph
-Properties › Axes (#396). The group is **collapsed by
+`stokesforge_app_state::cell_sides`, the same one that greys the axis rows of the tree of
+Graph Properties (#396, #686). The group is **collapsed by
 default** (#138): a click on its arrow expands the axis rows, without touching
 the model. The checkboxes of the graph and of the
 layer count only the **listed children** (#173), gathered in `Shown`:

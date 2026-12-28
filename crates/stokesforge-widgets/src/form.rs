@@ -518,7 +518,8 @@ pub fn choice_by<T: Clone>(
             // its own edge.
             let room = ui
                 .available_width()
-                .min(ui.clip_rect().right() - ui.cursor().left());
+                .min(ui.clip_rect().right() - ui.cursor().left())
+                .max(0.0);
             let fits = labels.iter().all(|label| {
                 let text = ui.painter().layout_no_wrap(
                     (*label).to_owned(),
@@ -690,6 +691,34 @@ mod tests {
             ChoiceLayout::List,
             "from 4 options, the list, even with a long label"
         );
+    }
+
+    /// #686: radios side by side stay on one row when each fits, and stack
+    /// when one is wider than the row. Witness: `fits` forced either way.
+    #[test]
+    fn radios_stack_only_when_one_is_wider_than_the_row() {
+        let context = context();
+        let rows = |width: f32| {
+            let options = [
+                ChoiceOption::new(0, "Extraordinarily"),
+                ChoiceOption::new(1, "Short"),
+            ];
+            let paint = || {
+                texts(&image(&context, Vec::new(), |ui| {
+                    ui.set_max_width(width);
+                    choice(ui, "radios", &mut 0, &options);
+                }))
+            };
+            paint();
+            let painted = paint();
+            let y = |label: &str| {
+                let found = painted.iter().find(|t| t.text.starts_with(label));
+                found.unwrap().center.y
+            };
+            y("Short") - y("Extra")
+        };
+        assert_eq!(rows(400.0), 0.0);
+        assert!(rows(60.0) > 0.0);
     }
 
     /// S-L1: the fields column is one vertical, whatever the

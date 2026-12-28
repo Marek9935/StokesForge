@@ -153,6 +153,7 @@ pub(super) fn settings_tree(
     let last_layer_row = rows.len() - 1;
     let mut picked = None;
     let mut actions = Vec::new();
+    let mut menu_opened = false;
     stokesforge_widgets::theme::page_scroll_area()
         .id_salt("plot_settings_tree")
         .auto_shrink([false, false])
@@ -167,14 +168,17 @@ pub(super) fn settings_tree(
                     // last layer.
                     ui.horizontal(|ui| {
                         ui.spacing_mut().button_padding.y = 0.0;
-                        new_axis_layer_menu(
+                        // The short label, the full name on hover.
+                        menu_opened = new_axis_layer_menu(
                             ui,
                             tr!("plot-tree-new-layer"),
                             graph,
                             Some(spec),
                             current.layer,
                             &mut actions,
-                        );
+                        )
+                        .on_hover_text(tr!("menu-new-layer"))
+                        .clicked();
                     });
                 }
                 let selected = is_current(row.node, current);
@@ -237,7 +241,8 @@ pub(super) fn settings_tree(
         }),
         _ => picked.map(TreeRequest::Page),
     };
-    if request.is_some() {
+    // Opening the menu leaves the field already: it must refuse there too.
+    if request.is_some() || menu_opened {
         pick.note();
     }
     request

@@ -442,7 +442,7 @@ const SHOTS: &[Shot] = &[
                 }
                 act(h, Action::SetPlotSpec { graph, spec });
             }
-            // As the double-click on the bar does: Legend tab, section unfolded.
+            // As the double-click on the bar does: the Color bar page.
             act(
                 h,
                 Action::OpenObjectProperties {

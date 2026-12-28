@@ -648,6 +648,8 @@ pub fn plot_settings_contents(
         state.commit_plot_edit();
     }
     if let Some((panel, x_top, y_right)) = new_layer {
+        let layers = |state: &AppState| state.plot_spec(settings.graph).map(|s| s.panels.len());
+        let before = layers(state);
         state.dispatch(Action::AddLayer {
             graph: settings.graph,
             panel,
@@ -658,7 +660,8 @@ pub fn plot_settings_contents(
         state.begin_plot_edit(settings.graph);
         if let Some(edit) = state.plot_edit_mut() {
             let last = edit.spec.panels.len().saturating_sub(1);
-            if last > panel {
+            // The action can fail, and the snapshot can lag behind it.
+            if before.is_some_and(|before| edit.spec.panels.len() > before) {
                 edit.selected_panel = last;
                 chosen_tab = PlotSettingsTab::Axes;
                 chosen_axis = if x_top {

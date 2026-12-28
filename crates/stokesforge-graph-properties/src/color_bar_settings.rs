@@ -1,5 +1,5 @@
-//! The « Color bar » section of the Legend tab of the graph properties window
-//! (#499, step C; #510): a folded section with four sub-blocks. « Groups » (a
+//! The « Color bar » page of the graph properties window
+//! (#499, step C; #510; a row of the tree, #686), with four sub-blocks. « Groups » (a
 //! table: the box that puts a group on the bar, its gradient and its range),
 //! « Breaks » (the label of the break between two neighbours on the bar and
 //! the chaining, only with two groups or more), « Value » (source and scale)

@@ -16,7 +16,7 @@ pub fn new_axis_layer_menu(
     spec: Option<&PlotSpec>,
     panel: usize,
     actions: &mut Vec<Action>,
-) {
+) -> egui::Response {
     ui.menu_button(title, |ui| {
         for (label, hint, x_top, y_right) in [
             (
@@ -57,5 +57,5 @@ pub fn new_axis_layer_menu(
         }
     })
     .response
-    .on_hover_text(tr!("menu-new-layer", "hint"));
+    .on_hover_text(tr!("menu-new-layer", "hint"))
 }

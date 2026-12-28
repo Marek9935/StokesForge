@@ -778,8 +778,8 @@ mod tests {
     }
 
     /// #686: "+ New Axis Layer" of the tree adds the layer and shows its new
-    /// axis on Scale; the next edit keeps it; one Undo removes each, and
-    /// Cancel the whole. Witness: no commit of the draft before the action.
+    /// axis on Scale; the next edit keeps it; one Undo after OK
+    /// removes both, like Cancel. Witness: no commit of the draft before the action.
     #[test]
     fn a_new_axis_layer_from_the_tree_is_kept_by_the_next_edit() {
         for cancel in [false, true] {
@@ -813,10 +813,72 @@ mod tests {
             } else {
                 harness.state.close_plot_settings();
                 harness.state.dispatch(Action::Undo);
-                harness.state.dispatch(Action::Undo);
             }
             assert_eq!(harness.model(), original, "cancel: {cancel}");
         }
+    }
+
+    /// S-L9: the sub-tabs and the tree stay put while the axis page scrolls,
+    /// on a screen too low for the page. Witness: the strip drawn inside the
+    /// page's scroll area.
+    #[test]
+    fn the_sub_tabs_and_the_tree_do_not_scroll_with_the_page() {
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
+        let context = stokesforge_ui_testkit::context();
+        let paint = |harness: &mut Harness, events: Vec<egui::Event>| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 320.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            input.time = Some(context.input(|input| input.time) + 0.1);
+            let mut output = context.run_ui(input, |ui| {
+                run_window(ui.ctx(), &mut harness.state, &mut None)
+            });
+            output.textures_delta.clear();
+            texts(&output.shapes)
+        };
+        for _ in 0..3 {
+            paint(&mut harness, Vec::new());
+        }
+        let before = paint(&mut harness, Vec::new());
+        let row = tr!("plot-axes-show-axis");
+        let at = text_exact(&before, &row).center;
+        paint(
+            &mut harness,
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    phase: egui::TouchPhase::Move,
+                    delta: egui::vec2(0.0, -2000.0),
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+        );
+        for _ in 0..3 {
+            paint(&mut harness, Vec::new());
+        }
+        let after = paint(&mut harness, Vec::new());
+        let strip = AxisSection::Scale.label();
+        assert_eq!(
+            nth_pos(&after, &strip, 0),
+            nth_pos(&before, &strip, 0),
+            "the sub-tabs moved"
+        );
+        assert_eq!(tree_anchor(&after), tree_anchor(&before), "the tree moved");
+        assert!(
+            after
+                .iter()
+                .find(|t| t.text == row)
+                .is_none_or(|t| t.center.y < at.y),
+            "the page did not scroll"
+        );
     }
 
     /// #686: the fields column stays put from a sub-tab to another and from a
@@ -5127,29 +5189,6 @@ mod tests {
         harness
     }
 
-    /// #499: the section opens by itself when the layer's bar is shown, and
-    /// the bar's double-click opens the Legend tab with it unfolded. Witness:
-    /// a section folded over a shown bar, or a request that opens another tab
-    /// or stays pending, fails.
-    #[test]
-    fn the_color_bar_section_opens_when_the_bar_is_shown() {
-        use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
-        let context = stokesforge_ui_testkit::context();
-        let mut harness = grouped(1);
-        let mut spec = harness.model();
-        first_panel(&mut spec).color_bar = Some(ColorBarSpec {
-            segments: vec![ColorBarSegment::new(1)],
-            ..ColorBarSpec::default()
-        });
-        harness.state.dispatch(Action::SetPlotSpec {
-            graph: harness.graph,
-            spec,
-        });
-        harness.open(PlotSettingsTab::ColorBar, None);
-        let painted = paint_window(&context, &mut harness.state, Vec::new());
-        assert!(is_painted(&painted, &tr!("plot-color-bar-show")));
-    }
-
     /// #499: the curves left without a value are reported, in the plural the
     /// language asks for. Witness: counting nothing hides the line.
     #[test]
@@ -5997,6 +6036,10 @@ mod tests {
         /// The nth row of the Series list.
         Series(usize),
         Group(u32),
+        /// A sub-tab of the axis page.
+        Section(AxisSection),
+        /// "+ New Axis Layer" under the tree, then "Y on the right".
+        NewLayer,
     }
 
     /// What the window shows as its target: tab, axis, series row, group.
@@ -6006,6 +6049,7 @@ mod tests {
         axis: PlotAxis,
         series: usize,
         group: Option<u32>,
+        section: AxisSection,
     }
 
     fn selection(harness: &Harness) -> Selection {
@@ -6016,6 +6060,7 @@ mod tests {
             axis: settings.axis,
             series: edit.selected_series,
             group: edit.selected_group,
+            section: settings.section,
         }
     }
 
@@ -6039,6 +6084,8 @@ mod tests {
                 _ => format!("{:?}", layer.axis(axis.side())),
             },
             Picked::Tab(_) => format!("{:?}", layer.legend),
+            // Nothing of the graph is theirs: they must never apply.
+            Picked::Section(_) | Picked::NewLayer => String::new(),
             // The Bar width shown as automatic is stored when the page is
             // drawn: it is not what was typed.
             Picked::Series(index) => format!("{:?}", plain(&layer.series[index])),
@@ -6075,6 +6122,8 @@ mod tests {
                 Picked::Tab(tab) => tab.label(),
                 Picked::Group(group) => tr!("curve-group-name", number = group),
                 Picked::Series(_) => String::new(),
+                Picked::Section(section) => section.label(),
+                Picked::NewLayer => tr!("plot-tree-new-layer"),
             };
             let painted = paint_window(context, &mut harness.state, Vec::new());
             // The Series list is the column on the left of the window.
@@ -6108,12 +6157,22 @@ mod tests {
                     let layer = harness.state.plot_edit().unwrap().selected_panel;
                     nth_pos(&painted, &label, layer)
                 }
+                // The topmost: the sub-tab strip is above the page.
+                Picked::Section(_) => nth_pos(&painted, &label, 0),
                 _ => text_exact(&painted, &label).center,
             };
             click(context, at, egui::PointerButton::Primary, |ui| {
                 run_window(ui.ctx(), &mut harness.state, &mut None)
             });
-            paint_window(context, &mut harness.state, Vec::new());
+            let painted = paint_window(context, &mut harness.state, Vec::new());
+            if let Picked::NewLayer = self {
+                let entry = tr!("action-new-layer-right-y");
+                let at = text_exact(&painted, &entry).center;
+                click(context, at, egui::PointerButton::Primary, |ui| {
+                    run_window(ui.ctx(), &mut harness.state, &mut None)
+                });
+                paint_window(context, &mut harness.state, Vec::new());
+            }
         }
 
         /// The selection once the pick is applied.
@@ -6121,6 +6180,8 @@ mod tests {
             match self {
                 Picked::Axis(axis) => Selection { axis, ..before },
                 Picked::Tab(tab) => Selection { tab, ..before },
+                Picked::Section(section) => Selection { section, ..before },
+                Picked::NewLayer => before,
                 Picked::Series(series) => Selection {
                     series,
                     group: None,
@@ -6650,6 +6711,19 @@ mod tests {
             fields: 1,
         }])
         .collect();
+        let mut pages: Vec<Page> = pages;
+        // The sub-tab strip and the new-layer menu, on a page of numbers:
+        // an unreadable one blocks them.
+        pages.extend(axes_pages(
+            "strip and new layer",
+            linear,
+            false,
+            PlotAxis::Bottom,
+            PlotAxis::Left,
+            [None, Some(2), None, None],
+        ));
+        pages.last_mut().unwrap().picks =
+            vec![Picked::Section(AxisSection::Labels), Picked::NewLayer];
         assert_clean(&pages);
     }
 
