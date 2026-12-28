@@ -13724,6 +13724,29 @@ fn object_manager_layer_box_hides_its_titles_in_one_step() {
     assert!(!graph_spec(&state, graph).title_visible);
 }
 
+/// #738: the hidden legend of an overlaid layer makes the layer's box mixed
+/// only while the titles are listed. Witness: the `shown.titles` branch of
+/// `contents_shown` removed.
+#[test]
+fn object_manager_an_overlaid_layer_box_is_mixed_by_its_listed_hidden_legend() {
+    use stokesforge_app_state::object_manager::{Shown, VisibilityTarget as T};
+    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
+    let base = PanelSpec::at(0, 0);
+    let mut upper = PanelSpec::overlay_on(&base, OverlaySpec::default());
+    upper
+        .series
+        .push(SeriesSpec::new(stokesforge_core::NodeId::from_raw(901)));
+    assert!(!upper.legend.visible);
+    let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, upper]));
+    for titles in [true, false] {
+        let shown = Shown {
+            titles,
+            ..Shown::BASE
+        };
+        assert_eq!(T::Panel(1).visibility_shown(&spec, shown).mixed, titles);
+    }
+}
+
 /// #738: the box of "Titles and Legend" is mixed with one row hidden; a click
 /// shows them all in one history entry.
 #[test]
