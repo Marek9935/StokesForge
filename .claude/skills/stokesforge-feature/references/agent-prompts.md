@@ -8,12 +8,16 @@ The one home of a work package's agent pipeline: who runs, in which order, when 
 |---|---|---|
 | Package orchestrator | the session itself (Opus) | the package; edits code only in a live touch-up (#515) or an escalation (step 6) |
 | `perimetre` | `subagent_type: "perimetre"` (Opus, from `.claude/agents/perimetre.md`) | scopes once per issue or lot, then resumed for every review round |
-| Implementer | `model: "sonnet"`, **effort not set** (the model's default, whatever the Sonnet version) | one per lot; every fix of that lot goes to it |
+| Implementer | `subagent_type: "codeur"` (Sonnet, from `.claude/agents/codeur.md`), **effort not set**, neither in the call nor in the file (the model's default, whatever the Sonnet version) | one per lot; its fixes go to it while the resume rule below allows |
 | Pre-trial tester | `model: "sonnet"`, **`effort: "low"`** passed to the Agent tool (this skill asks for it) | fresh once per work package, then resumed |
 
-A subagent may spawn one more level of subagents, not two.
+A subagent may spawn one more level of subagents, not two (`codeur` has no Agent tool).
+
+**Back to general-purpose (#762).** Only on the user's word, if `codeur` causes trouble: in the table above, replace `subagent_type: "codeur"` (Sonnet, from `.claude/agents/codeur.md`) with `model: "sonnet"`. That one cell is the whole revert: no agent, no scope, no test change; `codeur.md` stays, unused. A single lot that needs a missing tool takes `model: "sonnet"` without editing anything.
 
 **Resume** = `SendMessage` to the finished agent's id (given by its Agent result): it continues with its whole context. `SendMessage` may be a deferred tool: load it with `ToolSearch` `select:SendMessage`.
+
+**Resume or replace the implementer (#762).** A subagent's prompt cache lives 5 minutes after its last call (measured 2026-12-28; the main session's lives 1 hour). Within 5 minutes: resume it. Later, resuming writes its whole context again and every call re-reads it: resume only below about 100k tokens (completion notification, `usage`), else start a fresh one with the scope comment, the lot's commits (`git log -p <base>..HEAD`) and the defect list. Wherever this file says "resumed implementer", this rule applies. `perimetre` is always resumed for its review: a few calls.
 
 **Scope kept in the issue.** The orchestrator saves `perimetre`'s answer as one issue comment per lot, titled `Scope (perimetre), lot <k>`: `glab issue note <n> < scope.md` prints the comment's URL, whose `#note_<id>` is its id. When a start-form answer or a review changes the scope, update it in place: `glab issue note update <n> <id> < scope.md` (experimental in glab; if it fails, post a new comment that names the one it replaces). Every fresh replacement starts from this comment.
 
@@ -49,7 +53,7 @@ Files to touch: <list>. Do not touch: <list>.
 Tests with their witness: <case 1: what it proves, the line to break so that it fails>; ... For each test, break the code, see it fail, restore.
 Run: <the exact commands, in the background, log in a file>.
 Bans: <paste the Bans block>
-Commits: subject ends with (#<n>); message ends with the attribution lines of the session.
+Commits: subject ends with (#<n>); the body says why for every choice that is not obvious, and the cause of each defect fixed (a fresh implementer reads them); message ends with the attribution lines of the session.
 Report: at most <12> lines: what changed, tests and witnesses (which failed when broken), commits, "tests green" or what is red, anything not done. No code unless it is the exact text asked for.
 ```
 
@@ -59,7 +63,7 @@ Report: at most <12> lines: what changed, tests and witnesses (which failed when
 Fixes for lot <k> of #<n>, same worktree, scope and bans as before.
 1. <defect: where it was seen (file:line, route step or check), what is expected>
 2. ...
-Fix each at its cause, never with a workaround that hides it; add or adjust a test with its witness when a test could catch it. Rerun: <commands>.
+Fix each at its cause, never with a workaround that hides it, and say that cause in the commit body; add or adjust a test with its witness when a test could catch it. Rerun: <commands>.
 Report: at most <8> lines: per fix, its commit and its test; anything not fixed and why.
 ```
 
