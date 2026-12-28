@@ -5,33 +5,33 @@ use super::axis_labels::{
 };
 use super::axis_scale::axis_scale_rows;
 use super::axis_ticks::{
-    advanced_ticks_block, axis_ticks_section, minor_ticks_rows, tick_direction_row,
+    advanced_ticks_block, axis_ticks_section, derived_unit_rows, minor_ticks_rows,
+    tick_direction_row,
 };
 use super::axis_title::axis_title_rows;
 use super::fields::TextBasis;
-use super::reference_lines::axis_reference_section;
-use super::PanelBounds;
+use super::{PanelBounds, LABEL_WIDTH};
 use stokesforge_app_state::cell_sides::{self, PLACES};
-use stokesforge_app_state::state::PlotAxis;
+use stokesforge_app_state::state::{AxisSection, PlotAxis};
 use stokesforge_app_state::tr;
 use stokesforge_core::Tree;
 use stokesforge_plot::{AxisScale, AxisSide, AxisSpec, PlotSpec};
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::color_picker::PickerEnv;
-use stokesforge_widgets::form::{form, Form};
-use stokesforge_widgets::tab_strip::tab_strip_left_with_reasons;
+use stokesforge_widgets::form::{form_fixed, Form};
+use stokesforge_widgets::tab_strip::{tab_strip, tab_strip_left_with_reasons, TabStripSide};
 use stokesforge_widgets::target_page::{Pick, TargetPage};
 
 pub(super) struct RangeTouchedKey;
 
 impl Key for RangeTouchedKey {
-    type Value = bool;
+    type Value = (usize, PlotAxis);
 }
 
 pub(super) struct AutoAskedKey;
 
 impl Key for AutoAskedKey {
-    type Value = bool;
+    type Value = (usize, PlotAxis);
 }
 
 pub(super) fn range_touched_id() -> egui::Id {
@@ -39,8 +39,8 @@ pub(super) fn range_touched_id() -> egui::Id {
 }
 
 /// Did From, To or Auto of an axis page act since the last call?
-pub(super) fn take_range_touched(ctx: &egui::Context) -> bool {
-    Slot::<RangeTouchedKey>::take(ctx, range_touched_id()).unwrap_or(false)
+pub(super) fn take_range_touched(ctx: &egui::Context) -> Option<(usize, PlotAxis)> {
+    Slot::<RangeTouchedKey>::take(ctx, range_touched_id())
 }
 
 pub(super) fn auto_asked_id() -> egui::Id {
@@ -49,8 +49,8 @@ pub(super) fn auto_asked_id() -> egui::Id {
 
 /// Did the Auto button of an axis page get clicked since the last call? The
 /// editor only says so; the page that owns the whole draft computes (#529).
-pub(super) fn take_auto_asked(ctx: &egui::Context) -> bool {
-    Slot::<AutoAskedKey>::take(ctx, auto_asked_id()).unwrap_or(false)
+pub(super) fn take_auto_asked(ctx: &egui::Context) -> Option<(usize, PlotAxis)> {
+    Slot::<AutoAskedKey>::take(ctx, auto_asked_id())
 }
 
 /// The axis of the draft the page of `place` edits, with the rule of
@@ -130,6 +130,7 @@ pub(super) fn axes_settings_page(
     spec: &mut PlotSpec,
     panel_index: usize,
     chosen_axis: &mut PlotAxis,
+    chosen_section: &mut AxisSection,
     bounds: Option<PanelBounds>,
     env: &mut PickerEnv,
     pick: &Pick,
@@ -156,8 +157,9 @@ pub(super) fn axes_settings_page(
     // scroll area about one row.
     let size = ui.available_size();
     let ui_ctx = &ui.ctx().clone();
-    // A side click is applied after the page it leaves is drawn (#498).
+    // A side or sub-tab click is applied after the page it leaves is drawn (#498).
     let mut picked = None;
+    let mut picked_section = None;
     let commit = ui
         .allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Min), |ui| {
             tab_strip_left_with_reasons(
@@ -200,6 +202,44 @@ pub(super) fn axes_settings_page(
                     }
                 });
                 let scale = TextBasis::of(spec);
+                let at = (panel_index, *chosen_axis);
+                // The sub-tabs that have something for this side: a mirror
+                // side has no scale of its own, and only the top has a title
+                // (of its unit). The chosen one is kept, shown otherwise (#686).
+                let sections: Vec<(AxisSection, String)> = [
+                    AxisSection::Title,
+                    AxisSection::Scale,
+                    AxisSection::Ticks,
+                    AxisSection::Labels,
+                ]
+                .into_iter()
+                .filter(|section| match section {
+                    AxisSection::Title => !side.mirror || field == AxisSide::Top,
+                    AxisSection::Scale => !side.mirror,
+                    AxisSection::Ticks | AxisSection::Labels => true,
+                })
+                .map(|section| (section, section.label()))
+                .collect();
+                let section = if sections.iter().any(|(s, _)| s == chosen_section) {
+                    *chosen_section
+                } else {
+                    AxisSection::Ticks
+                };
+                tab_strip(
+                    ui,
+                    TabStripSide::Top,
+                    &sections,
+                    section,
+                    |tab| {
+                        if tab != section {
+                            pick.note();
+                            picked_section = Some(tab);
+                        }
+                    },
+                    None,
+                    || {},
+                );
+                ui.add_space(ui.spacing().item_spacing.y);
                 let Some(panel) = spec.panels.get_mut(panel_index) else {
                     return false;
                 };
@@ -207,10 +247,11 @@ pub(super) fn axes_settings_page(
                 let bottom_scale = panel.bottom.scale;
                 let decimal_comma = &mut spec.decimal_comma;
                 stokesforge_widgets::theme::page_scroll_area()
+                    .id_salt(("plot_axis_page", at, section))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let page = TargetPage::new((panel_index, field), pick);
-                        form(ui, "plot_axis_page", |form| {
+                        form_fixed(ui, LABEL_WIDTH, |form| {
                             let mut commit = if side.mirror {
                                 let unit = panel.top.derived;
                                 let commit = mirror_axis_editor(
@@ -219,6 +260,7 @@ pub(super) fn axes_settings_page(
                                     panel.axis_mut(field),
                                     env,
                                     (field == AxisSide::Top).then_some(bottom_scale),
+                                    section,
                                 );
                                 // The unit goes through the one rule of
                                 // the panel (#657), as in pyst.
@@ -242,7 +284,16 @@ pub(super) fn axes_settings_page(
                                 } else {
                                     &mut panel.left
                                 };
-                                axis_editor(form, &page, axis, (computed, hidden), own, scale, env)
+                                axis_editor(
+                                    form,
+                                    &page,
+                                    axis,
+                                    (computed, hidden),
+                                    own,
+                                    scale,
+                                    env,
+                                    (section, at),
+                                )
                             } else {
                                 axis_editor(
                                     form,
@@ -252,15 +303,18 @@ pub(super) fn axes_settings_page(
                                     None,
                                     scale,
                                     env,
+                                    (section, at),
                                 )
                             };
                             // Setting of the whole graph (#223), put under the
                             // axes display.
-                            commit |= form.checkbox(
-                                decimal_comma,
-                                tr!("plot-axes-decimal-comma"),
-                                Some(tr!("plot-axes-decimal-comma", "hint")),
-                            );
+                            if section == AxisSection::Labels {
+                                commit |= form.checkbox(
+                                    decimal_comma,
+                                    tr!("plot-axes-decimal-comma"),
+                                    Some(tr!("plot-axes-decimal-comma", "hint")),
+                                );
+                            }
                             commit
                         })
                     })
@@ -275,90 +329,116 @@ pub(super) fn axes_settings_page(
             ui_ctx.request_repaint();
         }
     }
+    if let Some(section) = picked_section {
+        if !pick.refused() {
+            *chosen_section = section;
+            ui_ctx.request_repaint();
+        }
+    }
     commit
 }
 
 /// Edits a mirror axis (#176): it takes the scale of the opposite axis and has neither
 /// its own title nor axis color; one chooses to show it, with or without
-/// tick labels, and to set its ticks (like any axis,
-/// each for itself).
+/// tick labels, and to set its ticks (like any axis, each for itself). "Show"
+/// heads every sub-tab, since all depend on it.
 ///
-/// On the top axis (`bottom_scale` is `Some`), the Advanced block also holds
-/// the unit derived from the bottom axis and its title (#657).
+/// On the top axis (`bottom_scale` is `Some`), the Title sub-tab holds the unit
+/// derived from the bottom axis and its title (#657).
 fn mirror_axis_editor(
     form: &mut Form<'_>,
     page: &TargetPage<'_>,
     axis: &mut AxisSpec,
     env: &mut PickerEnv,
     bottom_scale: Option<AxisScale>,
+    section: AxisSection,
 ) -> bool {
-    form.section(tr!("plot-axes-display-section"));
     let mut commit = form.checkbox(&mut axis.mirror, tr!("plot-axes-show-mirror"), None);
-    commit |= form.field(|ui| {
-        ui.add_enabled(
-            axis.mirror,
-            egui::Checkbox::new(&mut axis.tick_labels, tr!("plot-axes-show-tick-labels")),
-        )
-        .on_disabled_hover_text(tr!("disabled-mirror-off"))
-        .changed()
-    });
-    commit |= label_every_row(form, page, axis, axis.mirror);
-    // A derived top axis writes its own numbers (#657), so its notation and
-    // digits are its own too (#689); the bottom's factor never applies there.
-    let derived = axis.mirror
-        && axis.derived.is_some()
-        && bottom_scale.is_some_and(|scale| scale.allows_derived_top());
-    if derived {
-        commit |= label_notation_row(form, axis, true);
-        commit |= label_digits_row(form, page, axis, true);
+    match section {
+        AxisSection::Title => {
+            if let Some(bottom_scale) = bottom_scale {
+                commit |= derived_unit_rows(
+                    form,
+                    axis,
+                    bottom_scale,
+                    axis.mirror,
+                    tr!("disabled-mirror-off"),
+                );
+            }
+        }
+        // Not offered: a mirror side takes the scale of the opposite one.
+        AxisSection::Scale => {}
+        AxisSection::Ticks => {
+            commit |= form.field(|ui| {
+                ui.add_enabled(
+                    axis.mirror,
+                    egui::Checkbox::new(&mut axis.ticks, tr!("plot-axes-show-ticks")),
+                )
+                .on_disabled_hover_text(tr!("disabled-mirror-off"))
+                .changed()
+            });
+            commit |= tick_direction_row(form, axis, axis.mirror, tr!("disabled-mirror-off"));
+            commit |= minor_ticks_rows(form, page, axis, axis.mirror, tr!("disabled-mirror-off"));
+            commit |= advanced_ticks_block(
+                form,
+                page,
+                axis,
+                axis.mirror,
+                tr!("disabled-mirror-off"),
+                env,
+            );
+        }
+        AxisSection::Labels => {
+            commit |= form.field(|ui| {
+                ui.add_enabled(
+                    axis.mirror,
+                    egui::Checkbox::new(&mut axis.tick_labels, tr!("plot-axes-show-tick-labels")),
+                )
+                .on_disabled_hover_text(tr!("disabled-mirror-off"))
+                .changed()
+            });
+            commit |= label_every_row(form, page, axis, axis.mirror);
+            // A derived top axis writes its own numbers (#657), so its notation
+            // and digits are its own too (#689); the bottom's factor never
+            // applies there.
+            let derived = axis.mirror
+                && axis.derived.is_some()
+                && bottom_scale.is_some_and(|scale| scale.allows_derived_top());
+            if derived {
+                commit |= label_notation_row(form, axis, true);
+                commit |= label_digits_row(form, page, axis, true);
+            }
+            form.note(tr!("plot-axes-mirror-note"));
+        }
     }
-    form.note(tr!("plot-axes-mirror-note"));
-    form.section(tr!("plot-axes-ticks-section"));
-    commit |= form.field(|ui| {
-        ui.add_enabled(
-            axis.mirror,
-            egui::Checkbox::new(&mut axis.ticks, tr!("plot-axes-show-ticks")),
-        )
-        .on_disabled_hover_text(tr!("disabled-mirror-off"))
-        .changed()
-    });
-    commit |= tick_direction_row(form, axis, axis.mirror, tr!("disabled-mirror-off"));
-    commit |= minor_ticks_rows(form, page, axis, axis.mirror, tr!("disabled-mirror-off"));
-    commit |= advanced_ticks_block(
-        form,
-        page,
-        axis,
-        axis.mirror,
-        tr!("disabled-mirror-off"),
-        env,
-        bottom_scale,
-    );
     commit
 }
 
-/// Edits an [`AxisSpec`], in four groups: the axis title (one free text and
-/// its colour, #506), its scale (logarithmic, From/To bounds: the axis direction is read
-/// from their order), its display (axis, numbers, grid, color) and its
-/// ticks (tick marks, direction, minor ticks, "Advanced" block). Returns `true` if the draft must be committed — see the head doc
+/// Edits one sub-tab of an [`AxisSpec`]: its title, its scale, its ticks or its
+/// display. Returns `true` if the draft must be committed — see the head doc
 /// of `plot_settings_window`.
+#[allow(clippy::too_many_arguments)]
 fn axis_editor(
     form: &mut Form<'_>,
     page: &TargetPage<'_>,
     axis: &mut AxisSpec,
     (computed, hidden): (Option<(f64, f64)>, (usize, usize)),
-    own_scale: Option<&mut bool>,
+    mut own_scale: Option<&mut bool>,
     scale: TextBasis,
     env: &mut PickerEnv,
+    (section, at): (AxisSection, (usize, PlotAxis)),
 ) -> bool {
-    let mut commit = false;
-    commit |= axis_title_rows(form, page, axis, scale, env);
-    let (scale_commit, scale_enabled) =
-        axis_scale_rows(form, page, axis, (computed, hidden), own_scale);
-    commit |= scale_commit;
-    commit |= axis_display_rows(form, page, axis, scale, scale_enabled, env);
-    commit |= axis_reference_section(form, page, axis, scale_enabled);
-    commit |= axis_ticks_section(form, page, axis, env);
-    commit
+    // An overlaid layer's top / right without its own scale follows the layer
+    // it covers: what depends on the scale is dead (#396).
+    let scale_enabled = own_scale.as_deref().copied().unwrap_or(true);
+    match section {
+        AxisSection::Title => axis_title_rows(form, page, axis, scale, env),
+        AxisSection::Scale => {
+            axis_scale_rows(form, page, axis, (computed, hidden), own_scale.take(), at)
+        }
+        AxisSection::Ticks => axis_ticks_section(form, page, axis, env),
+        AxisSection::Labels => axis_display_rows(form, page, axis, scale, scale_enabled, env),
+    }
 }
 
 #[cfg(test)]
@@ -367,7 +447,7 @@ mod tests {
     use super::super::tests::is_painted;
     use super::super::PanelBounds;
     use super::{axes_settings_page, axis_editor};
-    use stokesforge_app_state::state::PlotAxis;
+    use stokesforge_app_state::state::{AxisSection, PlotAxis};
     use stokesforge_app_state::tr;
     use stokesforge_plot::{PanelSpec, PlotSpec};
     use stokesforge_ui_testkit::{image, text_exact, texts, Text};
@@ -389,6 +469,16 @@ mod tests {
         computed: Option<(f64, f64)>,
         hidden: (usize, usize),
     ) -> (bool, Vec<Text>) {
+        paint_axis_section(context, axis, computed, hidden, AxisSection::Scale)
+    }
+
+    fn paint_axis_section(
+        context: &egui::Context,
+        axis: &mut stokesforge_plot::AxisSpec,
+        computed: Option<(f64, f64)>,
+        hidden: (usize, usize),
+        section: AxisSection,
+    ) -> (bool, Vec<Text>) {
         let mut env = PickerEnv {
             project: Default::default(),
             user: Default::default(),
@@ -405,6 +495,7 @@ mod tests {
                     None,
                     TextBasis::of(&PlotSpec::empty("")),
                     &mut env,
+                    (section, (0, PlotAxis::Bottom)),
                 )
             });
         }));
@@ -508,6 +599,7 @@ mod tests {
                     &mut spec,
                     0,
                     &mut axis,
+                    &mut AxisSection::Scale,
                     Some(bounds),
                     &mut env,
                     &Pick::default(),
@@ -554,7 +646,8 @@ mod tests {
     fn the_full_axis_editor_paints_its_ticks_and_their_direction() {
         let context = stokesforge_ui_testkit::context();
         let mut axis = stokesforge_plot::AxisSpec::default();
-        let (_, painted) = paint_axis(&context, &mut axis, None);
+        let (_, painted) =
+            paint_axis_section(&context, &mut axis, None, (0, 0), AxisSection::Ticks);
         assert!(is_painted(&painted, &tr!("plot-axes-show-ticks")));
         assert!(is_painted(&painted, &tr!("plot-axes-tick-direction")));
     }

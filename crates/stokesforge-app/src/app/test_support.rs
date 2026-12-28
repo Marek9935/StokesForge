@@ -468,6 +468,7 @@ pub(super) mod bench {
                 graph: self.graph,
                 tab: PlotSettingsTab::Graph,
                 axis: None,
+                section: None,
             }
         }
 

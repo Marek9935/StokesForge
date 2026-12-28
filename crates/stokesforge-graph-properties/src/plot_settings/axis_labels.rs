@@ -192,7 +192,6 @@ pub(super) fn axis_display_rows(
     env: &mut PickerEnv,
 ) -> bool {
     let mut commit = false;
-    form.section(tr!("plot-axes-display-section"));
     commit |= form.field(|ui| {
         ui.add_enabled(
             scale_enabled,

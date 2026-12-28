@@ -310,6 +310,7 @@ const SHOTS: &[Shot] = &[
                     graph,
                     tab: PlotSettingsTab::Graph,
                     axis: None,
+                    section: None,
                 },
             );
             grow_dialog(h, 250.0);
@@ -329,6 +330,7 @@ const SHOTS: &[Shot] = &[
                     graph,
                     tab: PlotSettingsTab::Axes,
                     axis: Some(PlotAxis::Bottom),
+                    section: None,
                 },
             );
             grow_dialog(h, 255.0);
@@ -371,6 +373,7 @@ const SHOTS: &[Shot] = &[
                     graph,
                     tab: PlotSettingsTab::Axes,
                     axis: Some(PlotAxis::Top),
+                    section: None,
                 },
             );
             if let Some(edit) = h.state_mut().app.state.plot_edit_mut() {
@@ -403,6 +406,7 @@ const SHOTS: &[Shot] = &[
                     graph,
                     tab: PlotSettingsTab::Legend,
                     axis: None,
+                    section: None,
                 },
             );
             grow_dialog(h, 130.0);
@@ -648,6 +652,7 @@ const SHOTS: &[Shot] = &[
                     graph,
                     tab: PlotSettingsTab::Axes,
                     axis: Some(PlotAxis::Bottom),
+                    section: None,
                 },
             );
             grow_dialog(h, 255.0);

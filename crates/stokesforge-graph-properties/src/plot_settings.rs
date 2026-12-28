@@ -26,14 +26,14 @@ use fields::{FormulaHelpHiddenKey, FORMULA_HELP_HIDDEN_IN_BODY};
 use graph_page::graph_settings_page;
 use legend_page::{legend_editor, legend_row_columns};
 use plot_area_page::plot_area_settings_page;
-use size_page::dialog_layout;
+use reference_lines::reference_lines_page;
+use size_page::{dialog_layout, size_page};
 use stokesforge_app_state::state::{
     parse_x_prime, Action, AppState, PlotSettings, PlotSettingsTab, SaveTarget,
 };
 use stokesforge_app_state::tr;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::AxisSide;
-use stokesforge_plot::LayerPlacement;
 use stokesforge_render_egui::FigureLayout;
 use stokesforge_shared_pieces::object_dnd::Live;
 use stokesforge_shared_pieces::theme_picker::Drawings;
@@ -57,6 +57,10 @@ mod size_page;
 
 pub(crate) use curve_fields::{series_curve_editor, series_group_editor, series_style_editor};
 pub(crate) use fields::{font_row, formula_field, TextBasis};
+
+/// The width of the labels column of the pages (#686): it does not move from a
+/// page or a value to the next.
+pub(super) const LABEL_WIDTH: f32 = 130.0;
 
 /// What the window hands to its body (#670, #703): the layout and the axis
 /// bounds the graph last published, the formula help preference, and the two
@@ -334,6 +338,7 @@ pub fn plot_settings_contents(
     let mut outcome = BodyOutcome::default();
     let mut chosen_tab = settings.tab;
     let mut chosen_axis = settings.axis;
+    let mut chosen_section = settings.section;
     // The target picks of this pass (#706): a click is noted where it is
     // reported, a field of a target page that refuses its draft on leaving
     // marks it, and the pick is applied only if none did (#498).
@@ -368,8 +373,6 @@ pub fn plot_settings_contents(
     }
 
     let mut commit = false;
-    // The Legend page honoured the request to unfold the colour bar section.
-    let mut unfolded = false;
     let unit = state.length_unit();
     let margins = state.auto_margins();
     // The ratio lock is session state of the graph, shared with the strip of
@@ -400,16 +403,11 @@ pub fn plot_settings_contents(
         let spec = &mut edit.spec;
         edit.selected_panel = edit.selected_panel.min(spec.panels.len() - 1);
         if spec.panels.len() > 1 {
-            // The "Graph" and "Theme" pages apply to the whole graph:
-            // the layer choice stays displayed but grayed out, with its reason (#180).
-            // Except the Graph page of a free graph, whose Size section edits
-            // the layer chosen here (#398).
-            let free = spec.layer_placement == LayerPlacement::Free;
-            let per_layer = match chosen_tab {
-                PlotSettingsTab::Graph => free,
-                PlotSettingsTab::Theme => false,
-                _ => true,
-            };
+            // The pages of the whole graph keep the layer list, greyed (#180).
+            let per_layer = !matches!(
+                chosen_tab,
+                PlotSettingsTab::Graph | PlotSettingsTab::Size | PlotSettingsTab::Theme
+            );
             let layer_choice = ui.add_enabled_ui(per_layer, |ui| {
                 egui::ComboBox::from_id_salt("plot_settings_layer")
                     .selected_text(tr!(
@@ -426,11 +424,7 @@ pub fn plot_settings_contents(
                         }
                     });
             });
-            if !per_layer {
-                layer_choice
-                    .response
-                    .on_hover_text(tr!("plot-layer-choice-disabled"));
-            }
+            let _ = layer_choice;
         }
         // The page takes the whole height of the window, even when its
         // content is shorter: without `auto_shrink(false)`, a resizable
@@ -539,6 +533,7 @@ pub fn plot_settings_contents(
                 spec,
                 edit.selected_panel,
                 &mut chosen_axis,
+                &mut chosen_section,
                 bounds
                     .iter()
                     .find(|bounds| bounds.index == edit.selected_panel)
@@ -548,81 +543,95 @@ pub fn plot_settings_contents(
             );
             // A range typed or asked for removes the zoom of that axis (#583),
             // unless a field refused its draft this pass (#498).
-            if take_range_touched(ui.ctx()) && !pick.refused() {
-                if let Some(field) = range_field(spec, edit.selected_panel, chosen_axis) {
-                    outcome.range_write = Some((edit.selected_panel, field));
+            if let Some((layer, place)) = take_range_touched(ui.ctx()) {
+                if !pick.refused() {
+                    if let Some(field) = range_field(spec, layer, place) {
+                        outcome.range_write = Some((layer, field));
+                    }
                 }
             }
             // The Auto button computes once and writes (#529).
-            if take_auto_asked(ui.ctx()) {
+            if let Some((layer, place)) = take_auto_asked(ui.ctx()) {
                 if let Some(before) = before {
-                    commit = write_auto_range(
-                        spec,
-                        edit.selected_panel,
-                        chosen_axis,
-                        &before,
-                        &bind_tree,
-                        margins,
-                    );
+                    commit = write_auto_range(spec, layer, place, &before, &bind_tree, margins);
                 }
             }
         } else {
             stokesforge_widgets::theme::page_scroll_area()
                 .auto_shrink([false, false])
-                .show(ui, |ui| match chosen_tab {
-                    PlotSettingsTab::Graph => {
-                        let layout = dialog_layout(
+                .id_salt(("plot_page", chosen_tab, edit.selected_panel))
+                .show(ui, |ui| {
+                    // The size of the draft as drawn, for the pages that show it.
+                    let mut layout = || {
+                        dialog_layout(
                             ui.ctx(),
                             settings.graph,
                             spec,
-                            published,
+                            published.clone(),
                             (&bind_tree, revision),
-                        );
-                        commit |= graph_settings_page(
-                            ui,
-                            (&bind_tree, layout.as_ref()),
-                            spec,
-                            edit.selected_panel,
-                            &mut size_lock,
-                            &mut env,
-                            unit,
-                        );
-                    }
-                    PlotSettingsTab::PlotArea => {
-                        let scale = TextBasis::of(spec);
-                        let Some(panel) = spec.panels.get_mut(edit.selected_panel) else {
-                            return;
-                        };
-                        commit |= plot_area_settings_page(ui, panel, scale);
-                    }
-                    // The axes have their own fixed strip: see above.
-                    PlotSettingsTab::Axes => {}
-                    // The series have their window: see above.
-                    PlotSettingsTab::Series => {}
-                    // The theme manager has its own layout: see above.
-                    PlotSettingsTab::Theme => {}
-                    PlotSettingsTab::Legend => {
-                        let scale = TextBasis::of(spec);
-                        let Some(panel) = spec.panels.get_mut(edit.selected_panel) else {
-                            return;
-                        };
-                        commit |=
-                            legend_editor(ui, &mut panel.legend, &row_columns, scale, &mut env);
-                        commit |= super::color_bar_settings::color_bar_section(
-                            ui,
-                            panel,
-                            tree,
-                            &row_columns,
-                            settings.color_bar_unfold,
-                            scale,
-                        );
-                        unfolded = settings.color_bar_unfold;
+                        )
+                    };
+                    match chosen_tab {
+                        PlotSettingsTab::Graph => {
+                            commit |= graph_settings_page(ui, spec, &mut env);
+                        }
+                        PlotSettingsTab::Size => {
+                            let layout = layout();
+                            commit |= size_page(
+                                ui,
+                                (&bind_tree, layout.as_ref()),
+                                spec,
+                                edit.selected_panel,
+                                &mut size_lock,
+                                &mut env,
+                                unit,
+                            );
+                        }
+                        PlotSettingsTab::PlotArea => {
+                            let layout = layout();
+                            commit |= plot_area_settings_page(
+                                ui,
+                                spec,
+                                edit.selected_panel,
+                                layout.as_ref(),
+                                unit,
+                                &mut env,
+                            );
+                        }
+                        PlotSettingsTab::ReferenceLines => {
+                            commit |= reference_lines_page(ui, spec, edit.selected_panel, &pick);
+                        }
+                        PlotSettingsTab::Legend => {
+                            let scale = TextBasis::of(spec);
+                            if let Some(panel) = spec.panels.get_mut(edit.selected_panel) {
+                                commit |= legend_editor(
+                                    ui,
+                                    &mut panel.legend,
+                                    &row_columns,
+                                    scale,
+                                    &mut env,
+                                );
+                            }
+                        }
+                        PlotSettingsTab::ColorBar => {
+                            let scale = TextBasis::of(spec);
+                            if let Some(panel) = spec.panels.get_mut(edit.selected_panel) {
+                                commit |= super::color_bar_settings::color_bar_editor(
+                                    ui,
+                                    panel,
+                                    tree,
+                                    &row_columns,
+                                    scale,
+                                );
+                            }
+                        }
+                        // These have their own layout: see above.
+                        PlotSettingsTab::Axes
+                        | PlotSettingsTab::Series
+                        | PlotSettingsTab::Theme => {}
                     }
                 });
         }
-    }
-    if unfolded {
-        state.spend_color_bar_unfold();
     }
     if commit {
         state.commit_plot_edit();
@@ -659,6 +668,7 @@ pub fn plot_settings_contents(
     if let Some(current) = state.plot_settings_mut() {
         current.tab = chosen_tab;
         current.axis = chosen_axis;
+        current.section = chosen_section;
     }
     outcome
 }
@@ -672,7 +682,7 @@ mod tests {
     };
     use super::fields::TextBasis;
     use super::{plot_settings_contents, BodyInputs, BodyOutcome, PanelBounds};
-    use stokesforge_app_state::state::{Action, AppState, PlotSettingsTab};
+    use stokesforge_app_state::state::{Action, AppState, AxisSection, PlotSettingsTab};
     use stokesforge_app_state::tr;
     use stokesforge_core::{NodeId, Project};
     use stokesforge_plot::{LegendPosition, LineStyle, PanelSpec, PlotSpec, PlotType, SymbolShape};
@@ -792,40 +802,6 @@ mod tests {
             }
         }
         all
-    }
-
-    /// #715: a color bar made visible while the Legend tab is up opens its
-    /// section on the next pass, though the header was already drawn closed.
-    /// Witness: the write of "was shown" removed in `color_bar_section` leaves
-    /// the section closed.
-    #[test]
-    fn the_color_bar_section_opens_when_the_bar_becomes_visible() {
-        use crate::color_bar_settings::color_bar_section;
-        use stokesforge_plot::ColorBarSpec;
-        let context = stokesforge_ui_testkit::context();
-        let project = Project::new("Bar").unwrap();
-        let mut panel = PanelSpec::at(0, 0);
-        panel.color_bar = Some(ColorBarSpec {
-            visible: false,
-            ..ColorBarSpec::default()
-        });
-        let basis = TextBasis::of(&PlotSpec::default());
-        let pass = |panel: &mut PanelSpec| {
-            texts(&image(&context, Vec::new(), |ui| {
-                color_bar_section(ui, panel, project.tree(), &[], false, basis);
-            }))
-        };
-        let shown = tr!("plot-color-bar-show");
-        pass(&mut panel);
-        assert!(!is_painted(&pass(&mut panel), &shown), "hidden: closed");
-        if let Some(bar) = panel.color_bar.as_mut() {
-            bar.visible = true;
-        }
-        pass(&mut panel);
-        assert!(
-            is_painted(&pass(&mut panel), &shown),
-            "visible: the section opened by itself"
-        );
     }
 
     /// #499: the break label sits between two ticked groups only (none after
@@ -959,6 +935,7 @@ mod tests {
             graph: harness.graph,
             tab,
             axis: None,
+            section: Some(AxisSection::Title),
         });
         let mut painted = Vec::new();
         for _ in 0..4 {
@@ -1045,6 +1022,7 @@ mod tests {
             graph: harness.graph,
             tab: PlotSettingsTab::Series,
             axis: None,
+            section: None,
         });
         let mut kit = egui_kittest::Harness::builder()
             .with_size(egui::vec2(900.0, 600.0))
@@ -1139,6 +1117,7 @@ mod tests {
             graph: harness.graph,
             tab: PlotSettingsTab::Theme,
             axis: None,
+            section: None,
         });
         for _ in 0..4 {
             paint_body(&context, &mut harness, &[], false);
@@ -1160,7 +1139,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let cases = [
             (PlotSettingsTab::Graph, tr!("plot-general-dark-note")),
-            (PlotSettingsTab::Axes, tr!("plot-axes-scale-section")),
+            (PlotSettingsTab::Axes, tr!("plot-axes-scale")),
             (PlotSettingsTab::Series, tr!("plot-series-line-width")),
             (PlotSettingsTab::Legend, tr!("plot-legend-show")),
             (PlotSettingsTab::Theme, tr!("themes-manage")),
@@ -1171,6 +1150,7 @@ mod tests {
                 graph: harness.graph,
                 tab,
                 axis: None,
+                section: None,
             });
             let bounds = [PanelBounds {
                 index: 0,

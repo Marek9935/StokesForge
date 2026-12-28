@@ -3119,6 +3119,7 @@ mod tests {
                     graph,
                     tab: PlotSettingsTab::Graph,
                     axis: None,
+                    section: None,
                 },
                 Action::RenameObjects(vec![(book, "Renamed".into())]),
             ],
@@ -3468,6 +3469,7 @@ mod tests {
                 graph,
                 tab: PlotSettingsTab::Graph,
                 axis: None,
+                section: None,
             }],
         );
         let commands = image(&mut app, true);

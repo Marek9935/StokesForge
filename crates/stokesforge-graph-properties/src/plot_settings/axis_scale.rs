@@ -2,6 +2,7 @@
 
 use super::axes_page::{auto_asked_id, range_touched_id, AutoAskedKey, RangeTouchedKey};
 use stokesforge_app_state::quantities;
+use stokesforge_app_state::state::PlotAxis;
 use stokesforge_app_state::tr;
 use stokesforge_plot::AxisSpec;
 use stokesforge_ui_memory::Slot;
@@ -217,9 +218,9 @@ pub(super) fn axis_scale_rows(
     axis: &mut AxisSpec,
     (computed, hidden): (Option<(f64, f64)>, (usize, usize)),
     own_scale: Option<&mut bool>,
-) -> (bool, bool) {
+    at: (usize, PlotAxis),
+) -> bool {
     let mut commit = false;
-    form.section(tr!("plot-axes-scale-section"));
     // An overlaid layer's top / right tab (#396): its scale is its own only
     // when ticked, otherwise it follows the layer it covers and the fields
     // below are dead.
@@ -322,10 +323,10 @@ pub(super) fn axis_scale_rows(
                     .clicked()
                 {
                     auto_asked = true;
-                    Slot::<AutoAskedKey>::set(ui.ctx(), auto_asked_id(), true);
+                    Slot::<AutoAskedKey>::set(ui.ctx(), auto_asked_id(), at);
                 }
                 if changed || auto_asked {
-                    Slot::<RangeTouchedKey>::set(ui.ctx(), range_touched_id(), true);
+                    Slot::<RangeTouchedKey>::set(ui.ctx(), range_touched_id(), at);
                 }
             });
         });
@@ -349,7 +350,7 @@ pub(super) fn axis_scale_rows(
             .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"));
     }
     commit |= scale_rows.inner;
-    (commit, scale_enabled)
+    commit
 }
 
 #[cfg(test)]

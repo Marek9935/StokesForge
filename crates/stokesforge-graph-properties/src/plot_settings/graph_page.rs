@@ -1,16 +1,12 @@
 //! The graph-wide page: global colors, font, text scale.
 
 use super::fields::{font_row, formula_field, text_size_row, TextBasis};
-use super::size_page::{figure_size_row, plot_area_rows, size_section};
-use stokesforge_app_state::frame_sizes::SizeLock;
-use stokesforge_app_state::length_unit::LengthUnit;
+use super::LABEL_WIDTH;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
-use stokesforge_core::Tree;
 use stokesforge_plot::PlotSpec;
-use stokesforge_render_egui::FigureLayout;
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
-use stokesforge_widgets::form::{form, Form};
+use stokesforge_widgets::form::{form_fixed, Form};
 use stokesforge_widgets::number_field::auto_number_field_effective;
 use stokesforge_widgets::target_page::Plain;
 
@@ -118,17 +114,13 @@ fn own_colors_note(form: &mut Form<'_>, count: usize) {
     }
 }
 
-/// Graph page: title, colors and size, as a two-column form (#227).
+/// Graph page: title and colors, as a two-column form (#227).
 pub(super) fn graph_settings_page(
     ui: &mut egui::Ui,
-    (tree, layout): (&Tree, Option<&FigureLayout>),
     spec: &mut PlotSpec,
-    panel: usize,
-    size_lock: &mut Option<SizeLock>,
     env: &mut PickerEnv,
-    unit: LengthUnit,
 ) -> bool {
-    form(ui, "plot_graph_page", |form| {
+    form_fixed(ui, LABEL_WIDTH, |form| {
         let mut commit = false;
         commit |= formula_field(
             form,
@@ -169,18 +161,6 @@ pub(super) fn graph_settings_page(
             tr!("plot-stale-warning"),
             Some(tr!("plot-stale-warning", "hint")),
         );
-        commit |= size_section(form, (tree, layout), spec, panel, size_lock, unit, env);
-        // S-L8 (#405, #426): "When axes are added" has an Auto default ("Grows
-        // with the axes"), almost never changed; the plot area rows are the
-        // written exception of S-L8 (they have no Auto) and sit here too, so the
-        // Figure size comes first in Size. Both live in the closed Advanced block.
-        commit |= form
-            .collapsible("plot_graph_advanced", tr!("common-advanced"), |form| {
-                let mut commit = plot_area_rows(form, spec, panel, layout, unit);
-                commit |= figure_size_row(form, spec, layout);
-                commit
-            })
-            .unwrap_or(false);
         commit
     })
 }

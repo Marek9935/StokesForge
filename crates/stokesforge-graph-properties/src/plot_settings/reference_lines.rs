@@ -1,12 +1,15 @@
 //! The reference lines of an axis.
 
+use super::axes_page::target_axis;
 use super::axis_scale::{displayed, stored};
+use super::LABEL_WIDTH;
+use stokesforge_app_state::cell_sides;
 use stokesforge_app_state::quantities;
+use stokesforge_app_state::state::PlotAxis;
 use stokesforge_app_state::tr;
-use stokesforge_plot::AxisSpec;
-use stokesforge_widgets::form::Form;
-use stokesforge_widgets::target_page::DraftFields;
-use stokesforge_widgets::target_page::TargetPage;
+use stokesforge_plot::{AxisSide, AxisSpec, PlotSpec};
+use stokesforge_widgets::form::{form_fixed, Form};
+use stokesforge_widgets::target_page::{DraftFields, Pick, TargetPage};
 
 /// The reference lines of an axis (#665): a row per line (its value and a
 /// Remove button) and an Add Line button that appends 0. A value the scale
@@ -81,26 +84,47 @@ fn reference_lines_rows(form: &mut Form<'_>, page: &TargetPage<'_>, axis: &mut A
     commit
 }
 
-/// The reference lines section.
-pub(super) fn axis_reference_section(
-    form: &mut Form<'_>,
-    page: &TargetPage<'_>,
-    axis: &mut AxisSpec,
-    scale_enabled: bool,
+/// The page of the reference lines of a layer: a block per axis that has its
+/// own settings (never a mirror side, which has none). An overlaid layer's top
+/// or right is greyed while it has no scale of its own.
+pub(super) fn reference_lines_page(
+    ui: &mut egui::Ui,
+    spec: &mut PlotSpec,
+    layer: usize,
+    pick: &Pick,
 ) -> bool {
-    let mut commit = false;
-    // Reference lines (#665): lines at data values, drawn without the
-    // gridlines. They live here, next to the grid, for now; as this tab grows
-    // they may move to a Graph Properties tab of their own one day, with a
-    // colour and a dash per line (#686, not planned). Never on a mirror axis
-    // (`mirror_axis_editor`), which has none.
-    form.section(tr!("plot-axes-reference-section"));
-    let reference_rows = form.enabled(scale_enabled, |form| reference_lines_rows(form, page, axis));
-    if !scale_enabled {
-        reference_rows
-            .response
-            .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"));
-    }
-    commit |= reference_rows.inner;
-    commit
+    let sides = cell_sides::sides(spec, layer);
+    form_fixed(ui, LABEL_WIDTH, |form| {
+        let mut commit = false;
+        for side in sides {
+            let Some(field) = side.field.filter(|_| side.available() && !side.mirror) else {
+                continue;
+            };
+            let enabled = !side.own_scale
+                || spec
+                    .panels
+                    .get(layer)
+                    .and_then(|panel| panel.overlay.as_ref())
+                    .is_none_or(|overlay| {
+                        if field == AxisSide::Bottom {
+                            overlay.x_top
+                        } else {
+                            overlay.y_right
+                        }
+                    });
+            let place = PlotAxis::from_side(side.place);
+            let Some(axis) = target_axis(spec, layer, place) else {
+                continue;
+            };
+            form.section(tr!("plot-target-axis", side = place.key()));
+            let page = TargetPage::new((layer, field), pick);
+            let rows = form.enabled(enabled, |form| reference_lines_rows(form, &page, axis));
+            if !enabled {
+                rows.response
+                    .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"));
+            }
+            commit |= rows.inner;
+        }
+        commit
+    })
 }

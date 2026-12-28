@@ -172,6 +172,7 @@ fn the_orange_line_survives_ok_in_graph_properties_and_cancel_leaves_none() {
             graph,
             tab: PlotSettingsTab::Axes,
             axis: None,
+            section: None,
         });
         let draft = bench.state.plot_edit_mut().expect("draft");
         let layer = draft.spec.panels.get_mut(0).expect("layer");

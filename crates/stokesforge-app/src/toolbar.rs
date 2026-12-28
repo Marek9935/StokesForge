@@ -860,6 +860,7 @@ fn graph_tools(
                 graph,
                 tab: stokesforge_app_state::state::PlotSettingsTab::Graph,
                 axis: None,
+                section: None,
             })));
         }
     }

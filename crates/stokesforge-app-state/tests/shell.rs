@@ -8683,10 +8683,59 @@ fn open_plot_settings_opens_the_requested_tab_and_keeps_the_chosen_axis() {
         graph,
         tab: PlotSettingsTab::Legend,
         axis: None,
+        section: None,
     });
     let settings = state.plot_settings().expect("window open");
     assert_eq!(settings.tab, PlotSettingsTab::Legend);
     assert_eq!(settings.axis, PlotAxis::Left, "the chosen axis is kept");
+}
+
+/// #686: each route opens its page, and an axis page its sub-tab: an axis
+/// title on Title, every other route on Scale, whatever was last looked at.
+/// Witness: the axis title sent to Scale.
+#[test]
+fn each_route_opens_its_page_and_sub_tab() {
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    use stokesforge_app_state::state::AxisSection;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state) = start_demo(dir.path());
+    let graph = plotted_graph(&mut state);
+    let page = |state: &AppState| {
+        let settings = state.plot_settings().expect("window");
+        (settings.tab, settings.axis, settings.section)
+    };
+    state.dispatch(PlotTarget::AxisTitle(PlotAxis::Left).open_settings(graph));
+    assert_eq!(
+        page(&state),
+        (PlotSettingsTab::Axes, PlotAxis::Left, AxisSection::Title)
+    );
+    state.dispatch(PlotTarget::Axis(PlotAxis::Bottom).open_settings(graph));
+    assert_eq!(
+        page(&state),
+        (PlotSettingsTab::Axes, PlotAxis::Bottom, AxisSection::Scale)
+    );
+    state.dispatch(Action::OpenObjectProperties {
+        graph,
+        target: T::Text(stokesforge_plot::TextTarget::AxisTitle {
+            panel: 0,
+            side: stokesforge_plot::AxisSide::Left,
+        }),
+    });
+    assert_eq!(
+        page(&state),
+        (PlotSettingsTab::Axes, PlotAxis::Left, AxisSection::Title)
+    );
+    for (target, tab) in [
+        (PlotTarget::Background, PlotSettingsTab::Graph),
+        (PlotTarget::Title, PlotSettingsTab::Graph),
+        (PlotTarget::LayerTitle, PlotSettingsTab::PlotArea),
+        (PlotTarget::PlotArea, PlotSettingsTab::PlotArea),
+        (PlotTarget::Legend, PlotSettingsTab::Legend),
+        (PlotTarget::ColorBar, PlotSettingsTab::ColorBar),
+    ] {
+        state.dispatch(target.open_settings(graph));
+        assert_eq!(page(&state).0, tab, "{target:?}");
+    }
 }
 
 /// #499: changing the legend « Text from » in Graph Properties is one history
@@ -8707,6 +8756,7 @@ fn changing_the_legend_text_source_is_one_undo_step() {
         graph,
         tab: PlotSettingsTab::Legend,
         axis: None,
+        section: None,
     });
     state
         .plot_edit_mut()
@@ -8756,6 +8806,7 @@ fn the_graph_font_and_text_scale_are_one_undo_step_and_cancel_writes_nothing() {
             graph,
             tab: PlotSettingsTab::Graph,
             axis: None,
+            section: None,
         });
         let edit = state.plot_edit_mut().expect("draft");
         edit.spec.text_font = "Libertinus Sans".to_string();
@@ -8885,10 +8936,8 @@ fn editing_the_color_bar_is_one_undo_step() {
     state.dispatch(PlotTarget::ColorBar.open_settings(graph));
     assert_eq!(
         state.plot_settings().expect("window").tab,
-        PlotSettingsTab::Legend,
-        "the colour bar is a section of the Legend tab"
+        PlotSettingsTab::ColorBar
     );
-    assert!(!state.plot_settings().unwrap().color_bar_unfold);
     {
         let edit = state.plot_edit_mut().expect("draft");
         let panel = edit.spec.panels.get_mut(0).expect("panel");
@@ -8911,7 +8960,7 @@ fn editing_the_color_bar_is_one_undo_step() {
         bar.expect("bar").title = "t (min)".to_string();
     }
     state.commit_plot_edit();
-    // The bar's double-click: Legend tab, section to unfold (one-shot).
+    // The bar's double-click: its own page.
     state.dispatch(Action::OpenObjectProperties {
         graph,
         target: stokesforge_app_state::object_manager::VisibilityTarget::Text(
@@ -8919,11 +8968,7 @@ fn editing_the_color_bar_is_one_undo_step() {
         ),
     });
     let settings = state.plot_settings().expect("window");
-    assert_eq!(settings.tab, PlotSettingsTab::Legend);
-    assert!(settings.color_bar_unfold);
-    state.spend_color_bar_unfold();
-    assert!(!state.plot_settings().unwrap().color_bar_unfold);
-    assert_eq!(PlotSettingsTab::ALL.len(), 5);
+    assert_eq!(settings.tab, PlotSettingsTab::ColorBar);
     state.close_plot_settings();
 
     let after = state.plot_spec(graph).expect("spec");
@@ -9016,17 +9061,6 @@ fn resizing_the_color_bar_is_one_bounded_undo_step() {
         state.plot_spec(graph).expect("spec"),
         before,
         "one Undo each"
-    );
-}
-
-/// #499 step C: the window keeps its five tabs; the bar is a section of the
-/// Legend tab and opens it.
-#[test]
-fn the_color_bar_is_a_section_of_the_legend_tab() {
-    assert_eq!(PlotSettingsTab::ALL.len(), 5);
-    assert_eq!(
-        PlotTarget::ColorBar.settings_page(),
-        (PlotSettingsTab::Legend, None)
     );
 }
 
@@ -9281,6 +9315,7 @@ fn open_plot_settings_ignores_a_node_that_is_not_a_graph() {
         graph: sheet1,
         tab: PlotSettingsTab::Graph,
         axis: None,
+        section: None,
     });
     assert!(state.plot_settings().is_none());
     assert!(state.plot_edit().is_none());
@@ -9823,6 +9858,7 @@ fn dropping_files_during_plot_settings_is_refused_without_touching_the_macro() {
         graph,
         tab: PlotSettingsTab::Graph,
         axis: None,
+        section: None,
     });
     let before = session.handle().snapshot().unwrap();
     assert!(before.history.in_macro, "the dialog opens its macro");
@@ -11304,6 +11340,7 @@ fn a_background_drop_waits_for_the_plot_settings_to_close() {
         graph,
         tab: PlotSettingsTab::Graph,
         axis: None,
+        section: None,
     });
     let before = session.handle().snapshot().unwrap();
     assert!(before.history.in_macro, "the dialog opens its macro");
@@ -17780,6 +17817,7 @@ fn the_warning_of_a_fixed_figure_that_grew_survives_the_window_closing() {
         graph,
         tab: PlotSettingsTab::Graph,
         axis: None,
+        section: None,
     });
     state.plot_edit_mut().expect("draft").spec.title = "T".to_string();
     state.commit_plot_edit();
@@ -17794,6 +17832,7 @@ fn the_warning_of_a_fixed_figure_that_grew_survives_the_window_closing() {
         graph,
         tab: PlotSettingsTab::Graph,
         axis: None,
+        section: None,
     });
     state.plot_edit_mut().expect("draft").spec.background = "#102030".to_string();
     state.close_plot_settings();

@@ -3774,7 +3774,8 @@ mod tests {
             vec![Action::OpenPlotSettings {
                 graph,
                 tab: stokesforge_app_state::state::PlotSettingsTab::Axes,
-                axis: None
+                axis: None,
+                section: None
             }]
         );
         assert_closed(&mut app, &ctx, tab);

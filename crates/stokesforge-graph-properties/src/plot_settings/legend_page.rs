@@ -2,6 +2,7 @@
 
 use super::curve_fields::legend_position_label;
 use super::fields::{auto_value_row, font_row, formula_help_hidden_in_body, TextBasis};
+use super::LABEL_WIDTH;
 use stokesforge_app_state::figure_texts::legend_text_from_label;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::AppState;
@@ -10,7 +11,7 @@ use stokesforge_core::NodeId;
 use stokesforge_plot::LegendPosition;
 use stokesforge_shared_pieces::legend_template::legend_template_field;
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
-use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
+use stokesforge_widgets::form::{choice, form_fixed, ChoiceOption, Form};
 use stokesforge_widgets::number_field::{
     auto_number_field, auto_number_field_effective, format_value, number_field,
 };
@@ -33,7 +34,7 @@ pub(super) fn legend_editor(
     scale: TextBasis,
     env: &mut PickerEnv,
 ) -> bool {
-    form(ui, "plot_legend_page", |form| {
+    form_fixed(ui, LABEL_WIDTH, |form| {
         let mut commit = form.checkbox(&mut legend.visible, tr!("plot-legend-show"), None);
         commit |= legend_position_row(form, legend);
         commit |= legend_text_editor(form, &mut legend.text, row_columns);

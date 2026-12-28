@@ -1,5 +1,6 @@
 //! Sizes and placement: the figure, its plot areas and the layout they are read from.
 
+use super::LABEL_WIDTH;
 use stokesforge_app_state::frame_sizes::{
     free_fields, set_fixed_in_draft, set_free_field_in_draft, set_offset_in_draft,
     set_placement_in_draft, set_size_in_draft, set_total_in_draft, SizeLock, TotalFit,
@@ -16,7 +17,7 @@ use stokesforge_render_egui::FigureLayout;
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::field_state::{self, FieldIssue};
-use stokesforge_widgets::form::{choice, ChoiceOption, Form};
+use stokesforge_widgets::form::{choice, form_fixed, ChoiceOption, Form};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::number_field::{auto_number_field, format_value, number_field};
 
@@ -125,7 +126,38 @@ pub(super) fn figure_size_row(
     set_fixed_in_draft(spec, (&widths, &heights), fixed)
 }
 
-/// General › Size (#394): the width of the plot area (the frame) of each grid
+/// The Page page: the size of the figure and the placement of its layers.
+pub(super) fn size_page(
+    ui: &mut egui::Ui,
+    (tree, layout): (&Tree, Option<&FigureLayout>),
+    spec: &mut PlotSpec,
+    panel: usize,
+    size_lock: &mut Option<SizeLock>,
+    env: &mut PickerEnv,
+    unit: LengthUnit,
+) -> bool {
+    form_fixed(ui, LABEL_WIDTH, |form| {
+        let mut commit = size_section(form, (tree, layout), spec, panel, size_lock, unit, env);
+        // S-L8 (#405, #426): "When axes are added" has an Auto default ("Grows
+        // with the axes"), almost never changed; the plot area rows are the
+        // written exception of S-L8 (they have no Auto) and sit here too, so the
+        // Figure size comes first. Both live in the closed Advanced block.
+        commit |= form
+            .collapsible("plot_graph_advanced", tr!("common-advanced"), |form| {
+                let mut commit = if spec.layer_placement == LayerPlacement::Free {
+                    false
+                } else {
+                    plot_area_rows(form, spec, layout, unit)
+                };
+                commit |= figure_size_row(form, spec, layout);
+                commit
+            })
+            .unwrap_or(false);
+        commit
+    })
+}
+
+/// Page › Size (#394): the width of the plot area (the frame) of each grid
 /// column and its height for each grid row, in the unit of the Preferences, and
 /// the size of the graph they add up to with the axes and the title (read-only).
 /// Edits go into the draft like every other field of the window, in the one
@@ -141,7 +173,7 @@ pub(super) fn size_section(
     env: &mut PickerEnv,
 ) -> bool {
     if spec.layer_placement == LayerPlacement::Free {
-        return free_size_section(form, (tree, layout), spec, panel, size_lock, unit, env);
+        return free_size_section(form, (tree, layout), spec, size_lock, unit);
     }
     let (drawn_widths, drawn_heights) = drawn_frames(spec, layout);
     if drawn_widths.len() != spec.columns() || drawn_heights.len() != spec.rows() {
@@ -172,20 +204,16 @@ pub(super) fn size_section(
     commit
 }
 
-/// General › Advanced: the plot area rows (#426). Grid: the width of each
-/// column, the height of each row, Left and Top. Free: Left, Top, Width and
-/// Height of the layer chosen in the list. The stored model is the same as when
+/// Page › Advanced: the plot area rows of a grid (#426): the width of each
+/// column, the height of each row, Left and Top (a free graph has these per
+/// layer, [`free_layer_rows`]). The stored model is the same as when
 /// they sat in Size: only where the interface shows them moved.
 pub(super) fn plot_area_rows(
     form: &mut Form<'_>,
     spec: &mut PlotSpec,
-    panel: usize,
     layout: Option<&FigureLayout>,
     unit: LengthUnit,
 ) -> bool {
-    if spec.layer_placement == LayerPlacement::Free {
-        return free_plot_area_rows(form, spec, panel, layout, unit);
-    }
     let (drawn_widths, drawn_heights) = drawn_frames(spec, layout);
     if drawn_widths.len() != spec.columns() || drawn_heights.len() != spec.rows() {
         return false;
@@ -421,17 +449,15 @@ fn placement_row(form: &mut Form<'_>, tree: &Tree, spec: &mut PlotSpec) -> bool 
     changed && set_placement_in_draft(tree, spec, free)
 }
 
-/// General › Size of a free graph (#398, #426): the Figure size first, the
-/// Layer Placement and the Layer Background of the layer chosen in the list. Its
-/// plot area rows are in Advanced ([`free_plot_area_rows`]).
+/// Page › Size of a free graph (#398, #426): the Figure size first, then the
+/// Layer Placement. The position, size and background of each layer are on its
+/// Plot area page ([`free_layer_rows`], #686).
 fn free_size_section(
     form: &mut Form<'_>,
     (tree, layout): (&Tree, Option<&FigureLayout>),
     spec: &mut PlotSpec,
-    panel: usize,
     size_lock: &mut Option<SizeLock>,
     unit: LengthUnit,
-    env: &mut PickerEnv,
 ) -> bool {
     form.section(tr!("plot-size"));
     let Some(layout) = layout else {
@@ -451,9 +477,23 @@ fn free_size_section(
     );
     form.note_dimmed(tr!("plot-size-figure-note"));
     commit |= placement_row(form, tree, spec);
+    commit
+}
+
+/// Plot area page, Free placement: the background of the layer and Left, Top,
+/// Width and Height of its plot area.
+pub(super) fn free_layer_rows(
+    form: &mut Form<'_>,
+    spec: &mut PlotSpec,
+    panel: usize,
+    layout: Option<&FigureLayout>,
+    unit: LengthUnit,
+    env: &mut PickerEnv,
+) -> bool {
     if free_fields(spec, panel).is_none() {
-        return commit;
+        return false;
     }
+    let mut commit = false;
     // Background of the layer (#398): Auto paints only where the layer covers
     // another one.
     let stored = spec
@@ -476,12 +516,12 @@ fn free_size_section(
         stokesforge_core::compose::set_layer_background(spec, panel, &background);
     }
     commit |= ended;
+    commit |= free_plot_area_rows(form, spec, panel, layout, unit);
     form.note(tr!("plot-size-free-note"));
     commit
 }
 
-/// General › Advanced, Free placement (#398, #426): Left, Top, Width and Height
-/// of the plot area of the layer chosen in the list, in the unit of the
+/// Left, Top, Width and Height (#398, #426) of the plot area of a free layer, in the unit of the
 /// Preferences. Left and Top are distances from the edge of the image, which
 /// surrounds the layers.
 fn free_plot_area_rows(

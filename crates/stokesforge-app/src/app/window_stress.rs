@@ -641,6 +641,7 @@ impl Rig {
             graph,
             tab: PlotSettingsTab::Graph,
             axis: None,
+            section: None,
         };
         let live = self.live();
         let baseline = self.baseline();
@@ -652,6 +653,7 @@ impl Rig {
                         graph: window,
                         tab,
                         axis,
+                        section: None,
                     },
                     other => other,
                 };

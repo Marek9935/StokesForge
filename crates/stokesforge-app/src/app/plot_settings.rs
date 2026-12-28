@@ -353,6 +353,7 @@ mod tests {
                 graph: self.graph,
                 tab,
                 axis,
+                section: None,
             });
             assert_eq!(self.state.plot_settings().map(|s| s.tab), Some(tab));
         }
@@ -411,7 +412,7 @@ mod tests {
     fn axis_page_top(painted: &[Text]) -> f32 {
         painted
             .iter()
-            .find(|t| t.text == tr!("plot-axes-scale-section"))
+            .find(|t| t.text == tr!("plot-axes-scale"))
             .map_or(f32::NAN, |t| t.center.y)
     }
 
@@ -507,7 +508,7 @@ mod tests {
                 PlotSettingsTab::PlotArea,
                 tr!("plot-area-gridlines-vertical"),
             ),
-            (PlotSettingsTab::Axes, tr!("plot-axes-scale-section")),
+            (PlotSettingsTab::Axes, tr!("plot-axes-scale")),
             (PlotSettingsTab::Series, tr!("plot-series-line-width")),
             (PlotSettingsTab::Legend, tr!("plot-legend-show")),
             (PlotSettingsTab::Theme, tr!("themes-manage")),
@@ -656,7 +657,7 @@ mod tests {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Graph, None);
         let context = stokesforge_ui_testkit::context();
-        let axes = tr!("plot-axes-scale-section");
+        let axes = tr!("plot-axes-scale");
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(!is_painted(&painted, &axes));
         assert_eq!(
@@ -725,7 +726,7 @@ mod tests {
             .fold(0.0, f32::max);
         let graph = text_exact(&painted, &PlotSettingsTab::Graph.label()).center;
         assert!(graph.y < bottom.y, "the axes are under the main tabs");
-        let scale = text_exact(&painted, &tr!("plot-axes-scale-section")).center;
+        let scale = text_exact(&painted, &tr!("plot-axes-scale")).center;
         assert!(scale.x > tabs_right, "page on the right of the tabs");
     }
 
@@ -884,7 +885,7 @@ mod tests {
     /// from `axis_editor`.
     #[test]
     fn reference_lines_are_on_the_active_axes_and_never_on_a_mirror() {
-        let section = tr!("plot-axes-reference-section");
+        let section = tr!("plot-tab-reference-lines");
         let add = tr!("plot-axes-reference-add");
         for (axis, listed) in [
             (PlotAxis::Bottom, true),
@@ -1018,7 +1019,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let before = paint_window(&context, &mut harness.state, Vec::new());
         let tab = text_exact(&before, &PlotAxis::Bottom.label()).center;
-        let first_row = tr!("plot-axes-scale-section");
+        let first_row = tr!("plot-axes-scale");
         assert!(is_painted(&before, &first_row));
         let after = scroll_down(
             &context,
@@ -1037,9 +1038,7 @@ mod tests {
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
-        let scale = text_exact(&painted, &tr!("plot-axes-scale-section"))
-            .center
-            .y;
+        let scale = text_exact(&painted, &tr!("plot-axes-scale")).center.y;
         let row = text_exact(&painted, &tr!("plot-axes-label-notation"))
             .center
             .y;
@@ -1275,7 +1274,7 @@ mod tests {
             &mut harness.state,
             &tr!("plot-axes-show-gridlines"),
         );
-        assert!(is_painted(&painted, &tr!("plot-axes-ticks-section")));
+        assert!(is_painted(&painted, &tr!("plot-axes-show-ticks")));
         assert!(is_painted(&painted, &tr!("plot-axes-show-minor-ticks")));
         assert!(is_painted(&painted, &tr!("common-advanced")));
         let advanced_labels = [

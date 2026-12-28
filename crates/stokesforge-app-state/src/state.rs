@@ -1646,6 +1646,8 @@ pub enum Action {
         tab: PlotSettingsTab,
         /// Axis to show in the "Axes" tab.
         axis: Option<PlotAxis>,
+        /// Sub-tab of the axis page (`None`: Scale).
+        section: Option<AxisSection>,
     },
     /// Saves a color for `usage`, in the project (undoable command
     /// [`Command::SetSavedColors`]) or for the user (configuration file,
@@ -3562,6 +3564,8 @@ pub fn active_graph(active: ActiveTabKind) -> Option<NodeId> {
 pub enum PlotSettingsTab {
     /// The whole graph: title, background.
     Graph,
+    /// The figure: its size and the placement of its layers.
+    Size,
     /// The plot area: panel title, grids.
     PlotArea,
     /// An axis: title, scale, bounds, display.
@@ -3569,8 +3573,12 @@ pub enum PlotSettingsTab {
     /// The plotted series: not a tab of the graph window but their
     /// own window (#179), opened by double-clicking a curve.
     Series,
+    /// The reference lines of the axes of a layer (#665).
+    ReferenceLines,
     /// The legend.
     Legend,
+    /// The color bar of a layer (#499).
+    ColorBar,
     /// The global colors: background, text, axes, predefined themes.
     Theme,
 }
@@ -3578,11 +3586,14 @@ pub enum PlotSettingsTab {
 impl PlotSettingsTab {
     /// The tabs of the graph window, in display order (the series
     /// have their own window, #179).
-    pub const ALL: [PlotSettingsTab; 5] = [
+    pub const ALL: [PlotSettingsTab; 8] = [
         PlotSettingsTab::Graph,
+        PlotSettingsTab::Size,
         PlotSettingsTab::PlotArea,
         PlotSettingsTab::Axes,
+        PlotSettingsTab::ReferenceLines,
         PlotSettingsTab::Legend,
+        PlotSettingsTab::ColorBar,
         PlotSettingsTab::Theme,
     ];
 
@@ -3590,6 +3601,9 @@ impl PlotSettingsTab {
     pub fn label(self) -> String {
         match self {
             PlotSettingsTab::Graph => tr!("plot-tab-general"),
+            PlotSettingsTab::Size => tr!("plot-tab-size"),
+            PlotSettingsTab::ReferenceLines => tr!("plot-tab-reference-lines"),
+            PlotSettingsTab::ColorBar => tr!("plot-tab-color-bar"),
             PlotSettingsTab::PlotArea => tr!("plot-tab-plot-area"),
             PlotSettingsTab::Axes => tr!("plot-tab-axes"),
             PlotSettingsTab::Series => tr!("plot-tab-series"),
@@ -3662,6 +3676,33 @@ impl PlotAxis {
     }
 }
 
+/// A sub-tab of an axis page (#686). It stays when the axis changes and is
+/// Scale each time the window is opened.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum AxisSection {
+    /// The axis title (and the unit of a derived top axis).
+    Title,
+    /// Type and range.
+    #[default]
+    Scale,
+    /// Tick marks.
+    Ticks,
+    /// Display: axis, numbers, gridlines, color.
+    Labels,
+}
+
+impl AxisSection {
+    /// Label of the sub-tab.
+    pub fn label(self) -> String {
+        match self {
+            AxisSection::Title => tr!("plot-axis-tab-title"),
+            AxisSection::Scale => tr!("plot-axis-tab-scale"),
+            AxisSection::Ticks => tr!("plot-axis-tab-ticks"),
+            AxisSection::Labels => tr!("plot-axis-tab-labels"),
+        }
+    }
+}
+
 /// Where to put a graphic object in the stacking order
 /// ([`Action::ReorderShape`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3680,6 +3721,8 @@ pub enum PlotTarget {
     Background,
     /// The graph title.
     Title,
+    /// The title of a layer.
+    LayerTitle,
     /// The plot area.
     PlotArea,
     /// An axis (line and tick marks).
@@ -3701,7 +3744,7 @@ impl PlotTarget {
     pub fn label(self) -> String {
         match self {
             PlotTarget::Background => tr!("plot-target-graph"),
-            PlotTarget::Title => tr!("plot-target-title"),
+            PlotTarget::Title | PlotTarget::LayerTitle => tr!("plot-target-title"),
             PlotTarget::PlotArea => tr!("plot-target-plot-area"),
             PlotTarget::Axis(axis) => tr!("plot-target-axis", side = axis.key()),
             PlotTarget::AxisTitle(axis) => tr!("plot-target-axis-title", side = axis.key()),
@@ -3717,12 +3760,12 @@ impl PlotTarget {
     pub fn settings_page(self) -> (PlotSettingsTab, Option<PlotAxis>) {
         match self {
             PlotTarget::Background | PlotTarget::Title => (PlotSettingsTab::Graph, None),
-            PlotTarget::PlotArea | PlotTarget::Annotation(_) | PlotTarget::Object(_) => {
-                (PlotSettingsTab::PlotArea, None)
-            }
+            PlotTarget::LayerTitle
+            | PlotTarget::PlotArea
+            | PlotTarget::Annotation(_)
+            | PlotTarget::Object(_) => (PlotSettingsTab::PlotArea, None),
             PlotTarget::Legend => (PlotSettingsTab::Legend, None),
-            // The colour bar is a folded section of the Legend tab.
-            PlotTarget::ColorBar => (PlotSettingsTab::Legend, None),
+            PlotTarget::ColorBar => (PlotSettingsTab::ColorBar, None),
             PlotTarget::Axis(axis) | PlotTarget::AxisTitle(axis) => {
                 (PlotSettingsTab::Axes, Some(axis))
             }
@@ -3732,7 +3775,13 @@ impl PlotTarget {
     /// The action that opens the properties of this component on `graph`.
     pub fn open_settings(self, graph: NodeId) -> Action {
         let (tab, axis) = self.settings_page();
-        Action::OpenPlotSettings { graph, tab, axis }
+        let section = matches!(self, PlotTarget::AxisTitle(_)).then_some(AxisSection::Title);
+        Action::OpenPlotSettings {
+            graph,
+            tab,
+            axis,
+            section,
+        }
     }
 }
 
@@ -3747,10 +3796,8 @@ pub struct PlotSettings {
     pub tab: PlotSettingsTab,
     /// Axis displayed in the "Axes" tab.
     pub axis: PlotAxis,
-    /// One-shot request: unfold the « Color bar » section of the Legend tab
-    /// and scroll it into view (opened from the bar itself). The page clears
-    /// it once it has done so.
-    pub color_bar_unfold: bool,
+    /// Sub-tab of the axis page.
+    pub section: AxisSection,
 }
 
 /// Edit draft of the graph properties window: a whole
@@ -8289,7 +8336,7 @@ impl AppState {
                         (PlotSettingsTab::Legend, None, panel, None)
                     }
                     T::Text(TextTarget::ColorBar { panel }) => {
-                        (PlotSettingsTab::Legend, None, panel, None)
+                        (PlotSettingsTab::ColorBar, None, panel, None)
                     }
                     // The address is a field of the layer; the tab is named
                     // where the axis is drawn (#396).
@@ -8314,12 +8361,9 @@ impl AppState {
                     }
                     _ => (PlotSettingsTab::Graph, None, 0, None),
                 };
-                self.open_plot_settings(graph, tab, axis);
-                if matches!(target, T::Text(TextTarget::ColorBar { .. })) {
-                    if let Some(settings) = self.plot_settings.as_mut() {
-                        settings.color_bar_unfold = true;
-                    }
-                }
+                let section = matches!(target, T::Text(TextTarget::AxisTitle { .. }))
+                    .then_some(AxisSection::Title);
+                self.open_plot_settings(graph, tab, axis, section);
                 if let Some(edit) = self.plot_edit.as_mut() {
                     edit.selected_panel = panel;
                     if let Some(series) = series {
@@ -8389,8 +8433,13 @@ impl AppState {
                     window.ticked = graphs;
                 }
             }
-            Action::OpenPlotSettings { graph, tab, axis } => {
-                self.open_plot_settings(graph, tab, axis);
+            Action::OpenPlotSettings {
+                graph,
+                tab,
+                axis,
+                section,
+            } => {
+                self.open_plot_settings(graph, tab, axis, section);
             }
             Action::SaveColor {
                 usage,
@@ -8790,18 +8839,16 @@ impl AppState {
         }
     }
 
-    /// The Legend page has unfolded the colour bar section as asked: the
-    /// request is spent.
-    pub fn spend_color_bar_unfold(&mut self) {
-        if let Some(settings) = self.plot_settings.as_mut() {
-            settings.color_bar_unfold = false;
-        }
-    }
-
     /// See [`Action::OpenPlotSettings`]. Switching to another graph first
     /// commits the draft of the previous one; a graph that no longer exists (or
     /// is not a graph) leaves everything as it is.
-    fn open_plot_settings(&mut self, graph: NodeId, tab: PlotSettingsTab, axis: Option<PlotAxis>) {
+    fn open_plot_settings(
+        &mut self,
+        graph: NodeId,
+        tab: PlotSettingsTab,
+        axis: Option<PlotAxis>,
+        section: Option<AxisSection>,
+    ) {
         if self.plot_spec(graph).is_none() {
             return;
         }
@@ -8828,7 +8875,7 @@ impl AppState {
             graph,
             tab,
             axis: axis.or(current_axis).unwrap_or(PlotAxis::Bottom),
-            color_bar_unfold: false,
+            section: section.unwrap_or_default(),
         });
     }
 

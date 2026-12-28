@@ -22,17 +22,11 @@ use stokesforge_plot::{
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
-use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::number_field::{auto_number_field, auto_number_field_effective};
 
 use super::plot_settings::formula_field;
-use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
-
-/// Whether the color bar was shown the previous pass (#715).
-struct BarWasShownKey;
-impl Key for BarWasShownKey {
-    type Value = bool;
-}
+use crate::plot_settings::LABEL_WIDTH;
+use stokesforge_widgets::form::{choice, form_fixed, ChoiceOption, Form};
 
 /// What the page asks of the panel once the form is painted.
 #[derive(Default)]
@@ -127,42 +121,6 @@ macro_rules! unknown_of {
     };
 }
 
-/// The « Color bar » section at the bottom of the Legend tab: a collapsing
-/// header, **closed** unless the layer's bar is shown (it then opens by
-/// itself, also when the bar becomes visible while the page is up).
-/// `unfold` forces it open and scrolls it into view (opened from the bar's
-/// double-click). Returns `true` if the draft must be committed.
-pub(super) fn color_bar_section(
-    ui: &mut egui::Ui,
-    panel: &mut PanelSpec,
-    tree: &Tree,
-    row_columns: &[(NodeId, String)],
-    unfold: bool,
-    scale: super::plot_settings::TextBasis,
-) -> bool {
-    let shown = panel.color_bar.as_ref().is_some_and(|bar| bar.visible);
-    let was_shown_id = ui.make_persistent_id("color_bar_section_was_shown");
-    let was_shown = Slot::<BarWasShownKey>::get(ui.ctx(), was_shown_id);
-    Slot::<BarWasShownKey>::set(ui.ctx(), was_shown_id, shown);
-    ui.add_space(ui.spacing().item_spacing.y * 2.0);
-    let mut header = egui::CollapsingHeader::new(tr!("plot-color-bar-section"))
-        .id_salt("color_bar_section")
-        .default_open(shown);
-    if unfold || (shown && was_shown == Some(false)) {
-        header = header.open(Some(true));
-    }
-    let mut commit = false;
-    let response = header.show(ui, |ui| {
-        commit = color_bar_editor(ui, panel, tree, row_columns, scale);
-    });
-    if unfold {
-        response
-            .header_response
-            .scroll_to_me(Some(egui::Align::TOP));
-    }
-    commit
-}
-
 /// Edits the colour bar of `panel`. Returns `true` if the draft must be
 /// committed — see the head doc of `plot_settings_window`.
 pub(super) fn color_bar_editor(
@@ -200,7 +158,7 @@ pub(super) fn color_bar_editor(
         .map(|(id, _)| group_swatch_colors(panel, *id))
         .collect();
 
-    let commit = form(ui, "plot_color_bar_page", |form| {
+    let commit = form_fixed(ui, LABEL_WIDTH, |form| {
         let mut commit = form.checkbox(
             &mut bar.visible,
             tr!("plot-color-bar-show"),

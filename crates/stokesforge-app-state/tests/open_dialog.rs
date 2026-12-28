@@ -73,6 +73,7 @@ fn open(s: &mut Setup, which: OpenDialog) {
                 graph,
                 tab: PlotSettingsTab::Graph,
                 axis: None,
+                section: None,
             });
         }
         // Opened by a gesture that needs a scenario of its own (low R² fits,

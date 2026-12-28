@@ -44,6 +44,7 @@ fn dialogs(bench: &Bench) -> Vec<(String, Action)> {
                     graph: bench.graph,
                     tab: *tab,
                     axis: None,
+                    section: None,
                 },
             )
         })

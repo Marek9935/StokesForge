@@ -1401,6 +1401,7 @@ pub(super) fn graph_properties_menu(ui: &mut egui::Ui, graph: NodeId, actions: &
                 graph,
                 tab,
                 axis: None,
+                section: None,
             });
             ui.close();
         }
@@ -1699,7 +1700,8 @@ fn plot_target(
         // Titles and legend (issue #53): their properties are those of the
         // component, as before they could be designated in their own right.
         Some(PlotComponent::Text(target)) => match target {
-            TextTarget::Title | TextTarget::PanelTitle { .. } => PlotTarget::Title,
+            TextTarget::Title => PlotTarget::Title,
+            TextTarget::PanelTitle { .. } => PlotTarget::LayerTitle,
             TextTarget::AxisTitle { panel, side } => PlotTarget::AxisTitle(place(panel, side)),
             TextTarget::Legend { .. } => PlotTarget::Legend,
             TextTarget::ColorBar { .. } => PlotTarget::ColorBar,
@@ -2195,7 +2197,11 @@ pub(super) mod tests {
         );
         assert_eq!(
             named(Some(PlotComponent::Text(T::PanelTitle { panel: 0 }))),
-            PlotTarget::Title
+            PlotTarget::LayerTitle
+        );
+        assert_eq!(
+            PlotTarget::LayerTitle.settings_page().0,
+            PlotSettingsTab::PlotArea
         );
         for (side, axis) in [
             (stokesforge_plot::AxisSide::Bottom, PlotAxis::Bottom),
@@ -2218,14 +2224,14 @@ pub(super) mod tests {
             })),
             PlotTarget::Legend
         );
-        // The colour bar opens the Legend tab (its section).
+        // The colour bar opens its own page.
         assert_eq!(
             named(Some(PlotComponent::Text(T::ColorBar { panel: 0 }))),
             PlotTarget::ColorBar
         );
         assert_eq!(
             PlotTarget::ColorBar.settings_page().0,
-            PlotSettingsTab::Legend
+            PlotSettingsTab::ColorBar
         );
     }
 

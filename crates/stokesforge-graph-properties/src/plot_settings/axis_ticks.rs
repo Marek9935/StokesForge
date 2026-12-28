@@ -44,7 +44,7 @@ fn top_unit_options() -> Vec<ChoiceOption<Option<AxisDerivation>>> {
 /// The Unit list and the title of the top axis of an ordinary layer (#657):
 /// greyed, with its reason, while the mirror is off or the bottom scale is
 /// neither Linear nor Log10. A unit left on the axis stays (kept, not read).
-fn derived_unit_rows(
+pub(super) fn derived_unit_rows(
     form: &mut Form<'_>,
     axis: &mut AxisSpec,
     bottom_scale: AxisScale,
@@ -168,9 +168,7 @@ pub(super) fn advanced_ticks_block(
     enabled: bool,
     reason: String,
     env: &mut PickerEnv,
-    bottom_scale: Option<AxisScale>,
 ) -> bool {
-    let unit_reason = reason.clone();
     form.collapsible("plot_axis_advanced_ticks", tr!("common-advanced"), |form| {
         let major = enabled && axis.ticks;
         let minor = enabled && axis.minor_ticks;
@@ -228,9 +226,6 @@ pub(super) fn advanced_ticks_block(
                 )
             })
             .inner;
-        if let Some(bottom_scale) = bottom_scale {
-            commit |= derived_unit_rows(form, axis, bottom_scale, enabled, unit_reason);
-        }
         commit
     })
     .unwrap_or(false)
@@ -278,10 +273,9 @@ pub(super) fn axis_ticks_section(
     env: &mut PickerEnv,
 ) -> bool {
     let mut commit = false;
-    form.section(tr!("plot-axes-ticks-section"));
     commit |= form.checkbox(&mut axis.ticks, tr!("plot-axes-show-ticks"), None);
     commit |= tick_direction_row(form, axis, true, String::new());
     commit |= minor_ticks_rows(form, page, axis, true, String::new());
-    commit |= advanced_ticks_block(form, page, axis, true, String::new(), env, None);
+    commit |= advanced_ticks_block(form, page, axis, true, String::new(), env);
     commit
 }
