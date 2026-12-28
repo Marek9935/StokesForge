@@ -500,6 +500,7 @@ mod tests {
         let mut bench = Bench::new(Opening::SelectAll);
         bench.hold = true;
         bench.open();
+        bench.image(vec![egui::Event::Text("ab".to_string())]);
         bench.image(vec![key(egui::Key::Escape)]);
         assert_eq!(bench.ends, [EditEnd::Cancel]);
         bench.open();

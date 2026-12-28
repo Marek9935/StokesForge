@@ -314,8 +314,8 @@ like `color_picker`), three stages that the "number" (#220) and
   (`refused` red, `clamped` orange) on an already placed field — the stage of the
   **only** painting of a field defect, also for an error coming from elsewhere
   (Typst, S-T3);
-- `flag` / `active` / `clear`: the state that survives the input (orange 2 s,
-  `CLAMPED_SECONDS`);
+- `flag`: the state that survives the input (orange 2 s, `CLAMPED_SECONDS`);
+  `active` and `clear`, which read and forget it, are the kit's own;
 - `edit_text(ui, sel, valeur_affichée, lecture)`: the full cycle of a validated
   field, `lecture` returning a `Verdict` (`Valid`, `Clamped`, `Refused`);
   `decide` is its pure decision.
