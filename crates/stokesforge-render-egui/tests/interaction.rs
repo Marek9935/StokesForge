@@ -3004,7 +3004,8 @@ fn a_text_of_a_resized_set_moves_and_only_its_width_scales() {
     // Both texts are at the same ordinate: the two side handles only.
     assert_eq!(set.white(), 2);
     let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
-    set.drag(handle, handle + egui::vec2(bounds.width(), 0.0), false);
+    let apart = before[1].center().x - before[0].center().x;
+    set.drag(handle, handle + egui::vec2(apart, 0.0), false);
     let (annotations, shapes) = set.moved();
     assert!(shapes.is_empty());
     let originals = set.spec().panels[0].annotations.clone();
@@ -3020,8 +3021,9 @@ fn a_text_of_a_resized_set_moves_and_only_its_width_scales() {
     );
     assert_eq!((alpha.y, beta.y), (originals[0].y, originals[1].y));
     set.frame(vec![]);
+    let left = before[0].center().x;
     for (before, after) in before.iter().zip(boxes(&set)) {
-        let want = bounds.min.x + (before.center().x - bounds.min.x) * 2.0;
+        let want = left + (before.center().x - left) * 2.0;
         assert!(
             (after.center().x - want).abs() < 2.5,
             "{before:?} went to {after:?}, expected x {want}"
@@ -3213,4 +3215,37 @@ fn the_fixed_edge_does_not_drift() {
         set.view.take_events();
         from = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
     }
+}
+
+/// Two texts: pulling a corner keeps the opposite text where it is and moves
+/// the other centre by exactly the pointer's travel. Witness: the outline
+/// used in `set_map`.
+#[test]
+fn a_corner_pulls_a_text_by_the_pointer_travel() {
+    let (session, graph) = resize_figure(false, &[]);
+    let handle = session.handle();
+    let snapshot = handle.snapshot().unwrap();
+    let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    spec.panels.get_mut(0).unwrap().annotations[1].y = 50.0;
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    let mut set = Set::new((session, graph), &[text_ref(0), text_ref(1)]);
+    let boxes = |set: &Set| {
+        [0, 1].map(|index| {
+            let target = stokesforge_plot::AnnotationRef { panel: 0, index };
+            let (centre, size, _) = set.view.annotation_screen_box(target).unwrap();
+            Rect::from_center_size(centre, size)
+        })
+    };
+    let before = boxes(&set);
+    let corner = before[0].union(before[1]).max + Vec2::splat(PAD);
+    let travel = egui::vec2(60.0, 40.0);
+    set.drag(corner, corner + travel, false);
+    set.moved();
+    set.frame(vec![]);
+    let after = boxes(&set);
+    let moved = |index: usize| after[index].center() - before[index].center();
+    assert!(moved(0).length() < 0.8, "{:?}", moved(0));
+    assert!((moved(1) - travel).length() < 1.2, "{:?}", moved(1));
 }

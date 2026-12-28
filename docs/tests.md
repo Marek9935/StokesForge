@@ -1054,6 +1054,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a corner scales objects and gaps, also on a log X axis and the right Y axis (scale about each member; left transform for all);
   Shift on a corner and on a side (Shift not passed on);
   a side alone (both factors applied);
+  the fixed edge does not drift under a strong factor (drawn points as anchor);
+  a corner moves a text by the pointer travel, the opposite text stays (outline used in `set_map`);
   a flat box has two handles (flat guard removed);
   mirrored then back (computed frame by frame);
   minimum size (removed);

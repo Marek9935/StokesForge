@@ -36,7 +36,11 @@ const FLAT: f32 = 1.0;
 /// The box of a set, without its padding, in figure coordinates.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SetBox {
-    rect: Rect,
+    /// Around the drawn members: the box painted and its handles.
+    outline: Rect,
+    /// Around what the mapping moves (text centres, shape ends): anchor,
+    /// pulled side and factors. The two are the same for shapes.
+    points: Rect,
     flat_x: bool,
     flat_y: bool,
 }
@@ -45,7 +49,7 @@ impl SetBox {
     /// The handles of the box grown by `pad`, those of a flat direction left
     /// out.
     fn handles(&self, pad: f32) -> Vec<(Handle, Pos2)> {
-        let mut handles = box_handles(self.rect.expand(pad));
+        let mut handles = box_handles(self.outline.expand(pad));
         handles.retain(|(handle, _)| {
             matches!(handle, Handle::Box(hx, hy)
                 if (*hx == 0 || !self.flat_x) && (*hy == 0 || !self.flat_y))
@@ -129,7 +133,6 @@ impl GraphView {
         {
             return None;
         }
-        // `outline` gives the box, `points` what the mapping moves.
         let (mut outline, mut points) = (Rect::NOTHING, Rect::NOTHING);
         for object in set {
             match object {
@@ -189,7 +192,8 @@ impl GraphView {
             }
         }
         (points.min.x <= points.max.x).then_some(SetBox {
-            rect: outline,
+            outline,
+            points,
             flat_x: points.width() < FLAT,
             flat_y: points.height() < FLAT,
         })
@@ -234,7 +238,7 @@ impl GraphView {
     /// the press.
     pub(crate) fn set_map(&self, resize: &Resize, delta: Vec2, shift: bool) -> SetMap {
         let Resize { handle, from } = *resize;
-        let rect = from.rect;
+        let rect = from.points;
         let (hx, hy) = match handle {
             Handle::Box(hx, hy) => (hx, hy),
             Handle::Endpoint(_) => (0, 0),
@@ -332,7 +336,7 @@ impl GraphView {
         }
         let to_screen = |p: Pos2| display.min + p.to_vec2() * scale;
         let stroke = Stroke::new(1.0, SELECTION_BLUE);
-        let rect = set.rect.expand(pad);
+        let rect = set.outline.expand(pad);
         painter.add(Shape::closed_line(
             [
                 rect.left_top(),
