@@ -45,7 +45,7 @@ use stokesforge_session::SessionHandle;
 
 use super::detached_book::{PassOf, WindowIdentity};
 use super::file_drop::{begin_file_drop, finish_file_drop};
-use super::object_manager_ui::selected_manager_target;
+use super::object_manager_ui::selected_tree_target;
 use super::panel_memory::panel_index;
 use super::project_manager::{PmEntry, PROJECT_MANAGER_WIDTH};
 use super::script_console::script_contents;
@@ -162,7 +162,7 @@ impl StokesForgeApp {
         }
         let active = self.current_content_tab();
         let target = active_graph(active_tab_kind(active))
-            .and_then(|graph| self.read_graph_view(graph, selected_manager_target))
+            .and_then(|graph| self.read_graph_view(graph, selected_tree_target))
             .flatten();
         Some(PanelsView {
             selection: self.pm_selection.clone(),
@@ -756,6 +756,51 @@ mod tests {
             none + 1,
             "the very next pass of the panel shows the selection of the main window"
         );
+        bench.finish();
+    }
+
+    /// #737: a layer, "Series" or "Axes" header chosen in the main window moves
+    /// what the panels show, so the detached Object Manager wakes and paints its
+    /// highlight. Witness: reading `selected_manager_target` (objects only) in
+    /// `panels_view` leaves the view unchanged, nothing wakes.
+    #[test]
+    fn a_header_chosen_in_the_main_window_moves_what_the_detached_panels_show() {
+        let mut bench = started(true);
+        let graph = bench.graph;
+        let tree = bench.app.state.tree().clone();
+        let before = bench.app.panels_view();
+        assert!(before.is_some(), "a panel has a window");
+        for target in [
+            VisibilityTarget::Panel(0),
+            VisibilityTarget::Group(0),
+            VisibilityTarget::Axes(0),
+        ] {
+            bench.app.with_graph_view(graph, |view| {
+                super::super::object_manager_ui::apply_object_request(
+                    &bench.ctx,
+                    view,
+                    &tree,
+                    graph,
+                    super::super::object_manager_ui::ObjectManagerRequest::Select(target),
+                    &mut Vec::new(),
+                )
+            });
+            let after = bench.app.panels_view();
+            assert!(after != before, "{target:?} wakes the panels");
+            let om = bench.id_of(Window::ObjectManager);
+            let output = bench.child_in(om, Pass::child());
+            // The "Axes" header is listed only with the scales shown.
+            let rows = usize::from(!matches!(target, VisibilityTarget::Axes(_)));
+            assert_eq!(
+                stokesforge_ui_testkit::selected_row_marks(&output.shapes).len(),
+                rows,
+                "{target:?}: the detached panel shows the highlighted row"
+            );
+            bench
+                .app
+                .with_graph_view(graph, |view| view.choose_tree_node(None));
+            assert!(bench.app.panels_view() == before, "back to the start");
+        }
         bench.finish();
     }
 

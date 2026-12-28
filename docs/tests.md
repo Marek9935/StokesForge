@@ -345,9 +345,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
 - `stokesforge-app/src/app/{project_manager,object_manager_ui,results_pane}.rs` (tests, #723: the three modules reach egui memory only through `stokesforge-ui-memory`, key types private to each module):
   `forget_views_closes_the_name_fields_of_both_panels` (witness: drop the `PmMemory` removal in `forget_views`: both name fields stay open and the focus stays),
   `a_paste_after_forget_views_follows_the_selection_rule` (witness: drop the paste-parent removal: Paste goes into the stale folder),
-  `delete_after_a_click_on_a_layer_row_removes_that_layer` (witness: never store the layer chosen: Delete does nothing),
-  `a_series_selected_for_a_frame_makes_the_tree_forget_the_layer_chosen` (a series selected for one frame forgets the chosen layer;
-  witness: drop the removal of the layer chosen when a series is selected: Delete then removes the layer), `the_details_checkbox_shows_every_value_in_the_next_frames` (witness: never store the Details flag: Copy All keeps the brief table).
+  `the_details_checkbox_shows_every_value_in_the_next_frames` (witness: never store the Details flag: Copy All keeps the brief table).
   The existing tests of the three modules, `detached_keys.rs` and `detached_panel.rs` stay the proof of every other key
 - `stokesforge-app/src/app_logo.rs` (tests, #388):
   no file: the window icon is `Some` and empty, no logo;

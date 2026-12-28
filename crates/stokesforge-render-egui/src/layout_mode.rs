@@ -1159,8 +1159,12 @@ impl GraphView {
         if response.clicked() || response.secondary_clicked() {
             let shift = context.input(|input| input.modifiers.shift);
             let target = pointer.and_then(|pos| self.click_target(pos, &view, spec));
+            let toggled = target.is_some()
+                && response.clicked()
+                && shift
+                && view.placement == LayerPlacement::Free;
             if let Some(base) = target {
-                if response.clicked() && shift && view.placement == LayerPlacement::Free {
+                if toggled {
                     self.toggle_extra_layer(base, spec);
                 } else if response.clicked() {
                     self.set_active_panel(base, spec);

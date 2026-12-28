@@ -52,8 +52,9 @@ use stokesforge_widgets::keys::{
     SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT,
 };
 use stokesforge_widgets::list_row::{
-    list_row_grip, list_row_text, list_row_text_color, neighbour, read_navigation,
-    with_list_row_height, ListRowBackground, NavKey,
+    list_row_grip, list_row_text, list_row_text_color, neighbour, raise_to_list_row_height,
+    read_navigation, restore_row_height, with_list_row_height, ListRowBackground, NavKey,
+    LIST_ROW_PADDING,
 };
 use stokesforge_widgets::menu_sections::MenuSections;
 use stokesforge_widgets::reorder_list::reorder_row_badged;
@@ -82,31 +83,16 @@ pub(super) enum ObjectManagerRequest {
     /// Edits the title, the axis title or the legend entry in place.
     EditText(ContextText),
 }
-/// Label of an Object Manager header node (graph, layer, groups): a
-/// double-click opens its settings, like the other rows (#113).
+/// Label of the graph header: a double-click opens its settings, like the other
+/// rows (#113). It is not selectable: it sends no Select and takes no focus
+/// (#726). The layer and group headers are list rows (`header`).
 fn manager_header_label(
     ui: &mut egui::Ui,
     text: &str,
     target: stokesforge_app_state::object_manager::VisibilityTarget,
-    focus: egui::Id,
     requests: &mut Vec<ObjectManagerRequest>,
 ) -> egui::Response {
     let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
-    // A click on a layer's node (or its group) makes it active (#161) and gives
-    // the tree the keyboard focus, like a row, so Delete reads (#726); so does a
-    // right-click, which then opens the menu. The graph header sends no Select
-    // and takes no focus.
-    if (response.clicked() || response.secondary_clicked())
-        && matches!(
-            target,
-            stokesforge_app_state::object_manager::VisibilityTarget::Panel(_)
-                | stokesforge_app_state::object_manager::VisibilityTarget::Group(_)
-                | stokesforge_app_state::object_manager::VisibilityTarget::Axes(_)
-        )
-    {
-        requests.push(ObjectManagerRequest::Select(target));
-        ui.memory_mut(|m| m.request_focus(focus));
-    }
     if response.double_clicked() {
         requests.push(ObjectManagerRequest::Properties(target));
     }
@@ -130,6 +116,16 @@ pub(super) fn select_manager_target(
     spec: &stokesforge_plot::PlotSpec,
 ) {
     use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    use stokesforge_render_egui::TreeNode;
+    // An object target forgets the node last chosen (#737); a layer, "Series" or
+    // "Axes" header sets it, after the layer was made active.
+    let node = match target {
+        Some(T::Panel(i)) => Some(TreeNode::Layer(i)),
+        Some(T::Group(i)) => Some(TreeNode::Series(i)),
+        Some(T::Axes(i)) => Some(TreeNode::Axes(i)),
+        Some(T::Axis(axis)) => Some(TreeNode::Axis(axis.panel, axis.side)),
+        _ => None,
+    };
     match target {
         Some(T::Series(t)) => view.select_series(Some(t), spec),
         Some(T::SeriesGroup(t)) => view.select_series_group(Some(t), spec),
@@ -147,6 +143,27 @@ pub(super) fn select_manager_target(
             view.select_annotation(None, spec);
         }
     }
+    view.choose_tree_node(node);
+}
+
+/// What the Object Manager shows as selected (#737): the selected object, else
+/// the layer, "Series" or "Axes" header or the axis chosen last. Only the
+/// Object Manager reads this; `selected_manager_target` stays the objects.
+pub(super) fn selected_tree_target(
+    view: &GraphView,
+) -> Option<stokesforge_app_state::object_manager::VisibilityTarget> {
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    use stokesforge_render_egui::TreeNode;
+    selected_manager_target(view).or_else(|| {
+        view.chosen_tree_node().map(|node| match node {
+            TreeNode::Layer(i) => T::Panel(i),
+            TreeNode::Series(i) => T::Group(i),
+            TreeNode::Axes(i) => T::Axes(i),
+            TreeNode::Axis(panel, side) => {
+                T::Axis(stokesforge_app_state::object_manager::AxisRef { panel, side })
+            }
+        })
+    })
 }
 
 /// Analyzable series of the target, in plotting order. A "row" series is
@@ -1062,6 +1079,8 @@ pub(super) fn object_manager_contents(
             .map(|live| tr!("object-drag-badge", count = live.block.origin.len())),
         visible: std::cell::RefCell::new(Vec::new()),
         has_focus: ui.memory(|m| m.focused()) == Some(focus),
+        lead: model.lead,
+        stand: std::cell::Cell::new(None),
     };
     // RAW-SCROLL(#347): tree: the area under the last row is the drop target of object_dnd::end_of_frame
     egui::ScrollArea::both().show(ui, |ui| {
@@ -1082,19 +1101,10 @@ pub(super) fn object_manager_contents(
         actions,
     );
     // The lead of a selection of several curves is the one last clicked, not the
-    // last row painted (#705).
+    // last row painted (#705). The keyboard acts on visible rows only (#737):
+    // with the lead folded away it has no target.
     if let Some(lead) = model.lead {
-        selected = Some(lead);
-    }
-    // The layer node last chosen (#357), the target of Delete.
-    let layer_flag = ui.id().with(("om_layer_chosen", model.graph));
-    for request in &requests {
-        if let ObjectManagerRequest::Select(chosen) = request {
-            match chosen {
-                T::Panel(layer) => Slot::<LayerChosenKey>::set(ui.ctx(), layer_flag, *layer),
-                _ => Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag),
-            }
-        }
+        selected = paint.visible.borrow().contains(&lead).then_some(lead);
     }
     if ui.memory(|m| m.focused()) == Some(focus) {
         // ↑ ↓: the neighboring visible selectable row; Enter: its properties,
@@ -1103,7 +1113,18 @@ pub(super) fn object_manager_contents(
         match ui.input_mut(read_navigation) {
             Some(key @ (NavKey::Up | NavKey::Down)) => {
                 let step = if key == NavKey::Up { -1 } else { 1 };
-                if let Some(next) = neighbour(&paint.visible.borrow(), selected, step) {
+                let visible = paint.visible.borrow();
+                let hidden = !selected.is_some_and(|row| visible.contains(&row));
+                let next = match paint.stand.get().filter(|_| hidden) {
+                    Some((rank, listed)) => if step < 0 {
+                        rank.checked_sub(1)
+                    } else {
+                        Some(rank + usize::from(listed))
+                    }
+                    .and_then(|at| visible.get(at).copied()),
+                    None => neighbour(&visible, selected, step),
+                };
+                if let Some(next) = next {
                     requests.push(ObjectManagerRequest::Select(next));
                     ui.ctx().request_repaint();
                 }
@@ -1139,27 +1160,6 @@ pub(super) fn object_manager_contents(
                 }
             }
             None => {}
-        }
-        // Delete on a layer node (#357): the node last chosen in the tree, while
-        // no object of the figure is selected.
-        // The frame of the click on a layer header still paints the selection
-        // the click is about to clear (#726): it does not make the tree forget
-        // the layer just chosen.
-        let chosen_now = requests
-            .iter()
-            .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(_))));
-        if selected.is_some() && !chosen_now {
-            Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag);
-        } else if let Some(layer) = Slot::<LayerChosenKey>::get(ui.ctx(), layer_flag) {
-            if T::Panel(layer).removable(spec)
-                && ui.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE))
-            {
-                actions.push(Action::RemovePlotObject {
-                    graph: model.graph,
-                    target: T::Panel(layer),
-                });
-                Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag);
-            }
         }
         if let Some(target) = selected {
             if target.removable(spec)
@@ -1239,9 +1239,56 @@ struct ObjectManagerPaint<'a> {
     /// The panel has keyboard focus: its selected row carries the focus
     /// outline.
     has_focus: bool,
+    /// The lead of a multi-selection, if any.
+    lead: Option<T>,
+    /// The folded node lit in place of the selected row (#737): its rank in
+    /// `visible` and whether it is listed there ("Objects" is not). Where ↑ and
+    /// ↓ start from; nothing else acts on it.
+    stand: std::cell::Cell<Option<(usize, bool)>>,
+}
+
+/// Whether a selected row, or chosen header, is inside the node of `layer`.
+fn layer_holds_selection(layer: &LayerRow) -> bool {
+    series_holds_selection(layer)
+        || layer.series_selected
+        // "Axes" is listed only with its rows (Show Axes).
+        || (layer.axes_selected && !layer.axes.is_empty())
+        || layer
+            .axes
+            .iter()
+            .chain(&layer.objects)
+            .any(|row| row.selected)
+}
+
+/// The same for its "Series" node.
+fn series_holds_selection(layer: &LayerRow) -> bool {
+    layer.series.iter().any(|row| row.selected)
+        || layer
+            .slots
+            .iter()
+            .any(|slot| matches!(slot, LayerSlot::Group(group) if group.selected))
 }
 
 impl ObjectManagerPaint<'_> {
+    /// Whether the folded node about to be painted stands in for the selected
+    /// row it hides (#737): a picture only, never the lead. It is recorded for
+    /// ↑ and ↓; `has_lead` takes the record from an earlier node. A node still
+    /// folding paints its rows, so it lights only once its body is gone.
+    fn stand_in(
+        &self,
+        ctx: &egui::Context,
+        state: &egui::collapsing_header::CollapsingState,
+        holds: bool,
+        listed: bool,
+        has_lead: bool,
+    ) -> bool {
+        let lit = holds && !state.is_open() && state.openness(ctx) <= 0.0;
+        if lit && (self.stand.get().is_none() || has_lead) {
+            self.stand.set(Some((self.visible.borrow().len(), listed)));
+        }
+        lit
+    }
+
     /// The selected curves of the set (#705).
     fn curves(&self) -> Vec<stokesforge_plot::SeriesRef> {
         self.set
@@ -1253,36 +1300,99 @@ impl ObjectManagerPaint<'_> {
             .collect()
     }
 
+    /// A node header of the tree. The graph header is a plain label (never
+    /// selectable, #726); a layer, "Series" or "Axes" header is painted like a
+    /// group header: a list row that shows `selected` and the focus outline, and
+    /// that makes the target the lead (#737). Its collapsing header is painted
+    /// with the row height raised, `compact` being the height before: the
+    /// checkbox keeps it, so its label stays at the same distance.
+    #[allow(clippy::too_many_arguments)]
     fn header(
         &self,
         ui: &mut egui::Ui,
         text: &str,
         target: T,
+        compact: f32,
+        selected: bool,
+        lit: bool,
+        lead: &mut Option<T>,
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
     ) {
-        object_visibility(
-            ui,
-            self.graph,
-            target,
-            self.spec,
-            Shown::from(self.settings),
-            actions,
-        );
-        let response = manager_header_label(ui, text, target, self.focus, requests);
-        response.context_menu(|ui| {
-            object_node_menu(
+        if !matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_)) {
+            object_visibility(
                 ui,
-                MenuSurface::ObjectManager,
                 self.graph,
                 target,
-                &self.set,
                 self.spec,
                 Shown::from(self.settings),
                 actions,
-                requests,
-            )
-        });
+            );
+            let response = manager_header_label(ui, text, target, requests);
+            response.context_menu(|ui| {
+                object_node_menu(
+                    ui,
+                    MenuSurface::ObjectManager,
+                    self.graph,
+                    target,
+                    &self.set,
+                    self.spec,
+                    Shown::from(self.settings),
+                    actions,
+                    requests,
+                )
+            });
+            return;
+        }
+        // A header is a row the arrows walk through, in reading order (#737).
+        self.visible.borrow_mut().push(target);
+        if selected {
+            *lead = Some(target);
+        }
+        let selected = selected || lit;
+        let background = ListRowBackground::reserve(ui);
+        let row = with_list_row_height(ui, |ui| {
+            ui.horizontal(|ui| {
+                restore_row_height(ui, compact);
+                object_visibility(
+                    ui,
+                    self.graph,
+                    target,
+                    self.spec,
+                    Shown::from(self.settings),
+                    actions,
+                );
+                raise_to_list_row_height(ui);
+                let label =
+                    list_row_text(text, selected).color(list_row_text_color(ui, selected, false));
+                let response = list_row_grip(ui, label, selected);
+                // A click, or a right click that then opens the menu, chooses the
+                // node and gives the tree the keyboard focus, like a row (#726).
+                if response.clicked() || response.secondary_clicked() {
+                    requests.push(ObjectManagerRequest::Select(target));
+                    ui.memory_mut(|m| m.request_focus(self.focus));
+                }
+                if response.double_clicked() {
+                    requests.push(ObjectManagerRequest::Properties(target));
+                }
+                response.context_menu(|ui| {
+                    object_node_menu(
+                        ui,
+                        MenuSurface::ObjectManager,
+                        self.graph,
+                        target,
+                        &self.set,
+                        self.spec,
+                        Shown::from(self.settings),
+                        actions,
+                        requests,
+                    )
+                });
+            })
+        })
+        .response
+        .rect;
+        background.paint(ui, row, selected, selected && self.has_focus);
     }
 
     fn graph(
@@ -1300,7 +1410,18 @@ impl ObjectManagerPaint<'_> {
             self.settings.group_open(ObjectManagerGroup::Graph),
         )
         .show_header(ui, |ui| {
-            self.header(ui, &model.title, T::Graph, actions, requests);
+            let compact = ui.spacing().interact_size.y;
+            self.header(
+                ui,
+                &model.title,
+                T::Graph,
+                compact,
+                false,
+                false,
+                &mut None,
+                actions,
+                requests,
+            );
         })
         .body(|ui| {
             stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
@@ -1321,22 +1442,31 @@ impl ObjectManagerPaint<'_> {
         selected: &mut Option<T>,
     ) -> f32 {
         let id = ui.make_persistent_id((self.graph, layer.index));
-        let (layer_toggle, _, _) =
-            egui::collapsing_header::CollapsingState::load_with_default_open(
-                ui.ctx(),
-                id,
-                self.settings.group_open(ObjectManagerGroup::Layers),
-            )
+        // The toggle is placed before the header's content: the row height is
+        // raised around the whole header (#737), the body takes it back.
+        let compact = raise_to_list_row_height(ui);
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            self.settings.group_open(ObjectManagerGroup::Layers),
+        );
+        let lit = self.stand_in(ui.ctx(), &state, layer_holds_selection(layer), true, false);
+        let (layer_toggle, _, _) = state
             .show_header(ui, |ui| {
                 self.header(
                     ui,
                     &tr!("object-manager-layer", index = (layer.index + 1)),
                     T::Panel(layer.index),
+                    compact,
+                    layer.selected,
+                    lit,
+                    selected,
                     actions,
                     requests,
                 );
             })
             .body(|ui| {
+                restore_row_height(ui, compact);
                 stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                     let y = self.series(ui, layer, actions, requests, selected);
                     branch.mark(y);
@@ -1356,6 +1486,7 @@ impl ObjectManagerPaint<'_> {
                 })
             });
 
+        restore_row_height(ui, compact);
         layer_toggle.rect.center().y
     }
 
@@ -1368,22 +1499,31 @@ impl ObjectManagerPaint<'_> {
         selected: &mut Option<T>,
     ) -> f32 {
         let id = ui.make_persistent_id((self.graph, layer.index, "group"));
-        let (group_toggle, _, _) =
-            egui::collapsing_header::CollapsingState::load_with_default_open(
-                ui.ctx(),
-                id,
-                self.settings.group_open(ObjectManagerGroup::Plots),
-            )
+        // The toggle is placed before the header's content: the row height is
+        // raised around the whole header (#737), the body takes it back.
+        let compact = raise_to_list_row_height(ui);
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            self.settings.group_open(ObjectManagerGroup::Plots),
+        );
+        let lit = self.stand_in(ui.ctx(), &state, series_holds_selection(layer), true, false);
+        let (group_toggle, _, _) = state
             .show_header(ui, |ui| {
                 self.header(
                     ui,
                     &tr!("object-manager-group"),
                     T::Group(layer.index),
+                    compact,
+                    layer.series_selected,
+                    lit,
+                    selected,
                     actions,
                     requests,
                 );
             })
             .body(|ui| {
+                restore_row_height(ui, compact);
                 stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                     // A series group (#177, #197) is a parent node like the
                     // others: collapsible header, members in a branch. A single
@@ -1423,6 +1563,7 @@ impl ObjectManagerPaint<'_> {
                 })
             });
 
+        restore_row_height(ui, compact);
         group_toggle.rect.center().y
     }
 
@@ -1449,32 +1590,46 @@ impl ObjectManagerPaint<'_> {
     ) -> f32 {
         let id =
             ui.make_persistent_id((self.graph, layer.index, "series-group", group.target.group));
-        let (toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
+        // The toggle is placed before the header's content: the row height is
+        // raised around the whole header (#737), the body takes it back.
+        let compact = raise_to_list_row_height(ui);
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             self.settings.group_open(ObjectManagerGroup::Plots),
-        )
-        .show_header(ui, |ui| {
-            if group.selected {
-                *selected = Some(T::SeriesGroup(group.target));
-            }
-            self.group_header(ui, group, actions, requests);
-        })
-        .body(|ui| {
-            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                for rank in &group.members {
-                    let series = &layer.series[*rank];
-                    if self.hidden.contains(&T::Series(series.target)) {
-                        continue;
-                    }
-                    if series.selected {
-                        *selected = Some(T::Series(series.target));
-                    }
-                    let y = self.series_row(ui, series, actions, requests);
-                    branch.mark(y);
+        );
+        let members = || group.members.iter().map(|rank| &layer.series[*rank]);
+        let lit = self.stand_in(
+            ui.ctx(),
+            &state,
+            members().any(|series| series.selected),
+            true,
+            members().any(|series| Some(T::Series(series.target)) == self.lead),
+        );
+        let (toggle, _, _) = state
+            .show_header(ui, |ui| {
+                if group.selected {
+                    *selected = Some(T::SeriesGroup(group.target));
                 }
+                self.group_header(ui, group, lit, actions, requests);
             })
-        });
+            .body(|ui| {
+                restore_row_height(ui, compact);
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                    for rank in &group.members {
+                        let series = &layer.series[*rank];
+                        if self.hidden.contains(&T::Series(series.target)) {
+                            continue;
+                        }
+                        if series.selected {
+                            *selected = Some(T::Series(series.target));
+                        }
+                        let y = self.series_row(ui, series, actions, requests);
+                        branch.mark(y);
+                    }
+                })
+            });
+        restore_row_height(ui, compact);
         toggle.rect.center().y
     }
 
@@ -1486,10 +1641,12 @@ impl ObjectManagerPaint<'_> {
         &self,
         ui: &mut egui::Ui,
         group: &GroupRow,
+        lit: bool,
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
     ) {
         let target = T::SeriesGroup(group.target);
+        let selected = group.selected || lit;
         self.visible.borrow_mut().push(target);
         let background = ListRowBackground::reserve(ui);
         let row = with_list_row_height(ui, |ui| {
@@ -1521,9 +1678,9 @@ impl ObjectManagerPaint<'_> {
                             Shown::from(self.settings),
                             actions,
                         );
-                        let text = list_row_text(&group.name, group.selected)
-                            .color(list_row_text_color(ui, group.selected, false));
-                        let response = list_row_grip(ui, text, group.selected);
+                        let text = list_row_text(&group.name, selected)
+                            .color(list_row_text_color(ui, selected, false));
+                        let response = list_row_grip(ui, text, selected);
                         if response.clicked() || response.secondary_clicked() {
                             requests.push(click_request(
                                 &self.set,
@@ -1585,7 +1742,7 @@ impl ObjectManagerPaint<'_> {
         })
         .response
         .rect;
-        background.paint(ui, row, group.selected, group.selected && self.has_focus);
+        background.paint(ui, row, selected, selected && self.has_focus);
     }
 
     fn axes(
@@ -1597,27 +1754,44 @@ impl ObjectManagerPaint<'_> {
         selected: &mut Option<T>,
     ) -> f32 {
         let id = ui.make_persistent_id((self.graph, layer.index, "axes"));
+        // The toggle is placed before the header's content: the row height is
+        // raised around the whole header (#737), the body takes it back.
+        let compact = raise_to_list_row_height(ui);
         // The default comes from the preferences (#139), without overriding a collapse state already chosen.
-        let (axes_toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             self.settings.group_open(ObjectManagerGroup::Axes),
-        )
-        .show_header(ui, |ui| {
-            self.header(
-                ui,
-                &tr!("object-manager-axes"),
-                T::Axes(layer.index),
-                actions,
-                requests,
-            );
-        })
-        .body(|ui| {
-            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                self.objects(ui, &layer.axes, branch, actions, requests, selected);
+        );
+        let lit = self.stand_in(
+            ui.ctx(),
+            &state,
+            layer.axes.iter().any(|row| row.selected),
+            true,
+            false,
+        );
+        let (axes_toggle, _, _) = state
+            .show_header(ui, |ui| {
+                self.header(
+                    ui,
+                    &tr!("object-manager-axes"),
+                    T::Axes(layer.index),
+                    compact,
+                    layer.axes_selected,
+                    lit,
+                    selected,
+                    actions,
+                    requests,
+                );
             })
-        });
+            .body(|ui| {
+                restore_row_height(ui, compact);
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                    self.objects(ui, &layer.axes, branch, actions, requests, selected);
+                })
+            });
 
+        restore_row_height(ui, compact);
         axes_toggle.rect.center().y
     }
 
@@ -1636,19 +1810,36 @@ impl ObjectManagerPaint<'_> {
             return;
         }
         let id = ui.make_persistent_id((self.graph, layer, "objects"));
-        let (toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
+        let compact = raise_to_list_row_height(ui);
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             self.settings.group_open(ObjectManagerGroup::Objects),
-        )
-        .show_header(ui, |ui| {
-            ui.label(tr!("object-manager-objects"));
-        })
-        .body(|ui| {
-            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                self.objects(ui, objects, branch, actions, requests, selected);
+        );
+        let holds = objects.iter().any(|row| row.selected);
+        let lit = self.stand_in(ui.ctx(), &state, holds, false, false);
+        let (toggle, _, _) = state
+            .show_header(ui, |ui| {
+                let background = ListRowBackground::reserve(ui);
+                let row = with_list_row_height(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        // No checkbox: the label keeps the padding of a list
+                        // row, clear of the accent strip.
+                        ui.add_space(LIST_ROW_PADDING.x);
+                        ui.label(list_row_text(&tr!("object-manager-objects"), lit))
+                    })
+                })
+                .response
+                .rect;
+                background.paint(ui, row, lit, lit && self.has_focus);
+            })
+            .body(|ui| {
+                restore_row_height(ui, compact);
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                    self.objects(ui, objects, branch, actions, requests, selected);
+                });
             });
-        });
+        restore_row_height(ui, compact);
         branch.mark(toggle.rect.center().y);
     }
 
@@ -1895,12 +2086,6 @@ struct GroupRename {
 struct GroupRenameKey;
 impl Key for GroupRenameKey {
     type Value = GroupRename;
-}
-
-/// Key of the layer node last chosen in the tree, one per graph (#723).
-struct LayerChosenKey;
-impl Key for LayerChosenKey {
-    type Value = usize;
 }
 
 fn group_rename_id(graph: NodeId) -> egui::Id {
@@ -2192,10 +2377,8 @@ impl StokesForgeApp {
         let graph = active_graph(active_tab_kind(active_tab));
         let tree = self.state.snapshot().tree.clone();
         let settings = self.state.object_manager_settings();
-        let selection = graph.and_then(|graph| {
-            self.read_graph_view(graph, selected_manager_target)
-                .flatten()
-        });
+        let selection =
+            graph.and_then(|graph| self.read_graph_view(graph, selected_tree_target).flatten());
         let spec =
             graph.and_then(|graph| stokesforge_core::compose::current_plot_spec(&tree, graph));
         let mut model = graph.and_then(|graph| {
@@ -2393,11 +2576,11 @@ pub(super) fn apply_object_request(
                 view.remember_object_set_before_click(object, ctx);
             }
             select_manager_target(view, Some(target), &spec);
-            // A click on a layer, group or axes header leaves nothing selected
-            // in the figure: the layer is the target of Delete, Enter, F2 and
-            // Ctrl+arrows no longer act on the object selected before (#726).
-            // With nothing selected it changes nothing, the active tool included.
-            if matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_))
+            // A click on a layer, group or axes header, or on an axis row, leaves
+            // nothing selected in the figure: Delete, Enter, F2 and Ctrl+arrows
+            // no longer act on the object selected before (#726, #737). With
+            // nothing selected it changes nothing, the active tool included.
+            if matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_) | T::Axis(_))
                 && selected_manager_target(view).is_some()
             {
                 view.select_annotation(None, &spec);
@@ -2416,6 +2599,9 @@ pub(super) fn apply_object_request(
         }
         ObjectManagerRequest::SelectSet(target, click) => {
             if let Some(object) = object_ref_of(target) {
+                // The curve joins or replaces the objects: the header chosen
+                // before is forgotten (#737).
+                view.choose_tree_node(None);
                 select_by_click(view, object, click, &spec)
             }
         }
@@ -3612,43 +3798,6 @@ mod tests {
         harness.step();
         harness.hover_at(from + egui::vec2(14.0, 0.0));
         harness.step();
-    }
-
-    /// #726: a click on a layer header takes the tree focus, so Delete right
-    /// after removes that layer (#357). The click is the real one, no focus is
-    /// planted. Witness: drop the `request_focus` of `manager_header_label`:
-    /// Delete does nothing.
-    #[test]
-    fn delete_right_after_a_click_on_a_layer_header_removes_the_layer() {
-        use egui_kittest::kittest::Queryable;
-        let mut project = Project::new("Objects").unwrap();
-        let root = project.root();
-        let layer = |column: usize, name: &str| {
-            let mut panel = PanelSpec::at(0, column);
-            let mut series = SeriesSpec::new(NodeId::from_raw(900));
-            series.name = name.into();
-            panel.series.push(series);
-            panel
-        };
-        let spec = PlotSpec::default().with_panels(stokesforge_plot::Panels::new([
-            layer(0, "Left"),
-            layer(1, "Right"),
-        ]));
-        let graph = project.add_graph(root, None, spec.clone()).unwrap();
-        let model = stokesforge_app_state::object_manager::object_tree(project.tree(), graph, None)
-            .unwrap();
-        let mut harness = bench((project, graph, spec, model));
-        harness.get_by_label("Layer 2").click();
-        harness.run();
-        harness.key_press(egui::Key::Delete);
-        harness.run();
-        assert_eq!(
-            harness.state().actions,
-            vec![Action::RemovePlotObject {
-                graph,
-                target: T::Panel(1),
-            }]
-        );
     }
 
     /// #705: a double-click on a curve of the selection opens Properties on
@@ -4887,6 +5036,82 @@ mod tests {
         );
     }
 
+    /// #737: on a layer, "Series" or "Axes" header the collapse triangle (and
+    /// so the tree connector) is level with the label, in a row of
+    /// `LIST_ROW_HEIGHT`. Witness: the row height raised inside `show_header`
+    /// only: the triangle sits above the label.
+    #[test]
+    fn the_triangle_of_a_header_row_is_level_with_its_label() {
+        use stokesforge_widgets::list_row::LIST_ROW_HEIGHT;
+        let (project, graph, spec, _) = layers(1, None);
+        let settings = ObjectManagerSettings {
+            show_scales: true,
+            ..ObjectManagerSettings::default()
+        };
+        for target in [T::Panel(0), T::Group(0), T::Axes(0)] {
+            let model = stokesforge_app_state::object_manager::object_tree_with_selection(
+                project.tree(),
+                graph,
+                Some(target),
+                true,
+                true,
+            )
+            .unwrap();
+            let ctx = stokesforge_ui_testkit::context();
+            ctx.all_styles_mut(|style| style.animation_time = 0.0);
+            let mut output = None;
+            for _ in 0..3 {
+                output = Some(frame_of(&ctx, egui::vec2(600.0, 500.0), Vec::new(), |ui| {
+                    object_manager_contents(
+                        ui,
+                        project.tree(),
+                        Some(&model),
+                        Some(&spec),
+                        settings,
+                        &mut None,
+                        &mut Vec::new(),
+                    );
+                }));
+            }
+            let output = output.unwrap();
+            let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
+            assert_eq!(marks.len(), 1, "{target:?}: one selected row");
+            let row = marks[0];
+            assert_eq!(row.height(), LIST_ROW_HEIGHT, "{target:?}");
+            let on_row = |y: &f32| row.y_range().contains(*y);
+            let labels: Vec<f32> = output
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Text(text) if !text.galley.text().is_empty() => {
+                        Some(text.pos.y + text.galley.rect.center().y)
+                    }
+                    _ => None,
+                })
+                .filter(on_row)
+                .collect();
+            // The triangle is the only closed three-point path.
+            let triangles: Vec<f32> = output
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Path(path) if path.closed && path.points.len() == 3 => {
+                        Some(item.shape.visual_bounding_rect().center().y)
+                    }
+                    _ => None,
+                })
+                .filter(on_row)
+                .collect();
+            assert_eq!((labels.len(), triangles.len()), (1, 1), "{target:?}");
+            assert!(
+                (triangles[0] - labels[0]).abs() <= 0.5,
+                "{target:?}: triangle at {}, label at {}",
+                triangles[0],
+                labels[0]
+            );
+        }
+    }
+
     /// #170, point 5: a selected group, series and free object paint a
     /// background of the same height, `LIST_ROW_HEIGHT`; the L connectors
     /// (#112) aim at the center of that height. Witness: without the imposed
@@ -4911,6 +5136,8 @@ mod tests {
             ..ObjectManagerSettings::default()
         };
         let targets = [
+            ("layer", T::Panel(0)),
+            ("series header", T::Group(0)),
             (
                 "group",
                 T::SeriesGroup(stokesforge_plot::SeriesGroupRef::new(0, 1)),
@@ -5178,111 +5405,505 @@ mod tests {
         (project, graph, spec, model)
     }
 
-    /// A header of the Object Manager tree that a test clicks.
-    #[derive(Clone, Copy)]
-    enum Header {
-        /// The layer node, numbered from 1.
-        Layer(usize),
-        /// The graph title node.
-        Graph,
-        /// The first "Series" group node (layer 1).
-        Group,
-        /// The first "Axes" node (layer 1).
-        Axes,
+    /// A graph and its view, painted the way `object_manager_body` paints it:
+    /// the model is rebuilt every frame from the view (`selected_tree_target`),
+    /// and the requests of every frame are applied to the view as the app does
+    /// (#737). Real pointer clicks; nothing plants the focus.
+    struct ViewBench {
+        project: Project,
+        graph: NodeId,
+        spec: PlotSpec,
+        view: std::cell::RefCell<GraphView>,
+        ctx: egui::Context,
+        settings: ObjectManagerSettings,
     }
 
-    /// Left-clicks each header of `clicks` in turn with a real pointer, optionally
-    /// shows a frame where `selected_meanwhile` is selected in the figure after
-    /// the first click, then presses Delete with nothing selected (#357, #723,
-    /// #726). Nothing plants the focus: only the clicks give it.
-    fn click_headers_then_delete(
-        count: usize,
-        clicks: &[Header],
-        selected_meanwhile: Option<SeriesRef>,
-    ) -> (NodeId, Vec<Action>) {
-        let (project, graph, spec, _) = layers(count, None);
-        // With the scales listed, so that the "Axes" header exists.
-        let tree = |selected: Option<SeriesRef>| {
-            stokesforge_app_state::object_manager::object_tree_with_selection(
-                project.tree(),
+    type Frame = (egui::FullOutput, Vec<Action>, Vec<ObjectManagerRequest>);
+
+    impl ViewBench {
+        /// `count` layers of one curve each ("Curve 0", "Curve 1"...), the
+        /// scales listed so that the "Axes" headers exist.
+        fn new(count: usize) -> Self {
+            Self::new_with(count, false)
+        }
+
+        /// [`Self::new`], with the "Axes" groups unfolded when `axes_open`.
+        fn new_with(count: usize, axes_open: bool) -> Self {
+            let (project, graph, spec, _) = layers(count, None);
+            Self::build(project, graph, spec, axes_open)
+        }
+
+        fn of(project: Project, graph: NodeId, spec: PlotSpec) -> Self {
+            Self::build(project, graph, spec, false)
+        }
+
+        fn build(project: Project, graph: NodeId, spec: PlotSpec, axes_open: bool) -> Self {
+            let ctx = stokesforge_ui_testkit::context();
+            ctx.all_styles_mut(|style| style.animation_time = 0.0);
+            let bench = Self {
+                project,
                 graph,
-                selected.map(T::Series),
-                true,
-                true,
-            )
-            .unwrap()
-        };
-        let model = tree(None);
-        let selected_model = tree(selected_meanwhile);
-        let ctx = stokesforge_ui_testkit::context();
-        let with_selection = std::cell::Cell::new(false);
-        let paint = |events| {
+                spec,
+                view: std::cell::RefCell::new(GraphView::new()),
+                ctx,
+                settings: ObjectManagerSettings {
+                    show_scales: true,
+                    axes_open,
+                    ..Default::default()
+                },
+            };
+            bench.paint(Vec::new());
+            bench
+        }
+
+        /// One frame; its requests are applied to the view before it returns.
+        fn paint(&self, events: Vec<egui::Event>) -> Frame {
+            let model = {
+                let view = self.view.borrow();
+                let selection = selected_tree_target(&view);
+                let mut model = stokesforge_app_state::object_manager::object_tree_with_selection(
+                    self.project.tree(),
+                    self.graph,
+                    selection,
+                    self.settings.show_scales,
+                    self.settings.show_objects,
+                )
+                .unwrap();
+                let set = selected_manager_set(&view);
+                if let Some(lead) = selection.filter(|lead| set.len() > 1 && set.contains(lead)) {
+                    model.mark(lead, &set);
+                }
+                model
+            };
             let mut actions = Vec::new();
             let mut requests = Vec::new();
-            let output = frame_of(&ctx, egui::vec2(600.0, 500.0), events, |ui| {
-                let shown = if with_selection.get() {
-                    &selected_model
-                } else {
-                    &model
-                };
+            let output = frame_of(&self.ctx, egui::vec2(600.0, 500.0), events, |ui| {
                 requests = object_manager_contents(
                     ui,
-                    project.tree(),
-                    Some(shown),
-                    Some(&spec),
-                    ObjectManagerSettings::default(),
+                    self.project.tree(),
+                    Some(&model),
+                    Some(&self.spec),
+                    self.settings,
                     &mut None,
                     &mut actions,
                 );
             });
-            (output, actions, requests)
-        };
-        paint(Vec::new());
-        for (n, header) in clicks.iter().enumerate() {
-            let (output, _, _) = paint(Vec::new());
-            let text = match header {
-                Header::Layer(index) => tr!("object-manager-layer", index = (*index)),
-                Header::Graph => model.title.clone(),
-                Header::Group => tr!("object-manager-group"),
-                Header::Axes => tr!("object-manager-axes"),
-            };
-            let (_, _, requests) = click_menu(
-                &paint,
-                text_center(&output, &text),
-                egui::PointerButton::Primary,
-            );
-            if matches!(header, Header::Layer(_)) {
-                assert!(
-                    requests
-                        .iter()
-                        .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(_)))),
-                    "the click chooses the layer node"
+            for request in requests.clone() {
+                apply_object_request(
+                    &self.ctx,
+                    &mut self.view.borrow_mut(),
+                    self.project.tree(),
+                    self.graph,
+                    request,
+                    &mut actions,
                 );
             }
-            if n == 0 && selected_meanwhile.is_some() {
-                with_selection.set(true);
-                paint(Vec::new());
-                with_selection.set(false);
+            (output, actions, requests)
+        }
+
+        /// A real click on the text `text` as painted now; the requests of the
+        /// click, then one frame to settle.
+        fn click_with(
+            &self,
+            text: &str,
+            button: egui::PointerButton,
+            modifiers: egui::Modifiers,
+        ) -> Vec<ObjectManagerRequest> {
+            let pos = text_center(&self.paint(Vec::new()).0, text);
+            let event = |pressed| egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers,
+            };
+            self.paint(vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::PointerMoved(pos),
+            ]);
+            self.paint(vec![event(true)]);
+            let requests = self.paint(vec![event(false)]).2;
+            self.paint(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+            requests
+        }
+
+        fn click(&self, text: &str) -> Vec<ObjectManagerRequest> {
+            self.click_with(text, egui::PointerButton::Primary, egui::Modifiers::NONE)
+        }
+
+        /// A frame with `events`, once the panel has settled.
+        fn press(&self, key_name: egui::Key) -> Frame {
+            self.paint(Vec::new());
+            self.paint(vec![key(key_name, egui::Modifiers::NONE)])
+        }
+
+        /// The selected rows painted now: their accent bars, and the texts
+        /// written in bold.
+        fn selected(&self) -> (usize, Vec<String>) {
+            let output = self.paint(Vec::new()).0;
+            let bold = stokesforge_ui_testkit::texts(&output.shapes)
+                .into_iter()
+                .filter(|t| t.bold)
+                .map(|t| t.text)
+                .collect();
+            (
+                stokesforge_ui_testkit::selected_row_marks(&output.shapes).len(),
+                bold,
+            )
+        }
+
+        fn focus_outlines(&self) -> usize {
+            let stroke = self.ctx.global_style().visuals.selection.stroke;
+            self.paint(Vec::new())
+                .0
+                .shapes
+                .iter()
+                .filter(|shape| {
+                    matches!(&shape.shape, egui::Shape::Rect(rect) if rect.stroke == stroke)
+                })
+                .count()
+        }
+    }
+
+    impl ViewBench {
+        /// Folds or unfolds the node whose header reads `text`: a click on the
+        /// triangle of its row.
+        fn toggle(&self, text: &str) {
+            self.click_triangle(text);
+            self.paint(Vec::new());
+        }
+
+        /// The click of [`Self::toggle`], with no frame after it.
+        fn click_triangle(&self, text: &str) {
+            let output = self.paint(Vec::new()).0;
+            let y = text_center(&output, text).y;
+            let pos = output
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Path(path) if path.closed && path.points.len() == 3 => {
+                        Some(item.shape.visual_bounding_rect().center())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let pos = *pos
+                .iter()
+                .find(|triangle| (triangle.y - y).abs() < 6.0)
+                .unwrap_or_else(|| panic!("{text} at {y}: triangles {pos:?}"));
+            let event = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.paint(vec![egui::Event::PointerMoved(pos)]);
+            self.paint(vec![event(true)]);
+            self.paint(vec![event(false)]);
+        }
+    }
+
+    fn lit(text: &str) -> (usize, Vec<String>) {
+        (1, vec![text.to_string()])
+    }
+
+    /// #737: the row of what is selected, hidden in a folded node, lights the
+    /// nearest visible ancestor in its place, and the row again once unfolded.
+    /// A folded graph lights nothing, nor does a row that does not exist.
+    /// Witness: `stand_in` answering false.
+    #[test]
+    fn a_folded_selection_lights_its_nearest_visible_ancestor() {
+        use stokesforge_render_egui::TreeNode;
+        let bench = ViewBench::new(2);
+        let series = tr!("object-manager-group");
+        let axes = tr!("object-manager-axes");
+        bench
+            .view
+            .borrow_mut()
+            .select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+        assert_eq!(bench.selected(), lit("Curve 0"));
+        // The first "Series" row is that of layer 1.
+        bench.toggle(&series);
+        assert_eq!(bench.selected(), lit(&series));
+        bench.toggle(&series);
+        assert_eq!(bench.selected(), lit("Curve 0"), "unfolded");
+        bench.toggle(&layer_text(1));
+        assert_eq!(bench.selected(), lit(&layer_text(1)));
+        let title = bench.project.tree().node(bench.graph).unwrap().name();
+        bench.toggle(title);
+        assert_eq!(bench.selected(), (0, Vec::new()), "folded graph");
+
+        // An axis: "Axes" is folded by default.
+        let mut bench = ViewBench::new(1);
+        bench
+            .view
+            .borrow_mut()
+            .choose_tree_node(Some(TreeNode::Axis(0, stokesforge_plot::AxisSide::Bottom)));
+        assert_eq!(bench.selected(), lit(&axes));
+        bench.toggle(&axes);
+        let (count, bold) = bench.selected();
+        assert_eq!(count, 1, "the axis row: {bold:?}");
+        assert_ne!(bold, vec![axes]);
+        bench.settings.show_scales = false;
+        assert_eq!(bench.selected(), (0, Vec::new()), "Show Axes off");
+
+        // "Axes" chosen, then Show Axes off with the layer folded: the header
+        // is not listed, so nothing stands in for it.
+        bench.settings.show_scales = true;
+        bench
+            .view
+            .borrow_mut()
+            .choose_tree_node(Some(TreeNode::Axes(0)));
+        bench.toggle(&layer_text(1));
+        assert_eq!(bench.selected(), lit(&layer_text(1)), "folded on Axes");
+        bench.settings.show_scales = false;
+        assert_eq!(bench.selected(), (0, Vec::new()), "no Axes row");
+
+        // A text selected with Show Objects off has no row either.
+        let (mut project, graph, mut spec, _) = layers(1, None);
+        spec.panels
+            .get_mut(0)
+            .unwrap()
+            .annotations
+            .push(stokesforge_plot::AnnotationSpec::new("Peak", 0.0, 0.0));
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let mut bench = ViewBench::of(project, graph, spec);
+        bench.settings.show_objects = false;
+        bench.view.borrow_mut().select_annotation(
+            Some(stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 }),
+            &bench.spec,
+        );
+        assert_eq!(bench.selected(), (0, Vec::new()), "Show Objects off");
+    }
+
+    /// #737: while a node folds, its rows are still painted, so it does not
+    /// light yet: never two highlighted rows. Witness: `stand_in` reading
+    /// `is_open` alone.
+    #[test]
+    fn a_folding_node_lights_only_once_its_rows_are_gone() {
+        let bench = ViewBench::new(1);
+        bench.click("Curve 0");
+        bench.ctx.all_styles_mut(|style| style.animation_time = 0.2);
+        let series = tr!("object-manager-group");
+        bench.click_triangle(&series);
+        let mut frames = Vec::new();
+        for _ in 0..30 {
+            frames.push(bench.selected());
+        }
+        assert!(frames.iter().all(|(count, _)| *count == 1), "{frames:?}");
+        assert_eq!(frames.first(), Some(&lit("Curve 0")), "still folding");
+        assert_eq!(frames.last(), Some(&lit(&series)));
+    }
+
+    /// #737: the "Objects" row has no checkbox; its label stays clear of the
+    /// accent strip. Witness: drop its `add_space`.
+    #[test]
+    fn the_lit_objects_label_is_clear_of_the_accent_strip() {
+        let (mut project, graph, mut spec, _) = layers(1, None);
+        spec.panels
+            .get_mut(0)
+            .unwrap()
+            .annotations
+            .push(stokesforge_plot::AnnotationSpec::new("Peak", 0.0, 0.0));
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let bench = ViewBench::of(project, graph, spec);
+        bench.view.borrow_mut().select_annotation(
+            Some(stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 }),
+            &bench.spec,
+        );
+        let output = bench.paint(Vec::new()).0;
+        let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
+        let label = output
+            .shapes
+            .iter()
+            .find_map(|item| match &item.shape {
+                egui::Shape::Text(text) if text.galley.text() == tr!("object-manager-objects") => {
+                    Some(item.shape.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .expect("Objects");
+        assert!(
+            label.left() >= marks[0].right() + 2.0,
+            "{label:?} {marks:?}"
+        );
+    }
+
+    /// #737: a lit ancestor is only a picture, and the keyboard never acts on
+    /// a row that is not visible: with one or several curves folded away,
+    /// Delete removes neither the layer standing in nor the curves. Witness:
+    /// the header setting `lead` from `lit` too (Delete removes layer 1); the
+    /// hidden `model.lead` kept as the keyboard target (several curves).
+    #[test]
+    fn delete_never_removes_the_node_that_stands_in() {
+        for curves in [1, 2] {
+            let (mut project, graph, mut spec, _) = layers(2, None);
+            if curves == 2 {
+                let mut series = SeriesSpec::new(NodeId::from_raw(900));
+                series.name = "Curve 9".into();
+                spec.panels.get_mut(0).unwrap().series.push(series);
+                project.set_plot_spec(graph, spec.clone()).unwrap();
+            }
+            let bench = ViewBench::of(project, graph, spec);
+            // The click gives the tree the focus; the curves are then selected.
+            bench.click(&layer_text(2));
+            bench.toggle(&layer_text(1));
+            bench.click(&layer_text(2));
+            {
+                let mut view = bench.view.borrow_mut();
+                view.select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+                if curves == 2 {
+                    view.toggle_series(SeriesRef::new(0, 1), &bench.spec);
+                }
+            }
+            assert_eq!(selected_manager_set(&bench.view.borrow()).len(), curves);
+            assert_eq!(bench.selected(), lit(&layer_text(1)), "{curves}");
+            assert_eq!(bench.focus_outlines(), 1);
+            for (name, modifiers) in [
+                (egui::Key::Delete, egui::Modifiers::NONE),
+                (egui::Key::Enter, egui::Modifiers::NONE),
+                (egui::Key::F2, egui::Modifiers::NONE),
+                (egui::Key::ArrowUp, egui::Modifiers::COMMAND),
+                (egui::Key::ArrowDown, egui::Modifiers::COMMAND),
+                (egui::Key::ArrowDown, egui::Modifiers::SHIFT),
+            ] {
+                bench.paint(Vec::new());
+                let (_, actions, requests) = bench.paint(vec![key(name, modifiers)]);
+                assert!(actions.is_empty(), "{curves} {name:?}: {actions:?}");
+                assert!(requests.is_empty(), "{curves} {name:?}");
             }
         }
-        paint(Vec::new());
-        let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
-        (graph, actions)
     }
 
-    /// Clicks the header of layer 2, optionally shows a frame where
-    /// `selected_meanwhile` is selected in the figure, then presses Delete with
-    /// nothing selected (#357, #723, #726).
-    fn click_layer_then_delete(selected_meanwhile: Option<SeriesRef>) -> (NodeId, Vec<Action>) {
-        click_headers_then_delete(2, &[Header::Layer(2)], selected_meanwhile)
+    /// #737: a folded series group stands in for its selected members: one
+    /// lights its group only, members in two folded groups light both, and
+    /// Delete never removes a group. Witness: the group's `stand_in` answering
+    /// false; the hidden `model.lead` kept as the keyboard target.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)]
+    fn a_folded_series_group_stands_in_for_its_members() {
+        for members in [&[0usize][..], &[0, 3]] {
+            let (project, graph, spec, _) = six_series(&[0..3, 3..6]);
+            let bench = ViewBench::of(project, graph, spec);
+            let group = |number: usize| tr!("curve-group-name", number = number);
+            bench.click("C0");
+            bench.toggle(&group(1));
+            bench.toggle(&group(2));
+            // The click gives the tree the focus back after the folds.
+            bench.click(&tr!("object-manager-group"));
+            {
+                let mut view = bench.view.borrow_mut();
+                view.select_series(Some(SeriesRef::new(0, members[0])), &bench.spec);
+                for member in &members[1..] {
+                    view.toggle_series(SeriesRef::new(0, *member), &bench.spec);
+                }
+            }
+            let names: Vec<String> = (1..=members.len()).map(group).collect();
+            assert_eq!(bench.selected(), (members.len(), names));
+            let (_, actions, requests) = bench.press(egui::Key::Delete);
+            assert!(actions.is_empty(), "{members:?}: {actions:?}");
+            assert!(requests.is_empty(), "{members:?}");
+        }
     }
 
-    /// #357: Delete after a click on a layer row, with nothing selected in the
-    /// figure, removes that layer; the layer chosen is state kept between frames.
-    /// Witness (#723): never storing the layer node chosen leaves no action.
+    /// #737: free texts under the folded "Objects" light it, several of them
+    /// once; ↑ and ↓ start from the lit row. Witness: the arrows ignoring
+    /// `stand`: ↓ goes to the first row, ↑ to the last.
+    #[test]
+    fn the_arrows_start_from_the_lit_row() {
+        let (mut project, graph, mut spec, _) = layers(2, None);
+        let panel = spec.panels.get_mut(0).unwrap();
+        for name in ["Peak", "Dip"] {
+            panel
+                .annotations
+                .push(stokesforge_plot::AnnotationSpec::new(name, 0.0, 0.0));
+        }
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let bench = ViewBench::of(project, graph, spec);
+        let objects = tr!("object-manager-objects");
+        bench.click(&layer_text(2));
+        let text = stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 };
+        {
+            let mut view = bench.view.borrow_mut();
+            view.select_annotation(Some(text), &bench.spec);
+            view.toggle_object(
+                stokesforge_render_egui::ObjectRef::Annotation(
+                    stokesforge_render_egui::AnnotationRef { panel: 0, index: 1 },
+                ),
+                &bench.spec,
+            );
+            view.toggle_object(
+                stokesforge_render_egui::ObjectRef::Annotation(text),
+                &bench.spec,
+            );
+            view.toggle_object(
+                stokesforge_render_egui::ObjectRef::Annotation(text),
+                &bench.spec,
+            );
+        }
+        assert_eq!(selected_manager_set(&bench.view.borrow()).len(), 2);
+        assert_eq!(bench.selected(), lit(&objects), "both under one node");
+
+        bench
+            .view
+            .borrow_mut()
+            .select_annotation(Some(text), &bench.spec);
+        assert_eq!(bench.selected(), lit(&objects));
+        let (_, _, requests) = bench.press(egui::Key::ArrowDown);
+        assert!(matches!(
+            requests[..],
+            [ObjectManagerRequest::Select(T::Panel(1))]
+        ));
+
+        // ↑ from "Objects": the listed row above it, the "Axes" header.
+        bench
+            .view
+            .borrow_mut()
+            .select_annotation(Some(text), &bench.spec);
+        let (_, _, requests) = bench.press(egui::Key::ArrowUp);
+        assert!(matches!(
+            requests[..],
+            [ObjectManagerRequest::Select(T::Axes(0))]
+        ));
+
+        // From a listed header: the row above the "Series" of layer 1. The
+        // click after the fold gives the tree the focus back.
+        bench.toggle(&tr!("object-manager-group"));
+        bench.click(&layer_text(2));
+        bench
+            .view
+            .borrow_mut()
+            .select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+        let (_, _, requests) = bench.press(egui::Key::ArrowUp);
+        assert!(matches!(
+            requests[..],
+            [ObjectManagerRequest::Select(T::Panel(0))]
+        ));
+    }
+
+    fn layer_text(index: usize) -> String {
+        tr!("object-manager-layer", index = index)
+    }
+
+    /// Clicks the headers of `clicks` in turn on a graph of `count` layers, then
+    /// presses Delete with nothing selected in the figure (#357, #723, #726,
+    /// #737). Nothing plants the focus: only the clicks give it.
+    fn click_headers_then_delete(count: usize, clicks: &[String]) -> (NodeId, Vec<Action>) {
+        let bench = ViewBench::new(count);
+        for text in clicks {
+            bench.click(text);
+        }
+        let (_, actions, _) = bench.press(egui::Key::Delete);
+        (bench.graph, actions)
+    }
+
+    /// #357, #726, #737: Delete right after a click on a layer row, with nothing
+    /// selected in the figure, removes that layer; the click is the real one, it
+    /// gives the tree the focus and the layer chosen is the node of the view.
+    /// Witnesses: `select_manager_target` never storing the node, or the header
+    /// not taking the focus, leaves no action.
     #[test]
     fn delete_after_a_click_on_a_layer_row_removes_that_layer() {
-        let (graph, actions) = click_layer_then_delete(None);
+        let (graph, actions) = click_headers_then_delete(2, &[layer_text(2)]);
         assert_eq!(
             actions,
             vec![Action::RemovePlotObject {
@@ -5292,14 +5913,29 @@ mod tests {
         );
     }
 
-    /// A series selected in the figure for one frame makes the tree forget the
-    /// layer chosen: once the selection is cleared, Delete has no target, it does
-    /// not remove the layer. Witness (#723): dropping the removal of the layer
-    /// chosen when a selection exists makes Delete remove the layer.
+    /// #737: a curve selected in the figure after a header hides the header: the
+    /// curve alone is the selection and Delete removes it, not the layer.
+    /// Two guards, each enough alone: the getter of the view hides the node, and
+    /// `selected_tree_target` answers the object first. Witness: removing both
+    /// highlights the layer too, and Delete removes it.
     #[test]
-    fn a_series_selected_for_a_frame_makes_the_tree_forget_the_layer_chosen() {
-        let (_, actions) = click_layer_then_delete(Some(SeriesRef::new(0, 0)));
-        assert!(actions.is_empty(), "{actions:?}");
+    fn a_series_selected_in_the_figure_after_a_layer_header_hides_the_header() {
+        let bench = ViewBench::new(2);
+        bench.click(&layer_text(2));
+        bench
+            .view
+            .borrow_mut()
+            .select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+        assert_eq!(bench.selected(), (1, vec!["Curve 0".to_string()]));
+        bench.click("Curve 0");
+        let (_, actions, _) = bench.press(egui::Key::Delete);
+        assert_eq!(
+            actions,
+            vec![Action::RemovePlotObject {
+                graph: bench.graph,
+                target: T::Series(SeriesRef::new(0, 0)),
+            }]
+        );
     }
 
     /// #726: the graph title header gives no focus and chooses no layer, so the
@@ -5307,17 +5943,19 @@ mod tests {
     /// focusing for every header (`T::Graph` included) makes Delete remove layer 2.
     #[test]
     fn delete_after_the_graph_header_removes_nothing() {
-        let (_, actions) = click_headers_then_delete(2, &[Header::Layer(2), Header::Graph], None);
+        let bench = ViewBench::new(2);
+        let title = bench.project.tree().node(bench.graph).unwrap().name();
+        let (_, actions) = click_headers_then_delete(2, &[layer_text(2), title.to_string()]);
         assert!(actions.is_empty(), "{actions:?}");
     }
 
     /// #726: a click on a group or axes header after a layer header replaces the
-    /// layer chosen, Delete removes nothing. Witness: Group and Axes no longer
-    /// clear the layer chosen makes Delete remove layer 2.
+    /// node chosen, Delete removes nothing. Witness: Group and Axes no longer
+    /// replace the node makes Delete remove layer 2.
     #[test]
     fn delete_after_a_group_or_axes_header_removes_nothing() {
-        for header in [Header::Group, Header::Axes] {
-            let (_, actions) = click_headers_then_delete(2, &[Header::Layer(2), header], None);
+        for header in [tr!("object-manager-group"), tr!("object-manager-axes")] {
+            let (_, actions) = click_headers_then_delete(2, &[layer_text(2), header]);
             assert!(actions.is_empty(), "{actions:?}");
         }
     }
@@ -5326,76 +5964,339 @@ mod tests {
     /// `removable` check makes Delete remove layer 1.
     #[test]
     fn delete_after_a_click_on_the_only_layer_removes_nothing() {
-        let (_, actions) = click_headers_then_delete(1, &[Header::Layer(1)], None);
+        let (_, actions) = click_headers_then_delete(1, &[layer_text(1)]);
         assert!(actions.is_empty(), "{actions:?}");
     }
 
-    /// #726: a series selected in the figure, then a click on the "Layer 2"
-    /// header: the request is applied to the view as the app does, the selection
-    /// is gone, and Delete removes the layer, not the series. Witness: dropping
-    /// the clearing in `apply_object_request` makes Delete remove the series.
+    /// #726, #737: a series selected in the figure, then a click on the "Layer 2"
+    /// header: the selection is gone, the header alone is highlighted and Delete
+    /// removes the layer, not the series. Witness: dropping the clearing in
+    /// `apply_object_request` makes Delete remove the series.
     #[test]
     fn a_layer_header_click_clears_the_selection_so_delete_removes_the_layer() {
-        let (project, graph, spec, _) = two_layers(None);
-        let view = std::cell::RefCell::new(GraphView::new());
-        view.borrow_mut()
-            .select_series(Some(SeriesRef::new(0, 0)), &spec);
-        let ctx = stokesforge_ui_testkit::context();
-        let paint = |events| {
-            let model = stokesforge_app_state::object_manager::object_tree_with_selection(
-                project.tree(),
-                graph,
-                selected_manager_target(&view.borrow()),
-                false,
-                true,
-            )
-            .unwrap();
-            let mut actions = Vec::new();
-            let mut requests = Vec::new();
-            let output = frame_of(&ctx, egui::vec2(600.0, 500.0), events, |ui| {
-                requests = object_manager_contents(
-                    ui,
-                    project.tree(),
-                    Some(&model),
-                    Some(&spec),
-                    ObjectManagerSettings::default(),
-                    &mut None,
-                    &mut actions,
-                );
-            });
-            (output, actions, requests)
-        };
-        paint(Vec::new());
-        let (output, _, _) = paint(Vec::new());
-        assert!(selected_manager_target(&view.borrow()).is_some());
-        let row = text_center(&output, &tr!("object-manager-layer", index = 2));
-        let (_, _, requests) = click_menu(&paint, row, egui::PointerButton::Primary);
-        for request in requests {
-            apply_object_request(
-                &ctx,
-                &mut view.borrow_mut(),
-                project.tree(),
-                graph,
-                request,
-                &mut Vec::new(),
-            );
-        }
-        assert_eq!(selected_manager_target(&view.borrow()), None);
-        assert_eq!(view.borrow().active_panel(&spec), 1);
-        paint(Vec::new());
-        let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
+        let bench = ViewBench::new(2);
+        bench
+            .view
+            .borrow_mut()
+            .select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+        assert!(selected_manager_target(&bench.view.borrow()).is_some());
+        bench.click(&layer_text(2));
+        assert_eq!(selected_manager_target(&bench.view.borrow()), None);
+        assert_eq!(bench.view.borrow().active_panel(&bench.spec), 1);
+        let (_, actions, _) = bench.press(egui::Key::Delete);
         assert_eq!(
             actions,
             vec![Action::RemovePlotObject {
-                graph,
+                graph: bench.graph,
                 target: T::Panel(1),
             }]
         );
     }
 
+    /// #737: a click on a layer, "Series" or "Axes" header shows exactly one
+    /// highlighted row, in bold, that of the header. Witness: painting the header
+    /// with `selected` false leaves no highlighted row.
+    #[test]
+    fn a_selected_header_is_one_highlighted_bold_row() {
+        for header in [
+            layer_text(2),
+            tr!("object-manager-group"),
+            tr!("object-manager-axes"),
+        ] {
+            let bench = ViewBench::new(2);
+            assert_eq!(bench.selected(), (0, vec![]), "{header}: nothing yet");
+            bench.click(&header);
+            assert_eq!(bench.selected(), (1, vec![header.clone()]), "{header}");
+        }
+    }
+
+    /// #737: a click on an axis row highlights it and clears the curve selection,
+    /// like a header. Witness: leaving `T::Axis` out of the clearing of
+    /// `apply_object_request` keeps the curve highlighted too; not storing the
+    /// node leaves nothing highlighted.
+    #[test]
+    fn a_click_on_an_axis_row_highlights_it_and_clears_the_curve_selection() {
+        let bench = ViewBench::new_with(2, true);
+        let axis = tr!("plot-target-axis", side = "bottom");
+        bench.click("Curve 0");
+        assert_eq!(bench.selected(), (1, vec!["Curve 0".to_string()]));
+        bench.click(&axis);
+        assert_eq!(bench.selected(), (1, vec![axis.clone()]));
+        assert_eq!(selected_manager_target(&bench.view.borrow()), None);
+        assert_eq!(
+            selected_tree_target(&bench.view.borrow()),
+            Some(T::Axis(stokesforge_app_state::object_manager::AxisRef {
+                panel: 0,
+                side: stokesforge_plot::AxisSide::Bottom,
+            }))
+        );
+        // Delete does nothing on an axis.
+        let (_, actions, _) = bench.press(egui::Key::Delete);
+        assert!(actions.is_empty(), "{actions:?}");
+    }
+
+    /// #737: an axis row, then a curve row: the curve alone. Witness:
+    /// `select_manager_target` not clearing the node for an object target.
+    #[test]
+    fn an_axis_row_then_a_curve_row_leaves_only_the_curve() {
+        let bench = ViewBench::new_with(2, true);
+        bench.click(&tr!("plot-target-axis", side = "bottom"));
+        bench.click("Curve 0");
+        assert_eq!(bench.selected(), (1, vec!["Curve 0".to_string()]));
+        bench.view.borrow_mut().select_series(None, &bench.spec);
+        assert_eq!(bench.selected(), (0, vec![]), "the axis is forgotten");
+    }
+
+    /// #726, #737: a click on an axis row with nothing selected only makes the
+    /// layer active: the drawing tool stays. Witness: clearing unconditionally
+    /// resets it to the pointer.
+    #[test]
+    fn an_axis_click_with_nothing_selected_keeps_the_tool() {
+        let (project, graph, spec, _) = two_layers(None);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut view = GraphView::new();
+        view.set_tool(stokesforge_render_egui::GraphTool::ZoomBox);
+        apply_object_request(
+            &ctx,
+            &mut view,
+            project.tree(),
+            graph,
+            ObjectManagerRequest::Select(T::Axis(stokesforge_app_state::object_manager::AxisRef {
+                panel: 1,
+                side: stokesforge_plot::AxisSide::Left,
+            })),
+            &mut Vec::new(),
+        );
+        assert_eq!(view.tool(), stokesforge_render_egui::GraphTool::ZoomBox);
+        assert_eq!(view.active_panel(&spec), 1);
+    }
+
+    /// #737: ↓ and ↑ walk the headers with the rows, in reading order; arriving on
+    /// a header sends the same Select as a click, so the layer becomes active and
+    /// the objects are cleared. Witness: leaving the headers out of `visible`
+    /// skips them (↓ from "Layer 2" goes to its curve).
+    #[test]
+    fn the_arrows_walk_the_headers_in_reading_order() {
+        let bench = ViewBench::new(2);
+        bench.click(&layer_text(1));
+        let mut walked = vec![selected_tree_target(&bench.view.borrow())];
+        for _ in 0..7 {
+            bench.press(egui::Key::ArrowDown);
+            walked.push(selected_tree_target(&bench.view.borrow()));
+        }
+        assert_eq!(
+            walked,
+            [
+                T::Panel(0),
+                T::Group(0),
+                T::Series(SeriesRef::new(0, 0)),
+                T::Axes(0),
+                T::Panel(1),
+                T::Group(1),
+                T::Series(SeriesRef::new(1, 0)),
+                T::Axes(1),
+            ]
+            .map(Some)
+        );
+        assert_eq!(bench.view.borrow().active_panel(&bench.spec), 1);
+    }
+
+    /// #737: ↓ from "Layer 2" selects its "Series" header; ↑ from the first curve
+    /// of layer 1 selects its "Series" header, then the layer, each as a click
+    /// does (one highlighted row, the curve cleared). Witness: not pushing the
+    /// headers in `visible`.
+    #[test]
+    fn the_arrows_reach_a_header_as_a_click_does() {
+        let bench = ViewBench::new(2);
+        bench.click(&layer_text(2));
+        let (_, _, requests) = bench.press(egui::Key::ArrowDown);
+        assert!(
+            requests
+                .iter()
+                .any(|r| matches!(r, ObjectManagerRequest::Select(T::Group(1)))),
+            "↓ from Layer 2"
+        );
+        let group = tr!("object-manager-group");
+        assert_eq!(bench.selected(), (1, vec![group.clone()]));
+
+        bench.click("Curve 0");
+        let (_, _, requests) = bench.press(egui::Key::ArrowUp);
+        assert!(
+            requests
+                .iter()
+                .any(|r| matches!(r, ObjectManagerRequest::Select(T::Group(0)))),
+            "↑ from the first curve"
+        );
+        assert_eq!(selected_manager_target(&bench.view.borrow()), None);
+        assert_eq!(bench.selected(), (1, vec![group]));
+        let (_, _, requests) = bench.press(egui::Key::ArrowUp);
+        assert!(
+            requests
+                .iter()
+                .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(0)))),
+            "↑ from the Series header"
+        );
+        assert_eq!(bench.selected(), (1, vec![layer_text(1)]));
+        assert_eq!(bench.view.borrow().active_panel(&bench.spec), 0);
+    }
+
+    /// #705, #737: Shift+↓ from a header does nothing: only rows of a kind can
+    /// be selected together. Witness: letting a header into the Shift range
+    /// makes it send a `SelectSet`.
+    #[test]
+    fn shift_arrows_on_a_header_do_nothing() {
+        let bench = ViewBench::new(2);
+        bench.click(&layer_text(1));
+        bench.paint(Vec::new());
+        let (_, _, requests) = bench.paint(vec![key(egui::Key::ArrowDown, egui::Modifiers::SHIFT)]);
+        assert!(
+            !requests.iter().any(|r| matches!(
+                r,
+                ObjectManagerRequest::SelectSet(..) | ObjectManagerRequest::Select(_)
+            )),
+            "no selection request"
+        );
+        assert_eq!(
+            selected_tree_target(&bench.view.borrow()),
+            Some(T::Panel(0))
+        );
+    }
+
+    /// #737: a series selected, then a header: the header alone is highlighted.
+    /// Witness: `apply_object_request` no longer clearing the objects leaves two
+    /// highlighted rows (the curve and the header).
+    #[test]
+    fn a_series_selected_then_a_header_leaves_one_highlighted_row() {
+        let bench = ViewBench::new(2);
+        bench.click("Curve 0");
+        assert_eq!(bench.selected(), (1, vec!["Curve 0".to_string()]));
+        bench.click(&layer_text(2));
+        assert_eq!(bench.selected(), (1, vec![layer_text(2)]));
+    }
+
+    /// #737: a header, then a curve row: the curve alone. Witness:
+    /// `select_manager_target` not clearing the node for an object target leaves
+    /// the header highlighted too once the curve is deselected, and the layer
+    /// header bold now.
+    #[test]
+    fn a_header_then_a_curve_row_leaves_only_the_curve() {
+        let bench = ViewBench::new(2);
+        bench.click(&layer_text(2));
+        bench.click("Curve 0");
+        assert_eq!(bench.selected(), (1, vec!["Curve 0".to_string()]));
+        assert_eq!(bench.view.borrow().chosen_tree_node(), None);
+        bench.view.borrow_mut().select_series(None, &bench.spec);
+        assert_eq!(bench.selected(), (0, vec![]), "the node is forgotten");
+    }
+
+    /// #737: a header, then Ctrl+click on a curve: the curve alone and the node
+    /// forgotten. Witness: not clearing the node in the `SelectSet` branch brings
+    /// the header back when the curve is deselected.
+    #[test]
+    fn a_header_then_a_ctrl_click_on_a_curve_leaves_the_curve_alone() {
+        let bench = ViewBench::new(2);
+        bench.click(&layer_text(2));
+        let requests = bench.click_with(
+            "Curve 0",
+            egui::PointerButton::Primary,
+            egui::Modifiers::COMMAND,
+        );
+        assert!(
+            requests
+                .iter()
+                .any(|r| matches!(r, ObjectManagerRequest::SelectSet(..))),
+            "the Ctrl+click goes through the shared click rule"
+        );
+        assert_eq!(bench.selected(), (1, vec!["Curve 0".to_string()]));
+        bench.view.borrow_mut().select_series(None, &bench.spec);
+        assert_eq!(bench.selected(), (0, vec![]), "no header comes back");
+    }
+
+    /// #705, #737: two curves selected show their two rows and no header.
+    /// Witness: marking the header too (`selected_tree_target` answering the node
+    /// before the objects) shows three.
+    #[test]
+    fn two_selected_curves_show_their_two_rows_and_no_header() {
+        let (project, graph, spec, _) = three_series();
+        let bench = ViewBench::of(project, graph, spec);
+        bench.click("First");
+        bench.click_with(
+            "Second",
+            egui::PointerButton::Primary,
+            egui::Modifiers::COMMAND,
+        );
+        assert_eq!(
+            bench.selected(),
+            (2, vec!["First".to_string(), "Second".to_string()])
+        );
+    }
+
+    /// #737: the header carries the keyboard focus outline when the panel has
+    /// focus, and only then. Witness: painting with `selected && false`.
+    #[test]
+    fn the_selected_header_has_the_focus_outline_only_while_the_panel_is_focused() {
+        let bench = ViewBench::new(2);
+        assert_eq!(bench.focus_outlines(), 0);
+        bench.click(&layer_text(2));
+        assert_eq!(bench.focus_outlines(), 1, "focused: the header");
+        let away = egui::pos2(590.0, 490.0);
+        bench.paint(vec![egui::Event::PointerMoved(away)]);
+        bench.paint(vec![pointer(away, true)]);
+        bench.paint(vec![pointer(away, false)]);
+        assert_eq!(bench.focus_outlines(), 0, "focus given back");
+    }
+
+    /// #737: Enter on a header asks for its properties, like the double-click.
+    /// Witness: a header that is not the lead (`*lead = Some(target)` removed)
+    /// sends nothing.
+    #[test]
+    fn enter_on_a_header_asks_for_its_properties() {
+        let bench = ViewBench::new(2);
+        bench.click(&layer_text(2));
+        let (_, _, requests) = bench.press(egui::Key::Enter);
+        assert!(
+            requests
+                .iter()
+                .any(|r| matches!(r, ObjectManagerRequest::Properties(T::Panel(1)))),
+            "no Properties request"
+        );
+    }
+
+    /// #737: Enter on a selected "Series" header (clicked first) asks for its
+    /// properties, like the double-click.
+    #[test]
+    fn enter_on_a_series_header_asks_for_its_properties() {
+        let bench = ViewBench::new(2);
+        bench.click(&tr!("object-manager-group"));
+        assert_eq!(bench.selected(), (1, vec![tr!("object-manager-group")]));
+        let (_, _, requests) = bench.press(egui::Key::Enter);
+        assert!(
+            requests
+                .iter()
+                .any(|r| matches!(r, ObjectManagerRequest::Properties(T::Group(0)))),
+            "no Properties request ({} requests)",
+            requests.len()
+        );
+    }
+
+    /// #737: one click on layer 1's "Series" header chooses it when another
+    /// header ("Layer 3") was highlighted: the first click is never swallowed.
+    #[test]
+    fn one_click_on_a_series_header_moves_the_highlight_from_another_header() {
+        let bench = ViewBench::new(3);
+        bench.click(&layer_text(3));
+        assert_eq!(bench.selected(), (1, vec![layer_text(3)]));
+        bench.click(&tr!("object-manager-group"));
+        assert_eq!(
+            selected_tree_target(&bench.view.borrow()),
+            Some(T::Group(0))
+        );
+        assert_eq!(bench.selected(), (1, vec![tr!("object-manager-group")]));
+    }
+
     /// #726: a right-click on a layer header chooses the layer and gives the tree
     /// the keyboard focus, like the rows, and still opens the menu. Witness:
-    /// dropping the right-click branch of `manager_header_label` sends no Select
+    /// dropping the right-click branch of the header sends no Select
     /// and leaves the tree without focus.
     #[test]
     fn a_right_click_on_a_layer_header_chooses_it_and_takes_the_focus() {

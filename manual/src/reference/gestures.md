@@ -144,7 +144,7 @@ A drop that inserts between two rows puts that folder in manual order: see [Orde
 
 | Gesture | Where | What it does |
 |---|---|---|
-| Click | A row | Selects the object. For a layer, also makes it the active layer. |
+| Click | A row | Selects the object and highlights its row. For a layer, also makes it the active layer. |
 | Double-click | A row | Opens the settings of the object. |
 | Drag | A row | Reorders the objects. On a graph, moves the object. |
 | Click | The visibility box | Shows or hides the object. |
