@@ -1067,7 +1067,7 @@ plot-size-placement-grid = Grille régulière
 plot-size-placement-free = Libre
 plot-size-position-left = Position, gauche ({ $unit })
 plot-size-position-top = Position, haut ({ $unit })
-plot-size-free-note = Gauche et Haut sont des positions sur la page : elles ne changent pas quand un autre calque bouge, et elles peuvent être négatives. La figure grandit ou rétrécit autour des calques. Saisir une taille de figure met à l'échelle chaque calque et sa position, depuis le coin en haut à gauche.
+plot-size-free-note = Gauche et Haut sont des positions sur la page : elles ne changent pas quand un autre calque bouge, et elles peuvent être négatives. La figure grandit ou rétrécit autour des calques. Saisir une taille de figure met à l'échelle chaque calque et sa position, depuis le coin en haut à gauche.
 
 plot-figure-size = Quand on ajoute des axes
     .hint = Grandit avec les axes : un axe ou un titre ajouté agrandit l'image. Fixe : la place de quatre axes est gardée d'avance, donc ajouter un axe laisse l'image et la zone de tracé telles quelles
