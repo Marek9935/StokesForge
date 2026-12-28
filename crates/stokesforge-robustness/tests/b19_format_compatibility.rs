@@ -130,6 +130,12 @@ struct AxisSpecRecord {
 #[derive(Serialize)]
 struct ReferenceLineRecord {
     value: f64,
+    /// Colour and dash (#686); a later version may write a dash this one does
+    /// not know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<&'static str>,
 }
 
 #[derive(Serialize, Default)]
@@ -713,9 +719,21 @@ fn b19_reference_lines_are_absent_or_read_back() {
         panels: vec![PanelSpecRecord {
             bottom: AxisSpecRecord {
                 reference_lines: vec![
-                    ReferenceLineRecord { value: 0.0 },
-                    ReferenceLineRecord { value: -2.5 },
-                    ReferenceLineRecord { value: f64::NAN },
+                    ReferenceLineRecord {
+                        value: 0.0,
+                        color: None,
+                        style: None,
+                    },
+                    ReferenceLineRecord {
+                        value: -2.5,
+                        color: Some("not a colour"),
+                        style: Some("LongDash"),
+                    },
+                    ReferenceLineRecord {
+                        value: f64::NAN,
+                        color: None,
+                        style: Some("Dot"),
+                    },
                 ],
                 ..AxisSpecRecord::default()
             },
@@ -763,6 +781,21 @@ fn b19_reference_lines_are_absent_or_read_back() {
                 .collect();
             assert_eq!(values.len(), 3);
             assert_eq!(&values[..2], &[0.0, -2.5]);
+            // Absent keys read automatic, an unknown dash reads Solid (#686).
+            let styles: Vec<(&str, stokesforge_plot::LineStyle)> = panel
+                .bottom
+                .reference_lines
+                .iter()
+                .map(|l| (l.color.as_str(), l.style))
+                .collect();
+            assert_eq!(
+                styles,
+                vec![
+                    ("", stokesforge_plot::LineStyle::Solid),
+                    ("not a colour", stokesforge_plot::LineStyle::Solid),
+                    ("", stokesforge_plot::LineStyle::Dot),
+                ]
+            );
             assert!(panel.left.reference_lines.is_empty());
             assert!(panel.right.reference_lines.is_empty());
             let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
