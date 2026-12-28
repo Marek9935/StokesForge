@@ -188,6 +188,16 @@ pub enum GraphEvent {
         /// The moved shapes.
         shapes: Vec<(ShapeRef, ShapeSpec)>,
     },
+    /// A selection of several titles and legends was dragged then released
+    /// (#732): the new place of every member that moved, to commit as **one**
+    /// change of the model. The preview stays displayed until the model
+    /// changes ([`GraphView::hold_preview`]).
+    LinkedTextsMoved {
+        /// The new anchors of the titles and colour bars.
+        anchors: Vec<(TextTarget, TextAnchor)>,
+        /// The new offsets of the legends, by layer.
+        offsets: Vec<(usize, stokesforge_plot::LegendOffset)>,
+    },
     /// A graphic object was drawn, moved or resized (issue #76): its new
     /// version, to commit as **one** change of the model (`target.index`
     /// equal to the number of objects of the panel: an addition). The preview
@@ -1893,7 +1903,7 @@ impl GraphView {
     }
 
     /// The title or legend drawn for `target`, in the last figure.
-    fn drawn_text(&self, target: TextTarget) -> Option<&DrawnText> {
+    pub(crate) fn drawn_text(&self, target: TextTarget) -> Option<&DrawnText> {
         let last = self.last.as_ref()?;
         match target.panel_index_of() {
             None => last.title.as_ref(),
@@ -3267,56 +3277,72 @@ impl GraphView {
             return true;
         }
         let center = drag.start_center + (current - drag.press);
-        // The legend hangs on the plot frame, not on data (#663): its offset
-        // from the nearest corner of its panel's plot area.
         if let TextTarget::Legend { panel } = drag.target {
-            let offset = self
-                .last
-                .as_ref()
-                .and_then(|last| last.panels.iter().find(|p| p.index == panel))
-                .zip(self.drawn_text(drag.target).copied())
-                .map(|(layer, drawn)| {
-                    let (w, h) = (f64::from(drawn.size.0), f64::from(drawn.size.1));
-                    stokesforge_render::legend::offset_for_box(
-                        (f64::from(center.x) - w / 2.0, f64::from(center.y) - h / 2.0),
-                        (w, h),
-                        (
-                            f64::from(layer.pixel_origin.0),
-                            f64::from(layer.pixel_origin.1),
-                        ),
-                        (f64::from(layer.pixel_size.0), f64::from(layer.pixel_size.1)),
-                    )
-                });
-            if let Some(offset) = offset {
+            if let Some(offset) = self.legend_offset_at(drag.target, center) {
                 self.set_legend_preview(Some((panel, offset)));
             }
             return true;
         }
-        // The frame of the anchor: the panel of the text, or the first drawn
-        // panel for the graph title; the right ordinate if the existing
-        // anchor was already on it.
+        // The right ordinate if the existing anchor was already on it.
         let right = drag
             .original
             .is_some_and(|anchor| anchor.axis == SeriesAxis::Right);
-        let panel = self
-            .last
-            .as_ref()
-            .and_then(|last| match drag.target.panel_index_of() {
-                None => last.panels.first(),
-                Some(index) => last.panels.iter().find(|panel| panel.index == index),
-            });
-        let moved = panel
-            .and_then(|panel| PanelTransform::of_axis(panel, right))
-            .and_then(|transform| transform.pixel_to_data(center.x as f64, center.y as f64));
-        if let Some((x, y)) = moved {
-            let axis = if right {
-                SeriesAxis::Right
-            } else {
-                SeriesAxis::Left
-            };
-            self.set_text_preview(Some((drag.target, TextAnchor { x, y, axis })));
+        if let Some(anchor) = self.text_anchor_at(drag.target, right, center) {
+            self.set_text_preview(Some((drag.target, anchor)));
         }
         true
+    }
+
+    /// The offset of the legend `target` when its box is centred on `center`
+    /// (figure pixels): the legend hangs on the plot frame, not on data (#663),
+    /// from the nearest corner of its panel's plot area.
+    pub(crate) fn legend_offset_at(
+        &self,
+        target: TextTarget,
+        center: Pos2,
+    ) -> Option<stokesforge_plot::LegendOffset> {
+        let index = target.panel_index_of()?;
+        let layer = self
+            .last
+            .as_ref()?
+            .panels
+            .iter()
+            .find(|p| p.index == index)?;
+        let drawn = self.drawn_text(target)?;
+        let (w, h) = (f64::from(drawn.size.0), f64::from(drawn.size.1));
+        Some(stokesforge_render::legend::offset_for_box(
+            (f64::from(center.x) - w / 2.0, f64::from(center.y) - h / 2.0),
+            (w, h),
+            (
+                f64::from(layer.pixel_origin.0),
+                f64::from(layer.pixel_origin.1),
+            ),
+            (f64::from(layer.pixel_size.0), f64::from(layer.pixel_size.1)),
+        ))
+    }
+
+    /// The data anchor of the title `target` centred on `center` (figure
+    /// pixels), in the frame of its panel (the first drawn panel for the graph
+    /// title), on the right ordinate if `right`.
+    pub(crate) fn text_anchor_at(
+        &self,
+        target: TextTarget,
+        right: bool,
+        center: Pos2,
+    ) -> Option<TextAnchor> {
+        let last = self.last.as_ref()?;
+        let panel = match target.panel_index_of() {
+            None => last.panels.first(),
+            Some(index) => last.panels.iter().find(|panel| panel.index == index),
+        }?;
+        let (x, y) = PanelTransform::of_axis(panel, right)?
+            .pixel_to_data(center.x as f64, center.y as f64)?;
+        let axis = if right {
+            SeriesAxis::Right
+        } else {
+            SeriesAxis::Left
+        };
+        Some(TextAnchor { x, y, axis })
     }
 
     /// Crosshair, point designation and rubber-band zoom rectangle —

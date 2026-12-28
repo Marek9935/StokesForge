@@ -7997,6 +7997,52 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// The drag of a set of titles is one history entry, and the set stays
+    /// selected through Undo and Redo (#732). Witness: `object_ref_of` without
+    /// linked texts: the set is reduced to its lead after Undo.
+    #[test]
+    fn a_moved_set_of_titles_stays_selected_through_undo_and_redo() {
+        use stokesforge_render_egui::ObjectRef;
+        let (session, mut app, graph, ctx) = shell_with_objects();
+        let mut spec = spec_of(&app, graph);
+        spec.title = "Headline".to_string();
+        spec.panels.get_mut(0).unwrap().title = "Layer".to_string();
+        app.dispatch_action(&ctx, Action::SetPlotSpec { graph, spec });
+        let spec = spec_of(&app, graph);
+        let (title, layer) = (TextTarget::Title, TextTarget::PanelTitle { panel: 0 });
+        let set = vec![ObjectRef::Text(title), ObjectRef::Text(layer)];
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(set[1], &[set[0]], None, &spec)
+        });
+        let anchor = stokesforge_plot::TextAnchor {
+            x: 1.0,
+            y: 2.0,
+            axis: stokesforge_plot::SeriesAxis::Left,
+        };
+        app.dispatch_action(
+            &ctx,
+            Action::SetLinkedTexts {
+                graph,
+                edits: vec![
+                    LinkedTextEdit::Anchor(title, anchor),
+                    LinkedTextEdit::Anchor(layer, anchor),
+                ],
+            },
+        );
+        let places = |app: &crate::app::StokesForgeApp| {
+            let spec = spec_of(app, graph);
+            [title.anchor(&spec), layer.anchor(&spec)]
+        };
+        assert_eq!(places(&app), [Some(anchor); 2]);
+        app.dispatch_action(&ctx, Action::Undo);
+        assert_eq!(places(&app), [None; 2], "one step");
+        assert_eq!(object_set(&app, graph), set);
+        app.dispatch_action(&ctx, Action::Redo);
+        assert_eq!(places(&app), [Some(anchor); 2]);
+        assert_eq!(object_set(&app, graph), set);
+        session.shutdown().unwrap();
+    }
+
     /// Two series groups moved one step together: both stay selected, through
     /// Undo (#705). Witness: the `MoveGroupsBlock` arm removed from
     /// `moved_selection` and the follow list: the lead (first member, id) is

@@ -190,7 +190,7 @@ impl GraphView {
                         points.extend_with(end);
                     }
                 }
-                ObjectRef::Series(_) | ObjectRef::Group(_) => {}
+                ObjectRef::Series(_) | ObjectRef::Group(_) | ObjectRef::Text(_) => {}
             }
         }
         (points.min.x <= points.max.x).then_some(SetBox {
@@ -345,6 +345,8 @@ impl GraphView {
                     },
                 ))
             }
+            // A set of titles and legends has no box (#732).
+            Moved::Text(..) | Moved::Legend(..) => None,
         }
     }
 

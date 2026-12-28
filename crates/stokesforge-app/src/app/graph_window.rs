@@ -23,8 +23,8 @@ use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget};
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::spring_load::{spring_load_remaining, spring_load_step};
 use stokesforge_app_state::state::{
-    drop_payload_action, drop_rows_action, Action, AppState, ColumnDragPayload, PlotAxis,
-    PlotSettingsTab, PlotTarget, RowDragPayload,
+    drop_payload_action, drop_rows_action, Action, AppState, ColumnDragPayload, LinkedTextEdit,
+    PlotAxis, PlotSettingsTab, PlotTarget, RowDragPayload,
 };
 use stokesforge_app_state::tr;
 use stokesforge_widgets::color_picker::{color_field, ColorUsage, PickerEnv};
@@ -1411,6 +1411,27 @@ pub(super) fn graph_properties_menu(ui: &mut egui::Ui, graph: NodeId, actions: &
     }
 }
 
+/// The one history entry of a set of titles and legends moved together on the
+/// figure (`GraphEvent::LinkedTextsMoved`, #732).
+fn moved_linked_texts_action(
+    graph: NodeId,
+    anchors: Vec<(stokesforge_plot::TextTarget, stokesforge_plot::TextAnchor)>,
+    offsets: Vec<(usize, stokesforge_plot::LegendOffset)>,
+) -> Action {
+    Action::SetLinkedTexts {
+        graph,
+        edits: anchors
+            .into_iter()
+            .map(|(target, anchor)| LinkedTextEdit::Anchor(target, anchor))
+            .chain(
+                offsets
+                    .into_iter()
+                    .map(|(panel, offset)| LinkedTextEdit::LegendOffset(panel, offset)),
+            )
+            .collect(),
+    }
+}
+
 /// The one history entry of a set of texts and shapes moved together on the
 /// figure (`GraphEvent::FreeObjectsMoved`, #705).
 fn moved_free_objects_action(
@@ -1466,6 +1487,9 @@ fn annotation_interactions(
                 shapes,
             } => {
                 actions.push(moved_free_objects_action(graph, annotations, shapes));
+            }
+            stokesforge_render_egui::GraphEvent::LinkedTextsMoved { anchors, offsets } => {
+                actions.push(moved_linked_texts_action(graph, anchors, offsets));
             }
             stokesforge_render_egui::GraphEvent::ShapeChanged { target, shape } => {
                 actions.push(Action::SetShape {

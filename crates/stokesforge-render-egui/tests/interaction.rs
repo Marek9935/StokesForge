@@ -3710,6 +3710,11 @@ fn a_slow_start_grabs_the_width_handle_pressed() {
 /// legend, under a graph title. Layer 0 also has a right Y axis (with its
 /// title); layer 1 a colour bar.
 fn titled_figure() -> (Session, NodeId) {
+    titled_figure_with(|_| {})
+}
+
+/// [`titled_figure`] after `edit`.
+fn titled_figure_with(edit: impl FnOnce(&mut PlotSpec)) -> (Session, NodeId) {
     use stokesforge_plot::{ColorBarSegment, ColorBarSpec, Panels, SeriesAxis};
     let mut project = Project::new("Titles").expect("project");
     let root = project.root();
@@ -3752,7 +3757,8 @@ fn titled_figure() -> (Session, NodeId) {
             panel
         })
         .collect();
-    let spec = PlotSpec::empty("Graph title").with_panels(Panels::new(panels));
+    let mut spec = PlotSpec::empty("Graph title").with_panels(Panels::new(panels));
+    edit(&mut spec);
     let graph = project.add_graph(root, None, spec).expect("graph");
     (Session::spawn(project, None).expect("session"), graph)
 }
@@ -3951,4 +3957,113 @@ fn a_set_of_titles_has_no_resize_handle() {
             .any(|e| matches!(e, stokesforge_render_egui::GraphEvent::TextResized { .. })),
         "{events:?}"
     );
+}
+
+/// Dragging a member of a set of titles and legends moves them all by the same
+/// pixel gap, in ONE event (#732). The graph title, the right axis title of
+/// layer 0, the title and the legend of layer 1 keep their spacing although
+/// each has its own frame. Witnesses: one transform shared by every member
+/// (the title of layer 1 moves elsewhere); `pos - drag_delta()` as the press
+/// point (the gap is half the drag).
+#[test]
+fn dragging_a_set_of_titles_moves_each_by_the_same_pixels() {
+    use stokesforge_plot::{AxisSide, TextTarget};
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = titled_figure();
+    let snapshot = session.handle().snapshot().unwrap();
+    let spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let title = TextTarget::Title;
+    let right = TextTarget::AxisTitle {
+        panel: 0,
+        side: AxisSide::Right,
+    };
+    let (other, legend) = (
+        TextTarget::PanelTitle { panel: 1 },
+        TextTarget::Legend { panel: 1 },
+    );
+    let members = [title, right, other, legend];
+    view.select_object_set(
+        linked(title),
+        &[linked(right), linked(other), linked(legend)],
+        None,
+        &spec,
+    );
+    let before = members.map(|member| title_centre(&view, member));
+    let gap = Vec2::new(-30.0, 25.0);
+    let start = before[0];
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        start,
+        start + gap,
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    for (member, was) in members.into_iter().zip(before) {
+        let moved = title_centre(&view, member) - was;
+        assert!(
+            (moved - gap).length() < 2.0,
+            "{member:?} moved by {moved:?}, not {gap:?}"
+        );
+    }
+    assert_eq!(view.selected_object_set().len(), 4, "the set stays");
+    let events = view.take_events();
+    let [GraphEvent::LinkedTextsMoved { anchors, offsets }] = events.as_slice() else {
+        panic!("one LinkedTextsMoved expected: {events:?}");
+    };
+    assert_eq!(anchors.len(), 3, "{anchors:?}");
+    assert_eq!(offsets.len(), 1, "{offsets:?}");
+    assert_eq!(offsets[0].0, 1);
+}
+
+/// A member that is not drawn (a hidden title) does not stop the drag of the
+/// others (#732). Witness: the drag refused when a member has no drawn box:
+/// no event.
+#[test]
+fn a_hidden_title_does_not_break_the_set_drag() {
+    use stokesforge_plot::TextTarget;
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = titled_figure_with(|spec| spec.title_visible = false);
+    let snapshot = session.handle().snapshot().unwrap();
+    let spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (a, b) = (
+        TextTarget::PanelTitle { panel: 0 },
+        TextTarget::PanelTitle { panel: 1 },
+    );
+    view.select_object_set(
+        linked(a),
+        &[linked(TextTarget::Title), linked(b)],
+        None,
+        &spec,
+    );
+    assert_eq!(view.selected_object_set().len(), 3);
+    let start = title_centre(&view, a);
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        start,
+        start + Vec2::new(20.0, 10.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    let [GraphEvent::LinkedTextsMoved { anchors, .. }] = events.as_slice() else {
+        panic!("one LinkedTextsMoved expected: {events:?}");
+    };
+    let moved: Vec<_> = anchors.iter().map(|(target, _)| *target).collect();
+    assert_eq!(moved, vec![a, b]);
+    assert_eq!(view.selected_object_set().len(), 3, "the set stays");
 }
