@@ -1065,7 +1065,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a slow drag keeps the whole pointer travel (press taken as `pos - drag_delta()`);
   click and double-click on a handle keep set and zoom (guard removed);
   a hidden member is left out (fixture `hidden.visible = true`, no code mutation);
-  Ctrl on a handle (#731): one rectangle keeps its centre (Ctrl ignored), Ctrl+Shift its ratio, an arrow end its middle; a set keeps every member's own centre (scaled about the set's centre), on a log X and right Y axis too; a text without width stays; Ctrl released mid-gesture gives the plain result; Ctrl+drag beside a handle or on a member still pans (predicate always true); the middle button pans on a handle;
+  a handle of the selected shape wins over a text lying on it (the text takes the drag); Ctrl on a handle (#731): one rectangle keeps its centre (Ctrl ignored), Ctrl+Shift its ratio, an arrow end its middle; a set keeps every member's own centre (scaled about the set's centre), on a log X and right Y axis too; a text without width stays; Ctrl released mid-gesture gives the plain result; Ctrl+drag beside a handle or on a member still pans (predicate always true); the middle button pans on a handle;
   a whole-box grab fails the tests of the set move
 - `stokesforge-render-egui/tests/interaction.rs`, a slow-start drag counts from the press point (#758, `press_point`), each with its witness:
   a free text, a shape, an axis title and the legend dragged alone move by the whole pointer travel; the zoom rectangle frames what the same rectangle made in one move frames; a width handle pressed near the edge of its reach is still grabbed, for a text and a title (press taken as `pos - drag_delta()`);

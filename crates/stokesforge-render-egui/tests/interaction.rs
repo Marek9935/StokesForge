@@ -3391,6 +3391,29 @@ fn ctrl_on_an_arrow_end_keeps_its_middle() {
     assert!((set.ends(&[0])[1] - tip - egui::vec2(40.0, -10.0)).length() < 1.5);
 }
 
+/// A free text lying on the end of the selected arrow does not take the drag:
+/// the handle wins, with and without Ctrl. Witness: the test of the handle
+/// removed from `handle_annotation_drag`.
+#[test]
+fn a_handle_wins_over_a_text_lying_on_it() {
+    for command in [false, true] {
+        let text = one_shape(line(30.0, 30.0, 50.0, 40.0)).spec().panels[0].annotations[0].clone();
+        let mut arrow = line(text.x - 15.0, text.y - 15.0, text.x, text.y);
+        arrow.kind = stokesforge_plot::ShapeKind::Arrow;
+        let mut set = one_shape(arrow);
+        let tip = set.ends(&[0])[1];
+        set.drag_with(
+            tip,
+            tip + egui::vec2(30.0, 10.0),
+            modifiers(command, false),
+            PointerButton::Primary,
+        );
+        set.changed();
+        set.frame(vec![]);
+        assert!((set.ends(&[0])[1] - tip - egui::vec2(30.0, 10.0)).length() < 1.5);
+    }
+}
+
 /// Ctrl on a set of two rectangles of different sizes: each keeps its own
 /// centre and grows by the same factor, also on a log X axis and the right Y
 /// axis, the centres judged in pixels. Witness: scaled about the set's centre.
