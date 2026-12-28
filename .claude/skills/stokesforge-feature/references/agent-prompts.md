@@ -13,6 +13,8 @@ The one home of a work package's agent pipeline: who runs, in which order, when 
 
 A subagent may spawn one more level of subagents, not two (`codeur` has no Agent tool).
 
+**Back to general-purpose (#762).** Only on the user's word, if `codeur` causes trouble: in the table above, replace `subagent_type: "codeur"` (Sonnet, from `.claude/agents/codeur.md`) with `model: "sonnet"`. That one cell is the whole revert: no agent, no scope, no test change; `codeur.md` stays, unused. A single lot that needs a missing tool takes `model: "sonnet"` without editing anything.
+
 **Resume** = `SendMessage` to the finished agent's id (given by its Agent result): it continues with its whole context. `SendMessage` may be a deferred tool: load it with `ToolSearch` `select:SendMessage`.
 
 **Scope kept in the issue.** The orchestrator saves `perimetre`'s answer as one issue comment per lot, titled `Scope (perimetre), lot <k>`: `glab issue note <n> < scope.md` prints the comment's URL, whose `#note_<id>` is its id. When a start-form answer or a review changes the scope, update it in place: `glab issue note update <n> <id> < scope.md` (experimental in glab; if it fails, post a new comment that names the one it replaces). Every fresh replacement starts from this comment.
