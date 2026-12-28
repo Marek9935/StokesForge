@@ -3235,6 +3235,10 @@ mod tests {
             paint(&ctx, settings);
             let baseline = paint(&ctx, settings);
             if group == ObjectManagerGroup::Titles {
+                assert!(
+                    !painted(&baseline, &tr!("object-manager-layer-title")),
+                    "\"Titles and Legend\" is collapsed at first sight"
+                );
                 assert!(painted(&baseline, &tr!("object-manager-graph-title")));
                 assert!(painted(&baseline, &tr!("object-manager-titles")));
             }
