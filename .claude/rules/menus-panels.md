@@ -23,9 +23,8 @@ tests read the AccessKit nodes actually published, as close to the surface as po
 Object Manager (#81–85): `object_manager.rs` projects the graph,
 `app/object_manager_ui.rs` draws the tree (#121), the selection
 stays in `GraphView` (same view in a detached window); several objects of one kind, one layer except linked texts (#732, #705): the lead keeps feeding the single readers, the set and its anchor live in `GraphView`, never in egui memory, and render-egui never sees `VisibilityTarget` (detail: `docs/interface-standard.md` S-K9). Linked texts
-(#738) have their own "Titles and Legend" category per layer (and one "Graph
-Title" row under the graph), listed by `linked_texts` with their own toggle,
-never in "Objects", which contains only free objects (free text, shapes),
+(#738): a "Titles and Legend" category per layer and a "Graph Title" row
+(`linked_texts`, own toggle); "Objects" holds only free texts and shapes,
 collapsed by default, absent when empty.
 Scales ("Axes" group under the layer, collapsed by default #138, one row per axis, check box = `AxisSpec::visible`, #111)
 have their own twin toggle (`Action::SetObjectManagerShowScales`) and are
