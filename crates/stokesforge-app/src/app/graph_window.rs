@@ -1192,8 +1192,9 @@ fn legend_entry_menu(
     });
 }
 
-/// Figure background and plot area: Add Text, Insert Object ▸, Export ▸,
-/// then `Properties…` on the component's page.
+/// Figure background and plot area: Add Text, Insert Object ▸, the themes,
+/// Layout ▸ and New Axis Layer ▸, Export ▸, then `Properties…` on the
+/// component's page.
 fn background_menu(
     ui: &mut egui::Ui,
     view: &mut GraphView,
@@ -1264,6 +1265,7 @@ fn background_menu(
                     ui, tree, graph_id, spec, active, &extra, actions,
                 );
             });
+            super::menus::new_axis_layer_menu(ui, graph_id, Some(spec), active, actions);
         });
     }
     sections.section(ui, true, |ui| {
@@ -2332,6 +2334,95 @@ pub(super) mod tests {
             "the layer under the click is the reference"
         );
         session.shutdown().unwrap();
+    }
+
+    /// Opens `New Axis Layer ▸` by a right-click in the second cell of a
+    /// two-cell graph that already has `overlays` overlaid layers there, then
+    /// clicks Right Y (Linked X). Returns the graph and the actions sent.
+    fn right_click_new_axis_layer(overlays: usize) -> (NodeId, Vec<Action>) {
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let (session, graph) = plotted_graph();
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        state.dispatch(Action::AddCell {
+            graph,
+            panel: 0,
+            side: stokesforge_core::compose::CellSide::Right,
+            columns: Vec::new(),
+        });
+        for _ in 0..overlays {
+            state.dispatch(Action::AddLayer {
+                graph,
+                panel: 1,
+                x_top: false,
+                y_right: true,
+            });
+        }
+        let context = new_context();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(Vec::new());
+        paint(Vec::new());
+        let pos = view.borrow().plot_rect_screen(1).expect("drawn").center();
+        paint(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            paint(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        let output = paint(Vec::new());
+        let layout = find_text_center(&output.shapes, &tr!("menu-layout"));
+        let at = find_text_center(&output.shapes, &tr!("menu-new-layer"));
+        assert!(at.y > layout.y, "New Axis Layer sits below Layout");
+        click_at(&context, at, egui::Modifiers::NONE, |_, events| {
+            paint(events)
+        });
+        let output = paint(Vec::new());
+        let at = find_text_center(&output.shapes, &tr!("action-new-layer-right-y"));
+        click_at(&context, at, egui::Modifiers::NONE, |_, events| {
+            paint(events)
+        });
+        session.shutdown().unwrap();
+        (graph, actions.take())
+    }
+
+    /// #662: the right-click of a figure offers `New Axis Layer ▸` below
+    /// Layout, on the layer under the click. Witness: passing panel 0, or
+    /// removing the call.
+    #[test]
+    fn right_click_adds_an_axis_layer_to_the_layer_under_the_click() {
+        let (graph, actions) = right_click_new_axis_layer(0);
+        assert_eq!(
+            actions,
+            vec![Action::AddLayer {
+                graph,
+                panel: 1,
+                x_top: false,
+                y_right: true,
+            }]
+        );
+    }
+
+    /// #168, #662: with three overlaid layers the entries of the right-click
+    /// are disabled. Witness: enabling them whatever the count.
+    #[test]
+    fn right_click_disables_the_axis_layers_of_a_full_box() {
+        let (_, actions) = right_click_new_axis_layer(3);
+        assert_eq!(actions, Vec::new());
     }
 
     /// #576: the right-click Export ▸ pushes the copy with data with the graph
