@@ -19,9 +19,11 @@ A plain drag on an empty part of the plot does nothing with the **Pointer** tool
 | Click | A curve, a free text, a shape, a title or the legend | Selects it. Only the **Pointer** tool selects a curve. |
 | Click | An empty part of the plot | Deselects. Makes the clicked layer the active layer. With the **Text** tool, places a text. |
 | Drag | A free text, a shape, a title or the legend, with the **Pointer** tool | Moves it. The width handles of a text resize it. |
+| Drag | A handle of the box around several selected texts and shapes, with the **Pointer** tool | Resizes all of them and the gaps between them together. Texts keep their font size. With <kbd>Shift</kbd>, a corner or a side handle scales both directions and keeps the proportions. With <kbd>Ctrl</kbd>, every object keeps its own centre; <kbd>Ctrl</kbd>+<kbd>Shift</kbd> keeps the centres and the proportions. |
+| Drag | A handle of the selected shape, line or arrow | Resizes it. <kbd>Shift</kbd> keeps the proportions, <kbd>Ctrl</kbd> keeps the centre. |
 | Drag | The plot, with the **Zoom** tool | Draws a zoom rectangle and zooms to it. |
 | Drag | The plot, with a shape tool | Draws the shape. A click without moving places a shape of the default size. |
-| <kbd>Ctrl</kbd>+drag, or middle button+drag | The plot, with any tool | Moves the view (pan). It works even over a text, a shape or the legend, and nothing is moved or drawn. |
+| <kbd>Ctrl</kbd>+drag, or middle button+drag | The plot, with any tool | Moves the view (pan). It works even over a text, a shape or the legend, and nothing is moved or drawn. The exception: <kbd>Ctrl</kbd>+drag that starts on a resize handle, with the **Pointer** tool, resizes around the centre; the middle button still pans. |
 | <kbd>Ctrl</kbd>+wheel, or pinch on a touchpad | The plot | Zooms in or out around the pointer. |
 | Wheel alone | The plot | Nothing. |
 | Double-click | A free text, a title, a legend entry | Edits it in place. |
@@ -29,11 +31,11 @@ A plain drag on an empty part of the plot does nothing with the **Pointer** tool
 | Double-click | An empty part of the plot, the margins | Resets the zoom. |
 | Right-click | An object, or the plot | Selects what is under the pointer and opens its menu. |
 
-The pan is decided when you press the button: if you release <kbd>Ctrl</kbd> during the drag, the pan continues; if you press it during the drag, nothing changes.
+The pan is decided when you press the button: if you release <kbd>Ctrl</kbd> during the drag, the pan continues; if you press it during the drag, nothing changes. A resize started on a handle reads <kbd>Ctrl</kbd> and <kbd>Shift</kbd> all along.
 
 ## Axes
 
-An axis is the strip of ticks and numbers just outside the plot area, together with its line (the edge of the plot area). The gestures below work on both. On the line, the axis takes the gesture even if a curve runs along the edge.
+An axis is the strip of ticks and numbers just outside the plot area, together with its line (the edge of the plot area). The blank past the numbers is not part of it. The gestures below work on both. On the line, the axis takes the gesture even if a curve runs along the edge.
 
 | Gesture | Where | What it does |
 |---|---|---|
@@ -41,7 +43,7 @@ An axis is the strip of ticks and numbers just outside the plot area, together w
 | <kbd>Ctrl</kbd>+drag, or middle button+drag | An axis | Moves this scale only. |
 | Double-click | An axis | Opens the settings of the axis. |
 | Drag (plain) | An axis | Nothing. |
-| Right-click | An axis | Opens the menu of the axis. |
+| Right-click | An axis: its line, its ticks or its numbers | Opens the menu of the axis. |
 
 ## Legend and titles
 
@@ -51,7 +53,7 @@ An axis is the strip of ticks and numbers just outside the plot area, together w
 | Drag, with the **Pointer** tool | The legend or a title | Moves it. **Reset Position** in its menu puts it back. |
 | Double-click | A title, an axis title | Edits the text in place. |
 | Double-click | A legend entry | Opens the editing of that entry. |
-| Right-click | The legend, an entry or a title | Opens its menu. |
+| Right-click | The legend, an entry or a title | Opens its menu. On an entry, **Reset Position** and **Hide** act on the whole legend. |
 
 ## Analysis preview
 
@@ -142,7 +144,7 @@ A drop that inserts between two rows puts that folder in manual order: see [Orde
 
 | Gesture | Where | What it does |
 |---|---|---|
-| Click | A row | Selects the object. For a layer, also makes it the active layer. |
+| Click | A row | Selects the object and highlights its row. For a layer, also makes it the active layer. |
 | Double-click | A row | Opens the settings of the object. |
 | Drag | A row | Reorders the objects. On a graph, moves the object. |
 | Click | The visibility box | Shows or hides the object. |

@@ -10,8 +10,9 @@ use egui::{Pos2, Rect};
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{
-    FreeFrame, LayerPlacement, LineSpec, PanelSpec, Panels, PlotSpec, SeriesSpec,
+    FreeFrame, LayerPlacement, LineSpec, OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec,
 };
+use stokesforge_render::{AxisSide, PlotComponent};
 use stokesforge_render_egui::{font_definitions, GraphEvent, GraphView};
 use stokesforge_session::{Session, Snapshot};
 
@@ -102,6 +103,26 @@ impl Fixture {
                 spec: free,
             })
             .expect("free spec");
+        fixture
+    }
+
+    /// Layer 0 and a layer overlaid on it, with its own axes (#167): the X
+    /// axis on top and the Y axis on the right.
+    fn overlaid() -> Self {
+        let fixture = Self::new(false);
+        let mut spec = spec_of(&fixture);
+        let base = spec.panels[0].clone();
+        let mut overlay = PanelSpec::overlay_on(&base, OverlaySpec::SECOND_AXES);
+        overlay.series = base.series.clone();
+        spec.panels = Panels::new([base, overlay]);
+        fixture
+            .session
+            .handle()
+            .execute(stokesforge_commands::Command::SetPlotSpec {
+                graph: fixture.graph,
+                spec,
+            })
+            .expect("overlay spec");
         fixture
     }
 
@@ -388,6 +409,141 @@ fn a_click_activates_the_layer_drawn_under_the_cursor_in_free_placement() {
     assert_eq!(view.active_panel(&spec), 1);
     click(&mut view, centre(0), 2.0);
     assert_eq!(view.active_panel(&spec), 0);
+}
+
+/// #737: a click on the empty area of a cell activates its layer and makes it
+/// the node chosen in the Object Manager, on another layer as on the same one.
+/// Witness: drop `show_active_layer` at the end of `handle_navigation`: the node
+/// stays where it was.
+#[test]
+fn a_click_in_the_figure_chooses_the_layer_it_activates_in_the_object_manager() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = {
+        let snapshot = fixture.snapshot();
+        let node = snapshot.tree.node(fixture.graph).expect("graph");
+        let stokesforge_core::node::NodeKind::Graph { spec, .. } = node.kind() else {
+            panic!("a graph");
+        };
+        spec.clone()
+    };
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    // A corner of the plot area: no curve there, so only the node can answer.
+    let centre = |index: usize| {
+        let panel = drawn
+            .iter()
+            .find(|p| p.index == index)
+            .expect("drawn layer");
+        Pos2::new(
+            panel.pixel_origin.0 as f32 + 8.0,
+            panel.pixel_origin.1 as f32 + 8.0,
+        )
+    };
+    let mut time = 1.0;
+    let mut click = |view: &mut GraphView, at: Pos2| {
+        for events in [
+            vec![egui::Event::PointerMoved(at), button_event(at, true)],
+            vec![button_event(at, false)],
+        ] {
+            frame(&context, view, &fixture, events, time);
+            time += 0.05;
+        }
+        time += 1.0;
+    };
+    // The header of layer 1 is chosen (it is the active layer); a click on
+    // layer 0 activates it and the node follows.
+    view.set_active_panel(1, &spec);
+    view.choose_tree_node(Some(TreeNode::Layer(1)));
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(1)));
+    click(&mut view, centre(0));
+    assert_eq!(view.active_panel(&spec), 0);
+    assert_eq!(view.selected_series(), None, "no object under the click");
+    assert_eq!(
+        view.chosen_tree_node(),
+        Some(TreeNode::Layer(0)),
+        "another layer"
+    );
+    // The same layer: the node becomes the layer, whatever it was.
+    view.choose_tree_node(Some(TreeNode::Series(0)));
+    click(&mut view, centre(0));
+    assert_eq!(view.active_panel(&spec), 0);
+    assert_eq!(view.selected_series(), None, "no object under the click");
+    assert_eq!(
+        view.chosen_tree_node(),
+        Some(TreeNode::Layer(0)),
+        "the same layer"
+    );
+}
+
+/// #737: a click on the curve already selected leaves the selection as it was,
+/// so nothing clears the chosen node in `follow_selection`; the node must not
+/// survive it, or the layer header shows selected once the curve is cleared.
+/// Witness: `show_active_layer` setting the layer whatever is selected.
+#[test]
+fn a_click_on_the_selected_curve_leaves_no_node_behind() {
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    let panel = drawn.iter().find(|p| p.index == 0).expect("layer");
+    let centre = Pos2::new(
+        panel.pixel_origin.0 as f32 + panel.pixel_size.0 as f32 / 2.0,
+        panel.pixel_origin.1 as f32 + panel.pixel_size.1 as f32 / 2.0,
+    );
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        centre,
+        egui::Modifiers::NONE,
+        1.0,
+    );
+    assert!(view.selected_series().is_some(), "the curve is selected");
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        centre,
+        egui::Modifiers::NONE,
+        3.0,
+    );
+    assert!(view.selected_series().is_some(), "still selected");
+    view.select_series(None, &spec);
+    frame(&context, &mut view, &fixture, vec![], 9.0);
+    assert_eq!(view.chosen_tree_node(), None, "no header highlighted");
+}
+
+/// #737: a click in a cell margin (outside the plot area, inside the cell)
+/// selects no object and leaves the node on the layer the figure holds active.
+/// Witness: drop `show_active_layer` at the end of `handle_navigation`.
+#[test]
+fn a_click_in_a_cell_margin_chooses_the_active_layer() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    let panel = drawn.iter().find(|p| p.index == 1).expect("layer");
+    // Left of the plot area, inside the cell, at mid height.
+    let at = Pos2::new(
+        panel.cell_origin.0 as f32 + 2.0,
+        panel.pixel_origin.1 as f32 + panel.pixel_size.1 as f32 / 2.0,
+    );
+    assert!(at.x < panel.pixel_origin.0 as f32, "left of the plot area");
+    view.set_active_panel(1, &spec);
+    view.choose_tree_node(Some(TreeNode::Series(1)));
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        at,
+        egui::Modifiers::NONE,
+        1.0,
+    );
+    assert_eq!(view.selected_series(), None, "no object in the margin");
+    assert_eq!(view.active_panel(&spec), 1, "layer 1 stays active");
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(1)));
 }
 
 /// #398: on the area two overlapping layers share, a click activates the cell
@@ -867,4 +1023,271 @@ fn text_shape_and_title_drags_still_work_on_a_free_graph() {
         matches!(&signals[..], [GraphEvent::TextResized { target, .. }] if *target == TextTarget::Title),
         "{signals:?}"
     );
+}
+
+/// #737: a gesture that leaves the selection as it was (a drag started with a
+/// curve selected, a Ctrl + click that removes from the set without changing
+/// its lead) keeps no node under it: none shows once the selection is cleared.
+/// Witness: drop `show_active_layer` at the end of `handle_navigation`: the
+/// planted node comes back.
+#[test]
+fn a_gesture_under_an_unchanged_selection_leaves_no_node_behind() {
+    use stokesforge_render_egui::{ObjectRef, TreeNode};
+
+    // A drag that neither pans nor moves an object, with a curve selected.
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+    frame(&context, &mut view, &fixture, vec![], 0.5);
+    view.choose_tree_node(Some(TreeNode::Layer(0)));
+    let panel = view.last_drawn().expect("drawn").panels[0].clone();
+    let from = Pos2::new(
+        panel.pixel_origin.0 as f32 + 8.0,
+        panel.pixel_origin.1 as f32 + 8.0,
+    );
+    drag(
+        &context,
+        &mut view,
+        &fixture,
+        from,
+        from + egui::vec2(30.0, 25.0),
+    );
+    assert!(view.selected_series().is_some(), "the curve stays selected");
+    view.select_series(None, &spec);
+    assert_eq!(view.chosen_tree_node(), None, "drag start");
+
+    // Ctrl + click removes a free text from the set a shape leads.
+    let fixture = free_with_objects();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    let panel = view.last_drawn().expect("drawn").panels[0].clone();
+    let text = stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 };
+    let shape = stokesforge_render_egui::ShapeRef { panel: 0, index: 0 };
+    view.select_annotation(Some(text), &spec);
+    view.toggle_object(ObjectRef::Shape(shape), &spec);
+    frame(&context, &mut view, &fixture, vec![], 0.5);
+    view.choose_tree_node(Some(TreeNode::Layer(0)));
+    let at = (0..panel.pixel_size.1)
+        .step_by(4)
+        .flat_map(|y| (0..panel.pixel_size.0).step_by(4).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            Pos2::new(
+                (panel.pixel_origin.0 + x as i32) as f32,
+                (panel.pixel_origin.1 + y as i32) as f32,
+            )
+        })
+        .find(|at| view.annotation_at(*at) == Some(text))
+        .expect("a point of the text");
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        at,
+        egui::Modifiers::COMMAND,
+        1.0,
+    );
+    assert_eq!(view.selected_shape(), Some(shape), "the lead stays");
+    assert_eq!(view.selected_object_set(), vec![ObjectRef::Shape(shape)]);
+    view.select_shape(None);
+    assert_eq!(view.chosen_tree_node(), None, "Ctrl + toggle");
+}
+
+/// #737: a Shift + click on a layer keeps the header of the active layer
+/// highlighted. Witness: drop `show_active_layer` at the end of
+/// `handle_navigation`.
+#[test]
+fn a_shift_click_on_a_layer_keeps_the_header_of_the_active_layer() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    // Off the curve: the object selection stays empty.
+    let at = center(&free_cell(&mut view, &context, &fixture, 1), 1.0) + egui::vec2(0.0, -40.0);
+    view.choose_tree_node(Some(TreeNode::Series(1)));
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        at,
+        egui::Modifiers::SHIFT,
+        1.0,
+    );
+    assert_eq!(view.extra_layers(&spec), vec![1]);
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(0)));
+}
+
+/// #737: only a click or a drag moves the header highlight: an empty frame, a
+/// hover and a Ctrl + wheel leave the node chosen in the Object Manager.
+/// Witness: drop the `clicked`/`secondary_clicked`/`drag_started` guard of
+/// `handle_navigation`: the node becomes the active layer.
+#[test]
+fn hovering_and_wheeling_leave_the_chosen_node() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let at = center(&free_cell(&mut view, &context, &fixture, 0), 1.0);
+    view.choose_tree_node(Some(TreeNode::Series(0)));
+    frame(&context, &mut view, &fixture, vec![], 0.5);
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "idle");
+    let hover = vec![egui::Event::PointerMoved(at)];
+    frame(&context, &mut view, &fixture, hover, 0.6);
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "hover");
+    let generation = view.view().generation();
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 40.0),
+        modifiers: egui::Modifiers::COMMAND,
+        phase: egui::TouchPhase::Move,
+    };
+    for (events, time) in [(vec![wheel], 0.7), (vec![], 0.75)] {
+        frame_with(
+            &context,
+            &mut view,
+            &fixture,
+            events,
+            time,
+            1.0,
+            egui::Modifiers::COMMAND,
+        );
+    }
+    assert!(view.view().generation() > generation, "the wheel zoomed");
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "wheel");
+}
+
+/// The first point, scanning the figure, where `component_at` answers `wanted`.
+fn point_of(view: &GraphView, wanted: impl Fn(PlotComponent, Pos2) -> bool) -> Option<Pos2> {
+    (0..600)
+        .flat_map(|y| (0..900).map(move |x| Pos2::new(x as f32, y as f32)))
+        .find(|at| view.component_at(*at).is_some_and(|c| wanted(c, *at)))
+}
+
+/// A plain click on each of `cases` (drawn rank, side), on the line and on the
+/// tick labels, chooses that axis of the layer at its rank in the spec.
+fn axis_clicks_choose_their_row(
+    context: &egui::Context,
+    view: &mut GraphView,
+    fixture: &Fixture,
+    cases: &[(usize, AxisSide)],
+    mut time: f64,
+) -> f64 {
+    use stokesforge_render_egui::TreeNode;
+    let spec = spec_of(fixture);
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    for &(rank, side) in cases {
+        let panel = &drawn[rank];
+        let plot = Rect::from_min_size(
+            Pos2::new(panel.pixel_origin.0 as f32, panel.pixel_origin.1 as f32),
+            egui::vec2(panel.pixel_size.0 as f32, panel.pixel_size.1 as f32),
+        );
+        // Inside the plot area is the line, outside are the tick labels.
+        for line in [true, false] {
+            let what = format!("drawn layer {rank}, {side:?}, line: {line}");
+            let at = point_of(view, |component, at| {
+                component == PlotComponent::Axis { panel: rank, side }
+                    && plot.contains(at) == line
+                    // A curve glued to the axis takes the click.
+                    && view.series_at(at, &spec).is_none()
+            })
+            .unwrap_or_else(|| panic!("a point of the axis: {what}"));
+            view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+            view.set_active_panel((panel.index + 1) % drawn.len(), &spec);
+            click_with(context, view, fixture, at, egui::Modifiers::NONE, time);
+            time += 1.0;
+            let spec_side = match side {
+                AxisSide::Bottom => stokesforge_plot::AxisSide::Bottom,
+                _ => stokesforge_plot::AxisSide::Left,
+            };
+            assert_eq!(view.selected_series(), None, "{what}");
+            assert_eq!(view.active_panel(&spec), panel.index, "{what}");
+            assert_eq!(
+                view.chosen_tree_node(),
+                Some(TreeNode::Axis(panel.index, spec_side)),
+                "{what}"
+            );
+        }
+    }
+    time
+}
+
+/// #737: a plain click on an axis, its line or its tick labels, activates the
+/// axis's layer and chooses the axis row in the Object Manager, clearing the
+/// selected curve; an axis title, Ctrl + click and Shift + click choose no
+/// axis. Witness: drop the `TreeNode::Axis` assignment of `handle_navigation`
+/// (the layer header is chosen); drop its `set_active_panel` (the other layer
+/// is not activated).
+#[test]
+fn a_click_on_an_axis_chooses_that_axis_in_the_object_manager() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let mut titled = spec_of(&fixture);
+    let mut panels: Vec<PanelSpec> = titled.panels.iter().cloned().collect();
+    panels[0].bottom.label = "Time".to_owned();
+    panels[0].bottom.title_visible = true;
+    titled.panels = Panels::new(panels);
+    fixture
+        .session
+        .handle()
+        .execute(stokesforge_commands::Command::SetPlotSpec {
+            graph: fixture.graph,
+            spec: titled,
+        })
+        .expect("titled spec");
+    let (context, mut view) = ready(&fixture);
+    let both = [
+        (0, AxisSide::Bottom),
+        (1, AxisSide::Bottom),
+        (0, AxisSide::Left),
+    ];
+    let mut time = 1.0;
+    time = axis_clicks_choose_their_row(&context, &mut view, &fixture, &both, time);
+    // The layer at spec rank 0 drawn over the other: the drawing order differs
+    // from the spec order.
+    let stacked = Fixture::free_two_layers_at((400.0, 40.0), (1, 0));
+    let (stacked_context, mut stacked_view) = ready(&stacked);
+    axis_clicks_choose_their_row(&stacked_context, &mut stacked_view, &stacked, &both, 1.0);
+    let overlaid = Fixture::overlaid();
+    let (overlay_context, mut overlay_view) = ready(&overlaid);
+    let overlay_axes = [(1, AxisSide::Bottom), (1, AxisSide::Left)];
+    axis_clicks_choose_their_row(
+        &overlay_context,
+        &mut overlay_view,
+        &overlaid,
+        &overlay_axes,
+        1.0,
+    );
+    let at = point_of(&view, |component, _| {
+        component
+            == PlotComponent::Axis {
+                panel: 0,
+                side: AxisSide::Bottom,
+            }
+    })
+    .expect("the bottom axis");
+    for modifiers in [egui::Modifiers::COMMAND, egui::Modifiers::SHIFT] {
+        view.choose_tree_node(None);
+        click_with(&context, &mut view, &fixture, at, modifiers, time);
+        time += 1.0;
+        assert!(
+            !matches!(view.chosen_tree_node(), Some(TreeNode::Axis(..))),
+            "{modifiers:?}"
+        );
+    }
+    let title = point_of(&view, |component, _| {
+        matches!(
+            component,
+            PlotComponent::Text(stokesforge_render_egui::TextTarget::AxisTitle { .. })
+        )
+    })
+    .expect("an axis title");
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        title,
+        egui::Modifiers::NONE,
+        time,
+    );
+    assert!(view.selected_text().is_some());
+    assert_eq!(view.chosen_tree_node(), None, "axis title");
 }

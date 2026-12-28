@@ -38,8 +38,9 @@ use super::graph_text_edit::{
     open_text_editor, text_editor, text_editor_ui, ContextText,
 };
 use super::object_manager_ui::{
-    apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
-    selected_manager_set, series_shortcuts, MenuSurface, ObjectManagerRequest,
+    apply_object_request, group_shortcuts, object_node_menu, reset_position_entry,
+    select_manager_target, selected_manager_set, series_shortcuts, MenuSurface,
+    ObjectManagerRequest,
 };
 use crate::toolbar::saved_colors;
 use stokesforge_graph_properties::plot_settings::PanelBounds;
@@ -972,6 +973,8 @@ fn layer_badges(
                     Vec::<usize>::new(),
                 );
             }
+            // The badge is a click in the figure (#737).
+            view.show_active_layer(spec);
         }
     }
 }
@@ -1066,9 +1069,7 @@ fn graph_context_menu(
         } else {
             match component {
                 Some(PlotComponent::Text(text)) => Some(VisibilityTarget::Text(text)),
-                Some(
-                    PlotComponent::Axis { panel, side } | PlotComponent::AxisTitle { panel, side },
-                ) => axis_target(view, panel, side),
+                Some(PlotComponent::Axis { panel, side }) => axis_target(view, panel, side),
                 _ => None,
             }
         };
@@ -1103,6 +1104,8 @@ fn graph_context_menu(
                 ),
                 _ => select_manager_target(view, Some(object), spec),
             }
+            // An axis leaves the selected object alone: no node under it (#737).
+            view.drop_node_under_selection();
         }
         let layer = match component {
             Some(PlotComponent::PlotArea { panel }) => view
@@ -1147,9 +1150,15 @@ fn graph_context_menu(
                 actions,
                 &mut requests,
             ),
-            (None, Some(entry), _) => {
-                legend_entry_menu(ui, graph_id, entry, hit.target, actions, &mut requests)
-            }
+            (None, Some(entry), _) => legend_entry_menu(
+                ui,
+                tree,
+                graph_id,
+                entry,
+                hit.target,
+                actions,
+                &mut requests,
+            ),
             _ => background_menu(ui, view, tree, graph_id, &hit, actions, &mut insert),
         }
     });
@@ -1164,20 +1173,46 @@ fn graph_context_menu(
     }
 }
 
-/// Legend entry: edit its text, then `Properties…` (Legend page).
+/// Legend entry: edit its text, Reset Position and Hide of the whole legend,
+/// then `Properties…` (Legend page).
 fn legend_entry_menu(
     ui: &mut egui::Ui,
+    tree: &Tree,
     graph_id: NodeId,
     entry: ContextText,
     target: PlotTarget,
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
 ) {
+    // The legend of the entry's layer (#746).
+    let legend = match entry {
+        ContextText::LegendEntry { panel, .. } => {
+            Some(stokesforge_plot::TextTarget::Legend { panel })
+        }
+        _ => None,
+    };
+    let spec = stokesforge_core::compose::current_plot_spec(tree, graph_id);
+    let legend = legend.zip(spec.as_ref());
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
         if ui.button(tr!("action-edit-text")).clicked() {
             requests.push(ObjectManagerRequest::EditText(entry));
             ui.close();
+        }
+        if let Some((legend, spec)) = legend {
+            reset_position_entry(ui, graph_id, legend, legend.is_moved(spec), actions);
+        }
+    });
+    sections.section(ui, legend.is_some(), |ui| {
+        if let Some((legend, _)) = legend {
+            if ui.button(tr!("action-hide-content")).clicked() {
+                actions.push(Action::SetPlotVisibility {
+                    graph: graph_id,
+                    target: VisibilityTarget::Text(legend),
+                    visible: false,
+                });
+                ui.close();
+            }
         }
     });
     sections.section(ui, true, |ui| {
@@ -1656,9 +1691,6 @@ fn plot_target(
         Some(PlotComponent::Axis { panel, side }) => {
             PlotTarget::Axis(place(drawn_index(panel), field_of(side)))
         }
-        Some(PlotComponent::AxisTitle { panel, side }) => {
-            PlotTarget::AxisTitle(place(drawn_index(panel), field_of(side)))
-        }
         // The context menu reads the free text through `GraphView::annotation_at`,
         // which gives its address in the spec; this fallback is not used.
         Some(PlotComponent::Annotation { .. }) => PlotTarget::PlotArea,
@@ -2068,7 +2100,7 @@ pub(super) mod tests {
             let drawn = &view.last_drawn().unwrap().panels[1];
             let figure = view.response().unwrap().rect;
             let scale = figure.width() / DEFAULT_FIGURE_SIZE.0 as f32;
-            let dx = if line { 2.0 } else { -5.0 * scale };
+            let dx = if line { 1.0 } else { -5.0 * scale };
             let pos = figure.min
                 + egui::vec2(
                     drawn.pixel_origin.0 as f32 * scale + dx,
@@ -2156,10 +2188,6 @@ pub(super) mod tests {
                 named(Some(PlotComponent::Axis { panel: 0, side })),
                 PlotTarget::Axis(axis)
             );
-            assert_eq!(
-                named(Some(PlotComponent::AxisTitle { panel: 0, side })),
-                PlotTarget::AxisTitle(axis)
-            );
         }
         assert_eq!(
             named(Some(PlotComponent::Text(T::Title))),
@@ -2234,12 +2262,210 @@ pub(super) mod tests {
             tr!("plot-target-axis", side = "top")
         );
         assert_eq!(
-            named(Some(PlotComponent::AxisTitle {
-                panel: 1,
-                side: AxisSide::Left
-            })),
+            named(Some(PlotComponent::Text(
+                stokesforge_plot::TextTarget::AxisTitle {
+                    panel: 1,
+                    side: stokesforge_plot::AxisSide::Left
+                }
+            ))),
             PlotTarget::AxisTitle(PlotAxis::Right)
         );
+    }
+
+    /// A graph with a title, a curve with its legend and a rectangle.
+    fn titled_graph() -> (Session, NodeId) {
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        panel
+            .shapes
+            .push(ShapeSpec::new(ShapeKind::Rectangle, 0.6, 0.1, 0.8, 0.3));
+        let mut spec = PlotSpec::empty("Figure").with_panels(panel);
+        spec.title = "Headline".to_string();
+        let graph = project.add_graph(root, None, spec).unwrap();
+        (Session::spawn(project, None).unwrap(), graph)
+    }
+
+    /// Opens the figure's right-click menu on the first pixel `pick` accepts,
+    /// and hands the painted menu to `then` with the ways to click and to hover
+    /// in it.
+    fn with_figure_menu(
+        session: &Session,
+        graph: NodeId,
+        pick: impl Fn(&GraphView, &PlotSpec, egui::Pos2) -> bool,
+        then: impl FnOnce(
+            &egui::FullOutput,
+            &dyn Fn(&egui::FullOutput, &str) -> egui::FullOutput,
+            &dyn Fn(&egui::FullOutput, &str) -> egui::FullOutput,
+        ),
+    ) -> Vec<Action> {
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let context = new_context();
+        context.all_styles_mut(|style| {
+            style.animation_time = 0.0;
+            style.interaction.tooltip_delay = 0.0;
+        });
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(Vec::new());
+        paint(Vec::new());
+        let pos = {
+            let view = view.borrow();
+            let display = view.display_rect().unwrap();
+            (0..240 * 320)
+                .map(|i| {
+                    display.min
+                        + egui::vec2(
+                            display.width() * (i % 320) as f32 / 320.0,
+                            display.height() * (i / 320) as f32 / 240.0,
+                        )
+                })
+                .find(|pos| pick(&view, &spec, *pos))
+                .expect("a pixel of the targeted case")
+        };
+        paint(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            paint(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        let output = paint(Vec::new());
+        let click = |output: &egui::FullOutput, label: &str| {
+            let at = find_text_center(&output.shapes, label);
+            click_at(&context, at, egui::Modifiers::NONE, |_, events| {
+                paint(events)
+            });
+            paint(Vec::new())
+        };
+        let hover = |output: &egui::FullOutput, label: &str| {
+            let at = find_text_center(&output.shapes, label);
+            // Half a second of frames: the bubble wants a pointer at rest.
+            for _ in 0..30 {
+                paint(vec![egui::Event::PointerMoved(at)]);
+            }
+            paint(Vec::new())
+        };
+        then(&output, &click, &hover);
+        let actions = actions.borrow().clone();
+        actions
+    }
+
+    fn painted_text(output: &egui::FullOutput, label: &str) -> bool {
+        output.shapes.iter().any(|painted| match &painted.shape {
+            egui::Shape::Text(shape) => shape.galley.job.text == label,
+            _ => false,
+        })
+    }
+
+    fn on_legend_entry(view: &GraphView, _: &PlotSpec, pos: egui::Pos2) -> bool {
+        matches!(
+            view.component_at(pos),
+            Some(PlotComponent::LegendEntry { .. })
+        )
+    }
+
+    /// #746: the menu of a legend entry, in order. Witness: the Hide section
+    /// moved after Properties….
+    #[test]
+    fn a_legend_entry_offers_the_legend_entries_after_edit_text() {
+        let (session, graph) = titled_graph();
+        with_figure_menu(&session, graph, on_legend_entry, |output, _, _| {
+            let heights: Vec<f32> = [
+                tr!("action-edit-text"),
+                tr!("action-reset-text-position"),
+                tr!("action-hide-content"),
+                tr!("action-properties"),
+            ]
+            .iter()
+            .map(|label| find_text_center(&output.shapes, label).y)
+            .collect();
+            assert!(heights.windows(2).all(|w| w[0] < w[1]), "{heights:?}");
+        });
+        session.shutdown().unwrap();
+    }
+
+    /// #746: Hide from a legend entry hides the legend, not its curve, in one
+    /// undo step. Witness: the series of the entry targeted instead.
+    #[test]
+    fn hide_on_a_legend_entry_hides_the_legend_and_keeps_the_curve() {
+        let (session, graph) = titled_graph();
+        let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, _| {
+            click(output, &tr!("action-hide-content"));
+        });
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = |state: &AppState| {
+            stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap()
+        };
+        let legend = stokesforge_plot::TextTarget::Legend { panel: 0 };
+        for action in actions {
+            state.dispatch(action);
+        }
+        assert_eq!(legend.visible(&spec(&state)), Some(false));
+        let curve = VisibilityTarget::Series(stokesforge_plot::SeriesRef::new(0, 0));
+        assert!(curve.visibility(&spec(&state)).checked);
+        state.dispatch(Action::Undo);
+        assert_eq!(legend.visible(&spec(&state)), Some(true));
+        session.shutdown().unwrap();
+    }
+
+    /// #746: Reset Position from a legend entry is greyed, with its reason,
+    /// while the legend has not moved; once moved it puts it back. Witness:
+    /// the entry always enabled.
+    #[test]
+    fn reset_position_on_a_legend_entry_needs_a_moved_legend() {
+        let (session, graph) = titled_graph();
+        let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, hover| {
+            let hovered = hover(output, &tr!("action-reset-text-position"));
+            click(&hovered, &tr!("action-reset-text-position"));
+            let reason = tr!("disabled-text-not-moved");
+            assert!(painted_text(&hovered, &reason), "{reason}");
+        });
+        assert_eq!(actions, Vec::new(), "greyed while not moved");
+        session.shutdown().unwrap();
+
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        panel.legend.offset = Some(stokesforge_plot::LegendOffset {
+            corner: stokesforge_plot::LegendPosition::TopLeft,
+            x: 40.0,
+            y: 40.0,
+        });
+        let spec = PlotSpec::empty("Figure").with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, _| {
+            click(output, &tr!("action-reset-text-position"));
+        });
+        assert_eq!(
+            actions,
+            vec![Action::SetTextAnchor {
+                graph,
+                target: stokesforge_plot::TextTarget::Legend { panel: 0 },
+                anchor: None,
+            }]
+        );
+        session.shutdown().unwrap();
     }
 
     /// #398: the right-click of a free figure offers the Layout menu one level
@@ -2630,6 +2856,220 @@ pub(super) mod tests {
             }
         }
         (view, bounds)
+    }
+
+    /// The window of a graph, painted headless frame by frame.
+    struct PaintedGraph {
+        context: egui::Context,
+        snapshot: stokesforge_session::Snapshot,
+        graph: NodeId,
+        _session: Session,
+        view: GraphView,
+        actions: Vec<Action>,
+    }
+
+    impl PaintedGraph {
+        fn new(spec: PlotSpec) -> Self {
+            let mut project = Project::new("Badges").unwrap();
+            let root = project.root();
+            let graph = project.add_graph(root, None, spec).unwrap();
+            let session = Session::spawn(project, None).unwrap();
+            let snapshot = session.handle().snapshot().unwrap();
+            let context = egui::Context::default();
+            context.enable_accesskit();
+            context.set_fonts(stokesforge_render_egui::font_definitions());
+            let mut painted = Self {
+                context,
+                snapshot,
+                graph,
+                _session: session,
+                view: GraphView::new(),
+                actions: Vec::new(),
+            };
+            painted.frame(Vec::new());
+            painted.frame(Vec::new());
+            painted
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            let mut output = self.context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 700.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    graph_view_contents(
+                        ui,
+                        &mut self.view,
+                        &self.snapshot,
+                        self.graph,
+                        &mut self.actions,
+                    )
+                },
+            );
+            output.textures_delta.clear();
+            output
+        }
+
+        fn click(&mut self, at: egui::Pos2, button: egui::PointerButton, mods: egui::Modifiers) {
+            self.frame(vec![
+                egui::Event::ModifiersChanged(mods),
+                egui::Event::PointerMoved(at),
+            ]);
+            for pressed in [true, false] {
+                self.frame(vec![egui::Event::PointerButton {
+                    pos: at,
+                    button,
+                    pressed,
+                    modifiers: mods,
+                }]);
+            }
+        }
+
+        /// The centre of the badge of layer `number`.
+        fn badge(&mut self, number: &str) -> egui::Pos2 {
+            let bounds = self
+                .frame(Vec::new())
+                .platform_output
+                .accesskit_update
+                .expect("accessibility tree")
+                .nodes
+                .into_iter()
+                .find(|(_, node)| {
+                    node.label() == Some(tr!("plot-layer-badge-accessible", n = number).as_str())
+                })
+                .and_then(|(_, node)| node.bounds())
+                .expect("the badge");
+            egui::pos2(
+                ((bounds.x0 + bounds.x1) / 2.0) as f32,
+                ((bounds.y0 + bounds.y1) / 2.0) as f32,
+            )
+        }
+
+        /// A point on an axis of the figure, searched from the bottom right
+        /// (the top left is under the layer badges).
+        fn axis_point(&self) -> egui::Pos2 {
+            (0..700)
+                .rev()
+                .flat_map(|y| (0..900).rev().map(move |x| egui::pos2(x as f32, y as f32)))
+                .find(|at| {
+                    matches!(
+                        self.view.component_at(*at),
+                        Some(PlotComponent::Axis { .. })
+                    )
+                })
+                .expect("an axis")
+        }
+    }
+
+    fn two_free_layers() -> PlotSpec {
+        use stokesforge_plot::Panels;
+        let mut spec = PlotSpec::empty("Figure")
+            .with_panels(Panels::new(vec![PanelSpec::at(0, 0), PanelSpec::at(0, 1)]));
+        spec.layer_placement = stokesforge_plot::LayerPlacement::Free;
+        spec
+    }
+
+    /// #737: a click on a layer badge leaves the header of the active layer
+    /// chosen in the Object Manager, Shift + click included; with a text
+    /// selected it keeps no node. Delete typed in the figure afterwards removes
+    /// no layer. Witness: drop `show_active_layer` in `layer_badges` (the
+    /// planted node stays); `show_active_layer` ignoring the selection.
+    #[test]
+    fn a_click_on_a_layer_badge_chooses_the_active_layer_in_the_object_manager() {
+        use stokesforge_render_egui::{TextTarget, TreeNode};
+        for (mods, active) in [(egui::Modifiers::NONE, 1), (egui::Modifiers::SHIFT, 0)] {
+            for held in [false, true] {
+                let what = format!("{mods:?}, text selected: {held}");
+                let spec = two_free_layers();
+                let mut painted = PaintedGraph::new(spec.clone());
+                if held {
+                    painted.view.select_text(Some(TextTarget::Title), &spec);
+                    painted.frame(Vec::new());
+                }
+                painted.view.choose_tree_node(Some(TreeNode::Series(0)));
+                let at = painted.badge("2");
+                painted.click(at, egui::PointerButton::Primary, mods);
+                assert_eq!(painted.view.active_panel(&spec), active, "{what}");
+                if held {
+                    painted.view.select_text(None, &spec);
+                    assert_eq!(painted.view.chosen_tree_node(), None, "{what}");
+                    continue;
+                }
+                assert_eq!(
+                    painted.view.chosen_tree_node(),
+                    Some(TreeNode::Layer(active)),
+                    "{what}"
+                );
+                // Delete typed with the figure in front reads only texts and shapes.
+                painted.frame(Vec::new());
+                painted.frame(vec![egui::Event::Key {
+                    key: egui::Key::Delete,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+                assert!(
+                    !painted
+                        .actions
+                        .iter()
+                        .any(|a| matches!(a, Action::RemovePlotObject { .. })),
+                    "{what}: {:?}",
+                    painted.actions
+                );
+            }
+        }
+    }
+
+    /// #737: a right-click on an axis of the figure chooses its row, unless a
+    /// text stays selected, then no node is kept. Witness: drop
+    /// `drop_node_under_selection` in `graph_context_menu`.
+    #[test]
+    fn a_right_click_on_an_axis_chooses_it_only_with_no_object_selected() {
+        use stokesforge_render_egui::{TextTarget, TreeNode};
+        for held in [false, true] {
+            let spec = two_free_layers();
+            let mut painted = PaintedGraph::new(spec.clone());
+            if held {
+                painted.view.select_text(Some(TextTarget::Title), &spec);
+                painted.frame(Vec::new());
+            }
+            let at = painted.axis_point();
+            painted.click(at, egui::PointerButton::Secondary, egui::Modifiers::NONE);
+            if held {
+                assert!(painted.view.selected_text().is_some(), "still selected");
+                painted.view.select_text(None, &spec);
+                assert_eq!(painted.view.chosen_tree_node(), None);
+            } else {
+                assert!(
+                    matches!(painted.view.chosen_tree_node(), Some(TreeNode::Axis(..))),
+                    "{:?}",
+                    painted.view.chosen_tree_node()
+                );
+            }
+        }
+    }
+
+    /// #737: a left click on an axis names the node a right-click on the same
+    /// axis names. Witness: drop the `TreeNode::Axis` assignment of
+    /// `handle_navigation`.
+    #[test]
+    fn a_left_click_on_an_axis_chooses_what_a_right_click_chooses() {
+        use stokesforge_render_egui::TreeNode;
+        let chosen = |button| {
+            let mut painted = PaintedGraph::new(two_free_layers());
+            let at = painted.axis_point();
+            painted.click(at, button, egui::Modifiers::NONE);
+            painted.view.chosen_tree_node()
+        };
+        let left = chosen(egui::PointerButton::Primary);
+        assert!(matches!(left, Some(TreeNode::Axis(..))), "{left:?}");
+        assert_eq!(left, chosen(egui::PointerButton::Secondary));
     }
 
     /// #395: with two cells side by side, each badge sits in its own cell, at

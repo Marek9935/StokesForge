@@ -86,6 +86,7 @@ mod layout_mode;
 mod object_ref;
 pub mod scaled;
 mod set_drag;
+mod set_resize;
 mod shape_tools;
 pub mod typst_screen;
 
@@ -144,8 +145,7 @@ pub use stokesforge_render::{
 // (see `stokesforge_render::interact`, generic over the backend), this crate
 // only consumes it with egui types.
 pub use stokesforge_render::{
-    component_at_with_tolerance, nearest_on_curve, AxisSide, Gesture, PanelTransform,
-    PlotComponent, AXIS_LINE_TOLERANCE_POINTS,
+    component_at_scaled, nearest_on_curve, AxisSide, Gesture, PanelTransform, PlotComponent,
 };
 pub use typst_screen::{formula_label, FormulaTexture, TextureSet, TypstScreen};
 // Typst on the text model side (compilation, escaping): the interface needs
@@ -441,6 +441,17 @@ fn paint_width_handles(painter: &Painter, handles: [Pos2; 2]) {
 
 /// Maximum distance, in egui points, at which a width handle is grabbed.
 const WIDTH_HANDLE_RADIUS: f32 = 7.0;
+
+/// Where the button of the drag in progress went down, `pos` being the pointer
+/// now. egui only calls it a drag some pixels after the press, and
+/// `drag_delta` holds the last frame's travel alone: what was hit and the
+/// travel of the gesture are both taken from here (#758).
+pub(crate) fn press_point(response: &Response, pos: Pos2) -> Pos2 {
+    response
+        .ctx
+        .input(|input| input.pointer.press_origin())
+        .unwrap_or_else(|| pos - response.drag_delta())
+}
 
 /// Maximum distance, in pixels, at which a point is still "designated" by
 /// the cursor (task R7.2). Beyond that, nobody is under the mouse.
@@ -784,7 +795,27 @@ pub struct GraphView {
     /// change of selection, not the selection itself (a click on a layer
     /// marker therefore stays valid as long as nothing else is selected).
     seen_selection: SelectionKey,
+    /// The Object Manager node last chosen when it is not an object (#737): a
+    /// layer, "Series" or "Axes" header, or an axis row. Interface state like
+    /// the selection; read through [`Self::chosen_tree_node`], which hides it
+    /// while an object or a text is selected.
+    tree_node: Option<TreeNode>,
     events: Vec<GraphEvent>,
+}
+
+/// A node of the Object Manager tree that is not an object (#737): chosen by a
+/// click, kept in the view next to the selection of objects, and never at the
+/// same time as one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreeNode {
+    /// The header of a layer.
+    Layer(usize),
+    /// The "Series" header of a layer.
+    Series(usize),
+    /// The "Axes" header of a layer.
+    Axes(usize),
+    /// An axis row: the layer and the side.
+    Axis(usize, stokesforge_plot::AxisSide),
 }
 
 /// What the drag in progress does, decided at the press (like `DragMode` of
@@ -902,6 +933,7 @@ impl GraphView {
             active_panel: 0,
             extra_layers: Vec::new(),
             seen_selection: (None, None, None, None),
+            tree_node: None,
             events: Vec::new(),
         }
     }
@@ -1004,6 +1036,7 @@ impl GraphView {
         self.selected_group = None;
         self.selected_text = None;
         self.seen_selection = (None, None, None, None);
+        self.tree_node = None;
         self.nav_drag = None;
         self.drag_box = None;
         self.hover = None;
@@ -1048,7 +1081,53 @@ impl GraphView {
             if let Some(panel) = self.selection_panel(spec) {
                 self.active_panel = panel;
             }
+            // An object or a text now selected takes the place of the chosen
+            // node (#737); a selection that only became empty leaves it.
+            if key != (None, None, None, None) {
+                self.tree_node = None;
+            }
         }
+    }
+
+    /// The Object Manager node last chosen (#737), `None` while an object or a
+    /// text is selected: the two never show together.
+    pub fn chosen_tree_node(&self) -> Option<TreeNode> {
+        if self.holds_object_or_text() {
+            return None;
+        }
+        self.tree_node
+    }
+
+    /// An object (curve, free text, shape) or a linked text is selected.
+    fn holds_object_or_text(&self) -> bool {
+        self.selected_series.is_some()
+            || self.selected_annotation.is_some()
+            || self.selected_shape.is_some()
+            || self.selected_text.is_some()
+    }
+
+    /// What every pointer gesture in the figure leaves in the Object Manager
+    /// (#737): the header of the active layer, or no node while an object or a
+    /// text is selected. Called at the end of each gesture path (figure, layout
+    /// mode, layer badge).
+    pub fn show_active_layer(&mut self, spec: &PlotSpec) {
+        self.tree_node =
+            (!self.holds_object_or_text()).then(|| TreeNode::Layer(self.active_panel(spec)));
+    }
+
+    /// Forgets the node chosen under a selected object: a selection that does
+    /// not change would never clear it in `follow_selection`, and it would
+    /// show once the object is deselected (#737).
+    pub fn drop_node_under_selection(&mut self) {
+        if self.holds_object_or_text() {
+            self.tree_node = None;
+        }
+    }
+
+    /// Chooses (or, with `None`, forgets) the node of the Object Manager tree
+    /// that is not an object (#737). Does not touch the selection of objects.
+    pub fn choose_tree_node(&mut self, node: Option<TreeNode>) {
+        self.tree_node = node;
     }
 
     fn paint_series_selection(&self, painter: &egui::Painter, spec: &PlotSpec) {
@@ -1998,8 +2077,9 @@ impl GraphView {
     }
 
     /// False while several free objects are selected: the lead then has no
-    /// resize handle (painted or grabbable); a press on any member moves the
-    /// set. They come back when one object is left.
+    /// resize handle of its own (painted or grabbable). The set has one box
+    /// with handles (#731, `set_resize`); a press on a member away from them
+    /// moves the set. The object's handles come back when one object is left.
     pub(crate) fn lead_has_handles(&self) -> bool {
         !self
             .extra_objects
@@ -2082,14 +2162,14 @@ impl GraphView {
         self.response.as_ref()
     }
 
-    /// The graph component (title, plot area, axis, axis title) under the
+    /// The graph component (title, plot area, axis) under the
     /// egui pixel `pos`, looked up in the **last** drawn figure — same
     /// imperceptible one-frame lag as [`Self::panel_at`].
     pub fn component_at(&self, pos: Pos2) -> Option<PlotComponent> {
         let pos = self.figure_position(pos)?;
-        // The axis-line strip keeps the same width on screen (#385).
-        let tolerance = AXIS_LINE_TOLERANCE_POINTS / self.display_scale().unwrap_or(1.0) as f64;
-        component_at_with_tolerance(self.last.as_ref()?, pos.x as f64, pos.y as f64, tolerance)
+        // The tolerances around an axis keep their size on screen (#385, #746).
+        let point = 1.0 / self.display_scale().unwrap_or(1.0) as f64;
+        component_at_scaled(self.last.as_ref()?, pos.x as f64, pos.y as f64, point)
     }
 
     /// The point designated by the cursor at the last painted frame, if
@@ -2514,18 +2594,36 @@ impl GraphView {
             .commit_axis_gesture(&last.panels, panel_index, side, gesture);
     }
 
+    /// True if a press at `origin` (egui points) grabs a resize handle, of the
+    /// set box or of the selected shape, line or arrow, with the Pointer tool:
+    /// there Ctrl keeps the centres while resizing instead of panning (#731).
+    fn on_resize_handle(&self, origin: Pos2, spec: &PlotSpec) -> bool {
+        if self.tool != GraphTool::Pointer {
+            return false;
+        }
+        let Some(press) = self.figure_position(origin) else {
+            return false;
+        };
+        self.set_box_handle_at(press, spec).is_some() || self.shape_handle_at(press).is_some()
+    }
+
     /// Decides, at the press, what the drag in progress will do (#318): a pan
-    /// if Ctrl is held (primary button) or if it is the middle button, on a
+    /// if Ctrl is held (primary button, away from a resize handle) or if it is
+    /// the middle button, on a
     /// single scale when the press starts from an axis; otherwise no pan.
     /// Returns the state of this gesture, including at the release frame (a
     /// Ctrl + click must place nothing). `None` at rest.
-    fn decide_nav(&mut self, response: &Response, context: &egui::Context) -> Option<NavDrag> {
-        let (primary, middle, command, press) = context.input(|input| {
+    fn decide_nav(
+        &mut self,
+        response: &Response,
+        context: &egui::Context,
+        spec: &PlotSpec,
+    ) -> Option<NavDrag> {
+        let (primary, middle, command) = context.input(|input| {
             (
                 input.pointer.button_down(PointerButton::Primary),
                 input.pointer.button_down(PointerButton::Middle),
                 input.modifiers.command,
-                input.pointer.press_origin(),
             )
         });
         let down =
@@ -2538,12 +2636,13 @@ impl GraphView {
             });
         }
         if self.nav_drag.is_none() {
-            let origin = press.or_else(|| {
-                response
-                    .interact_pointer_pos()
-                    .map(|pos| pos - response.drag_delta())
-            });
-            let wants_pan = middle || (primary && command);
+            let origin = response
+                .interact_pointer_pos()
+                .map(|pos| press_point(response, pos));
+            let wants_pan = middle
+                || (primary
+                    && command
+                    && !origin.is_some_and(|origin| self.on_resize_handle(origin, spec)));
             self.nav_drag = Some(match (wants_pan, origin) {
                 (true, Some(origin)) => match self.axis_at(origin) {
                     Some((panel, side)) => NavDrag::Axis { panel, side },
@@ -2568,9 +2667,59 @@ impl GraphView {
         if self.layout.mode {
             self.nav_drag = None;
             self.handle_layout_mode(response, context, spec);
-            return;
+        } else {
+            self.handle_figure_gestures(response, context, spec);
         }
-        let nav = self.decide_nav(response, context);
+        // Once the gesture has made its selection, whichever way it returned.
+        if response.clicked() || response.secondary_clicked() || response.drag_started() {
+            // A click on an axis names that axis, and activates its layer.
+            let axis = self.clicked_axis(response, context);
+            if let Some((panel, _)) = axis {
+                self.set_active_panel(panel, spec);
+                self.clear_extra_layers();
+            }
+            self.show_active_layer(spec);
+            if let Some((panel, side)) = axis {
+                self.tree_node = Some(TreeNode::Axis(panel, side));
+            }
+        }
+    }
+
+    /// The axis (line or tick labels) a plain click with the Pointer tool hit,
+    /// outside the Page Layout Mode, with nothing selected by it: the layer's
+    /// index in the spec and the side, as the right-click names it (#737).
+    fn clicked_axis(
+        &self,
+        response: &Response,
+        context: &egui::Context,
+    ) -> Option<(usize, stokesforge_plot::AxisSide)> {
+        let modified = context.input(|i| i.modifiers.command || i.modifiers.shift);
+        if !response.clicked()
+            || modified
+            || self.layout.mode
+            || self.tool != GraphTool::Pointer
+            || self.holds_object_or_text()
+        {
+            return None;
+        }
+        let (panel, side) = self.axis_at(response.interact_pointer_pos()?)?;
+        let side = match side {
+            AxisSide::Bottom => stokesforge_plot::AxisSide::Bottom,
+            AxisSide::Left => stokesforge_plot::AxisSide::Left,
+            AxisSide::Right => stokesforge_plot::AxisSide::Right,
+            AxisSide::Top => stokesforge_plot::AxisSide::Top,
+        };
+        Some((self.last.as_ref()?.panels.get(panel)?.index, side))
+    }
+
+    /// The gestures of the figure outside the Page Layout Mode.
+    fn handle_figure_gestures(
+        &mut self,
+        response: &Response,
+        context: &egui::Context,
+        spec: &PlotSpec,
+    ) {
+        let nav = self.decide_nav(response, context, spec);
         let pan = nav.is_some_and(NavDrag::is_pan);
 
         // Issue #35: a click picks the free text under the pointer (or none),
@@ -2610,7 +2759,14 @@ impl GraphView {
                 }
             }
         }
-        if response.clicked() {
+        // A handle of the set box stands outside every member: a plain click
+        // or a double-click on it keeps the set and the zoom (#731).
+        let on_set_handle = self.tool == GraphTool::Pointer
+            && !context.input(|i| i.modifiers.command)
+            && pointer
+                .and_then(|pos| self.figure_position(pos))
+                .is_some_and(|pos| self.set_box_handle_at(pos, spec).is_some());
+        if response.clicked() && !on_set_handle {
             // Ctrl + click on a curve, a text or a shape toggles it in the
             // selection (#705).
             let command = context.input(|i| i.modifiers.command);
@@ -2682,7 +2838,7 @@ impl GraphView {
                 }
             }
         }
-        if response.double_clicked() {
+        if response.double_clicked() && !on_set_handle {
             let component = pointer.and_then(|pos| self.component_at(pos));
             if let Some(PlotComponent::Text(target)) = component {
                 self.selected_text = Some(target);
@@ -2833,23 +2989,9 @@ impl GraphView {
 
         if self.tool == GraphTool::ZoomBox && !pan && response.dragged_by(PointerButton::Primary) {
             if let Some(pos) = response.interact_pointer_pos() {
-                // **Do not** rely on `drag_started_by` to capture the start
-                // point: on a widget sensitive to click *and* drag, `egui`
-                // postpones the "click or drag" decision as long as the
-                // movement does not settle it
-                // (`egui::interaction::interact`, comment *"the mouse
-                // first is pressed, it could be either [...] so we postpone
-                // the decision"*) — `drag_started_by` only becomes true at the
-                // frame where the decision falls, and `interact_pointer_pos()`
-                // already carries the **current** position at that moment, not
-                // that of the initial press. `drag_delta()` stays reliable
-                // (it is the movement of **this** frame, whatever the date of
-                // the decision): `pos - drag_delta()` thus recovers the real
-                // start point the first time `dragged_by` is seen, without
-                // depending on `drag_started_by` at all.
                 let start = self
                     .drag_box
-                    .map_or_else(|| pos - response.drag_delta(), |(start, _)| start);
+                    .map_or_else(|| press_point(response, pos), |(start, _)| start);
                 self.drag_box = Some((start, pos));
             }
         }
@@ -2926,8 +3068,13 @@ impl GraphView {
             return self.annotation_drag.is_some();
         };
         if self.annotation_drag.is_none() {
-            // The real start point, as for the rubber-band rectangle.
-            let origin = pos - response.drag_delta();
+            let origin = press_point(response, pos);
+            // A handle of the selected shape wins over a text lying on it, and a
+            // shape's drag in progress keeps the gesture: its handle has left
+            // the press point by the second frame (#731).
+            if self.shape_drag.is_some() || self.on_resize_handle(origin, spec) {
+                return false;
+            }
             let handle = self
                 .selected_annotation
                 .filter(|target| self.width_handle_at(*target, origin));
@@ -3051,7 +3198,7 @@ impl GraphView {
             return self.text_drag.is_some();
         };
         if self.text_drag.is_none() {
-            let origin = pos - response.drag_delta();
+            let origin = press_point(response, pos);
             let handle = self
                 .selected_text
                 .filter(|target| self.text_width_handle_at(*target, origin));
@@ -3235,6 +3382,7 @@ impl GraphView {
 
         self.paint_bar_handles(painter, spec);
         self.paint_shape_selection(painter);
+        self.paint_set_box(painter, spec);
         self.paint_series_selection(painter, spec);
 
         let pos = response.hover_pos()?;
@@ -3535,5 +3683,87 @@ mod tests {
             spec.panels[0].bottom.auto_range,
             "the original spec changed"
         );
+    }
+    /// A spec of two layers, the first holding one series.
+    fn two_layer_spec() -> PlotSpec {
+        let mut first = PanelSpec::at(0, 0);
+        first
+            .series
+            .push(stokesforge_plot::SeriesSpec::new(NodeId::from_raw(900)));
+        PlotSpec {
+            panels: Panels::new(vec![first, PanelSpec::at(0, 1)]),
+            ..PlotSpec::default()
+        }
+    }
+
+    /// #737: the chosen tree node is hidden while an object is selected, and a
+    /// selection that appears in the figure clears it for good. Witness: drop
+    /// the clearing of `follow_selection`: once the curve is deselected the node
+    /// comes back.
+    #[test]
+    fn an_object_selected_in_the_figure_clears_the_chosen_tree_node() {
+        let spec = two_layer_spec();
+        let mut view = GraphView::new();
+        view.choose_tree_node(Some(TreeNode::Layer(1)));
+        assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(1)));
+        view.follow_selection(&spec);
+        assert_eq!(
+            view.chosen_tree_node(),
+            Some(TreeNode::Layer(1)),
+            "empty frame"
+        );
+
+        view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+        assert_eq!(
+            view.chosen_tree_node(),
+            None,
+            "hidden while a curve is selected"
+        );
+        view.follow_selection(&spec);
+        view.select_series(None, &spec);
+        view.follow_selection(&spec);
+        assert_eq!(view.chosen_tree_node(), None, "forgotten, not just hidden");
+    }
+
+    /// #737: a selection that only becomes empty, and frames with no selection,
+    /// leave the node: the click on a header clears the objects after it chose
+    /// the node. Witness: clearing on every change of the key drops the node.
+    #[test]
+    fn the_chosen_tree_node_survives_a_selection_that_empties_and_empty_frames() {
+        let spec = two_layer_spec();
+        let mut view = GraphView::new();
+        view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+        view.follow_selection(&spec);
+        view.choose_tree_node(Some(TreeNode::Axes(0)));
+        view.select_series(None, &spec);
+        for _ in 0..3 {
+            view.follow_selection(&spec);
+        }
+        assert_eq!(view.chosen_tree_node(), Some(TreeNode::Axes(0)));
+    }
+
+    /// #737: a text selected in the figure also takes the node's place. Witness:
+    /// leaving `selected_text` out of the getter shows the node under a text.
+    #[test]
+    fn a_selected_text_hides_and_clears_the_chosen_tree_node() {
+        let spec = two_layer_spec();
+        let mut view = GraphView::new();
+        view.choose_tree_node(Some(TreeNode::Series(0)));
+        view.select_text(Some(TextTarget::Title), &spec);
+        assert_eq!(view.chosen_tree_node(), None);
+        view.follow_selection(&spec);
+        view.select_text(None, &spec);
+        view.follow_selection(&spec);
+        assert_eq!(view.chosen_tree_node(), None);
+    }
+
+    /// #737: deleting or moving layers renumbers them, the node is dropped.
+    /// Witness: drop the clearing of `remap_layers`.
+    #[test]
+    fn remapping_layers_forgets_the_chosen_tree_node() {
+        let mut view = GraphView::new();
+        view.choose_tree_node(Some(TreeNode::Layer(1)));
+        view.remap_layers(&[Some(0), None]);
+        assert_eq!(view.chosen_tree_node(), None);
     }
 }

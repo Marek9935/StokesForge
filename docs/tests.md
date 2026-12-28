@@ -345,9 +345,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
 - `stokesforge-app/src/app/{project_manager,object_manager_ui,results_pane}.rs` (tests, #723: the three modules reach egui memory only through `stokesforge-ui-memory`, key types private to each module):
   `forget_views_closes_the_name_fields_of_both_panels` (witness: drop the `PmMemory` removal in `forget_views`: both name fields stay open and the focus stays),
   `a_paste_after_forget_views_follows_the_selection_rule` (witness: drop the paste-parent removal: Paste goes into the stale folder),
-  `delete_after_a_click_on_a_layer_row_removes_that_layer` (witness: never store the layer chosen: Delete does nothing),
-  `a_series_selected_for_a_frame_makes_the_tree_forget_the_layer_chosen` (a series selected for one frame forgets the chosen layer;
-  witness: drop the removal of the layer chosen when a series is selected: Delete then removes the layer), `the_details_checkbox_shows_every_value_in_the_next_frames` (witness: never store the Details flag: Copy All keeps the brief table).
+  `the_details_checkbox_shows_every_value_in_the_next_frames` (witness: never store the Details flag: Copy All keeps the brief table).
   The existing tests of the three modules, `detached_keys.rs` and `detached_panel.rs` stay the proof of every other key
 - `stokesforge-app/src/app_logo.rs` (tests, #388):
   no file: the window icon is `Some` and empty, no logo;
@@ -1021,6 +1019,29 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   witness: a `CursorGrab` send added to the drag fails it)
 - `stokesforge-render-egui/tests/feathering.rs`:
   feathering does not enter the cache key (invariant 6)
+- `stokesforge-render-egui/tests/interaction.rs`, a slow-start drag counts from the press point (#758, `press_point`), each with its witness:
+  a free text, a shape, an axis title and the legend dragged alone move by the whole pointer travel; the zoom rectangle frames what the same rectangle made in one move frames;
+  a width handle pressed near the edge of its reach is still grabbed, for a text and a title (press taken as `pos - drag_delta()`);
+  a shape drawn begins at the press point, the first move arriving in the frame of the press (same).
+- `stokesforge-render-egui/tests/interaction.rs`, the box of a set of texts and shapes (#731, `src/set_resize.rs`), each with its witness:
+  a corner scales objects and gaps, also on a log X axis and the right Y axis (scale about each member; left transform for all);
+  Shift on a corner and on a side (Shift not passed on);
+  a side alone (both factors applied);
+  the fixed edge does not drift under a strong factor (drawn points as anchor);
+  a corner moves a text by the pointer travel, the opposite text stays (outline used in `set_map`);
+  a flat box has two handles (flat guard removed);
+  mirrored then back (computed frame by frame);
+  minimum size (removed);
+  a text is moved, its width scaled only if it has one (text arm `None`; width always written);
+  a rotated text bounds the box and keeps its width across (cos and sin swapped; rotation ignored in `set_box`);
+  a corner wins over a nearer side (side comparison removed);
+  a slow drag keeps the whole pointer travel (press taken as `pos - drag_delta()`);
+  click and double-click on a handle keep set and zoom (guard removed);
+  a hidden member is left out (fixture `hidden.visible = true`, no code mutation);
+  a handle of the selected shape wins over a text lying on it (the text takes the drag); Ctrl on a handle (#731): one rectangle keeps its centre (Ctrl ignored), Ctrl+Shift its ratio, an arrow end its middle;
+  a set keeps every member's own centre (scaled about the set's centre), on a log X and right Y axis too; a text without width stays; Ctrl released mid-gesture gives the plain result; Ctrl+drag beside a handle or on a member still pans (predicate always true);
+  the middle button pans on a handle;
+  a whole-box grab fails the tests of the set move
 - `stokesforge-render-egui/tests/typst.rs` (`every_text_of_a_figure_keeps_a_live_texture_at_every_scale`, #521, #508 point 1):
   through `ScaledShapes::get` at scales 1, 0.5, 1.37 and 2 (twice), every Typst text of a figure that repeats a legend text, a title and an annotation keeps a live texture, and the number of meshes equals the Typst groups of the SVG in text mode
 - `stokesforge-render-egui/tests/{cell_handles,layout_mode}.rs` (#426):
@@ -2403,7 +2424,9 @@ now comes from `from_texts`.
 | second layer confused with the line layer, or base layer looked up among the overlaid ones | `the_second_layer_is_the_two_axes_one_not_the_rows_one`, `an_overlay_layer_covers_the_last_ordinary_layer_of_its_cell` |
 | `spec_has_x` without the "line" series; non-finite x' accepted | `the_graph_has_an_x_through_an_x_column_or_a_row_series`, `x_prime_columns_are_those_whose_value_is_finite` |
 | `y3_and_y4_pair_with_their_x_and_go_to_their_layer`: Y3 paired with X2, or placed in layer 2 | `stokesforge-core/src/compose.rs` |
-| axis line strip (#385): depth 0 excluded, strip dropped, tolerance doubled or not divided by the display scale, no clamp on a tiny plot, strip for `size == 0` or `offset > 0`, farthest edge in a corner, overlay mapped to Right, curve before axis on double-click | `the_axis_line_is_a_strip_inward_from_the_edge`, `no_strip_without_an_axis_area`, `the_nearest_edge_wins_in_a_corner`, `an_overlay_strip_maps_to_its_spec_sides`, `a_stacked_band_has_no_strip`, `a_tiny_plot_keeps_an_interior`, `the_tolerance_is_given_by_the_caller` (`hit.rs`); `a_pixel_picks_the_graph_component_underneath` (`geometry.rs`); `double_clicking_the_axis_line_opens_the_axis_even_under_a_curve` (`cache_session.rs`); `axis_gestures_open_the_right_layer` (`graph_window.rs`) |
+| axis line strip (#385): depth 0 excluded, strip dropped, tolerance doubled or not divided by the display scale, no clamp on a tiny plot, strip for `size == 0` or `offset > 0`, farthest edge in a corner, overlay mapped to Right, curve before axis on double-click | `the_axis_line_is_a_strip_inward_from_the_edge`, `no_strip_without_an_axis_area`, `the_nearest_edge_wins_in_a_corner`, `an_overlay_strip_maps_to_its_spec_sides`, `a_stacked_band_has_no_strip`, `a_tiny_plot_keeps_an_interior`, `the_tolerances_keep_their_size_on_screen` (`hit.rs`); `a_pixel_picks_the_graph_component_underneath` (`geometry.rs`); `double_clicking_the_axis_line_opens_the_axis_even_under_a_curve` (`cache_session.rs`); `axis_gestures_open_the_right_layer` (`graph_window.rs`) |
+| target of an axis (#746): the whole reserved band picks the axis, depth of an overlaid axis taken from the ordinary layer, a fixed depth for wide numbers or long tick marks | `an_axis_is_picked_on_its_numbers_and_not_in_the_blank_beyond`, `the_axes_of_an_overlaid_layer_stop_past_their_numbers_too`, `the_target_follows_wide_numbers_and_long_tick_marks` (render-svg `axis_target.rs`, numbers read in the SVG) |
+| menu of a legend entry (#746): Hide after Properties…, the curve hidden instead of the legend, Reset Position always enabled | `a_legend_entry_offers_the_legend_entries_after_edit_text`, `hide_on_a_legend_entry_hides_the_legend_and_keeps_the_curve`, `reset_position_on_a_legend_entry_needs_a_moved_legend` (`graph_window.rs`) |
 | band offset ignored (axis of layer 3 on that of layer 2) | `the_axes_of_several_overlaid_layers_stack_outward` (`geometry.rs`), `an_offset_band_picks_only_its_layer` (`hit.rs`) |
 | constructor `OverlaySpec::new` inverted, `TOP_X` that also shows Y | `named_layers_say_which_axes_they_display` (`stokesforge-plot/src/panel.rs`) |
 | `PanelSpec::remove_series` that removes nothing or accepts an out-of-bounds rank | `remove_series_removes_the_designated_series_and_no_other`; `object_manager_deletes_a_curve_without_touching_the_data` (`stokesforge-app-state/tests/shell.rs`) |

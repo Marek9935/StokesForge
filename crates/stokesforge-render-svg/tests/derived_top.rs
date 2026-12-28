@@ -9,7 +9,7 @@ use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{
     AxisDerivation, AxisSide, PanelSpec, Panels, PlotSpec, SeriesSpec, TextTarget,
 };
-use stokesforge_render::hit::{component_at, AxisSide as HitSide, PlotComponent};
+use stokesforge_render::hit::{component_at, PlotComponent};
 use stokesforge_render::TextMeasurer;
 use stokesforge_render_svg::{render_to_string, render_to_string_with_geometry};
 
@@ -155,10 +155,7 @@ fn the_top_title_is_written_and_picked() {
     assert!(
         matches!(
             picked,
-            Some(PlotComponent::AxisTitle {
-                side: HitSide::Top,
-                ..
-            }) | Some(PlotComponent::Text(TextTarget::AxisTitle {
+            Some(PlotComponent::Text(TextTarget::AxisTitle {
                 side: AxisSide::Top,
                 ..
             }))

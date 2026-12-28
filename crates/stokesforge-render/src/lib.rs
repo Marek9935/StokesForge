@@ -140,9 +140,7 @@ pub use grid_gesture::{
     resized_frames, resized_line_alone, scaled_axis, splitter, EdgeSide, GridCorner, GridHandle,
     GridLine, LineAxis, OuterEdge,
 };
-pub use hit::{
-    component_at, component_at_with_tolerance, AxisSide, PlotComponent, AXIS_LINE_TOLERANCE_POINTS,
-};
+pub use hit::{component_at, component_at_scaled, AxisSide, PlotComponent};
 pub use interact::{
     axis_frame, fit_range, nearest_on_curve, snap_to_curve, snap_to_curve_zone, Gesture,
     PanelTransform, SnapZone,

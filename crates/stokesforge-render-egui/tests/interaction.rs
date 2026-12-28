@@ -2369,7 +2369,8 @@ fn white_handles(shapes: &[egui::Shape]) -> usize {
 }
 
 /// Two selected texts have no width handle, painted or grabbable (#705): a
-/// drag from the spot where the lead's handle was sends no width event.
+/// drag from the spot where the lead's handle was sends no width event. The
+/// two white squares are those of the set box (#731), flat in Y here.
 /// Witness: `lead_has_handles` answering true again: handles painted and a
 /// width event from the drag.
 #[test]
@@ -2389,7 +2390,7 @@ fn a_set_of_texts_has_no_width_handle() {
     view.take_events();
     assert_eq!(view.selected_object_set().len(), 2);
     let (set, _) = painted_shapes(&context, &mut view, &snapshot, graph);
-    assert_eq!(white_handles(&set), 0, "no handle on a set");
+    assert_eq!(white_handles(&set), 2, "the two sides of the set box");
     let handle = right_handle(&view, 0);
     drag(
         &context,
@@ -2410,7 +2411,7 @@ fn a_set_of_texts_has_no_width_handle() {
     );
 }
 
-/// A rectangle that leads a set has no corner handle: a drag from its corner
+/// A rectangle that leads a set has no corner handle of its own: a drag from its corner
 /// moves the whole set, in one event, and resizes nothing (#705). Witness:
 /// `starts_set_drag` returning false for a press on a member: no
 /// `FreeObjectsMoved` (the handle gate has its own test below).
@@ -2435,7 +2436,7 @@ fn a_drag_from_the_corner_of_a_rectangle_in_a_set_moves_the_set() {
     assert_eq!(view.selected_shape(), Some(ShapeRef { panel: 0, index: 1 }));
     assert_eq!(view.selected_object_set().len(), 2);
     let (set, _) = painted_shapes(&context, &mut view, &snapshot, graph);
-    assert_eq!(white_handles(&set), 0, "no handle on a set");
+    assert_eq!(white_handles(&set), 8, "the set box only");
     drag(
         &context,
         &mut view,
@@ -2499,8 +2500,9 @@ fn a_press_just_outside_the_corner_of_a_rectangle_in_a_set_grabs_no_handle() {
 }
 
 /// A line that leads a set is marked at both endpoints like the other
-/// members, with no filled handle (#705). Witness: the lead's handle loop
-/// of `paint_shape_selection` left ungated: two white squares.
+/// members, with no filled handle of its own (#705): the eight white squares
+/// are the set box's (#731). Witness: the lead's handle loop of
+/// `paint_shape_selection` left ungated: ten white squares.
 #[test]
 fn a_line_leading_a_set_is_marked_at_its_endpoints_without_handles() {
     use stokesforge_plot::ShapeRef;
@@ -2516,7 +2518,7 @@ fn a_line_leading_a_set_is_marked_at_its_endpoints_without_handles() {
     assert_eq!(view.selected_shape(), Some(ShapeRef { panel: 0, index: 0 }));
     assert_eq!(view.selected_object_set().len(), 2);
     let (shapes, _) = painted_shapes(&context, &mut view, &snapshot, graph);
-    assert_eq!(white_handles(&shapes), 0);
+    assert_eq!(white_handles(&shapes), 8, "the set box only");
     let blue = egui::Color32::from_rgb(90, 150, 255);
     let drawn = view.drawn_shape(ShapeRef { panel: 0, index: 0 }).unwrap();
     let origin = view.display_rect().unwrap().min;
@@ -2655,4 +2657,1047 @@ fn a_hidden_member_does_not_break_the_set_drag() {
     };
     assert_eq!(annotations.len(), 1, "the drawn member moves");
     assert_eq!(view.selected_object_set().len(), 2, "the set stays");
+}
+
+// Resizing a set by its box (#731).
+
+/// The figure of [`free_objects`] with `shapes` in place of its line, each
+/// anchored to the right Y axis (0..1000) if its flag says so, and Beta given
+/// a width of 0.2 on the left axis.
+fn resize_figure(log_x: bool, shapes: &[(stokesforge_plot::ShapeSpec, bool)]) -> (Session, NodeId) {
+    let (session, graph) = free_objects_figure(log_x, false, true);
+    let handle = session.handle();
+    let snapshot = handle.snapshot().unwrap();
+    let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    let panel = spec.panels.get_mut(0).unwrap();
+    panel.shapes.clear();
+    for (shape, right) in shapes {
+        let mut shape = shape.clone();
+        if *right {
+            shape.axis = stokesforge_plot::SeriesAxis::Right;
+            shape.y1 *= 10.0;
+            shape.y2 *= 10.0;
+        }
+        panel.shapes.push(shape);
+    }
+    panel.annotations[1].axis = stokesforge_plot::SeriesAxis::Left;
+    panel.annotations[1].y = 85.0;
+    panel.annotations[1].width = Some(0.2);
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    (session, graph)
+}
+
+fn rectangle(x1: f64, y1: f64, x2: f64, y2: f64) -> stokesforge_plot::ShapeSpec {
+    stokesforge_plot::ShapeSpec::new(stokesforge_plot::ShapeKind::Rectangle, x1, y1, x2, y2)
+}
+
+fn line(x1: f64, y1: f64, x2: f64, y2: f64) -> stokesforge_plot::ShapeSpec {
+    stokesforge_plot::ShapeSpec::new(stokesforge_plot::ShapeKind::Line, x1, y1, x2, y2)
+}
+
+fn two_shapes(log_x: bool, right: bool) -> (Session, NodeId) {
+    resize_figure(
+        log_x,
+        &[
+            (rectangle(20.0, 20.0, 30.0, 30.0), false),
+            (line(40.0, 35.0, 50.0, 45.0), right),
+        ],
+    )
+}
+
+/// A figure painted once, with `objects` selected.
+struct Set {
+    _session: Session,
+    graph: NodeId,
+    snapshot: Snapshot,
+    context: egui::Context,
+    view: GraphView,
+}
+
+impl Set {
+    fn new(
+        (session, graph): (Session, NodeId),
+        objects: &[stokesforge_render_egui::ObjectRef],
+    ) -> Self {
+        let snapshot = session.handle().snapshot().unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+        let context = new_context();
+        let mut view = GraphView::new();
+        paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+        view.select_object_set(objects[0], &objects[1..], None, &spec);
+        paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+        view.take_events();
+        Self {
+            _session: session,
+            graph,
+            snapshot,
+            context,
+            view,
+        }
+    }
+
+    fn on_screen(&self, p: (f64, f64)) -> Pos2 {
+        let origin = self.view.display_rect().unwrap().min;
+        origin + egui::vec2(p.0 as f32, p.1 as f32) * self.view.display_scale().unwrap()
+    }
+
+    /// Both ends of every drawn shape of `ranks`, in egui points.
+    fn ends(&self, ranks: &[usize]) -> Vec<Pos2> {
+        ranks
+            .iter()
+            .flat_map(|&index| {
+                let target = stokesforge_plot::ShapeRef { panel: 0, index };
+                let drawn = self.view.drawn_shape(target).unwrap();
+                [drawn.p1, drawn.p2].map(|p| self.on_screen(p))
+            })
+            .collect()
+    }
+
+    /// The box of the shapes `ranks`, without the padding of the handles.
+    fn bounds(&self, ranks: &[usize]) -> Rect {
+        Rect::from_points(&self.ends(ranks))
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2, shift: bool) {
+        self.frame(vec![Event::ModifiersChanged(egui::Modifiers {
+            shift,
+            ..egui::Modifiers::NONE
+        })]);
+        drag(
+            &self.context,
+            &mut self.view,
+            &self.snapshot,
+            self.graph,
+            from,
+            to,
+            PointerButton::Primary,
+            false,
+            false,
+        );
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        paint_frame(
+            &self.context,
+            &mut self.view,
+            &self.snapshot,
+            self.graph,
+            events,
+        );
+    }
+
+    /// The one event of the gesture.
+    #[allow(clippy::type_complexity)]
+    fn moved(
+        &mut self,
+    ) -> (
+        Vec<(
+            stokesforge_plot::AnnotationRef,
+            stokesforge_plot::AnnotationSpec,
+        )>,
+        Vec<(stokesforge_plot::ShapeRef, stokesforge_plot::ShapeSpec)>,
+    ) {
+        let events = self.view.take_events();
+        let [stokesforge_render_egui::GraphEvent::FreeObjectsMoved {
+            annotations,
+            shapes,
+        }] = events.as_slice()
+        else {
+            panic!("one FreeObjectsMoved expected: {events:?}");
+        };
+        (annotations.clone(), shapes.clone())
+    }
+
+    fn spec(&self) -> PlotSpec {
+        stokesforge_core::compose::current_plot_spec(&self.snapshot.tree, self.graph).unwrap()
+    }
+
+    fn original(&self, index: usize) -> stokesforge_plot::ShapeSpec {
+        self.spec().panels[0].shapes[index].clone()
+    }
+
+    fn white(&mut self) -> usize {
+        white_handles(&painted_shapes(&self.context, &mut self.view, &self.snapshot, self.graph).0)
+    }
+}
+
+fn shape_ref(index: usize) -> stokesforge_render_egui::ObjectRef {
+    stokesforge_render_egui::ObjectRef::Shape(stokesforge_plot::ShapeRef { panel: 0, index })
+}
+
+/// The padding of the handles around the members.
+const PAD: f32 = 9.0;
+
+/// Each point of `after` is `before` scaled by `factor` about `anchor`.
+fn assert_scaled(before: &[Pos2], after: &[Pos2], anchor: Pos2, factor: Vec2) {
+    for (before, after) in before.iter().zip(after) {
+        let want = anchor + (*before - anchor) * factor;
+        assert!(
+            (*after - want).length() < 2.5,
+            "{before:?} went to {after:?}, expected {want:?}"
+        );
+    }
+}
+
+/// Pulling the bottom-right corner of the box to twice its size doubles the
+/// sizes and the gap, in one event; the same on a log X axis with a member on
+/// the right Y axis, since the mapping is in pixels, each member through its
+/// own axes. Witnesses: the members scaled about their own corner (gap kept);
+/// the left transform used for every member.
+#[test]
+fn a_corner_of_the_set_box_scales_objects_and_gaps() {
+    for (log_x, right) in [(false, false), (true, true)] {
+        let mut set = Set::new(two_shapes(log_x, right), &[shape_ref(0), shape_ref(1)]);
+        assert_eq!(set.white(), 8);
+        let before = set.ends(&[0, 1]);
+        let bounds = set.bounds(&[0, 1]);
+        let handle = bounds.max + Vec2::splat(PAD);
+        set.drag(handle, handle + bounds.size(), false);
+        let (annotations, shapes) = set.moved();
+        assert!(annotations.is_empty());
+        assert_eq!(shapes.len(), 2);
+        set.frame(vec![]);
+        assert_scaled(&before, &set.ends(&[0, 1]), bounds.min, Vec2::splat(2.0));
+    }
+}
+
+/// Shift keeps the proportions: one factor for both directions. Witness:
+/// Shift not passed on to the mapping.
+#[test]
+fn shift_keeps_the_proportions_of_the_set() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let before = set.ends(&[0, 1]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = bounds.max + Vec2::splat(PAD);
+    set.drag(handle, handle + egui::vec2(bounds.width() * 0.5, 4.0), true);
+    set.moved();
+    set.frame(vec![]);
+    assert_scaled(&before, &set.ends(&[0, 1]), bounds.min, Vec2::splat(1.5));
+}
+
+/// A side handle scales one direction and leaves the other exactly as it
+/// was. Witness: both factors taken from the pointer.
+#[test]
+fn a_side_of_the_set_box_scales_one_direction() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle + egui::vec2(bounds.width(), 30.0), false);
+    let (_, shapes) = set.moved();
+    for (target, shape) in shapes {
+        let original = set.original(target.index);
+        assert_eq!((shape.y1, shape.y2), (original.y1, original.y2));
+        assert!(shape.x2 - shape.x1 > 1.5 * (original.x2 - original.x1));
+    }
+}
+
+/// Two aligned horizontal lines make a flat box: the two side handles only,
+/// and a finite result. Witness: the flat guard removed (eight handles, a
+/// division by zero).
+#[test]
+fn a_flat_set_has_two_handles() {
+    let lines = [
+        (line(20.0, 30.0, 30.0, 30.0), false),
+        (line(40.0, 30.0, 50.0, 30.0), false),
+    ];
+    let mut set = Set::new(resize_figure(false, &lines), &[shape_ref(0), shape_ref(1)]);
+    assert_eq!(set.white(), 2);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle + egui::vec2(bounds.width(), 20.0), true);
+    let (_, shapes) = set.moved();
+    for (target, shape) in shapes {
+        let original = set.original(target.index);
+        assert_eq!((shape.y1, shape.y2), (original.y1, original.y2));
+        assert!(shape.x1.is_finite() && shape.x2.is_finite());
+        assert!(shape.x2 - shape.x1 > 1.5 * (original.x2 - original.x1));
+    }
+}
+
+/// Past the opposite edge the set is mirrored; brought back to the press
+/// point it is the original, with no event. Witness: each frame computed from
+/// the previous preview.
+#[test]
+fn the_set_mirrors_and_comes_back() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let before = set.ends(&[0, 1]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    let past = handle - egui::vec2(2.0 * bounds.width(), 0.0);
+    set.frame(vec![
+        pointer_moved(handle),
+        pointer_button(handle, PointerButton::Primary, true),
+    ]);
+    set.frame(vec![pointer_moved(past)]);
+    set.frame(vec![]);
+    assert_scaled(
+        &before,
+        &set.ends(&[0, 1]),
+        bounds.min,
+        egui::vec2(-1.0, 1.0),
+    );
+    set.frame(vec![pointer_moved(handle)]);
+    set.frame(vec![pointer_button(handle, PointerButton::Primary, false)]);
+    set.frame(vec![]);
+    let events = set.view.take_events();
+    assert!(events.is_empty(), "{events:?}");
+    assert_scaled(&before, &set.ends(&[0, 1]), bounds.min, Vec2::splat(1.0));
+}
+
+/// A release on the opposite edge leaves the members distinct. Witness: the
+/// minimum size removed: every abscissa merges.
+#[test]
+fn the_set_keeps_a_minimum_size() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle - egui::vec2(bounds.width(), 0.0), false);
+    let (_, shapes) = set.moved();
+    let [(_, a), (_, b)] = shapes.as_slice() else {
+        panic!("two shapes");
+    };
+    assert!(a.x2 - a.x1 > 0.1 && b.x2 - b.x1 > 0.1 && b.x1 - a.x1 > 0.1);
+}
+
+/// A hidden member is left out of the box and unchanged. Witness: the fixture
+/// (`hidden.visible = true`), not a code mutation, since a hidden shape is not
+/// in the drawn figure: the box's corner is elsewhere and three shapes move.
+#[test]
+fn a_hidden_member_is_left_out_of_the_box() {
+    let mut hidden = rectangle(70.0, 5.0, 90.0, 15.0);
+    hidden.visible = false;
+    let shapes = [
+        (rectangle(20.0, 20.0, 30.0, 30.0), false),
+        (line(40.0, 35.0, 50.0, 45.0), false),
+        (hidden, false),
+    ];
+    let mut set = Set::new(
+        resize_figure(false, &shapes),
+        &[shape_ref(0), shape_ref(1), shape_ref(2)],
+    );
+    let bounds = set.bounds(&[0, 1]);
+    let handle = bounds.max + Vec2::splat(PAD);
+    set.drag(handle, handle + bounds.size(), false);
+    let (_, moved) = set.moved();
+    let ranks: Vec<_> = moved.iter().map(|(target, _)| target.index).collect();
+    assert_eq!(ranks, [0, 1]);
+}
+
+/// A text in a resized set has its centre mapped and keeps its font; its
+/// width is scaled when it has one and stays absent otherwise. Witnesses: the
+/// text arm of the mapping answering `None` (the texts stay); the width
+/// always written.
+#[test]
+fn a_text_of_a_resized_set_moves_and_only_its_width_scales() {
+    let mut set = Set::new(resize_figure(false, &[]), &[text_ref(0), text_ref(1)]);
+    let boxes = |set: &Set| {
+        [0, 1].map(|index| {
+            let target = stokesforge_plot::AnnotationRef { panel: 0, index };
+            let (centre, size, _) = set.view.annotation_screen_box(target).unwrap();
+            Rect::from_center_size(centre, size)
+        })
+    };
+    let before = boxes(&set);
+    let bounds = before[0].union(before[1]);
+    // Both texts are at the same ordinate: the two side handles only.
+    assert_eq!(set.white(), 2);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    let apart = before[1].center().x - before[0].center().x;
+    set.drag(handle, handle + egui::vec2(apart, 0.0), false);
+    let (annotations, shapes) = set.moved();
+    assert!(shapes.is_empty());
+    let originals = set.spec().panels[0].annotations.clone();
+    let [(_, alpha), (_, beta)] = annotations.as_slice() else {
+        panic!("two texts");
+    };
+    assert_eq!(alpha.width, None);
+    let width = beta.width.expect("width kept");
+    assert!((width - 0.4).abs() < 0.01, "{width}");
+    assert_eq!(
+        (alpha.size, beta.size),
+        (originals[0].size, originals[1].size)
+    );
+    assert_eq!((alpha.y, beta.y), (originals[0].y, originals[1].y));
+    set.frame(vec![]);
+    let left = before[0].center().x;
+    for (before, after) in before.iter().zip(boxes(&set)) {
+        let want = left + (before.center().x - left) * 2.0;
+        assert!(
+            (after.center().x - want).abs() < 2.5,
+            "{before:?} went to {after:?}, expected x {want}"
+        );
+    }
+}
+
+/// A click or a double-click on a handle of the set box, which stands outside
+/// every member, keeps the set, the zoom and sends nothing. Witness: the
+/// `on_set_handle` guard of `handle_navigation` removed.
+#[test]
+fn a_click_on_a_set_handle_keeps_the_set_and_the_zoom() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let unzoomed = set.view.last_drawn().unwrap().x_range();
+    set.frame(vec![pointer_moved(UNDER_CURSOR), wheel(7.9)]);
+    set.frame(vec![Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    settle(&set.context, &mut set.view, &set.snapshot, set.graph);
+    let zoomed = set.view.last_drawn().unwrap().x_range();
+    assert_ne!(zoomed, unzoomed);
+    let selected = set.view.selected_object_set();
+    let handle = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+    assert!(set.view.shape_at(handle).is_none(), "off the members");
+    click(
+        &set.context,
+        &mut set.view,
+        &set.snapshot,
+        set.graph,
+        handle,
+        false,
+    );
+    assert_eq!(set.view.selected_object_set(), selected, "after a click");
+    settle(&set.context, &mut set.view, &set.snapshot, set.graph);
+    double_click(
+        &set.context,
+        &mut set.view,
+        &set.snapshot,
+        set.graph,
+        handle,
+    );
+    assert_eq!(set.view.selected_object_set(), selected);
+    assert_eq!(set.view.last_drawn().unwrap().x_range(), zoomed);
+    let events = set.view.take_events();
+    assert!(events.is_empty(), "{events:?}");
+}
+
+/// A text rotated by 90 degrees: the box fits its rotated outline, and a side
+/// handle in X, across the text, leaves its width alone. Witnesses: cos and
+/// sin swapped in `SetMap::width`; the rotation ignored in `set_box`.
+#[test]
+fn a_rotated_text_keeps_its_width_across_and_bounds_the_box() {
+    let (session, graph) = resize_figure(false, &[]);
+    let handle = session.handle();
+    let snapshot = handle.snapshot().unwrap();
+    let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    spec.panels.get_mut(0).unwrap().annotations[1].rotation = 90.0;
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    let mut set = Set::new((session, graph), &[text_ref(0), text_ref(1)]);
+    let outline = |index| {
+        let target = stokesforge_plot::AnnotationRef { panel: 0, index };
+        let (centre, size, rotation) = set.view.annotation_screen_box(target).unwrap();
+        let size = if rotation == 90.0 {
+            egui::vec2(size.y, size.x)
+        } else {
+            size
+        };
+        Rect::from_center_size(centre, size)
+    };
+    let bounds = outline(0).union(outline(1));
+    let sides = [
+        egui::pos2(bounds.min.x - PAD, bounds.center().y),
+        egui::pos2(bounds.max.x + PAD, bounds.center().y),
+    ];
+    let (shapes, _) = painted_shapes(&set.context, &mut set.view, &set.snapshot, set.graph);
+    for side in sides {
+        assert!(
+            shapes
+                .iter()
+                .any(|shape| matches!(shape, egui::Shape::Rect(rect)
+                    if rect.fill == egui::Color32::WHITE
+                        && (rect.rect.center() - side).length() < 1.0)),
+            "a handle at {side:?}"
+        );
+    }
+    set.drag(sides[1], sides[1] + egui::vec2(bounds.width(), 0.0), false);
+    let (annotations, _) = set.moved();
+    assert_eq!(annotations[1].1.width, Some(0.2));
+    assert!(annotations[1].1.x > set.spec().panels[0].annotations[1].x);
+}
+
+/// On a small set where a corner and a side are both in reach, the corner
+/// wins even when the side is nearer. Witness: the side comparison of
+/// `set_box_handle_at` removed.
+#[test]
+fn a_corner_wins_over_a_nearer_side() {
+    let lines = [
+        (line(20.0, 30.0, 30.0, 30.0), false),
+        (line(40.0, 31.0, 50.0, 31.0), false),
+    ];
+    let mut set = Set::new(resize_figure(false, &lines), &[shape_ref(0), shape_ref(1)]);
+    let bounds = set.bounds(&[0, 1]);
+    let corner = bounds.max + Vec2::splat(PAD);
+    let side = egui::pos2(corner.x, bounds.center().y);
+    let press = side + (corner - side) * 0.4;
+    let (to_side, to_corner) = ((press - side).length(), (press - corner).length());
+    assert!(
+        to_side < to_corner && to_corner < 8.0,
+        "{to_side} {to_corner}"
+    );
+    set.drag(press, press + bounds.size(), false);
+    let (_, shapes) = set.moved();
+    let [(_, a), (_, b)] = shapes.as_slice() else {
+        panic!("two shapes");
+    };
+    assert!(b.x2 - a.x1 > 45.0, "X scaled: {a:?} {b:?}");
+    assert!(b.y1 - a.y1 > 1.5, "Y scaled: {a:?} {b:?}");
+}
+
+fn text_ref(index: usize) -> stokesforge_render_egui::ObjectRef {
+    stokesforge_render_egui::ObjectRef::Annotation(stokesforge_plot::AnnotationRef {
+        panel: 0,
+        index,
+    })
+}
+
+/// With Shift a side handle scales both directions by one factor, about the
+/// middle of the other direction. Witness: Shift not passed on.
+#[test]
+fn shift_on_a_side_of_the_set_box_scales_both_directions() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let before = set.ends(&[0, 1]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle + egui::vec2(bounds.width(), 0.0), true);
+    set.moved();
+    set.frame(vec![]);
+    let anchor = egui::pos2(bounds.min.x, bounds.center().y);
+    assert_scaled(&before, &set.ends(&[0, 1]), anchor, Vec2::splat(2.0));
+}
+
+/// The fixed edge of a set stays put under a strong factor, there and back:
+/// the anchor comes from the stored values, not from the rounded drawn
+/// points. Witness: the drawn points put back in `set_box`.
+#[test]
+fn the_fixed_edge_does_not_drift() {
+    let shapes = [
+        (rectangle(20.07, 20.07, 21.0, 21.0), false),
+        (
+            stokesforge_plot::ShapeSpec::new(
+                stokesforge_plot::ShapeKind::Ellipse,
+                21.5,
+                21.5,
+                22.43,
+                22.43,
+            ),
+            false,
+        ),
+    ];
+    let mut set = Set::new(resize_figure(false, &shapes), &[shape_ref(0), shape_ref(1)]);
+    let drawn = set.view.last_drawn().unwrap();
+    let transform = stokesforge_render::PanelTransform::of_axis(&drawn.panels[0], false).unwrap();
+    // The left and top edges, fixed while the bottom-right corner is pulled.
+    let fixed = |x: f64, y: f64| transform.data_to_pixel(x, y).unwrap();
+    let before = fixed(20.07, 22.43);
+    let pull = egui::vec2(250.0, 80.0);
+    let mut from = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+    for delta in [pull, -pull] {
+        set.drag(from, from + delta, false);
+        let (_, moved) = set.moved();
+        let (rect, ellipse) = (&moved[0].1, &moved[1].1);
+        let after = fixed(rect.x1, ellipse.y2);
+        assert!(
+            (after.0 - before.0).abs() < 0.1 && (after.1 - before.1).abs() < 0.1,
+            "{before:?} went to {after:?}"
+        );
+        let graph = set.graph;
+        let mut spec = set.spec();
+        let panel = spec.panels.get_mut(0).unwrap();
+        for (target, shape) in moved {
+            panel.shapes[target.index] = shape;
+        }
+        set._session
+            .handle()
+            .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+            .unwrap();
+        set.snapshot = set._session.handle().snapshot().unwrap();
+        settle(&set.context, &mut set.view, &set.snapshot, graph);
+        set.view.take_events();
+        from = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+    }
+}
+
+/// Two texts: pulling a corner keeps the opposite text where it is and moves
+/// the other centre by exactly the pointer's travel. Witness: the outline
+/// used in `set_map`.
+#[test]
+fn a_corner_pulls_a_text_by_the_pointer_travel() {
+    let (session, graph) = resize_figure(false, &[]);
+    let handle = session.handle();
+    let snapshot = handle.snapshot().unwrap();
+    let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    spec.panels.get_mut(0).unwrap().annotations[1].y = 50.0;
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    let mut set = Set::new((session, graph), &[text_ref(0), text_ref(1)]);
+    let boxes = |set: &Set| {
+        [0, 1].map(|index| {
+            let target = stokesforge_plot::AnnotationRef { panel: 0, index };
+            let (centre, size, _) = set.view.annotation_screen_box(target).unwrap();
+            Rect::from_center_size(centre, size)
+        })
+    };
+    let before = boxes(&set);
+    let corner = before[0].union(before[1]).max + Vec2::splat(PAD);
+    let travel = egui::vec2(60.0, 40.0);
+    set.drag(corner, corner + travel, false);
+    set.moved();
+    set.frame(vec![]);
+    let after = boxes(&set);
+    let moved = |index: usize| after[index].center() - before[index].center();
+    assert!(moved(0).length() < 0.8, "{:?}", moved(0));
+    assert!((moved(1) - travel).length() < 1.2, "{:?}", moved(1));
+}
+
+/// A drag that starts slowly (2 px a frame) travels from the press point, for
+/// the move of a set as for its resize. Witness: the press taken as
+/// `pos - drag_delta()`.
+#[test]
+fn a_slow_drag_of_a_set_keeps_the_whole_travel() {
+    for resize in [false, true] {
+        let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+        let before = set.ends(&[0, 1]);
+        let bounds = set.bounds(&[0, 1]);
+        let from = if resize {
+            egui::pos2(bounds.max.x + PAD, bounds.center().y)
+        } else {
+            set.ends(&[1])[0].lerp(set.ends(&[1])[1], 0.5)
+        };
+        set.frame(vec![
+            pointer_moved(from),
+            pointer_button(from, PointerButton::Primary, true),
+        ]);
+        for step in 1..=15 {
+            set.frame(vec![pointer_moved(
+                from + egui::vec2(2.0 * step as f32, 0.0),
+            )]);
+        }
+        let to = from + egui::vec2(30.0, 0.0);
+        set.frame(vec![pointer_button(to, PointerButton::Primary, false)]);
+        set.moved();
+        set.frame(vec![]);
+        let after = set.ends(&[0, 1]);
+        // The right end of the line: the pulled edge, or a moved point.
+        let right = |ends: &[Pos2]| ends.iter().map(|p| p.x).fold(f32::MIN, f32::max);
+        let travel = right(&after) - right(&before);
+        assert!((travel - 30.0).abs() < 1.5, "resize {resize}: {travel}");
+    }
+}
+
+// Ctrl on a resize handle keeps the centres (#731).
+
+fn modifiers(command: bool, shift: bool) -> egui::Modifiers {
+    egui::Modifiers {
+        ctrl: command,
+        command,
+        shift,
+        ..egui::Modifiers::NONE
+    }
+}
+
+impl Set {
+    fn drag_with(&mut self, from: Pos2, to: Pos2, held: egui::Modifiers, button: PointerButton) {
+        self.frame(vec![Event::ModifiersChanged(held)]);
+        drag(
+            &self.context,
+            &mut self.view,
+            &self.snapshot,
+            self.graph,
+            from,
+            to,
+            button,
+            false,
+            false,
+        );
+    }
+
+    /// The one `ShapeChanged` of a single-shape gesture.
+    fn changed(&mut self) -> stokesforge_plot::ShapeSpec {
+        let events = self.view.take_events();
+        let [stokesforge_render_egui::GraphEvent::ShapeChanged { shape, .. }] = events.as_slice()
+        else {
+            panic!("one ShapeChanged expected: {events:?}");
+        };
+        shape.clone()
+    }
+}
+
+/// One selected object: `spec` as the only shape of the figure.
+fn one_shape(spec: stokesforge_plot::ShapeSpec) -> Set {
+    let mut set = Set::new(resize_figure(false, &[(spec, false)]), &[shape_ref(0)]);
+    set.frame(vec![]);
+    set
+}
+
+/// Middle and size on screen of the drawn shapes of `ranks`.
+fn middles(set: &Set, ranks: &[usize]) -> Vec<(Pos2, Vec2)> {
+    set.ends(ranks)
+        .chunks(2)
+        .map(|pair| (pair[0].lerp(pair[1], 0.5), (pair[1] - pair[0]).abs()))
+        .collect()
+}
+
+/// Ctrl on a corner of one rectangle keeps its centre and moves both sides;
+/// Ctrl+Shift also keeps the ratio. Witness: Ctrl ignored.
+#[test]
+fn ctrl_on_a_corner_keeps_the_centre_of_a_shape() {
+    for shift in [false, true] {
+        let mut set = one_shape(rectangle(30.0, 30.0, 50.0, 40.0));
+        let (centre, size) = middles(&set, &[0])[0];
+        let corner = set.bounds(&[0]).max;
+        set.drag_with(
+            corner,
+            corner + egui::vec2(30.0, 5.0),
+            modifiers(true, shift),
+            PointerButton::Primary,
+        );
+        set.changed();
+        set.frame(vec![]);
+        let (now, grown) = middles(&set, &[0])[0];
+        assert!((now - centre).length() < 1.5, "{centre:?} to {now:?}");
+        // The corner is grabbed at its rounded drawn pixel: 1 px a side.
+        assert!((grown.x - size.x - 60.0).abs() < 3.0, "{size:?} {grown:?}");
+        if shift {
+            assert!(
+                (grown.x / grown.y - size.x / size.y).abs() < 0.15,
+                "{grown:?}"
+            );
+        } else {
+            assert!((grown.y - size.y - 10.0).abs() < 2.0, "{size:?} {grown:?}");
+        }
+    }
+}
+
+/// Ctrl on the end of an arrow keeps its middle: the tail mirrors the tip.
+/// Witness: the endpoint arm ignoring Ctrl.
+#[test]
+fn ctrl_on_an_arrow_end_keeps_its_middle() {
+    let mut arrow = line(30.0, 30.0, 50.0, 40.0);
+    arrow.kind = stokesforge_plot::ShapeKind::Arrow;
+    let mut set = one_shape(arrow);
+    let (centre, _) = middles(&set, &[0])[0];
+    let tip = set.ends(&[0])[1];
+    set.drag_with(
+        tip,
+        tip + egui::vec2(40.0, -10.0),
+        modifiers(true, false),
+        PointerButton::Primary,
+    );
+    set.changed();
+    set.frame(vec![]);
+    let (now, _) = middles(&set, &[0])[0];
+    assert!((now - centre).length() < 1.5, "{centre:?} to {now:?}");
+    assert!((set.ends(&[0])[1] - tip - egui::vec2(40.0, -10.0)).length() < 1.5);
+}
+
+/// A free text lying on the end of the selected arrow does not take the drag:
+/// the handle wins, with and without Ctrl. Witness: the test of the handle
+/// removed from `handle_annotation_drag`.
+#[test]
+fn a_handle_wins_over_a_text_lying_on_it() {
+    for command in [false, true] {
+        let text = one_shape(line(30.0, 30.0, 50.0, 40.0)).spec().panels[0].annotations[0].clone();
+        let mut arrow = line(text.x - 15.0, text.y - 15.0, text.x, text.y);
+        arrow.kind = stokesforge_plot::ShapeKind::Arrow;
+        let mut set = one_shape(arrow);
+        let tip = set.ends(&[0])[1];
+        set.drag_with(
+            tip,
+            tip + egui::vec2(30.0, 10.0),
+            modifiers(command, false),
+            PointerButton::Primary,
+        );
+        set.changed();
+        set.frame(vec![]);
+        assert!((set.ends(&[0])[1] - tip - egui::vec2(30.0, 10.0)).length() < 1.5);
+    }
+}
+
+/// Ctrl on a set of two rectangles of different sizes: each keeps its own
+/// centre and grows by the same factor, also on a log X axis and the right Y
+/// axis, the centres judged in pixels. Witness: scaled about the set's centre.
+#[test]
+fn ctrl_on_a_set_keeps_each_centre() {
+    for (log_x, right) in [(false, false), (true, true)] {
+        let shapes = [
+            (rectangle(20.0, 20.0, 30.0, 30.0), false),
+            (rectangle(40.0, 35.0, 60.0, 55.0), right),
+        ];
+        let mut set = Set::new(resize_figure(log_x, &shapes), &[shape_ref(0), shape_ref(1)]);
+        let before = middles(&set, &[0, 1]);
+        let corner = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+        set.drag_with(
+            corner,
+            corner + egui::vec2(40.0, 30.0),
+            modifiers(true, false),
+            PointerButton::Primary,
+        );
+        set.moved();
+        set.frame(vec![]);
+        let after = middles(&set, &[0, 1]);
+        let factor = after[0].1 / before[0].1;
+        assert!(factor.x > 1.1 && factor.y > 1.1, "{factor:?}");
+        for (before, after) in before.iter().zip(&after) {
+            assert!((after.0 - before.0).length() < 1.5, "{before:?} {after:?}");
+            assert!((after.1 - before.1 * factor).length() < 3.0, "{factor:?}");
+        }
+    }
+}
+
+/// With Ctrl a text of the set without a width is unchanged, one with a width
+/// only changes its width. Witness: the texts scaled about the set's centre.
+#[test]
+fn ctrl_on_a_set_leaves_the_text_centres() {
+    let mut set = Set::new(resize_figure(false, &[]), &[text_ref(0), text_ref(1)]);
+    let originals = set.spec().panels[0].annotations.clone();
+    let target = |index| stokesforge_plot::AnnotationRef { panel: 0, index };
+    let [a, b] = [0, 1].map(|index| {
+        let (centre, size, _) = set.view.annotation_screen_box(target(index)).unwrap();
+        Rect::from_center_size(centre, size)
+    });
+    let bounds = a.union(b);
+    let side = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag_with(
+        side,
+        side + egui::vec2(60.0, 0.0),
+        modifiers(true, false),
+        PointerButton::Primary,
+    );
+    let (annotations, _) = set.moved();
+    assert_eq!(annotations[0].1, originals[0]);
+    let beta = &annotations[1].1;
+    assert_eq!((beta.x, beta.y), (originals[1].x, originals[1].y));
+    assert!(beta.width.unwrap() > 0.2);
+}
+
+/// Ctrl let go during the gesture gives the plain resize.
+#[test]
+fn ctrl_released_during_the_gesture_resizes_plainly() {
+    let run = |held_midway: bool| {
+        let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+        let from = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+        let to = from + egui::vec2(40.0, 30.0);
+        set.frame(vec![Event::ModifiersChanged(modifiers(true, false))]);
+        set.frame(vec![
+            pointer_moved(from),
+            pointer_button(from, PointerButton::Primary, true),
+        ]);
+        set.frame(vec![pointer_moved(from.lerp(to, 0.5))]);
+        set.frame(vec![Event::ModifiersChanged(modifiers(held_midway, false))]);
+        set.frame(vec![pointer_moved(to)]);
+        set.frame(vec![pointer_button(to, PointerButton::Primary, false)]);
+        set.moved().1
+    };
+    let mut plain = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let from = plain.bounds(&[0, 1]).max + Vec2::splat(PAD);
+    plain.drag(from, from + egui::vec2(40.0, 30.0), false);
+    let plain = plain.moved().1;
+    assert_eq!(run(false), plain);
+    assert_ne!(run(true), plain);
+}
+
+/// Ctrl + drag beside a handle or on a member still pans, and the middle
+/// button pans from a handle: nothing is resized. Witnesses: the predicate
+/// always true; the middle button left out of the pan.
+#[test]
+fn ctrl_drag_away_from_a_handle_still_pans() {
+    for case in ["beside", "member", "middle"] {
+        let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+        let handle = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+        let (from, held, button) = match case {
+            "beside" => (
+                handle + egui::vec2(30.0, 30.0),
+                modifiers(true, false),
+                PointerButton::Primary,
+            ),
+            "member" => (
+                middles(&set, &[1])[0].0,
+                modifiers(true, false),
+                PointerButton::Primary,
+            ),
+            _ => (handle, modifiers(false, false), PointerButton::Middle),
+        };
+        let before = set.view.view().generation();
+        set.drag_with(from, from + egui::vec2(40.0, 30.0), held, button);
+        assert!(set.view.view().generation() > before, "{case}: no pan");
+        let events = set.view.take_events();
+        assert!(events.is_empty(), "{case}: {events:?}");
+    }
+}
+
+// A drag of one object starts from the press point (#758).
+
+/// The figure of [`resize_figure`] with a line as only shape, a title on the
+/// bottom axis, and nothing selected.
+fn lone_objects() -> Set {
+    let (session, graph) = resize_figure(false, &[(line(40.0, 35.0, 50.0, 45.0), false)]);
+    let handle = session.handle();
+    let snapshot = handle.snapshot().unwrap();
+    let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    spec.panels.get_mut(0).unwrap().bottom.label = "Wavelength".to_owned();
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    let mut set = Set::new((session, graph), &[shape_ref(0)]);
+    let spec = set.spec();
+    set.view.select_text(None, &spec);
+    set.frame(vec![]);
+    set
+}
+
+/// A primary drag that leaves its press point a little each frame, as a hand
+/// does: egui only calls it a drag some frames later.
+fn slow_drag(set: &mut Set, from: Pos2, travel: Vec2) {
+    set.frame(vec![pointer_moved(from)]);
+    set.frame(vec![
+        pointer_moved(from),
+        pointer_button(from, PointerButton::Primary, true),
+    ]);
+    for step in 1..=15 {
+        set.frame(vec![pointer_moved(from + travel * (step as f32 / 15.0))]);
+    }
+    set.frame(vec![pointer_button(
+        from + travel,
+        PointerButton::Primary,
+        false,
+    )]);
+    set.frame(vec![]);
+}
+
+/// The full pointer travel, for a free text, a shape, an axis title and the
+/// legend dragged alone. Witness: the press point taken as
+/// `pos - drag_delta()`, which loses the travel egui spends telling a drag
+/// from a click.
+#[test]
+fn a_slow_drag_of_one_object_keeps_the_whole_travel() {
+    use stokesforge_plot::{AnnotationRef, AxisSide, TextTarget};
+    type Centre = fn(&Set) -> Pos2;
+    let objects: [(&str, Centre); 4] = [
+        ("free text", |set| {
+            let target = AnnotationRef { panel: 0, index: 0 };
+            set.view.annotation_screen_box(target).unwrap().0
+        }),
+        ("shape", |set| {
+            let ends = set.ends(&[0]);
+            ends[0].lerp(ends[1], 0.5)
+        }),
+        ("axis title", |set| {
+            let target = TextTarget::AxisTitle {
+                panel: 0,
+                side: AxisSide::Bottom,
+            };
+            set.view.text_screen_box(target).unwrap().0
+        }),
+        ("legend", |set| {
+            let target = TextTarget::Legend { panel: 0 };
+            set.view.text_screen_box(target).unwrap().0
+        }),
+    ];
+    let travel = egui::vec2(-30.0, -18.0);
+    let mut lost = Vec::new();
+    for (name, centre) in objects {
+        let mut set = lone_objects();
+        let before = centre(&set);
+        slow_drag(&mut set, before, travel);
+        let moved = centre(&set) - before;
+        if (moved - travel).length() >= 1.5 {
+            lost.push((name, moved));
+        }
+    }
+    assert!(lost.is_empty(), "{lost:?} instead of {travel:?}");
+}
+
+/// A shape drawn with a slow start begins at the press point, also when the
+/// first move reaches the view in the frame of the press. Witness: the press
+/// taken as `pos - drag_delta()`, the pointer of the first frame seen.
+#[test]
+fn a_slow_start_draws_the_shape_from_the_press_point() {
+    use stokesforge_render_egui::{GraphEvent, GraphTool};
+    let from = egui::pos2(300.0, 250.0);
+    let to = from + egui::vec2(60.0, 40.0);
+    let mut set = lone_objects();
+    set.view.set_tool(GraphTool::Rectangle);
+    set.frame(vec![pointer_moved(from)]);
+    set.frame(vec![
+        pointer_button(from, PointerButton::Primary, true),
+        pointer_moved(from + egui::vec2(4.0, 3.0)),
+    ]);
+    set.frame(vec![pointer_moved(to)]);
+    set.frame(vec![pointer_button(to, PointerButton::Primary, false)]);
+    set.frame(vec![]);
+    let events = set.view.take_events();
+    let [GraphEvent::ShapeChanged { target, .. }] = events.as_slice() else {
+        panic!("one ShapeChanged expected: {events:?}");
+    };
+    let drawn = set.view.drawn_shape(*target).unwrap();
+    let corner = set.on_screen((drawn.p1.0.min(drawn.p2.0), drawn.p1.1.min(drawn.p2.1)));
+    assert!((corner - from).length() < 1.5, "drawn from {corner:?}");
+}
+
+/// The zoom rectangle of a slow start frames what the same rectangle made in
+/// one move frames. Witness: its start taken as `pos - drag_delta()`.
+#[test]
+fn a_slow_start_draws_the_zoom_rectangle_from_the_press_point() {
+    use stokesforge_render_egui::GraphTool;
+    let from = egui::pos2(300.0, 250.0);
+    let travel = egui::vec2(60.0, 40.0);
+    let framing = |slow: bool| {
+        let mut set = lone_objects();
+        set.view.set_tool(GraphTool::ZoomBox);
+        if slow {
+            slow_drag(&mut set, from, travel);
+        } else {
+            set.drag(from, from + travel, false);
+            set.frame(vec![]);
+        }
+        set.view.last_drawn().unwrap().x_range()
+    };
+    let (slow, fast) = (framing(true), framing(false));
+    assert!(
+        (slow.0 - fast.0).abs() < 0.5 && (slow.1 - fast.1).abs() < 0.5,
+        "slow {slow:?}, fast {fast:?}"
+    );
+}
+
+/// A width handle pressed near the edge of its reach, pulled slowly outward, is
+/// still the handle grabbed, for a free text and an axis title. Witness: the
+/// handle judged at `pos - drag_delta()`, some pixels beyond the press.
+#[test]
+fn a_slow_start_grabs_the_width_handle_pressed() {
+    use stokesforge_plot::{AnnotationRef, AxisSide, TextTarget};
+    use stokesforge_render_egui::GraphEvent;
+    let text = AnnotationRef { panel: 0, index: 0 };
+    let title = TextTarget::AxisTitle {
+        panel: 0,
+        side: AxisSide::Bottom,
+    };
+    let mut lost = Vec::new();
+    for on_title in [false, true] {
+        let mut set = lone_objects();
+        let spec = set.spec();
+        let (centre, size, _) = if on_title {
+            set.view.select_text(Some(title), &spec);
+            set.view.text_screen_box(title).unwrap()
+        } else {
+            set.view.select_annotation(Some(text), &spec);
+            set.view.annotation_screen_box(text).unwrap()
+        };
+        set.frame(vec![]);
+        // The handle sits 3 px past the edge and reaches 7 px around.
+        let from = centre + egui::vec2(size.x / 2.0 + 3.0 + 5.0, 0.0);
+        slow_drag(&mut set, from, egui::vec2(30.0, 0.0));
+        let events = set.view.take_events();
+        let resized = match events.as_slice() {
+            [GraphEvent::TextResized { .. }] => on_title,
+            [GraphEvent::AnnotationMoved { annotation, .. }] => {
+                !on_title && annotation.width.is_some()
+            }
+            _ => false,
+        };
+        if !resized {
+            lost.push((on_title, events));
+        }
+    }
+    assert!(lost.is_empty(), "{lost:?}");
 }

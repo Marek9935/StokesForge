@@ -3017,3 +3017,174 @@ fn a_nudge_past_the_page_grows_the_page() {
     );
     assert_eq!(grown.left, page.left);
 }
+
+// ---------------------------------------------------------------------------
+// The Object Manager header
+// ---------------------------------------------------------------------------
+
+/// A pointer gesture of the mode: from a point, further for a drag.
+struct Gesture {
+    what: &'static str,
+    fixture: fn() -> Fixture,
+    from: fn(&egui::Context, &mut GraphView, &Fixture) -> Pos2,
+    drag: bool,
+    modifiers: egui::Modifiers,
+    /// The active layer once done, layer 1 being active before.
+    active: usize,
+}
+
+/// The middle of the hole of [`grid_with_a_hole`].
+fn in_the_hole(context: &egui::Context, view: &mut GraphView, fixture: &Fixture) -> Pos2 {
+    let layout = layout_of(context, view, fixture);
+    let (x, y, w, h) = layout.cell_rect(1, 1).expect("cell");
+    Pos2::new(x as f32 + w as f32 / 2.0, y as f32 + h as f32 / 2.0)
+}
+
+fn header_gestures() -> [Gesture; 7] {
+    let grid = || Fixture::grid(2, 2, false, false, false);
+    let none = egui::Modifiers::NONE;
+    [
+        Gesture {
+            what: "click on another cell",
+            fixture: grid,
+            from: |_, view, _| middle(view, 0),
+            drag: false,
+            modifiers: none,
+            active: 0,
+        },
+        Gesture {
+            what: "click off every cell",
+            fixture: grid_with_a_hole,
+            from: in_the_hole,
+            drag: false,
+            modifiers: none,
+            active: 1,
+        },
+        Gesture {
+            what: "grid line drag",
+            fixture: grid,
+            from: |context, view, fixture| {
+                meeting(&layout_of(context, view, fixture), 1, 0) + egui::vec2(0.0, 60.0)
+            },
+            drag: true,
+            modifiers: none,
+            active: 1,
+        },
+        Gesture {
+            what: "drag off every handle and cell",
+            fixture: grid_with_a_hole,
+            from: in_the_hole,
+            drag: true,
+            modifiers: none,
+            active: 1,
+        },
+        Gesture {
+            what: "drag of another graph",
+            fixture: grid,
+            from: |_, view, _| middle(view, 0),
+            drag: true,
+            modifiers: none,
+            active: 0,
+        },
+        Gesture {
+            what: "Shift + click on another layer",
+            fixture: Fixture::free_two_by_two,
+            from: |_, view, _| middle(view, 0),
+            drag: false,
+            modifiers: SHIFT,
+            active: 1,
+        },
+        Gesture {
+            what: "drag inside the selection of layers",
+            fixture: Fixture::free_two_by_two,
+            from: |context, view, fixture| {
+                let other = middle(view, 0);
+                click(context, view, fixture, other, SHIFT, 0.05);
+                other
+            },
+            drag: true,
+            modifiers: none,
+            active: 1,
+        },
+    ]
+}
+
+/// #737: after any gesture of the mode the header of the active layer is the
+/// node chosen in the Object Manager; with a curve selected none is kept.
+/// Witness: drop `show_active_layer` at the end of `handle_navigation` (the
+/// planted node stays); `show_active_layer` ignoring the selection (a node
+/// shows once the curve is deselected).
+#[test]
+fn every_gesture_of_the_mode_leaves_the_header_of_the_active_layer() {
+    use stokesforge_render_egui::TreeNode;
+    for curve in [false, true] {
+        for gesture in header_gestures() {
+            let what = format!("{}, curve selected: {curve}", gesture.what);
+            let fixture = (gesture.fixture)();
+            let spec = spec_of(&fixture);
+            let (context, mut view) = in_mode(&fixture);
+            view.set_active_panel(1, &spec);
+            if curve {
+                view.select_series(Some(stokesforge_plot::SeriesRef::new(1, 0)), &spec);
+                frame(
+                    &context,
+                    &mut view,
+                    &fixture,
+                    vec![],
+                    0.04,
+                    egui::Modifiers::NONE,
+                );
+            }
+            let from = (gesture.from)(&context, &mut view, &fixture);
+            view.choose_tree_node(Some(TreeNode::Series(0)));
+            if gesture.drag {
+                let to = from + egui::vec2(30.0, 25.0);
+                drag(&context, &mut view, &fixture, from, to, gesture.modifiers);
+            } else {
+                click(&context, &mut view, &fixture, from, gesture.modifiers, 1.0);
+            }
+            assert_eq!(view.active_panel(&spec), gesture.active, "{what}");
+            if curve {
+                view.select_series(None, &spec);
+                assert_eq!(view.chosen_tree_node(), None, "{what}");
+            } else {
+                assert_eq!(
+                    view.chosen_tree_node(),
+                    Some(TreeNode::Layer(gesture.active)),
+                    "{what}"
+                );
+            }
+        }
+    }
+}
+
+/// #737: in the mode too, an empty frame, a hover and a Ctrl + wheel leave the
+/// node chosen in the Object Manager. Witness: drop the guard of
+/// `handle_navigation`.
+#[test]
+fn hovering_and_wheeling_in_the_mode_leave_the_chosen_node() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::grid(2, 2, false, false, false);
+    let (context, mut view) = in_mode(&fixture);
+    let at = middle(&view, 0);
+    view.choose_tree_node(Some(TreeNode::Series(0)));
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 40.0),
+        modifiers: egui::Modifiers::COMMAND,
+        phase: egui::TouchPhase::Move,
+    };
+    for (what, events, modifiers) in [
+        ("idle", vec![], egui::Modifiers::NONE),
+        (
+            "hover",
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        ),
+        ("wheel", vec![wheel], egui::Modifiers::COMMAND),
+        ("after the wheel", vec![], egui::Modifiers::COMMAND),
+    ] {
+        frame(&context, &mut view, &fixture, events, 0.5, modifiers);
+        assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "{what}");
+    }
+}
