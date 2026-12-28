@@ -17,7 +17,7 @@ use stokesforge_core::NodeId;
 use stokesforge_render_egui::{GraphView, TextTarget};
 
 use crate::toolbar::ToolbarRequest;
-use stokesforge_app_state::state::{active_graph, Action, ActiveTabKind};
+use stokesforge_app_state::state::{active_graph, Action, ActiveTabKind, LinkedTextEdit};
 
 use super::graph_text_edit::{
     annotation_editor, annotation_editor_id, field_selection, is_editing_text, post_face_warning,
@@ -43,6 +43,26 @@ fn style_range(ctx: &egui::Context, field: Option<egui::Id>, text: &str) -> std:
     match field {
         Some(field) => field_selection(ctx, field, length),
         None => 0..length,
+    }
+}
+
+/// The titles and legends of a selection of several, the lead first (#732);
+/// empty for one or none.
+fn linked_set(view: &GraphView) -> Vec<stokesforge_plot::TextTarget> {
+    let lead = view.selected_text();
+    let mut set: Vec<_> = view
+        .selected_object_set()
+        .into_iter()
+        .filter_map(|object| match object {
+            stokesforge_render_egui::ObjectRef::Text(text) => Some(text),
+            _ => None,
+        })
+        .collect();
+    set.sort_by_key(|text| Some(*text) != lead);
+    if set.len() > 1 {
+        set
+    } else {
+        Vec::new()
     }
 }
 
@@ -209,6 +229,16 @@ impl StokesForgeApp {
                     .map(|editor| editor.buffer.clone())
                     .or_else(|| target.text(&spec))
                     .unwrap_or_default();
+                // Bold and Italic show the state of the lead, or of the first
+                // member of a set that has a text (#732).
+                let styled = if editor.is_none() && target.text(&spec).is_none() {
+                    linked_set(view)
+                        .iter()
+                        .find_map(|member| member.text(&spec))
+                        .unwrap_or_default()
+                } else {
+                    text.clone()
+                };
                 Some(
                     TextFormatState {
                         source: Some(egui::Id::new((
@@ -239,11 +269,11 @@ impl StokesForgeApp {
                     }
                     .with_markup(&text)
                     .with_styles(
-                        &text,
+                        &styled,
                         style_range(
                             ctx,
                             editor.as_ref().map(|_| text_editor_id(view).with("field")),
-                            &text,
+                            &styled,
                         ),
                     ),
                 )
@@ -420,6 +450,13 @@ impl StokesForgeApp {
             (None, selected) if !annotation_editing => selected,
             _ => None,
         };
+        // Several titles and legends selected: all of them, in one action.
+        if title_editing.is_none() && !annotation_editing {
+            let set = self.read_graph_view(graph, linked_set).unwrap_or_default();
+            if set.len() > 1 {
+                return self.format_linked_set(ctx, format, active_tab, graph, &set, actions);
+            }
+        }
         if matches!(format, TextFormat::AutoSize) {
             if annotation_editing {
                 self.read_graph_view(graph, |view| {
@@ -514,6 +551,77 @@ impl StokesForgeApp {
             }
         }
         false
+    }
+
+    /// [`Self::format_zone`] over a set of titles and legends (#732), the lead
+    /// first: each member takes what it can (the legend and the colour bar have
+    /// no text to embolden nor to align, the colour bar no colour), in one
+    /// action. `false` for a format a title does not take either.
+    fn format_linked_set(
+        &mut self,
+        ctx: &egui::Context,
+        format: &stokesforge_app_state::text_format::TextFormat,
+        active_tab: Option<Tab>,
+        graph: NodeId,
+        set: &[stokesforge_plot::TextTarget],
+        actions: &mut Vec<Action>,
+    ) -> bool {
+        use stokesforge_app_state::text_format::{apply, is_applied, TextFormat};
+        let Some(spec) = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+        else {
+            return true;
+        };
+        let fonts = |edit: &dyn Fn(&mut stokesforge_plot::TextFont)| {
+            set.iter()
+                .filter_map(|target| {
+                    let mut font = target.font(&spec)?;
+                    edit(&mut font);
+                    Some(LinkedTextEdit::Font(*target, font))
+                })
+                .collect::<Vec<_>>()
+        };
+        let edits = match format {
+            TextFormat::AutoSize => fonts(&|font| font.size = None),
+            TextFormat::Size(size) if size.is_finite() && *size > 0.0 => {
+                fonts(&|font| font.size = Some(*size))
+            }
+            TextFormat::Font(name) => fonts(&|font| font.family = name.trim().to_owned()),
+            TextFormat::Align(align) => fonts(&|font| font.align = *align)
+                .into_iter()
+                .filter(|edit| {
+                    matches!(edit, LinkedTextEdit::Font(target, _) if target.text(&spec).is_some())
+                })
+                .collect(),
+            TextFormat::Color(color) => set
+                .iter()
+                .map(|target| LinkedTextEdit::Color(*target, color.clone()))
+                .collect(),
+            TextFormat::Bold | TextFormat::Italic => {
+                let texts: Vec<_> = set
+                    .iter()
+                    .filter_map(|target| Some((*target, target.text(&spec)?)))
+                    .collect();
+                let Some((_, first)) = texts.first() else {
+                    return true;
+                };
+                let applied = is_applied(first, format);
+                let length = first.chars().count();
+                self.warn_if_face_missing(ctx, active_tab, first, 0..length, format, true);
+                texts
+                    .into_iter()
+                    .filter(|(_, text)| is_applied(text, format) == applied)
+                    .map(|(target, text)| {
+                        let length = text.chars().count();
+                        LinkedTextEdit::Content(target, apply(&text, 0..length, format).text)
+                    })
+                    .collect()
+            }
+            _ => return false,
+        };
+        if !edits.is_empty() {
+            actions.push(Action::SetLinkedTexts { graph, edits });
+        }
+        true
     }
 
     /// Sets the font or size of the title zone `target`: reads the current
@@ -1074,6 +1182,62 @@ mod tests {
                 target.color(&spec).as_deref(),
                 Some("#8b1a1a"),
                 "the zone {target:?} gets the red"
+            );
+        }
+        session.shutdown().unwrap();
+    }
+
+    /// On a set of titles and legends led by the legend (#732), Bold reaches the
+    /// titles, the legend untouched, and Size reaches all three, each in one
+    /// action; the Bold button shows the state of the first title. Witnesses:
+    /// one action per target; the state read from the lead alone (the button
+    /// stays up).
+    #[test]
+    fn a_format_on_a_set_of_titles_is_one_action() {
+        use stokesforge_render_egui::ObjectRef;
+        let (session, mut app, graph, ctx) = setup();
+        let mut spec =
+            stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        spec.panels.get_mut(0).unwrap().title = "Layer".into();
+        app.state.dispatch(Action::SetPlotSpec { graph, spec });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        let legend = TextTarget::Legend { panel: 0 };
+        let titles = [TextTarget::Title, TextTarget::PanelTitle { panel: 0 }];
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                ObjectRef::Text(legend),
+                &titles.map(ObjectRef::Text),
+                None,
+                &spec,
+            )
+        });
+        let now = |app: &StokesForgeApp| {
+            stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap()
+        };
+
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        assert_eq!(actions.len(), 1, "{actions:?}");
+        for action in actions {
+            app.state.dispatch(action);
+        }
+        for title in titles {
+            let text = title.text(&now(&app)).unwrap();
+            assert!(text.contains("#strong"), "{title:?}: {text}");
+        }
+        assert_eq!(legend.font(&now(&app)), legend.font(&spec));
+        let tab = Some(Tab::Graph(graph));
+        assert!(app.text_format_state(&ctx, tab).bold, "shown pressed");
+
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Size(31.0));
+        assert_eq!(actions.len(), 1, "{actions:?}");
+        for action in actions {
+            app.state.dispatch(action);
+        }
+        for target in titles.into_iter().chain([legend]) {
+            assert_eq!(
+                target.font(&now(&app)).unwrap().size,
+                Some(31.0),
+                "{target:?}"
             );
         }
         session.shutdown().unwrap();
