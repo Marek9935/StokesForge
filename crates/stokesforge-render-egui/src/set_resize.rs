@@ -4,7 +4,9 @@
 //! drawn members, a few pixels out so that the handles do not cover them.
 //! Pulling a handle maps every member, in figure pixels, from where it stood
 //! at the press: the objects and the gaps between them scale together (Shift
-//! keeps the proportions, crossing the opposite edge mirrors). The gesture is
+//! keeps the proportions, crossing the opposite edge mirrors). A text only
+//! has its centre mapped: its font never changes, it is never mirrored, and
+//! its wrapping width, when it has one, follows. The gesture is
 //! the set drag of [`crate::set_drag`], so it is one
 //! [`crate::GraphEvent::FreeObjectsMoved`], one history entry.
 //!
@@ -13,7 +15,7 @@
 //! 1, so that nothing is divided by zero.
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use stokesforge_plot::{SeriesAxis, ShapeSpec};
+use stokesforge_plot::{AnnotationSpec, SeriesAxis, ShapeSpec};
 use stokesforge_render::PanelTransform;
 
 use crate::set_drag::{Member, Moved};
@@ -76,6 +78,17 @@ impl SetMap {
             side(x, self.anchor.x, self.factor.x),
             side(y, self.anchor.y, self.factor.y),
         )
+    }
+
+    /// The wrapping width of a text rotated by `rotation` degrees, scaled
+    /// by what the mapping does along the direction of the text.
+    fn width(&self, width: f64, rotation: f64) -> f64 {
+        let (sin, cos) = rotation.to_radians().sin_cos();
+        let along = (f64::from(self.factor.x) * cos).hypot(f64::from(self.factor.y) * sin);
+        if (along - 1.0).abs() < 1e-6 {
+            return width;
+        }
+        (width * along).clamp(AnnotationSpec::MIN_WIDTH, 1.0)
     }
 
     /// The data `(x, y)` of a member carried through the mapping; a coordinate
@@ -233,7 +246,21 @@ impl GraphView {
             PanelTransform::of_axis(drawn, axis == SeriesAxis::Right)
         };
         match &member.original {
-            Moved::Annotation(..) => None,
+            Moved::Annotation(target, original) => {
+                let transform = transform(target.panel, original.axis)?;
+                let (x, y) = map.data(&transform, (original.x, original.y), member.start.0)?;
+                Some(Moved::Annotation(
+                    *target,
+                    AnnotationSpec {
+                        x,
+                        y,
+                        width: original
+                            .width
+                            .map(|width| map.width(width, original.effective_rotation())),
+                        ..original.clone()
+                    },
+                ))
+            }
             Moved::Shape(target, original) => {
                 let transform = transform(target.panel, original.axis)?;
                 let (x1, y1) = map.data(&transform, (original.x1, original.y1), member.start.0)?;

@@ -2983,3 +2983,53 @@ fn a_hidden_member_is_left_out_of_the_box() {
     let ranks: Vec<_> = moved.iter().map(|(target, _)| target.index).collect();
     assert_eq!(ranks, [0, 1]);
 }
+
+/// A text in a resized set has its centre mapped and keeps its font; its
+/// width is scaled when it has one and stays absent otherwise. Witnesses: the
+/// text arm of the mapping answering `None` (the texts stay); the width
+/// always written.
+#[test]
+fn a_text_of_a_resized_set_moves_and_only_its_width_scales() {
+    let text = |index| {
+        stokesforge_render_egui::ObjectRef::Annotation(stokesforge_plot::AnnotationRef {
+            panel: 0,
+            index,
+        })
+    };
+    let mut set = Set::new(resize_figure(false, &[]), &[text(0), text(1)]);
+    let boxes = |set: &Set| {
+        [0, 1].map(|index| {
+            let target = stokesforge_plot::AnnotationRef { panel: 0, index };
+            let (centre, size, _) = set.view.annotation_screen_box(target).unwrap();
+            Rect::from_center_size(centre, size)
+        })
+    };
+    let before = boxes(&set);
+    let bounds = before[0].union(before[1]);
+    // Both texts are at the same ordinate: the two side handles only.
+    assert_eq!(set.white(), 2);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle + egui::vec2(bounds.width(), 0.0), false);
+    let (annotations, shapes) = set.moved();
+    assert!(shapes.is_empty());
+    let originals = set.spec().panels[0].annotations.clone();
+    let [(_, alpha), (_, beta)] = annotations.as_slice() else {
+        panic!("two texts");
+    };
+    assert_eq!(alpha.width, None);
+    let width = beta.width.expect("width kept");
+    assert!((width - 0.4).abs() < 0.01, "{width}");
+    assert_eq!(
+        (alpha.size, beta.size),
+        (originals[0].size, originals[1].size)
+    );
+    assert_eq!((alpha.y, beta.y), (originals[0].y, originals[1].y));
+    set.frame(vec![]);
+    for (before, after) in before.iter().zip(boxes(&set)) {
+        let want = bounds.min.x + (before.center().x - bounds.min.x) * 2.0;
+        assert!(
+            (after.center().x - want).abs() < 2.5,
+            "{before:?} went to {after:?}, expected x {want}"
+        );
+    }
+}
