@@ -1843,6 +1843,117 @@ mod tests {
         assert!(!is_painted(&hovered, &reason), "typed back: no bubble");
     }
 
+    /// The centers of the orange frames ("brought back") of one frame of the
+    /// window.
+    fn orange_frames(context: &egui::Context, state: &mut AppState) -> Vec<egui::Pos2> {
+        // The kit's colour of a brought-back value, which it does not publish.
+        let orange = egui::Color32::from_rgb(220, 120, 0);
+        image(context, Vec::new(), |ui| {
+            run_window(ui.ctx(), state, &mut None)
+        })
+        .iter()
+        .filter_map(|painted| match &painted.shape {
+            egui::Shape::Rect(rect) if rect.stroke.color == orange => Some(rect.rect.center()),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// #407: a width above what the figure allows, though the field accepts it,
+    /// is brought back to that maximum and the field says why. Witness: only
+    /// the minimum flagged in `flag_total`.
+    #[test]
+    fn a_graph_width_above_the_maximum_is_lowered_with_its_reason() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = sized_harness();
+        harness.open(PlotSettingsTab::Graph, None);
+        let unit = stokesforge_app_state::length_unit::LengthUnit::Cm;
+        let target = unit.to_points(100.0);
+        assert!(target < stokesforge_plot::MAX_FIGURE_EXTENT);
+        let fit = stokesforge_app_state::frame_sizes::set_total_in_draft(
+            stokesforge_core::Project::new("t").unwrap().tree(),
+            &mut harness.model(),
+            stokesforge_render::pipeline::SizeAxis::Width,
+            target,
+            None,
+        )
+        .expect("a fit");
+        assert!(fit.raised && fit.range.1 < target, "{fit:?}");
+        let scale = 10f64.powi(i32::try_from(unit.decimals()).unwrap_or(0));
+        let shown_maximum = format_value(
+            (unit.from_points(fit.range.1) * scale + 1e-9).floor() / scale,
+            unit.decimals(),
+        );
+        let reason = tr!(
+            "plot-size-total-lowered",
+            maximum = shown_maximum.clone(),
+            unit = "cm"
+        );
+        type_into(&context, &mut harness, &total_text(480.0), "100");
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        assert!(
+            is_painted(&painted, &shown_maximum),
+            "field shows {shown_maximum}: {painted:?}"
+        );
+        let hovered = hover_label(&context, &mut harness.state, &shown_maximum);
+        assert!(
+            is_painted(&hovered, &reason),
+            "{reason:?} not in {hovered:?}"
+        );
+    }
+
+    /// #407: with the lock closed, a width whose ratio asks for a height below
+    /// what the axes need turns the **height** field orange, with its sentence.
+    /// Witness: the other field not flagged in `type_total`.
+    #[test]
+    fn a_height_raised_by_the_lock_is_flagged_on_the_height_field() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = harness(|spec| {
+            spec.frame_widths = vec![392.0];
+            spec.frame_heights = vec![20.0];
+        });
+        harness.open(PlotSettingsTab::Graph, None);
+        click_lock(&context, &mut harness);
+        let ratio = harness
+            .state
+            .size_lock(harness.graph)
+            .expect("closed")
+            .ratio;
+        let unit = stokesforge_app_state::length_unit::LengthUnit::Cm;
+        let fit = stokesforge_app_state::frame_sizes::set_total_in_draft(
+            stokesforge_core::Project::new("t").unwrap().tree(),
+            &mut harness.model(),
+            stokesforge_render::pipeline::SizeAxis::Width,
+            unit.to_points(5.0),
+            Some(ratio),
+        )
+        .expect("a fit");
+        let ((low, _), raised) = fit.other.expect("a locked fit");
+        assert!(!fit.raised && raised, "only the height is raised: {fit:?}");
+        let shown_minimum = format_value(round_up_in_unit(low, unit), unit.decimals());
+        let reason = tr!(
+            "plot-size-total-raised",
+            minimum = shown_minimum.clone(),
+            unit = "cm"
+        );
+        type_into(&context, &mut harness, &total_text(480.0), "5");
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        let height = text_exact(&painted, &shown_minimum).center;
+        let frames = orange_frames(&context, &mut harness.state);
+        assert_eq!(frames.len(), 1, "{frames:?}");
+        let off = frames[0] - height;
+        assert!(
+            off.y.abs() < 4.0 && off.x.abs() < 40.0,
+            "frame {:?}, height field {height:?}",
+            frames[0]
+        );
+        let hovered = hover_label(&context, &mut harness.state, &shown_minimum);
+        assert!(
+            is_painted(&hovered, &reason),
+            "{reason:?} not in {hovered:?}"
+        );
+    }
+
     /// #407: a size typed and reached reads back as typed (the field shows the
     /// extent frames and bands add up to, not the whole-point size), with the
     /// lock open or closed and in a free graph. Witness: showing the rounded
