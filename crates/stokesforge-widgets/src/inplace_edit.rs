@@ -270,8 +270,10 @@ pub fn show_at(
 /// [`show`] for a field whose scrolling parent keeps its own view (the
 /// worksheet grid, whose editors may sit under a clip that is not theirs):
 /// the page does not follow the caret here: the grid follows its editors
-/// through its own `follow_edit` (S-T8, #681). `kept`: `deferred` and `hold`,
-/// see [`finish`].
+/// through its own `follow_edit` (S-T8, #681). `kept` is `(deferred, hold)`:
+/// `deferred` is an end the caller kept from an earlier pass, played on this
+/// one; under `hold` an end other than Cancel leaves the field open, so the
+/// next pass is not an opening and does not select everything again.
 pub fn show_pinned(
     ui: &mut egui::Ui,
     id: egui::Id,
