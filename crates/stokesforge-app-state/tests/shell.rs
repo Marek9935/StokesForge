@@ -9383,6 +9383,14 @@ fn the_name_editor_keeps_the_typed_variable() {
     assert_eq!(shown, "#c");
 }
 
+/// #766: a typed name with markup and no variable shows the plain text the
+/// legend renders. Witness: return the name as typed when it uses no variable.
+#[test]
+fn typed_markup_shows_its_plain_text_in_the_lists() {
+    let (_dir, _session, state, [a, ..]) = typed_names_fixture();
+    assert_eq!(list_entry(&state, a, "*a*"), ("a".into(), false));
+}
+
 /// #766: without a column the name stays as typed, and a "row" series whose
 /// variable reads nothing is never a blank row. Witness: remove either guard.
 #[test]
