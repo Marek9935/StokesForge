@@ -2365,6 +2365,8 @@ Gestures go through egui events, never through a direct call of the
 | `.stf`: `#[serde(default)]` removed from `group_names` (old file unreadable) | `a_layer_without_group_names_reads_back_with_its_groups` |
 | the `many` gate of the Group entry removed: the entry shows with a single curve | `the_group_entry_needs_two_selected_curves` (`app/object_manager_ui.rs`) |
 | the `surface` gate of the Group entry removed: it shows on the figure's right-click and under Graph › Selection | `the_group_entry_is_offered_in_the_object_manager_only` (`app/object_manager_ui.rs`) |
+| the Delete key sending `RemovePlotObject` for a linked text, toggling its visibility, or ignoring the `typing` guard (#738) | `delete_hides_a_linked_text_and_keeps_its_content` (`app/graph_window.rs`), `delete_in_the_object_manager_hides_a_title` (`app/object_manager_ui.rs`) |
+| Hide of a set limited to groups (#738) | `hide_on_a_text_of_a_set_hides_the_set_in_one_step` (`app/object_manager_ui.rs`) |
 | the `grouped_selection` arm of `dispatch_action` removed: the grouped curves stay selected instead of the new group row | `grouping_selected_series_selects_the_new_group` (`app/object_manager_ui.rs`) |
 | the segment of a group emptied by `GroupSeries` stays on the bar, or its name or gradient stay stored | `grouping_members_of_a_group_takes_them_out_of_it` |
 | the sort of `sources` dropped in the `GroupSeries` handler (C before A) | `grouping_selected_series_is_one_undoable_edit` (`stokesforge-app-state/tests/shell.rs`) |

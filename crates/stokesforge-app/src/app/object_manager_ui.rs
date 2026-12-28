@@ -272,6 +272,46 @@ fn click_of(
     }
 }
 
+/// What the Delete key does to `target`, `set` being the selection: the
+/// removal of the object (of the whole set when it has several), or, for a
+/// linked text (title, axis title, legend, colour bar), hiding it, its content
+/// kept (#746); nothing for a text already hidden.
+pub(super) fn delete_action(
+    graph: NodeId,
+    target: T,
+    set: &[T],
+    spec: &stokesforge_plot::PlotSpec,
+) -> Option<Action> {
+    if let T::Text(text) = target {
+        return (text.visible(spec) == Some(true)).then_some(Action::SetPlotVisibility {
+            graph,
+            target,
+            visible: false,
+        });
+    }
+    if !target.removable(spec) {
+        return None;
+    }
+    Some(match target {
+        T::Series(series) if set.len() > 1 => Action::RemoveSeriesSet {
+            graph,
+            panel: series.panel,
+            sources: set
+                .iter()
+                .filter_map(|t| match t {
+                    T::Series(s) => Some(s.index),
+                    _ => None,
+                })
+                .collect(),
+        },
+        _ if set.len() > 1 => Action::RemovePlotObjects {
+            graph,
+            targets: set.to_vec(),
+        },
+        _ => Action::RemovePlotObject { graph, target },
+    })
+}
+
 /// The curves a menu or a key acts on (#705): the whole selection when `series`
 /// is in it, `series` alone otherwise. `set` is the selection in list order.
 pub(super) fn series_targets(
@@ -388,8 +428,9 @@ pub(super) enum MenuSurface {
 ///    Edit Text / Reset Position (texts),
 ///    Select Members (group);
 /// 2. organize — Rename (curve, group), Move Up/Down (curve, group),
-///    Group (curve, greyed unless two are selected, #720), Ungroup (group), Hide (curve), Bring to Front / Send to Back (object),
-///    Hide (text, axis, group);
+///    Group (curve, greyed unless two are selected, #720), Ungroup (group), Bring to Front / Send to Back (object),
+///    Hide (curve, text, shape, axis, group; a title or legend shows Del beside
+///    it, since the key hides it, #746);
 ///    Closed Frame (layer and axes group, toggle, #344);
 /// 3. delete — Delete (curve, free text, object), Delete Group (group
 ///    and its series);
@@ -406,7 +447,8 @@ pub(super) fn object_node_menu(
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
 ) {
-    // A target inside the selection of several: Delete (and Hide of groups)
+    // A target inside the selection of several: Delete (and Hide of groups,
+    // texts and shapes)
     // acts on all of them; for a curve also Show Data, Analysis, Move and Hide;
     // the rest on the target (#705).
     let chosen = set_targets(set, target);
@@ -443,7 +485,6 @@ pub(super) fn object_node_menu(
         T::Text(text) => Some(text.is_moved(spec)),
         _ => None,
     };
-    let hideable = !matches!(target, T::Annotation(_) | T::Shape(_));
     let deletable = target.removable(spec) && !matches!(target, T::Text(_));
     let mut sections = MenuSections::new();
     sections.section(
@@ -516,7 +557,8 @@ pub(super) fn object_node_menu(
     );
     sections.section(
         ui,
-        matches!(target, T::Series(_) | T::Shape(_)) || hideable,
+        // Every object has Hide or Show.
+        true,
         |ui| {
             if let T::Series(series) = target {
                 if ui
@@ -712,18 +754,19 @@ pub(super) fn object_node_menu(
             {
                 layer_stacking_items(ui, graph, spec, layer, actions);
             }
-            if hideable
-                && ui
-                    .add_enabled(
-                        visibility.enabled,
-                        egui::Button::new(if visibility.checked {
-                            tr!("action-hide-content")
-                        } else {
-                            tr!("action-show-content")
-                        }),
-                    )
-                    .on_disabled_hover_text(visibility_reason(target, spec))
-                    .clicked()
+            let mut hide = egui::Button::new(if visibility.checked {
+                tr!("action-hide-content")
+            } else {
+                tr!("action-show-content")
+            });
+            // The Delete key hides a linked text ([`delete_action`]).
+            if visibility.checked && matches!(target, T::Text(_)) {
+                hide = hide.shortcut_text(shortcut_text_delete());
+            }
+            if ui
+                .add_enabled(visibility.enabled, hide)
+                .on_disabled_hover_text(visibility_reason(target, spec))
+                .clicked()
             {
                 actions.push(match target {
                     T::Series(series) if many => Action::SetSeriesSetVisibility {
@@ -732,11 +775,13 @@ pub(super) fn object_node_menu(
                         sources: sources.clone(),
                         visible: !visibility.checked,
                     },
-                    T::SeriesGroup(_) if several => Action::SetPlotVisibilitySet {
-                        graph,
-                        targets: chosen.clone(),
-                        visible: !visibility.checked,
-                    },
+                    T::SeriesGroup(_) | T::Annotation(_) | T::Shape(_) if several => {
+                        Action::SetPlotVisibilitySet {
+                            graph,
+                            targets: chosen.clone(),
+                            visible: !visibility.checked,
+                        }
+                    }
                     _ => Action::SetPlotVisibility {
                         graph,
                         target,
@@ -1162,24 +1207,11 @@ pub(super) fn object_manager_contents(
             }
         }
         if let Some(target) = selected {
-            if target.removable(spec)
+            // A linked text takes the key too: it is hidden, not removed.
+            if (target.removable(spec) || matches!(target, T::Text(_)))
                 && ui.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE))
             {
-                actions.push(match target {
-                    T::Series(series) if paint.set.len() > 1 => Action::RemoveSeriesSet {
-                        graph: model.graph,
-                        panel: series.panel,
-                        sources: paint.curves().iter().map(|s| s.index).collect(),
-                    },
-                    _ if paint.set.len() > 1 => Action::RemovePlotObjects {
-                        graph: model.graph,
-                        targets: paint.set.clone(),
-                    },
-                    _ => Action::RemovePlotObject {
-                        graph: model.graph,
-                        target,
-                    },
-                });
+                actions.extend(delete_action(model.graph, target, &paint.set, spec));
             }
             match target {
                 T::Series(series) => series_shortcuts(
@@ -4675,6 +4707,120 @@ mod tests {
                 graph,
                 panel: 0,
                 sources: vec![0, 1],
+            }]
+        );
+    }
+
+    /// #746: a free text of a selection of three has Hide, and it hides the
+    /// three in one history entry. Witness: the set branch limited to groups.
+    #[test]
+    fn hide_on_a_text_of_a_set_hides_the_set_in_one_step() {
+        use super::super::project_manager::tests::click_at;
+        use stokesforge_app_state::state::AppState;
+        use stokesforge_plot::AnnotationRef;
+        use stokesforge_session::Session;
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let mut spec = PlotSpec::empty("Objects");
+        for text in ["Alpha", "Beta", "Gamma"] {
+            spec.panels
+                .get_mut(0)
+                .unwrap()
+                .annotations
+                .push(stokesforge_render_egui::AnnotationSpec::new(text, 0.0, 0.0));
+        }
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let set: Vec<T> = (0..3)
+            .map(|index| T::Annotation(AnnotationRef { panel: 0, index }))
+            .collect();
+        let context = egui::Context::default();
+        context.set_fonts(stokesforge_render_egui::font_definitions());
+        let mut actions = Vec::new();
+        let mut paint = |context: &egui::Context, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 300.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                object_node_menu(
+                    ui,
+                    MenuSurface::Figure,
+                    graph,
+                    set[1],
+                    &set,
+                    &spec,
+                    Shown::BASE,
+                    &mut actions,
+                    &mut Vec::new(),
+                    None,
+                );
+            });
+            output.textures_delta.clear();
+            output
+        };
+        let first = paint(&context, Vec::new());
+        let at = text_center(&first, &tr!("action-hide-content"));
+        click_at(&context, at, egui::Modifiers::NONE, &mut paint);
+        assert_eq!(
+            actions,
+            vec![Action::SetPlotVisibilitySet {
+                graph,
+                targets: set.clone(),
+                visible: false,
+            }]
+        );
+        let shown = |state: &AppState| {
+            stokesforge_core::compose::current_plot_spec(state.tree(), graph)
+                .unwrap()
+                .panels[0]
+                .annotations
+                .iter()
+                .filter(|a| a.visible)
+                .count()
+        };
+        for action in actions {
+            state.dispatch(action);
+        }
+        assert_eq!(shown(&state), 0);
+        state.dispatch(Action::Undo);
+        assert_eq!(shown(&state), 3);
+        session.shutdown().unwrap();
+    }
+
+    /// #746: Delete in the Object Manager hides a selected title, as on the
+    /// figure. Witness: `delete_action` sending `RemovePlotObject` for a text.
+    #[test]
+    fn delete_in_the_object_manager_hides_a_title() {
+        let (project, graph, mut spec, mut model) = three_series();
+        spec.title = "Headline".to_string();
+        let title = T::Text(stokesforge_plot::TextTarget::Title);
+        model.mark(title, &[title]);
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        // A click on a row gives the tree the keyboard.
+        let (output, _, _) = paint(Vec::new());
+        let row = text_center(&output, "First");
+        click_menu(&paint, row, egui::PointerButton::Primary);
+        let (_, actions, _) = paint(vec![egui::Event::Key {
+            key: egui::Key::Delete,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(
+            actions,
+            vec![Action::SetPlotVisibility {
+                graph,
+                target: title,
+                visible: false,
             }]
         );
     }

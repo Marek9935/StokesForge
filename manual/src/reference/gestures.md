@@ -51,6 +51,7 @@ An axis is the strip of ticks and numbers just outside the plot area, together w
 |---|---|---|
 | Click | The legend or a title | Selects it. |
 | Drag, with the **Pointer** tool | The legend or a title | Moves it. **Reset Position** in its menu puts it back. |
+| <kbd>Del</kbd> | A selected title, axis title, legend or color bar | Hides it. Its text is kept; **Undo** shows it again. |
 | Double-click | A title, an axis title | Edits the text in place. |
 | Double-click | A legend entry | Opens the editing of that entry. |
 | Right-click | The legend, an entry or a title | Opens its menu. On an entry, **Reset Position** and **Hide** act on the whole legend. |
