@@ -15,7 +15,6 @@ backend = "gitlab-tickets"
 start        = "aidevdesk git start"                          # branch item/<n>-<slug>, worktree, claim
 deliver      = "aidevdesk git deliver"                        # the merge button's merge (--no-ff, push)
 test         = "scripts/test-all.sh"                          # `aidevdesk test` stamps the commit it passed on
-before_merge = ["aidevdesk stokesforge screenshots"]          # regenerates the manual screenshots when needed
 try          = "aidevdesk stokesforge try {args}"             # {args}: <item> [--release] [<file.stf>]
 try_check    = "aidevdesk stokesforge try --dry-run {args}"   # `trial add` dry-runs every entry's try
 cleanup      = "aidevdesk cargo-template prune"               # idle worktrees lose debug/incremental and release
@@ -124,7 +123,7 @@ max_gb        = 80
 prune_days    = 3
 min_free_gb   = 40
 
-# Manual screenshots before a merge, trying an item (also a paused one) with scripts/try.sh --dir <folder>.
+# Trying an item (also a paused one) with scripts/try.sh --dir <folder>.
 [modules.stokesforge]
 after_create = ["aidevdesk cargo-template copy {dir}"]
 
