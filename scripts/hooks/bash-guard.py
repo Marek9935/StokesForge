@@ -6,15 +6,14 @@ reason the agent reads, or nothing (the call goes on). Any parse error lets the 
 hook never blocks by accident.
 
 Refused:
-- `cargo build|test|nextest|clippy`, `scripts/test-all.sh` and `aidevdesk test` in the foreground:
-  the build queue can hold them for minutes and a foreground command is cut at 10 minutes;
+- `cargo build|test|nextest|clippy`, `scripts/test-all.sh`, `aidevdesk test`,
+  `scripts/manual-screenshots.sh` and `aidevdesk stokesforge screenshots` in the foreground: the
+  build queue can hold them for minutes and a foreground command is cut at 10 minutes;
 - `pgrep -f` / `pkill -f` (they match their own command line: #471 blocked for hours) and
   `while`/`until` loops that `sleep` (polling);
 - `git worktree add` of a folder outside the worktrees folder (`_<project>/` beside the main
   checkout, where `aidevdesk git start` puts them; R7 of form 699-2): never `StokesForge-<n>` beside
-  the repository, never `.claude/worktrees/`;
-- regenerating every manual screenshot: `aidevdesk stokesforge screenshots` (the merge runs it) and
-  `scripts/manual-screenshots.sh` without a shot name.
+  the repository, never `.claude/worktrees/`.
 
 Only words in command position count, so a quoted "cargo test" in a commit message or an `rg`
 pattern, or a heredoc body, is never refused.
@@ -54,11 +53,6 @@ POLLING = (
     "Never pgrep -f / pkill -f (they match their own command line: #471 blocked for hours) nor a "
     "sleep polling loop. Run the long command in the background and wait for its notification, or "
     "wait for a log marker with scripts/wait-for.sh [--pid PID] <log> '<regex>' [timeout_s]."
-)
-SCREENSHOTS = (
-    "The manual screenshots are regenerated only at the merge (before_merge runs "
-    "aidevdesk stokesforge screenshots). A NEW shot added to manual/screenshots.json is rendered on "
-    "the branch with scripts/manual-screenshots.sh <name>."
 )
 
 # A redirection (`>`, `2>>`, `<`, `>file`): it and its target are not arguments.
@@ -150,7 +144,9 @@ def is_heavy(cmd):
         while rest and rest[0].startswith(("+", "-")):
             rest = rest[2:] if rest[0] in CARGO_VALUE_OPTIONS else rest[1:]
         return bool(rest) and rest[0] in HEAVY_CARGO and "--help" not in cmd
-    if head.endswith("scripts/test-all.sh"):
+    if head.endswith(("scripts/test-all.sh", "scripts/manual-screenshots.sh")):
+        return True
+    if cmd[:3] == ["aidevdesk", "stokesforge", "screenshots"]:
         return True
     return head == "aidevdesk" and len(cmd) > 1 and cmd[1] == "test"
 
@@ -159,14 +155,6 @@ def is_self_matching(cmd):
     if cmd[0] not in ("pgrep", "pkill"):
         return False
     return any(re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", w) or w == "--full" for w in cmd[1:])
-
-
-def is_all_screenshots(cmd):
-    if cmd[:3] == ["aidevdesk", "stokesforge", "screenshots"]:
-        return True
-    if cmd[0].endswith("scripts/manual-screenshots.sh"):
-        return not [w for w in cmd[1:] if not w.startswith("-")]
-    return False
 
 
 def worktree_root(cwd):
@@ -220,8 +208,6 @@ def verdict(tool_input, cwd=None):
                 return inner
         if is_self_matching(cmd):
             return POLLING
-        if is_all_screenshots(cmd):
-            return SCREENSHOTS
         if is_heavy(cmd) and not background:
             return BACKGROUND
         root = worktree_outside(cmd, cwd)

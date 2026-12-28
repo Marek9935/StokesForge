@@ -60,10 +60,11 @@ DENIED = [
     ("pgrep -af cargo", None, "pgrep"),
     ("until grep -q READY log; do sleep 5; done", True, "polling"),
     ("while true; do sleep 1; done", True, "polling"),
-    # every screenshot again (R3)
-    ("aidevdesk stokesforge screenshots", True, "merge"),
-    ("scripts/manual-screenshots.sh", True, "merge"),
-    ("bash scripts/manual-screenshots.sh > log", True, "merge"),
+    # the manual screenshots are heavy too (#752)
+    ("scripts/manual-screenshots.sh", None, "background"),
+    ("bash scripts/manual-screenshots.sh > log", None, "background"),
+    ("scripts/manual-screenshots.sh import-wizard", None, "background"),
+    ("aidevdesk stokesforge screenshots", None, "background"),
 ]
 
 ALLOWED = [
@@ -86,7 +87,10 @@ ALLOWED = [
     ("bash -c \"cargo fmt --all\"", None),
     ("pgrep stokesforge-app", None),
     ("ps -eo args= | grep -F cargo", None),
+    ("scripts/manual-screenshots.sh", True),
+    ("bash scripts/manual-screenshots.sh > log", True),
     ("scripts/manual-screenshots.sh import-wizard", True),
+    ("aidevdesk stokesforge screenshots", True),
     ("aidevdesk item set 699 --state code", None),
     ("while read -r line; do echo \"$line\"; done < list", None),
     ("echo 'unclosed", None),

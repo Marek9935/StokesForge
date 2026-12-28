@@ -17,7 +17,6 @@ fn write_file(dir: &TempDir, name: &str, body: &[u8], version: u32) -> PathBuf {
     f.write_all(MAGIC).unwrap();
     f.write_all(&version.to_le_bytes()).unwrap();
     f.write_all(body).unwrap();
-    f.sync_all().unwrap();
     path
 }
 
@@ -306,7 +305,7 @@ fn witness_files() -> Vec<PathBuf> {
 /// Positions to hit in a file of `len` bytes: 300 per unit of scale, evenly
 /// spaced and always including the last byte; every byte once the samples
 /// reach the length (a 31 KB witness at scale 104, never in the weekly run
-/// at scale 8, which costs about a minute).
+/// at scale 8).
 fn sweep_positions(len: usize, scale: u32) -> Vec<usize> {
     let samples = 300 * scale as usize;
     if len <= samples {
@@ -351,12 +350,56 @@ fn b2_truncations_of_the_witness_file_are_refused_without_panic() {
     }
 }
 
+/// The witness files of shard `shard` out of `shards`.
+fn flip_shard(shard: usize, shards: usize) -> Vec<PathBuf> {
+    witness_files()
+        .into_iter()
+        .skip(shard)
+        .step_by(shards)
+        .collect()
+}
+
+/// One test per shard of the witness files (#749): one test slot each, so the
+/// suite does not wait for a single long one. `FLIP_SHARDS` follows the list.
+macro_rules! bit_flip_shards {
+    ($($name:ident = $shard:literal),+ $(,)?) => {
+        const FLIP_SHARDS: usize = [$($shard),+].len();
+        $(
+            #[test]
+            fn $name() {
+                bit_flips_never_panic_and_survive_a_save($shard);
+            }
+        )+
+    };
+}
+
+bit_flip_shards!(
+    b2_bit_flips_shard_0 = 0,
+    b2_bit_flips_shard_1 = 1,
+    b2_bit_flips_shard_2 = 2,
+    b2_bit_flips_shard_3 = 3,
+    b2_bit_flips_shard_4 = 4,
+    b2_bit_flips_shard_5 = 5,
+    b2_bit_flips_shard_6 = 6,
+    b2_bit_flips_shard_7 = 7,
+);
+
 #[test]
-fn b2_bit_flips_of_the_witness_file_never_panic_and_survive_a_save() {
+fn b2_flip_shards_cover_every_witness_file() {
+    let shards: Vec<Vec<PathBuf>> = (0..FLIP_SHARDS)
+        .map(|k| flip_shard(k, FLIP_SHARDS))
+        .collect();
+    assert!(shards.iter().all(|s| !s.is_empty()), "an empty shard");
+    let mut union = shards.concat();
+    union.sort();
+    assert_eq!(union, witness_files());
+}
+
+fn bit_flips_never_panic_and_survive_a_save(shard: usize) {
     let dir = TempDir::new().unwrap();
     let scale = common::env_scale();
     let mut accepted = 0usize;
-    for file in witness_files() {
+    for file in flip_shard(shard, FLIP_SHARDS) {
         let bytes = std::fs::read(&file).unwrap();
         for i in sweep_positions(bytes.len(), scale) {
             let bits: &[u8] = if scale > 1 { &[0x01, 0x80] } else { &[0x01] };
@@ -376,6 +419,10 @@ fn b2_bit_flips_of_the_witness_file_never_panic_and_survive_a_save() {
                 // saves, reloads, and saves the same bytes again.
                 let first = dir.path().join("again1.stf");
                 let second = dir.path().join("again2.stf");
+                // A save over an existing file decodes and rebuilds it first:
+                // remove the previous round's, nothing is checked there.
+                let _ = std::fs::remove_file(&first);
+                let _ = std::fs::remove_file(&second);
                 save(&project, &first)
                     .unwrap_or_else(|e| panic!("save after flip {bit:#04x} at {i}: {e}"));
                 let reloaded = load(&first)
@@ -391,4 +438,5 @@ fn b2_bit_flips_of_the_witness_file_never_panic_and_survive_a_save() {
         }
     }
     println!("{accepted} flipped witness files accepted");
+    assert!(accepted > 0, "shard {shard}: no flipped file was accepted");
 }
