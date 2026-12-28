@@ -3033,3 +3033,41 @@ fn a_text_of_a_resized_set_moves_and_only_its_width_scales() {
         );
     }
 }
+
+/// A click or a double-click on a handle of the set box, which stands outside
+/// every member, keeps the set, the zoom and sends nothing. Witness: the
+/// `on_set_handle` guard of `handle_navigation` removed.
+#[test]
+fn a_click_on_a_set_handle_keeps_the_set_and_the_zoom() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let unzoomed = set.view.last_drawn().unwrap().x_range();
+    set.frame(vec![pointer_moved(UNDER_CURSOR), wheel(7.9)]);
+    set.frame(vec![Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    settle(&set.context, &mut set.view, &set.snapshot, set.graph);
+    let zoomed = set.view.last_drawn().unwrap().x_range();
+    assert_ne!(zoomed, unzoomed);
+    let selected = set.view.selected_object_set();
+    let handle = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+    assert!(set.view.shape_at(handle).is_none(), "off the members");
+    click(
+        &set.context,
+        &mut set.view,
+        &set.snapshot,
+        set.graph,
+        handle,
+        false,
+    );
+    assert_eq!(set.view.selected_object_set(), selected, "after a click");
+    settle(&set.context, &mut set.view, &set.snapshot, set.graph);
+    double_click(
+        &set.context,
+        &mut set.view,
+        &set.snapshot,
+        set.graph,
+        handle,
+    );
+    assert_eq!(set.view.selected_object_set(), selected);
+    assert_eq!(set.view.last_drawn().unwrap().x_range(), zoomed);
+    let events = set.view.take_events();
+    assert!(events.is_empty(), "{events:?}");
+}
