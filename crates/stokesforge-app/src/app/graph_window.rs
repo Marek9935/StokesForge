@@ -2742,6 +2742,23 @@ pub(super) mod tests {
         }
     }
 
+    /// #737: a left click on an axis names the node a right-click on the same
+    /// axis names. Witness: drop the `TreeNode::Axis` assignment of
+    /// `handle_navigation`.
+    #[test]
+    fn a_left_click_on_an_axis_chooses_what_a_right_click_chooses() {
+        use stokesforge_render_egui::TreeNode;
+        let chosen = |button| {
+            let mut painted = PaintedGraph::new(two_free_layers());
+            let at = painted.axis_point();
+            painted.click(at, button, egui::Modifiers::NONE);
+            painted.view.chosen_tree_node()
+        };
+        let left = chosen(egui::PointerButton::Primary);
+        assert!(matches!(left, Some(TreeNode::Axis(..))), "{left:?}");
+        assert_eq!(left, chosen(egui::PointerButton::Secondary));
+    }
+
     /// #395: with two cells side by side, each badge sits in its own cell, at
     /// its top left, not in the window corner.
     #[test]

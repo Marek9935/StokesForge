@@ -12,6 +12,7 @@ use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{
     FreeFrame, LayerPlacement, LineSpec, PanelSpec, Panels, PlotSpec, SeriesSpec,
 };
+use stokesforge_render::{AxisSide, PlotComponent};
 use stokesforge_render_egui::{font_definitions, GraphEvent, GraphView};
 use stokesforge_session::{Session, Snapshot};
 
@@ -1132,4 +1133,118 @@ fn hovering_and_wheeling_leave_the_chosen_node() {
     }
     assert!(view.view().generation() > generation, "the wheel zoomed");
     assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "wheel");
+}
+
+/// The first point, scanning the figure, where `component_at` answers `wanted`.
+fn point_of(view: &GraphView, wanted: impl Fn(PlotComponent, Pos2) -> bool) -> Option<Pos2> {
+    (0..600)
+        .flat_map(|y| (0..900).map(move |x| Pos2::new(x as f32, y as f32)))
+        .find(|at| view.component_at(*at).is_some_and(|c| wanted(c, *at)))
+}
+
+/// #737: a plain click on an axis, its line or its tick labels, activates the
+/// axis's layer and chooses the axis row in the Object Manager, clearing the
+/// selected curve; an axis title, Ctrl + click and Shift + click choose no
+/// axis. Witness: drop the `TreeNode::Axis` assignment of `handle_navigation`
+/// (the layer header is chosen); drop its `set_active_panel` (the other layer
+/// is not activated).
+#[test]
+fn a_click_on_an_axis_chooses_that_axis_in_the_object_manager() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let mut titled = spec_of(&fixture);
+    let mut panels: Vec<PanelSpec> = titled.panels.iter().cloned().collect();
+    panels[0].bottom.label = "Time".to_owned();
+    panels[0].bottom.title_visible = true;
+    titled.panels = Panels::new(panels);
+    fixture
+        .session
+        .handle()
+        .execute(stokesforge_commands::Command::SetPlotSpec {
+            graph: fixture.graph,
+            spec: titled,
+        })
+        .expect("titled spec");
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    let mut time = 1.0;
+    for (rank, side) in [
+        (0, AxisSide::Bottom),
+        (1, AxisSide::Bottom),
+        (0, AxisSide::Left),
+    ] {
+        let panel = &drawn[rank];
+        let plot = Rect::from_min_size(
+            Pos2::new(panel.pixel_origin.0 as f32, panel.pixel_origin.1 as f32),
+            egui::vec2(panel.pixel_size.0 as f32, panel.pixel_size.1 as f32),
+        );
+        // Inside the plot area is the line, outside are the tick labels.
+        for line in [true, false] {
+            let what = format!("layer {rank}, {side:?}, line: {line}");
+            let at = point_of(&view, |component, at| {
+                component == PlotComponent::Axis { panel: rank, side }
+                    && plot.contains(at) == line
+                    // A curve glued to the axis takes the click.
+                    && view.series_at(at, &spec).is_none()
+            })
+            .expect("a point of the axis");
+            view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+            view.set_active_panel(1 - panel.index, &spec);
+            click_with(
+                &context,
+                &mut view,
+                &fixture,
+                at,
+                egui::Modifiers::NONE,
+                time,
+            );
+            time += 1.0;
+            let spec_side = match side {
+                AxisSide::Bottom => stokesforge_plot::AxisSide::Bottom,
+                _ => stokesforge_plot::AxisSide::Left,
+            };
+            assert_eq!(view.selected_series(), None, "{what}");
+            assert_eq!(view.active_panel(&spec), panel.index, "{what}");
+            assert_eq!(
+                view.chosen_tree_node(),
+                Some(TreeNode::Axis(panel.index, spec_side)),
+                "{what}"
+            );
+        }
+    }
+    let at = point_of(&view, |component, _| {
+        component
+            == PlotComponent::Axis {
+                panel: 0,
+                side: AxisSide::Bottom,
+            }
+    })
+    .expect("the bottom axis");
+    for modifiers in [egui::Modifiers::COMMAND, egui::Modifiers::SHIFT] {
+        view.choose_tree_node(None);
+        click_with(&context, &mut view, &fixture, at, modifiers, time);
+        time += 1.0;
+        assert!(
+            !matches!(view.chosen_tree_node(), Some(TreeNode::Axis(..))),
+            "{modifiers:?}"
+        );
+    }
+    let title = point_of(&view, |component, _| {
+        matches!(
+            component,
+            PlotComponent::Text(stokesforge_render_egui::TextTarget::AxisTitle { .. })
+        )
+    })
+    .expect("an axis title");
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        title,
+        egui::Modifiers::NONE,
+        time,
+    );
+    assert!(view.selected_text().is_some());
+    assert_eq!(view.chosen_tree_node(), None, "axis title");
 }

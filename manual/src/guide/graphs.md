@@ -639,7 +639,7 @@ The Object Manager lists the content of the active graph as a tree: layers, seri
 
 In the tree you can:
 
-- Click a row to select the matching object on the figure. A layer, **Series** or **Axes** row is highlighted too, but selects nothing on the figure. When you click the figure without selecting an object, the row of the active layer is highlighted.
+- Click a row to select the matching object on the figure. A layer, **Series** or **Axes** row is highlighted too, but selects nothing on the figure. When you click the figure without selecting an object, the row of the active layer is highlighted. When you click an axis (its line or its numbers), the row of that axis is highlighted and its layer becomes active.
 - Double-click a row to open its settings.
 - Clear the visibility box to hide a series, a group or a layer.
 - Press <kbd>F2</kbd> to rename a series or a group in place.

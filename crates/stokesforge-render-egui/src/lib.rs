@@ -2641,8 +2641,44 @@ impl GraphView {
         }
         // Once the gesture has made its selection, whichever way it returned.
         if response.clicked() || response.secondary_clicked() || response.drag_started() {
+            // A click on an axis names that axis, and activates its layer.
+            let axis = self.clicked_axis(response, context);
+            if let Some((panel, _)) = axis {
+                self.set_active_panel(panel, spec);
+                self.clear_extra_layers();
+            }
             self.show_active_layer(spec);
+            if let Some((panel, side)) = axis {
+                self.tree_node = Some(TreeNode::Axis(panel, side));
+            }
         }
+    }
+
+    /// The axis (line or tick labels) a plain click with the Pointer tool hit,
+    /// outside the Page Layout Mode, with nothing selected by it: the layer's
+    /// index in the spec and the side, as the right-click names it (#737).
+    fn clicked_axis(
+        &self,
+        response: &Response,
+        context: &egui::Context,
+    ) -> Option<(usize, stokesforge_plot::AxisSide)> {
+        let modified = context.input(|i| i.modifiers.command || i.modifiers.shift);
+        if !response.clicked()
+            || modified
+            || self.layout.mode
+            || self.tool != GraphTool::Pointer
+            || self.holds_object_or_text()
+        {
+            return None;
+        }
+        let (panel, side) = self.axis_at(response.interact_pointer_pos()?)?;
+        let side = match side {
+            AxisSide::Bottom => stokesforge_plot::AxisSide::Bottom,
+            AxisSide::Left => stokesforge_plot::AxisSide::Left,
+            AxisSide::Right => stokesforge_plot::AxisSide::Right,
+            AxisSide::Top => stokesforge_plot::AxisSide::Top,
+        };
+        Some((self.last.as_ref()?.panels.get(panel)?.index, side))
     }
 
     /// The gestures of the figure outside the Page Layout Mode.
