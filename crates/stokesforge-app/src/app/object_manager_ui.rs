@@ -4830,7 +4830,6 @@ mod tests {
                     Shown::BASE,
                     &mut actions,
                     &mut Vec::new(),
-                    None,
                 );
             });
             output.textures_delta.clear();

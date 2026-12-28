@@ -39,8 +39,7 @@ use super::graph_text_edit::{
 };
 use super::object_manager_ui::{
     apply_object_request, delete_action, group_shortcuts, object_node_menu, reset_position_entry,
-    select_manager_target, selected_manager_set, selected_manager_target, series_shortcuts,
-    MenuSurface,
+    select_manager_target, selected_manager_set, series_shortcuts, MenuSurface,
     ObjectManagerRequest,
 };
 use crate::toolbar::saved_colors;
