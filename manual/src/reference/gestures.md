@@ -18,6 +18,7 @@ A plain drag on an empty part of the plot does nothing with the **Pointer** tool
 |---|---|---|
 | Click | A curve, a free text, a shape, a title or the legend | Selects it. Only the **Pointer** tool selects a curve. |
 | Click | An empty part of the plot | Deselects. Makes the clicked layer the active layer. With the **Text** tool, places a text. |
+| <kbd>Ctrl</kbd>+click | A curve, a free text, a shape, a title, the legend or a color bar | Adds it to the selection, or removes it. Curves of one layer together; free texts and shapes of one layer together; titles, legends and color bars together, of any layers. Only the **Pointer** tool. |
 | Drag | A free text, a shape, a title or the legend, with the **Pointer** tool | Moves it. The width handles of a text resize it. |
 | Drag | A handle of the box around several selected texts and shapes, with the **Pointer** tool | Resizes all of them and the gaps between them together. Texts keep their font size. With <kbd>Shift</kbd>, a corner or a side handle scales both directions and keeps the proportions. With <kbd>Ctrl</kbd>, every object keeps its own centre; <kbd>Ctrl</kbd>+<kbd>Shift</kbd> keeps the centres and the proportions. |
 | Drag | A handle of the selected shape, line or arrow | Resizes it. <kbd>Shift</kbd> keeps the proportions, <kbd>Ctrl</kbd> keeps the centre. |
@@ -147,6 +148,7 @@ A drop that inserts between two rows puts that folder in manual order: see [Orde
 |---|---|---|
 | Click | A row | Selects the object and highlights its row. For a layer, also makes it the active layer. |
 | Double-click | A row | Opens the settings of the object. |
+| <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click | A row of a curve, a text, a shape, a group, a title or a legend | Adds it to the selection, or takes the range from the last one. The rows of **Titles and Legend** can be of any layers. |
 | Drag | A row | Reorders the objects. On a graph, moves the object. |
 | Click | The visibility box | Shows or hides the object. |
 | Right-click | A row | Opens the menu of the object. |

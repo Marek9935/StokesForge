@@ -1200,7 +1200,11 @@ fn legend_entry_menu(
             ui.close();
         }
         if let Some((legend, spec)) = legend {
-            reset_position_entry(ui, graph_id, legend, legend.is_moved(spec), actions);
+            reset_position_entry(ui, legend.is_moved(spec), actions, || Action::SetTextAnchor {
+                graph: graph_id,
+                target: legend,
+                anchor: None,
+            });
         }
     });
     sections.section(ui, legend.is_some(), |ui| {
@@ -1625,7 +1629,7 @@ fn annotation_interactions(
                 {
                     if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph) {
                         let target = VisibilityTarget::Text(text);
-                        actions.extend(delete_action(graph, target, &[], &spec));
+                        actions.extend(delete_action(graph, target, &set, &spec));
                     }
                 }
             } else if let Some(target) = view.selected_shape() {

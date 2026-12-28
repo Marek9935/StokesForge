@@ -204,7 +204,7 @@ texts** are listed apart from them (#738): one "Graph Title" row, first child of
 the graph node, and under each layer a "Titles and Legend" category
 (`VisibilityTarget::Titles`, `LayerRow::titles`), after "Axes" and before
 "Objects", with a checkbox per row and on its header (the header is not
-selectable), collapsed by default. `object_manager::linked_texts` gives the rows
+selectable), collapsed by default. The rows are one selection kind across layers (#732, `ObjectRef::Text`): Ctrl and Shift build a set, Delete and Hide hide it, Reset Position puts back its moved members, each in one history entry. `object_manager::linked_texts` gives the rows
 and their order: layer title, axis titles (the sides of `axis_sides`, named where
 the axis is drawn), legend, colour bar. A title is listed when its text is not
 empty, the legend when the layer has a series, the colour bar when it is set;

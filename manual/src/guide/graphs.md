@@ -100,7 +100,7 @@ To hide a series without deleting it, clear its visibility box in the Object Man
 
 Deleting a series never deletes the columns of the workbook.
 
-**Hide** hides a curve, a title, a legend, an axis, a text or a shape without deleting it. <kbd>Del</kbd> removes a curve, a text or a shape, and hides a selected title, axis title, legend or color bar, keeping its text.
+**Hide** hides a curve, a title, a legend, an axis, a text or a shape without deleting it. <kbd>Del</kbd> removes a curve, a text or a shape, and hides a selected title, axis title, legend or color bar, keeping its text. Several titles, legends and color bars selected together (<kbd>Ctrl</kbd>+click, of any layers) are hidden at once, and **Reset Position** puts back all those you moved, in one step of **Undo**.
 
 ## Open the graph settings
 

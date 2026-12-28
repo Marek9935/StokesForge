@@ -199,6 +199,51 @@ enum CellAnchor {
     Position(usize, usize),
 }
 
+/// One change of one linked text, inside [`Action::SetLinkedTexts`] (#732).
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkedTextEdit {
+    /// Reset Position.
+    ResetPlace(TextTarget),
+    /// A new data anchor.
+    Anchor(TextTarget, TextAnchor),
+    /// The new place of the legend of a layer.
+    LegendOffset(usize, stokesforge_plot::LegendOffset),
+    /// A new font and size.
+    Font(TextTarget, stokesforge_plot::TextFont),
+    /// A new color.
+    Color(TextTarget, String),
+    /// A new content.
+    Content(TextTarget, String),
+}
+
+impl LinkedTextEdit {
+    /// Writes the change into `spec`; `false` when the text cannot take it.
+    fn apply(self, spec: &mut PlotSpec) -> bool {
+        match self {
+            Self::ResetPlace(target) => target.reset_place(spec),
+            Self::Anchor(target, anchor) => target.set_anchor(spec, Some(anchor)),
+            Self::LegendOffset(panel, offset) => set_legend_offset(spec, panel, offset),
+            Self::Font(target, font) => target.set_font(spec, font),
+            Self::Color(target, color) => target.set_color(spec, color),
+            Self::Content(target, text) => target.set_text(spec, text),
+        }
+    }
+}
+
+/// A dragged legend: its offset replaces any legacy data anchor (#663).
+fn set_legend_offset(
+    spec: &mut PlotSpec,
+    panel: usize,
+    offset: stokesforge_plot::LegendOffset,
+) -> bool {
+    let Some(layer) = spec.panels.get_mut(panel) else {
+        return false;
+    };
+    layer.legend.offset = Some(offset);
+    layer.legend.legacy_anchor = None;
+    true
+}
+
 /// What the user can ask for. The window layer only produces these values; it
 /// never touches the actor directly.
 // `ImportFiles` carries a whole import recipe, much bigger than the other
@@ -2013,6 +2058,15 @@ pub enum Action {
         targets: Vec<ShapeRef>,
         /// Where to put them.
         order: ShapeOrder,
+    },
+    /// Edits several linked texts at once (#732): the drag of a set, its
+    /// Reset Position or its format, **one** history entry whatever their
+    /// number.
+    SetLinkedTexts {
+        /// Target graph.
+        graph: NodeId,
+        /// What changes, text by text.
+        edits: Vec<LinkedTextEdit>,
     },
     /// Sets the position of a title or of the legend (issue #53): the drag
     /// that ends, or, with `anchor: None`, "Reset Position". A
@@ -7364,6 +7418,7 @@ impl AppState {
     fn font_gesture_graphs(&self, action: &Action) -> Vec<NodeId> {
         match action {
             Action::SetTextFont { graph, .. }
+            | Action::SetLinkedTexts { graph, .. }
             | Action::SetAnnotation { graph, .. }
             | Action::SetPlotSpec { graph, .. } => vec![*graph],
             Action::ApplyTheme { graphs, .. }
@@ -8500,18 +8555,18 @@ impl AppState {
                 None => target.reset_place(spec),
                 Some(_) => target.set_anchor(spec, anchor),
             }),
+            Action::SetLinkedTexts { graph, edits } => self.edit_annotations(graph, |spec| {
+                let mut changed = false;
+                for edit in edits {
+                    changed |= edit.apply(spec);
+                }
+                changed
+            }),
             Action::SetLegendOffset {
                 graph,
                 panel,
                 offset,
-            } => self.edit_annotations(graph, |spec| {
-                let Some(layer) = spec.panels.get_mut(panel) else {
-                    return false;
-                };
-                layer.legend.offset = Some(offset);
-                layer.legend.legacy_anchor = None;
-                true
-            }),
+            } => self.edit_annotations(graph, |spec| set_legend_offset(spec, panel, offset)),
             Action::SetColorBarSize {
                 graph,
                 panel,
