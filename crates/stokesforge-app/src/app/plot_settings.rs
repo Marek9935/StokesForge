@@ -4268,7 +4268,7 @@ mod tests {
         let original = harness.model();
         assert!(!right_visible(&original));
         assert_eq!(original.panels[0].series[0].axis, SeriesAxis::Left);
-        click_node(&context, &mut harness.state, 0, &tr!("plot-axis-right"));
+        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
         let after = harness.model();
         assert_eq!(after.panels[0].series[0].axis, SeriesAxis::Right);
         assert!(right_visible(&after), "the right axis is shown");
@@ -4287,7 +4287,7 @@ mod tests {
         });
         harness.open(PlotSettingsTab::Series, None);
         let context = stokesforge_ui_testkit::context();
-        click_node(&context, &mut harness.state, 0, &tr!("plot-axis-left"));
+        click_label(&context, &mut harness.state, &tr!("plot-axis-left"));
         let after = harness.model();
         assert_eq!(after.panels[0].series[0].axis, SeriesAxis::Left);
         assert!(right_visible(&after));
@@ -4326,7 +4326,7 @@ mod tests {
             ));
         }
         assert!(is_painted(&seen, &reason), "hovering says why");
-        click_node(&context, &mut harness.state, 1, &tr!("plot-axis-right"));
+        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
         assert_eq!(harness.model(), original, "nothing changes");
     }
 
@@ -4349,7 +4349,7 @@ mod tests {
             edit.selected_group = Some(1);
         }
         let context = stokesforge_ui_testkit::context();
-        click_node(&context, &mut harness.state, 0, &tr!("plot-axis-right"));
+        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
         let after = harness.model();
         assert!(after.panels[0]
             .series
