@@ -18,7 +18,7 @@ use stokesforge_render::color_bar::{resize_handles, resized};
 use stokesforge_render::PanelTransform;
 
 use crate::shape_tools::{HANDLE_GRAB, HANDLE_HALF, SELECTION_BLUE};
-use crate::{GraphEvent, GraphView};
+use crate::{press_point, GraphEvent, GraphView};
 
 /// Gap, in screen points, between the box of the bar and its outline (the
 /// selection outline of a text), where the handles sit.
@@ -131,12 +131,7 @@ impl GraphView {
         // slide a handle under the press point.
         if self.bar_drag.is_none() && !self.bar_grab_tried {
             self.bar_grab_tried = true;
-            // Where the button went down, not where egui noticed the drag:
-            // a slow start would otherwise lose the first millimetres.
-            let origin = response
-                .ctx
-                .input(|input| input.pointer.press_origin())
-                .unwrap_or(pos - response.drag_delta());
+            let origin = press_point(response, pos);
             let Some((panel, handles)) = self.bar_handles(spec) else {
                 return false;
             };
