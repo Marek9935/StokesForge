@@ -62,6 +62,8 @@ pub(crate) struct ShapeDrag {
     /// The two points of the object at the start of the gesture, in figure
     /// coordinates.
     start: (Pos2, Pos2),
+    /// The same from the stored values, unrounded, for the centre Ctrl keeps.
+    exact: (Pos2, Pos2),
     /// True as soon as the pointer has moved far enough for the gesture to count.
     armed: bool,
 }
@@ -78,9 +80,13 @@ pub(crate) fn handles(drawn: &DrawnShape) -> Vec<(Handle, Pos2)> {
             (Handle::Endpoint(2), point(drawn.p2)),
         ];
     }
-    let (p1, p2) = (point(drawn.p1), point(drawn.p2));
-    let (left, right) = (p1.x.min(p2.x), p1.x.max(p2.x));
-    let (top, bottom) = (p1.y.min(p2.y), p1.y.max(p2.y));
+    box_handles(Rect::from_two_pos(point(drawn.p1), point(drawn.p2)))
+}
+
+/// The eight handles of a box: four corners, four side midpoints.
+pub(crate) fn box_handles(rect: Rect) -> Vec<(Handle, Pos2)> {
+    let (left, right) = (rect.left(), rect.right());
+    let (top, bottom) = (rect.top(), rect.bottom());
     let at = |side: i8, low: f32, high: f32| match side {
         -1 => low,
         1 => high,
@@ -112,7 +118,15 @@ fn default_extent(kind: ShapeKind) -> egui::Vec2 {
 /// on logarithmic axes. A side keeps its opposite side and the center of the
 /// other dimension; a corner keeps the opposite corner. A line endpoint
 /// stays on its initial direction (including horizontal or vertical).
-fn resized_points(start: (Pos2, Pos2), handle: Handle, current: Pos2, shift: bool) -> (Pos2, Pos2) {
+/// `centred` (Ctrl, #731): the centre at the press stays, the opposite side
+/// or end mirrors the pulled one.
+pub(crate) fn resized_points(
+    start: (Pos2, Pos2),
+    handle: Handle,
+    current: Pos2,
+    shift: bool,
+    centred: bool,
+) -> (Pos2, Pos2) {
     if let Handle::Endpoint(endpoint) = handle {
         let (fixed, moving) = if endpoint == 1 {
             (start.1, start.0)
@@ -124,6 +138,11 @@ fn resized_points(start: (Pos2, Pos2), handle: Handle, current: Pos2, shift: boo
             fixed + direction * ((current - fixed).dot(direction) / direction.length_sq())
         } else {
             current
+        };
+        let fixed = if centred {
+            fixed + (moving - at)
+        } else {
+            fixed
         };
         return if endpoint == 1 {
             (at, fixed)
@@ -147,6 +166,19 @@ fn resized_points(start: (Pos2, Pos2), handle: Handle, current: Pos2, shift: boo
         1 => bottom = current.y,
         _ => {}
     }
+    if centred {
+        let center = rect.center();
+        match hx {
+            -1 => right = 2.0 * center.x - left,
+            1 => left = 2.0 * center.x - right,
+            _ => {}
+        }
+        match hy {
+            -1 => bottom = 2.0 * center.y - top,
+            1 => top = 2.0 * center.y - bottom,
+            _ => {}
+        }
+    }
     if shift && rect.width() > 0.0 && rect.height() > 0.0 {
         let ratio = rect.width() / rect.height();
         if hx == 0 {
@@ -163,15 +195,22 @@ fn resized_points(start: (Pos2, Pos2), handle: Handle, current: Pos2, shift: boo
             let scale = (width.abs() / rect.width()).max(height.abs() / rect.height());
             let width = (if width < 0.0 { -1.0 } else { 1.0 }) * rect.width() * scale;
             let height = (if height < 0.0 { -1.0 } else { 1.0 }) * rect.height() * scale;
-            if hx == -1 {
-                left = right - width;
+            if centred {
+                left = rect.center().x - width / 2.0;
+                right = rect.center().x + width / 2.0;
+                top = rect.center().y - height / 2.0;
+                bottom = rect.center().y + height / 2.0;
             } else {
-                right = left + width;
-            }
-            if hy == -1 {
-                top = bottom - height;
-            } else {
-                bottom = top + height;
+                if hx == -1 {
+                    left = right - width;
+                } else {
+                    right = left + width;
+                }
+                if hy == -1 {
+                    top = bottom - height;
+                } else {
+                    bottom = top + height;
+                }
             }
         }
     }
@@ -444,6 +483,7 @@ impl GraphView {
                 mode: DragMode::Draw,
                 press,
                 start: (press, press),
+                exact: (press, press),
                 armed: false,
             });
         }
@@ -463,6 +503,17 @@ impl GraphView {
             self.set_shape_preview(Some((drag.target, shape)));
         }
         self.shape_drag = Some(drag);
+    }
+
+    /// The handle of the selected shape, line or arrow under the figure point
+    /// `press`, if it has handles.
+    pub(crate) fn shape_handle_at(&self, press: Pos2) -> Option<(ShapeRef, Handle)> {
+        let scale = self.display_scale().unwrap_or(1.0);
+        let selected = self.selected_shape.filter(|_| self.lead_has_handles())?;
+        handles(self.drawn_shape(selected)?)
+            .into_iter()
+            .find(|(_, at)| (*at - press).length() * scale <= HANDLE_GRAB)
+            .map(|(handle, _)| (selected, handle))
     }
 
     /// Pointer tool: a drag starting from a handle of the selected object
@@ -493,17 +544,16 @@ impl GraphView {
             let Some(press) = self.figure_position(origin) else {
                 return false;
             };
-            let scale = self.display_scale().unwrap_or(1.0);
+            // The handle is judged where the button went down, as the pan
+            // decision is (`GraphView::on_resize_handle`).
+            let pressed = response
+                .ctx
+                .input(|input| input.pointer.press_origin())
+                .and_then(|at| self.figure_position(at))
+                .unwrap_or(press);
             let grabbed = self
-                .selected_shape
-                .filter(|_| self.lead_has_handles())
-                .and_then(|selected| {
-                    let drawn = self.drawn_shape(selected)?;
-                    handles(drawn)
-                        .into_iter()
-                        .find(|(_, at)| (*at - press).length() * scale <= HANDLE_GRAB)
-                        .map(|(handle, _)| (selected, DragMode::Resize(handle)))
-                });
+                .shape_handle_at(pressed)
+                .map(|(selected, handle)| (selected, DragMode::Resize(handle)));
             let Some((target, mode)) =
                 grabbed.or_else(|| self.shape_at(origin).map(|t| (t, DragMode::Move)))
             else {
@@ -515,12 +565,19 @@ impl GraphView {
                 return false;
             };
             self.select_shape(Some(target));
+            let start = (point(drawn.p1), point(drawn.p2));
+            let at = |data, drawn| self.stored_point(target.panel, original.axis, data, drawn);
+            let exact = (
+                at((original.x1, original.y1), start.0),
+                at((original.x2, original.y2), start.1),
+            );
             self.shape_drag = Some(ShapeDrag {
                 target,
                 original,
                 mode,
                 press,
-                start: (point(drawn.p1), point(drawn.p2)),
+                start,
+                exact,
                 armed: true,
             });
         }
@@ -543,12 +600,13 @@ impl GraphView {
                 let delta = current - drag.press;
                 (drag.start.0 + delta, drag.start.1 + delta)
             }
-            DragMode::Resize(handle) => resized_points(
-                drag.start,
-                handle,
-                current,
-                response.ctx.input(|input| input.modifiers.shift),
-            ),
+            DragMode::Resize(handle) => {
+                let (shift, centred) = response
+                    .ctx
+                    .input(|input| (input.modifiers.shift, input.modifiers.command));
+                let start = if centred { drag.exact } else { drag.start };
+                resized_points(start, handle, current, shift, centred)
+            }
         };
         if let Some(shape) = self.moved_shape(drag.target, &drag.original, a, b) {
             self.set_shape_preview(Some((drag.target, shape)));
@@ -664,7 +722,7 @@ mod tests {
                     Pos2::new(90.0, 110.0),
                 ] {
                     let handle = Handle::Box(hx, hy);
-                    let (a, b) = resized_points(start, handle, at, true);
+                    let (a, b) = resized_points(start, handle, at, true, false);
                     assert!(((b.x - a.x).abs() - 2.0 * (b.y - a.y).abs()).abs() < 1e-4);
                     if hx == 0 {
                         assert_eq!((a.x + b.x) / 2.0, 50.0);
@@ -684,7 +742,13 @@ mod tests {
             }
         }
         assert_eq!(
-            resized_points(start, Handle::Box(1, 1), Pos2::new(130.0, 110.0), false),
+            resized_points(
+                start,
+                Handle::Box(1, 1),
+                Pos2::new(130.0, 110.0),
+                false,
+                false
+            ),
             (start.0, Pos2::new(130.0, 110.0))
         );
     }
@@ -703,6 +767,7 @@ mod tests {
                     Handle::Endpoint(endpoint),
                     Pos2::new(120.0, 95.0),
                     true,
+                    false,
                 );
                 let delta = b - a;
                 assert!((delta.x * end.y - delta.y * end.x).abs() < 1e-3);
@@ -711,7 +776,7 @@ mod tests {
         let flat = (Pos2::ZERO, Pos2::new(80.0, 0.0));
         let current = Pos2::new(100.0, 30.0);
         assert_eq!(
-            resized_points(flat, Handle::Box(1, 1), current, true),
+            resized_points(flat, Handle::Box(1, 1), current, true, false),
             (Pos2::ZERO, current)
         );
     }
