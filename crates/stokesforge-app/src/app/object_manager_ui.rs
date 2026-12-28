@@ -5110,6 +5110,12 @@ mod tests {
         for (index, panel) in spec.panels.iter_mut().enumerate() {
             panel.title = format!("Layer title {index}");
         }
+        // The four axis titles, for their order in a set.
+        let first = spec.panels.get_mut(0).unwrap();
+        first.bottom.label = "Bottom".into();
+        first.left.label = "Left".into();
+        first.right.label = "Right".into();
+        first.top.label = "Top".into();
         spec.panels.get_mut(0).unwrap().legend.offset = Some(stokesforge_plot::LegendOffset {
             corner: stokesforge_plot::LegendPosition::TopLeft,
             x: 10.0,
@@ -5199,7 +5205,9 @@ mod tests {
     /// Ctrl + click then Shift + click on rows of titles and legends build the
     /// same set as on the figure, across layers (#732). Witnesses:
     /// `object_ref_of` without linked texts (no `SelectSet`); `reading_order`
-    /// without them (the range holds its two ends only).
+    /// without them (the range holds its two ends only); the ranks of the right
+    /// and top axis titles swapped in `sort_key` (the set is not in the list's
+    /// order).
     #[test]
     fn clicks_on_title_rows_build_a_set_across_layers() {
         use stokesforge_app_state::click_select::Click;

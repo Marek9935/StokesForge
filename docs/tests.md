@@ -2379,6 +2379,10 @@ Gestures go through egui events, never through a direct call of the
 | Delete, Hide or Reset Position of a set of titles acting on the lead alone (#732) | `delete_on_a_set_of_titles_hides_them_all_at_once`, `the_menu_of_a_set_of_titles_resets_and_hides_the_set` (`app/object_manager_ui.rs`) |
 | the drag of a set of titles sharing one transform, lost to a hidden member, or taking the wrong press point (#732) | `dragging_a_set_of_titles_moves_each_by_the_same_pixels`, `a_hidden_title_does_not_break_the_set_drag` (`render-egui/tests/interaction.rs`) |
 | the Format bar on a set of titles writing one action per text, touching the legend with Bold, or reading the lead alone (#732) | `a_format_on_a_set_of_titles_is_one_action` (`app/format.rs`) |
+| the axis titles of a set out of the list's order (#732) | `clicks_on_title_rows_build_a_set_across_layers` (`app/object_manager_ui.rs`) |
+| a right-click on a title of a set dropping the set (#732) | `a_right_click_on_a_title_keeps_the_set_inside_and_replaces_it_outside` (`app/graph_window.rs`) |
+| Bold, Align or Color on a set reaching a member that should not change (#732) | `bold_on_a_set_of_titles_follows_the_lead`, `align_and_color_on_a_set_of_titles_reach_what_can_take_them` (`app/format.rs`) |
+| no missing-face message for a font given to a set (#732) | `a_font_on_a_set_of_titles_says_the_missing_face` (`app-state/tests/shell.rs`) |
 | a set of titles deselected by Undo or Redo (#732) | `a_moved_set_of_titles_stays_selected_through_undo_and_redo` (`app/object_manager_ui.rs`) |
 | title rows left out of the click rule or of its reading order (#732) | `clicks_on_title_rows_build_a_set_across_layers` (`app/object_manager_ui.rs`) |
 | the `grouped_selection` arm of `dispatch_action` removed: the grouped curves stay selected instead of the new group row | `grouping_selected_series_selects_the_new_group` (`app/object_manager_ui.rs`) |

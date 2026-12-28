@@ -74,8 +74,8 @@ impl ObjectRef {
                         1 + match side {
                             AxisSide::Bottom => 0,
                             AxisSide::Left => 1,
-                            AxisSide::Top => 2,
-                            AxisSide::Right => 3,
+                            AxisSide::Right => 2,
+                            AxisSide::Top => 3,
                         }
                     }
                     TextTarget::Legend { .. } => 10,

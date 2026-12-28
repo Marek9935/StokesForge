@@ -3947,6 +3947,86 @@ pub(super) mod tests {
         session.shutdown().unwrap();
     }
 
+    /// The same on titles (#732): a right-click on a title of a set keeps the
+    /// set, that title leading; on a title outside it, the title is selected
+    /// alone. Witness: `T::Text` removed from `object_ref_of`: the set is
+    /// replaced by the title clicked.
+    #[test]
+    fn a_right_click_on_a_title_keeps_the_set_inside_and_replaces_it_outside() {
+        use stokesforge_plot::TextTarget;
+        use stokesforge_render_egui::ObjectRef;
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let mut spec = PlotSpec::empty("Figure");
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.title = "Layer".into();
+        panel.left.label = "Signal".into();
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let (title, layer) = (TextTarget::Title, TextTarget::PanelTitle { panel: 0 });
+        let axis = TextTarget::AxisTitle {
+            panel: 0,
+            side: stokesforge_plot::AxisSide::Left,
+        };
+        let context = new_context();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(Vec::new());
+        paint(Vec::new());
+        let right_click = |target: TextTarget| {
+            let pos = view
+                .borrow()
+                .text_screen_box(target)
+                .expect("title drawn")
+                .0;
+            paint(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            paint(Vec::new());
+        };
+        view.borrow_mut().select_object_set(
+            ObjectRef::Text(title),
+            &[ObjectRef::Text(layer)],
+            None,
+            &spec,
+        );
+        right_click(layer);
+        assert_eq!(
+            view.borrow().selected_object_set(),
+            vec![ObjectRef::Text(title), ObjectRef::Text(layer)],
+            "the set is kept"
+        );
+        assert_eq!(view.borrow().selected_text(), Some(layer), "the lead moved");
+        paint(vec![stokesforge_ui_testkit::key(egui::Key::Escape)]);
+        right_click(axis);
+        assert_eq!(
+            view.borrow().selected_object_set(),
+            vec![ObjectRef::Text(axis)]
+        );
+        session.shutdown().unwrap();
+    }
+
     /// #666: outside Page Layout Mode the figure takes the whole contents; in the
     /// mode the inspector strip stays reserved under it.
     #[test]

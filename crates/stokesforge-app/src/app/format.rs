@@ -1243,6 +1243,79 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// [`setup`] with a layer title under the graph title `text`, and the set of
+    /// both titles and the legend selected, the graph title leading.
+    fn set_of_titles(text: &str) -> (Session, StokesForgeApp, NodeId, egui::Context) {
+        use stokesforge_render_egui::ObjectRef;
+        let (session, mut app, graph, ctx) = setup();
+        let mut spec =
+            stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        spec.title = text.into();
+        spec.panels.get_mut(0).unwrap().title = "Layer".into();
+        app.state.dispatch(Action::SetPlotSpec { graph, spec });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                ObjectRef::Text(TextTarget::Title),
+                &[
+                    ObjectRef::Text(TextTarget::PanelTitle { panel: 0 }),
+                    ObjectRef::Text(TextTarget::Legend { panel: 0 }),
+                ],
+                None,
+                &spec,
+            )
+        });
+        (session, app, graph, ctx)
+    }
+
+    /// Bold on a set led by a bold title takes it off the lead and leaves the
+    /// title that was not bold alone (#732). Witness: the `== applied` filter
+    /// removed: the other title turns bold.
+    #[test]
+    fn bold_on_a_set_of_titles_follows_the_lead() {
+        let (session, mut app, graph, ctx) = set_of_titles("#strong[Title]");
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        assert_eq!(
+            actions,
+            vec![Action::SetLinkedTexts {
+                graph,
+                edits: vec![LinkedTextEdit::Content(TextTarget::Title, "Title".into())],
+            }]
+        );
+        session.shutdown().unwrap();
+    }
+
+    /// Align reaches the titles of a set, not the legend, which has no text;
+    /// Color reaches all three; one action each (#732). Witness: the
+    /// `text(&spec).is_some()` filter removed: the legend is aligned too.
+    #[test]
+    fn align_and_color_on_a_set_of_titles_reach_what_can_take_them() {
+        let (session, mut app, graph, ctx) = set_of_titles("Title");
+        let titles = [TextTarget::Title, TextTarget::PanelTitle { panel: 0 }];
+        let legend = TextTarget::Legend { panel: 0 };
+        let targets = |actions: Vec<Action>| match actions.as_slice() {
+            [Action::SetLinkedTexts { edits, .. }] => edits
+                .iter()
+                .map(|edit| match edit {
+                    LinkedTextEdit::Font(target, _) | LinkedTextEdit::Color(target, _) => *target,
+                    other => panic!("{other:?}"),
+                })
+                .collect::<Vec<_>>(),
+            other => panic!("one action expected: {other:?}"),
+        };
+        let align = TextFormat::Align(stokesforge_plot::TextAlign::Right);
+        assert_eq!(
+            targets(request_format(&mut app, &ctx, graph, align)),
+            titles.to_vec()
+        );
+        let color = TextFormat::Color("#FF0000".into());
+        assert_eq!(
+            targets(request_format(&mut app, &ctx, graph, color)),
+            vec![titles[0], titles[1], legend]
+        );
+        session.shutdown().unwrap();
+    }
+
     fn setup() -> (Session, StokesForgeApp, NodeId, egui::Context) {
         let mut project = Project::new("Formats").unwrap();
         let mut spec = PlotSpec::empty("Title");
