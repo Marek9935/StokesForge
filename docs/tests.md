@@ -1019,6 +1019,25 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   witness: a `CursorGrab` send added to the drag fails it)
 - `stokesforge-render-egui/tests/feathering.rs`:
   feathering does not enter the cache key (invariant 6)
+- `stokesforge-render-egui/tests/interaction.rs`, the box of a set of texts and shapes (#731, `src/set_resize.rs`), each with its witness:
+  a corner scales objects and gaps, also on a log X axis and the right Y axis (scale about each member; left transform for all);
+  Shift on a corner and on a side (Shift not passed on);
+  a side alone (both factors applied);
+  the fixed edge does not drift under a strong factor (drawn points as anchor);
+  a corner moves a text by the pointer travel, the opposite text stays (outline used in `set_map`);
+  a flat box has two handles (flat guard removed);
+  mirrored then back (computed frame by frame);
+  minimum size (removed);
+  a text is moved, its width scaled only if it has one (text arm `None`; width always written);
+  a rotated text bounds the box and keeps its width across (cos and sin swapped; rotation ignored in `set_box`);
+  a corner wins over a nearer side (side comparison removed);
+  a slow drag keeps the whole pointer travel (press taken as `pos - drag_delta()`);
+  click and double-click on a handle keep set and zoom (guard removed);
+  a hidden member is left out (fixture `hidden.visible = true`, no code mutation);
+  a handle of the selected shape wins over a text lying on it (the text takes the drag); Ctrl on a handle (#731): one rectangle keeps its centre (Ctrl ignored), Ctrl+Shift its ratio, an arrow end its middle;
+  a set keeps every member's own centre (scaled about the set's centre), on a log X and right Y axis too; a text without width stays; Ctrl released mid-gesture gives the plain result; Ctrl+drag beside a handle or on a member still pans (predicate always true);
+  the middle button pans on a handle;
+  a whole-box grab fails the tests of the set move
 - `stokesforge-render-egui/tests/typst.rs` (`every_text_of_a_figure_keeps_a_live_texture_at_every_scale`, #521, #508 point 1):
   through `ScaledShapes::get` at scales 1, 0.5, 1.37 and 2 (twice), every Typst text of a figure that repeats a legend text, a title and an annotation keeps a live texture, and the number of meshes equals the Typst groups of the SVG in text mode
 - `stokesforge-render-egui/tests/{cell_handles,layout_mode}.rs` (#426):

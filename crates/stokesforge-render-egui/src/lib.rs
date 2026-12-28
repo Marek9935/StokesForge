@@ -86,6 +86,7 @@ mod layout_mode;
 mod object_ref;
 pub mod scaled;
 mod set_drag;
+mod set_resize;
 mod shape_tools;
 pub mod typst_screen;
 
@@ -2066,8 +2067,9 @@ impl GraphView {
     }
 
     /// False while several free objects are selected: the lead then has no
-    /// resize handle (painted or grabbable); a press on any member moves the
-    /// set. They come back when one object is left.
+    /// resize handle of its own (painted or grabbable). The set has one box
+    /// with handles (#731, `set_resize`); a press on a member away from them
+    /// moves the set. The object's handles come back when one object is left.
     pub(crate) fn lead_has_handles(&self) -> bool {
         !self
             .extra_objects
@@ -2582,12 +2584,31 @@ impl GraphView {
             .commit_axis_gesture(&last.panels, panel_index, side, gesture);
     }
 
+    /// True if a press at `origin` (egui points) grabs a resize handle, of the
+    /// set box or of the selected shape, line or arrow, with the Pointer tool:
+    /// there Ctrl keeps the centres while resizing instead of panning (#731).
+    fn on_resize_handle(&self, origin: Pos2, spec: &PlotSpec) -> bool {
+        if self.tool != GraphTool::Pointer {
+            return false;
+        }
+        let Some(press) = self.figure_position(origin) else {
+            return false;
+        };
+        self.set_box_handle_at(press, spec).is_some() || self.shape_handle_at(press).is_some()
+    }
+
     /// Decides, at the press, what the drag in progress will do (#318): a pan
-    /// if Ctrl is held (primary button) or if it is the middle button, on a
+    /// if Ctrl is held (primary button, away from a resize handle) or if it is
+    /// the middle button, on a
     /// single scale when the press starts from an axis; otherwise no pan.
     /// Returns the state of this gesture, including at the release frame (a
     /// Ctrl + click must place nothing). `None` at rest.
-    fn decide_nav(&mut self, response: &Response, context: &egui::Context) -> Option<NavDrag> {
+    fn decide_nav(
+        &mut self,
+        response: &Response,
+        context: &egui::Context,
+        spec: &PlotSpec,
+    ) -> Option<NavDrag> {
         let (primary, middle, command, press) = context.input(|input| {
             (
                 input.pointer.button_down(PointerButton::Primary),
@@ -2611,7 +2632,10 @@ impl GraphView {
                     .interact_pointer_pos()
                     .map(|pos| pos - response.drag_delta())
             });
-            let wants_pan = middle || (primary && command);
+            let wants_pan = middle
+                || (primary
+                    && command
+                    && !origin.is_some_and(|origin| self.on_resize_handle(origin, spec)));
             self.nav_drag = Some(match (wants_pan, origin) {
                 (true, Some(origin)) => match self.axis_at(origin) {
                     Some((panel, side)) => NavDrag::Axis { panel, side },
@@ -2688,7 +2712,7 @@ impl GraphView {
         context: &egui::Context,
         spec: &PlotSpec,
     ) {
-        let nav = self.decide_nav(response, context);
+        let nav = self.decide_nav(response, context, spec);
         let pan = nav.is_some_and(NavDrag::is_pan);
 
         // Issue #35: a click picks the free text under the pointer (or none),
@@ -2728,7 +2752,14 @@ impl GraphView {
                 }
             }
         }
-        if response.clicked() {
+        // A handle of the set box stands outside every member: a plain click
+        // or a double-click on it keeps the set and the zoom (#731).
+        let on_set_handle = self.tool == GraphTool::Pointer
+            && !context.input(|i| i.modifiers.command)
+            && pointer
+                .and_then(|pos| self.figure_position(pos))
+                .is_some_and(|pos| self.set_box_handle_at(pos, spec).is_some());
+        if response.clicked() && !on_set_handle {
             // Ctrl + click on a curve, a text or a shape toggles it in the
             // selection (#705).
             let command = context.input(|i| i.modifiers.command);
@@ -2800,7 +2831,7 @@ impl GraphView {
                 }
             }
         }
-        if response.double_clicked() {
+        if response.double_clicked() && !on_set_handle {
             let component = pointer.and_then(|pos| self.component_at(pos));
             if let Some(PlotComponent::Text(target)) = component {
                 self.selected_text = Some(target);
@@ -3044,6 +3075,15 @@ impl GraphView {
             return self.annotation_drag.is_some();
         };
         if self.annotation_drag.is_none() {
+            // A handle of the selected shape wins over a text lying on it, and a
+            // shape's drag in progress keeps the gesture: its handle has left
+            // the press point by the second frame (#731).
+            let press = response.ctx.input(|input| input.pointer.press_origin());
+            if self.shape_drag.is_some()
+                || press.is_some_and(|press| self.on_resize_handle(press, spec))
+            {
+                return false;
+            }
             // The real start point, as for the rubber-band rectangle.
             let origin = pos - response.drag_delta();
             let handle = self
@@ -3353,6 +3393,7 @@ impl GraphView {
 
         self.paint_bar_handles(painter, spec);
         self.paint_shape_selection(painter);
+        self.paint_set_box(painter, spec);
         self.paint_series_selection(painter, spec);
 
         let pos = response.hover_pos()?;
