@@ -9411,6 +9411,26 @@ fn a_typed_variable_without_a_column_never_blanks_a_row() {
     );
 }
 
+/// #766: an unnamed "row" series whose « Value of column… » cell is empty is
+/// named by its row, in grey, not left blank. Witness: keep the grey fallback
+/// for the series of a column only.
+#[test]
+fn an_empty_value_cell_of_a_row_series_names_the_row() {
+    let (_dir, _session, state, [a, ..]) = typed_names_fixture();
+    let row = stokesforge_plot::SeriesSpec {
+        row: Some(2),
+        ..stokesforge_plot::SeriesSpec::new(a)
+    };
+    let text = stokesforge_plot::LegendText {
+        row_column: Some(a),
+        ..stokesforge_plot::LegendText::default()
+    };
+    assert_eq!(
+        stokesforge_app_state::state::series_list_entry(state.tree(), &row, &text),
+        ("Row 3".into(), true)
+    );
+}
+
 /// #766: the Object Manager row of a curve named `#c` reads the comment.
 /// Witness: read `series.name` in the Object Manager.
 #[test]
