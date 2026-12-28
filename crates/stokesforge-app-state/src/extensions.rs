@@ -1204,7 +1204,11 @@ impl ExtensionsState {
             return Vec::new();
         };
         let mut curves: Vec<(NodeId, String)> = Vec::new();
-        for series in spec.panels.iter().flat_map(|panel| panel.series.iter()) {
+        for (panel, series) in spec
+            .panels
+            .iter()
+            .flat_map(|panel| panel.series.iter().map(move |series| (panel, series)))
+        {
             if curves.iter().any(|(c, _)| *c == series.y) {
                 continue;
             }
@@ -1215,7 +1219,7 @@ impl ExtensionsState {
             let label = if series.name.is_empty() {
                 column_label(tree, series.y)
             } else {
-                series.name.clone()
+                crate::state::series_list_label(tree, series, &panel.legend.text)
             };
             curves.push((series.y, label));
         }

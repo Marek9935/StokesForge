@@ -4,6 +4,7 @@
 //! ([`FigureTexts`]); the model crates make no sentence. The script and CLI
 //! exports keep the fixed English default of the renderer.
 
+use stokesforge_core::resolve::ColumnFields;
 use stokesforge_core::SeriesLabel;
 use stokesforge_render::FigureTexts;
 
@@ -23,27 +24,35 @@ pub fn figure_texts() -> FigureTexts {
     )
 }
 
-/// The displayed name of a series for lists (Object Manager, properties
-/// window): same rule as the legend, phrased in the current language.
+/// The name of a series as the legend-entry name editor starts from it: a typed
+/// name stays as typed, so that validating the editor does not replace a
+/// variable by its value. The lists go through
+/// [`crate::state::series_list_entry`], which shows a typed name as the legend
+/// renders it.
 pub fn series_label_text(label: &SeriesLabel) -> String {
     match label {
         SeriesLabel::Text(text) => text.clone(),
-        // A typed name shows as typed (#501), like the editors.
+        // As typed (#501): what the editors hold.
         SeriesLabel::Typed { name, .. } => name.clone(),
         // The plain text Typst produces from the bound template; empty if it
         // does not compile (the lists then show the grey fallback of an empty
         // text).
         SeriesLabel::Template { template, fields } => {
-            let values = stokesforge_render::variables::VariableValues {
-                unknown: tr!("graph-series-broken-reference"),
-                ..fields.into()
-            };
-            let bound = stokesforge_render::variables::bind(template, &values);
-            stokesforge_render::formula::plain_text(&bound).unwrap_or_default()
+            stokesforge_render::formula::plain_text(&bound_text(template, fields))
+                .unwrap_or_default()
         }
         SeriesLabel::Row(row) => tr!("graph-row-series", number = row.saturating_add(1)),
         SeriesLabel::Missing => tr!("graph-series-broken-reference"),
     }
+}
+
+/// `text` with its variables bound to `fields`, as the legend binds it.
+pub(crate) fn bound_text(text: &str, fields: &ColumnFields) -> String {
+    let values = stokesforge_render::variables::VariableValues {
+        unknown: tr!("graph-series-broken-reference"),
+        ..fields.into()
+    };
+    stokesforge_render::variables::bind(text, &values)
 }
 
 /// The rows of the variable reminder (#501), one per entry of

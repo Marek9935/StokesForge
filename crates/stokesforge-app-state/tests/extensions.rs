@@ -1110,6 +1110,29 @@ fn an_attached_panel_chooses_among_the_curves_and_falls_back_to_a_window() {
     );
 }
 
+/// #766: the curve picker names a series as the legend renders it. Witness:
+/// `series.name.clone()`.
+#[test]
+fn the_curve_picker_shows_the_value_of_a_typed_variable() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let mut spec = match fx.state.tree().node(fx.graph).expect("graph").kind() {
+        NodeKind::Graph { spec, .. } => spec.clone(),
+        _ => panic!("not a graph"),
+    };
+    spec.panels.get_mut(0).expect("layer").series[0].name = "#ln".into();
+    fx.state.dispatch(Action::SetPlotSpec {
+        graph: fx.graph,
+        spec,
+    });
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.curves[0].label, "Real");
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();

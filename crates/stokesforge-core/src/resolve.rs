@@ -250,8 +250,9 @@ pub enum SeriesLabel {
         fields: ColumnFields,
     },
     /// A typed name (`SeriesSpec::name`, #501): Typst markup as typed, and the
-    /// fields of the series' own column for its variables. A list shows the
-    /// typed source.
+    /// fields of the series' own column for its variables. A list shows what
+    /// the legend renders when the name uses a variable (#766); the editors
+    /// keep the source.
     Typed { name: String, fields: ColumnFields },
     /// An unnamed "row" series (#166): the 0-based row (the interface shows
     /// `row + 1`, as the grid does).
