@@ -41,7 +41,7 @@ An axis is the strip of ticks and numbers just outside the plot area, together w
 | <kbd>Ctrl</kbd>+drag, or middle button+drag | An axis | Moves this scale only. |
 | Double-click | An axis | Opens the settings of the axis. |
 | Drag (plain) | An axis | Nothing. |
-| Right-click | An axis | Opens the menu of the axis. |
+| Right-click | An axis: its line, its ticks or its numbers | Opens the menu of the axis. |
 
 ## Legend and titles
 

@@ -1066,9 +1066,7 @@ fn graph_context_menu(
         } else {
             match component {
                 Some(PlotComponent::Text(text)) => Some(VisibilityTarget::Text(text)),
-                Some(
-                    PlotComponent::Axis { panel, side } | PlotComponent::AxisTitle { panel, side },
-                ) => axis_target(view, panel, side),
+                Some(PlotComponent::Axis { panel, side }) => axis_target(view, panel, side),
                 _ => None,
             }
         };
@@ -1656,9 +1654,6 @@ fn plot_target(
         Some(PlotComponent::Axis { panel, side }) => {
             PlotTarget::Axis(place(drawn_index(panel), field_of(side)))
         }
-        Some(PlotComponent::AxisTitle { panel, side }) => {
-            PlotTarget::AxisTitle(place(drawn_index(panel), field_of(side)))
-        }
         // The context menu reads the free text through `GraphView::annotation_at`,
         // which gives its address in the spec; this fallback is not used.
         Some(PlotComponent::Annotation { .. }) => PlotTarget::PlotArea,
@@ -2068,7 +2063,7 @@ pub(super) mod tests {
             let drawn = &view.last_drawn().unwrap().panels[1];
             let figure = view.response().unwrap().rect;
             let scale = figure.width() / DEFAULT_FIGURE_SIZE.0 as f32;
-            let dx = if line { 2.0 } else { -5.0 * scale };
+            let dx = if line { 1.0 } else { -5.0 * scale };
             let pos = figure.min
                 + egui::vec2(
                     drawn.pixel_origin.0 as f32 * scale + dx,
@@ -2156,10 +2151,6 @@ pub(super) mod tests {
                 named(Some(PlotComponent::Axis { panel: 0, side })),
                 PlotTarget::Axis(axis)
             );
-            assert_eq!(
-                named(Some(PlotComponent::AxisTitle { panel: 0, side })),
-                PlotTarget::AxisTitle(axis)
-            );
         }
         assert_eq!(
             named(Some(PlotComponent::Text(T::Title))),
@@ -2234,10 +2225,12 @@ pub(super) mod tests {
             tr!("plot-target-axis", side = "top")
         );
         assert_eq!(
-            named(Some(PlotComponent::AxisTitle {
-                panel: 1,
-                side: AxisSide::Left
-            })),
+            named(Some(PlotComponent::Text(
+                stokesforge_plot::TextTarget::AxisTitle {
+                    panel: 1,
+                    side: stokesforge_plot::AxisSide::Left
+                }
+            ))),
             PlotTarget::AxisTitle(PlotAxis::Right)
         );
     }

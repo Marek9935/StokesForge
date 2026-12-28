@@ -563,14 +563,8 @@ fn a_pixel_picks_the_graph_component_underneath() {
         })),
         "the axis title text (issue #53) goes before its band"
     );
-    // In the band but far from the text: the axis properties, as before.
-    assert_eq!(
-        component_at(&drawn, ox + 2.0, oy + h + bottom - 2.0),
-        Some(PlotComponent::AxisTitle {
-            panel: 0,
-            side: AxisSide::Bottom
-        })
-    );
+    // In the band but far from the text: the background (#746).
+    assert_eq!(component_at(&drawn, ox + 2.0, oy + h + bottom - 2.0), None);
     assert_eq!(
         component_at(&drawn, ox - 4.0, cy),
         Some(PlotComponent::Axis {
@@ -665,7 +659,6 @@ fn a_moved_title_is_drawn_on_its_anchor_without_changing_the_layout() {
     // Without an anchor, the titles are at their default place, in their band.
     let by_default = default.panel(0).expect("a panel");
     assert!(by_default.texts.iter().all(|t| !t.anchored));
-    assert!(by_default.axis_areas.bottom.titled && !panel.axis_areas.bottom.titled);
     assert_eq!(by_default.texts.len(), 4, "title, two axes, legend");
     // The legend rows point at the series.
     assert_eq!(by_default.legend_rows.len(), 1);
