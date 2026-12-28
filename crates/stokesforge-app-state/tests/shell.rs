@@ -23348,6 +23348,39 @@ fn a_font_pick_under_bold_italic_text_says_the_missing_face() {
     assert_eq!(orange(&state), None);
 }
 
+/// #732: a font given to a set of titles warns like the same font given to one
+/// title. Witness: the `SetLinkedTexts` arm removed from `font_gesture_graphs`:
+/// no message.
+#[test]
+fn a_font_on_a_set_of_titles_says_the_missing_face() {
+    use stokesforge_app_state::state::LinkedTextEdit;
+    use stokesforge_plot::{TextFont, TextTarget};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let font = TextFont {
+        family: "Libertinus Sans".into(),
+        ..Default::default()
+    };
+    state.dispatch(Action::SetTextContent {
+        graph,
+        target: TextTarget::Title,
+        text: "#strong[#emph[x]]".into(),
+    });
+    state.dispatch(Action::SetTextFont {
+        graph,
+        target: TextTarget::Title,
+        font: font.clone(),
+    });
+    let single = orange(&state).expect("orange message");
+    state.dispatch(Action::Undo);
+    assert_eq!(orange(&state), None);
+    state.dispatch(Action::SetLinkedTexts {
+        graph,
+        edits: vec![LinkedTextEdit::Font(TextTarget::Title, font)],
+    });
+    assert_eq!(orange(&state), Some(single));
+}
+
 /// #584 S3: the font of the whole graph (what the Graph Properties window
 /// commits) warns when a text that asks for bold italic inherits it.
 /// Witness: a check limited to `SetTextFont` says nothing here.

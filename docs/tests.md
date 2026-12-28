@@ -2373,6 +2373,18 @@ Gestures go through egui events, never through a direct call of the
 | the category box ignoring its rows (#738) | `object_manager_titles_header_box_shows_every_title_in_one_step` (`app-state/tests/shell.rs`) |
 | the Delete key sending `RemovePlotObject` for a linked text, toggling its visibility, or ignoring the `typing` guard (#738) | `delete_hides_a_linked_text_and_keeps_its_content` (`app/graph_window.rs`), `delete_in_the_object_manager_hides_a_title` (`app/object_manager_ui.rs`) |
 | Hide of a set limited to groups (#738) | `hide_on_a_text_of_a_set_hides_the_set_in_one_step` (`app/object_manager_ui.rs`) |
+| `same_selection` comparing panels for linked texts, or ignoring them for the others (#732) | `ctrl_click_gathers_titles_and_legends_across_layers` (`render-egui/tests/interaction.rs`), `a_text_and_a_shape_can_be_selected_together_but_not_a_curve` (`object_ref.rs`) |
+| Ctrl or a double-click dropping a set of titles (#732) | `ctrl_on_empty_space_or_drag_keeps_a_set_of_titles`, `a_double_click_on_a_title_of_the_set_keeps_the_set` (`render-egui/tests/interaction.rs`) |
+| a resize handle on the lead of a set of titles (#732) | `a_set_of_titles_has_no_resize_handle` (`render-egui/tests/interaction.rs`) |
+| Delete, Hide or Reset Position of a set of titles acting on the lead alone (#732) | `delete_on_a_set_of_titles_hides_them_all_at_once`, `the_menu_of_a_set_of_titles_resets_and_hides_the_set` (`app/object_manager_ui.rs`) |
+| the drag of a set of titles sharing one transform, lost to a hidden member, or taking the wrong press point (#732) | `dragging_a_set_of_titles_moves_each_by_the_same_pixels`, `a_hidden_title_does_not_break_the_set_drag` (`render-egui/tests/interaction.rs`) |
+| the Format bar on a set of titles writing one action per text, touching the legend with Bold, or reading the lead alone (#732) | `a_format_on_a_set_of_titles_is_one_action` (`app/format.rs`) |
+| the axis titles of a set out of the list's order (#732) | `clicks_on_title_rows_build_a_set_across_layers` (`app/object_manager_ui.rs`) |
+| a right-click on a title of a set dropping the set (#732) | `a_right_click_on_a_title_keeps_the_set_inside_and_replaces_it_outside` (`app/graph_window.rs`) |
+| Bold, Align or Color on a set reaching a member that should not change (#732) | `bold_on_a_set_of_titles_follows_the_lead`, `align_and_color_on_a_set_of_titles_reach_what_can_take_them` (`app/format.rs`) |
+| no missing-face message for a font given to a set (#732) | `a_font_on_a_set_of_titles_says_the_missing_face` (`app-state/tests/shell.rs`) |
+| a set of titles deselected by Undo or Redo (#732) | `a_moved_set_of_titles_stays_selected_through_undo_and_redo` (`app/object_manager_ui.rs`) |
+| title rows left out of the click rule or of its reading order (#732) | `clicks_on_title_rows_build_a_set_across_layers` (`app/object_manager_ui.rs`) |
 | the `grouped_selection` arm of `dispatch_action` removed: the grouped curves stay selected instead of the new group row | `grouping_selected_series_selects_the_new_group` (`app/object_manager_ui.rs`) |
 | the segment of a group emptied by `GroupSeries` stays on the bar, or its name or gradient stay stored | `grouping_members_of_a_group_takes_them_out_of_it` |
 | the sort of `sources` dropped in the `GroupSeries` handler (C before A) | `grouping_selected_series_is_one_undoable_edit` (`stokesforge-app-state/tests/shell.rs`) |

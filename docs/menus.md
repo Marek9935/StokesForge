@@ -121,7 +121,7 @@ While the window edits an object of another program's document, **Save** reads �
 | Layer (#398), blank of the figure or plot area | `Layout ▸` (below) · **New Axis Layer ▸** (#662: Top X (Linked Y), Right Y (Linked X), Top X, Right Y; on the layer under the click, greyed at three overlays), one section, after the theme section and before Export ▸ |
 | Layer node of the Object Manager (#398) | its own Bring to Front · Send to Back (Free only, grayed out with a reason when already in front / at the back) and Delete |
 | Curve | Show Data (the workbook of **this** curve) ─ Rename · Move Up · Move Down · Hide ─ Delete ─ Properties… |
-| Title, axis title | Edit Text · Reset Position ─ Hide (Del) ─ Properties… |
+| Title, axis title | Edit Text · Reset Position ─ Hide (Del) ─ Properties… (inside a set of titles and legends, #732: Reset Position and Hide act on the whole set, in one entry each) |
 | Legend entry | Edit Text · Reset Position ─ Hide ─ Properties… (Reset Position and Hide act on the whole legend, #746) |
 | Legend | Reset Position ─ Hide (Del) ─ Properties… |
 | Axis | Hide ─ Properties… |

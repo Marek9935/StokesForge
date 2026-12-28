@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- The graph title, layer titles, axis titles, legends and color bars can be selected together, across layers: <kbd>Ctrl</kbd>+click in the graph, or <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click on their rows in the Object Manager. Dragging one of them moves them all by the same gap, and **Hide**, <kbd>Del</kbd> (which hides) and **Reset Position** act on all the selected ones at once, in one step of **Undo**. So does the **Text format** toolbar: font, size, color, bold, italic and alignment reach every one that can take them (#732).
 - The Object Manager lists the graph title and, under each layer, a **Titles and Legend** category (layer title, axis titles, legend, color bar), collapsed by default, with a check box per row and on the category; **Show Titles and Legend** turns it off. **Objects** still holds the free texts and shapes only. While they are listed, unticking a layer or the graph now hides its titles and legend too (an overlaid layer, whose legend is hidden at creation, shows a partly ticked box) (#738).
 - Free texts and shapes have **Hide** in their right-click menu (all the selected ones at once), and the **Delete** key on a selected title, axis title, legend or color bar hides it and keeps its text; with the Object Manager focused it used to empty a title (#738).
 - The right-click menu of a legend entry has **Reset Position** and **Hide**, for the whole legend (#746).
