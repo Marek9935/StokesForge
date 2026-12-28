@@ -3,8 +3,9 @@
 //! A primary drag that starts on a **member** of a selection of several texts
 //! and shapes moves the whole set; one that starts elsewhere keeps its single
 //! path (the object alone moves and becomes the selection). While the set
-//! holds several objects there is no resize handle, painted or grabbable: a
-//! press on any member moves the set; the handles come back with one object.
+//! holds several objects no member has a handle of its own: the set has one
+//! box with handles (#731, `set_resize`), which wins over a member under the
+//! pointer; the handles of an object come back with one object.
 //!
 //! Same principle as one text (#35): the previews live in the view
 //! (`set_preview`), set on the clone of the spec when the figure is built, and
@@ -18,6 +19,7 @@ use egui::{PointerButton, Pos2, Response};
 use stokesforge_plot::{AnnotationRef, AnnotationSpec, PlotSpec, SeriesAxis, ShapeRef, ShapeSpec};
 use stokesforge_render::PanelTransform;
 
+use crate::set_resize::Resize;
 use crate::{GraphEvent, GraphView, ObjectRef};
 
 /// A moved member, as the figure previews it and the event carries it.
@@ -43,12 +45,12 @@ impl Moved {
 
 /// One member of the set being dragged.
 #[derive(Debug, Clone)]
-struct Member {
+pub(crate) struct Member {
     /// Its version at the start of the gesture.
-    original: Moved,
+    pub(crate) original: Moved,
     /// Drawn center of a text, or the two points of a shape, in figure
     /// coordinates, at the start of the gesture.
-    start: (Pos2, Pos2),
+    pub(crate) start: (Pos2, Pos2),
 }
 
 /// A drag of a set of texts and shapes, in progress.
@@ -57,6 +59,8 @@ pub(crate) struct SetDrag {
     /// Press point, in figure coordinates.
     press: Pos2,
     members: Vec<Member>,
+    /// The handle of the set box pulled (#731); `None`: the set moves.
+    resize: Option<Resize>,
 }
 
 impl GraphView {
@@ -116,13 +120,20 @@ impl GraphView {
             if !response.drag_started_by(PointerButton::Primary) {
                 return false;
             }
-            let origin = pos - response.drag_delta();
-            if !self.starts_set_drag(origin) {
-                return false;
-            }
+            // egui's drag starts some pixels after the press: `drag_delta`
+            // only holds the last frame's travel.
+            let origin = response
+                .ctx
+                .input(|input| input.pointer.press_origin())
+                .unwrap_or(pos - response.drag_delta());
             let Some(press) = self.figure_position(origin) else {
                 return false;
             };
+            // A handle of the set box wins over a member under it (#731).
+            let resize = self.set_box_handle_at(press, spec);
+            if resize.is_none() && !self.starts_set_drag(origin) {
+                return false;
+            }
             let members: Vec<Member> = self
                 .selected_object_set()
                 .into_iter()
@@ -133,7 +144,11 @@ impl GraphView {
             if members.is_empty() {
                 return false;
             }
-            self.set_drag = Some(SetDrag { press, members });
+            self.set_drag = Some(SetDrag {
+                press,
+                members,
+                resize,
+            });
         }
         let Some(drag) = self.set_drag.clone() else {
             return false;
@@ -142,12 +157,22 @@ impl GraphView {
             return true;
         };
         let delta = current - drag.press;
+        // Read live: pressing or releasing them switches the mode.
+        let (shift, centred) = response
+            .ctx
+            .input(|input| (input.modifiers.shift, input.modifiers.command));
+        let map = drag
+            .resize
+            .map(|resize| self.set_map(&resize, delta, shift, centred));
         let preview: Vec<Moved> = drag
             .members
             .iter()
             .map(|member| {
-                self.moved_member(member, drag.press, delta)
-                    .unwrap_or_else(|| member.original.clone())
+                match &map {
+                    Some(map) => self.resized_member(member, map),
+                    None => self.moved_member(member, drag.press, delta),
+                }
+                .unwrap_or_else(|| member.original.clone())
             })
             .collect();
         self.set_set_preview(preview);
@@ -156,7 +181,7 @@ impl GraphView {
 
     /// True if a press at `origin` (egui points) starts the drag of the set: a
     /// set of several and a press on one of its members (the lead has no
-    /// handle then, #705).
+    /// handle of its own then, #705).
     fn starts_set_drag(&self, origin: Pos2) -> bool {
         if self.extra_objects.is_empty() {
             return false;
