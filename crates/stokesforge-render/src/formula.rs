@@ -715,8 +715,13 @@ pub fn diagnose(text: &str) -> Option<String> {
 /// The plain text Typst produces for `markup` (#499), or `None` if it does
 /// not compile. Memoized per text for the life of the process: a list asks for
 /// all of its rows on every frame, so a memo that drops entries at a fixed size
-/// compiles every row on every frame once there is one row too many (#766). An
-/// entry is two short strings.
+/// compiles every row on every frame once there is one row too many (#766).
+///
+/// An entry is the bound text and its plain text: short, except for a text that
+/// reads `#col` as a whole (`#col.at(x)`), whose key holds the header fields of
+/// every column of the sheet. No limit is needed: a new entry comes only from
+/// typing, an edit of the headers or a change of language, never from a frame
+/// on its own.
 pub fn plain_text(markup: &str) -> Option<String> {
     static MEMO: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let memo = MEMO.get_or_init(Default::default);
