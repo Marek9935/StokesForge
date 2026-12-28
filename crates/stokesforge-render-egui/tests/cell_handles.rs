@@ -1095,3 +1095,41 @@ fn a_shift_click_on_a_layer_keeps_the_header_of_the_active_layer() {
     assert_eq!(view.extra_layers(&spec), vec![1]);
     assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(0)));
 }
+
+/// #737: only a click or a drag moves the header highlight: an empty frame, a
+/// hover and a Ctrl + wheel leave the node chosen in the Object Manager.
+/// Witness: drop the `clicked`/`secondary_clicked`/`drag_started` guard of
+/// `handle_navigation`: the node becomes the active layer.
+#[test]
+fn hovering_and_wheeling_leave_the_chosen_node() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let at = center(&free_cell(&mut view, &context, &fixture, 0), 1.0);
+    view.choose_tree_node(Some(TreeNode::Series(0)));
+    frame(&context, &mut view, &fixture, vec![], 0.5);
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "idle");
+    let hover = vec![egui::Event::PointerMoved(at)];
+    frame(&context, &mut view, &fixture, hover, 0.6);
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "hover");
+    let generation = view.view().generation();
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 40.0),
+        modifiers: egui::Modifiers::COMMAND,
+        phase: egui::TouchPhase::Move,
+    };
+    for (events, time) in [(vec![wheel], 0.7), (vec![], 0.75)] {
+        frame_with(
+            &context,
+            &mut view,
+            &fixture,
+            events,
+            time,
+            1.0,
+            egui::Modifiers::COMMAND,
+        );
+    }
+    assert!(view.view().generation() > generation, "the wheel zoomed");
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "wheel");
+}

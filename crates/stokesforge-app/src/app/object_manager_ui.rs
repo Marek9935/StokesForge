@@ -1245,7 +1245,6 @@ impl ObjectManagerPaint<'_> {
         if !matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_)) {
             object_visibility(
                 ui,
-                MenuSurface::ObjectManager,
                 self.graph,
                 target,
                 self.spec,
@@ -1256,6 +1255,7 @@ impl ObjectManagerPaint<'_> {
             response.context_menu(|ui| {
                 object_node_menu(
                     ui,
+                    MenuSurface::ObjectManager,
                     self.graph,
                     target,
                     &self.set,
@@ -1298,6 +1298,7 @@ impl ObjectManagerPaint<'_> {
                 response.context_menu(|ui| {
                     object_node_menu(
                         ui,
+                        MenuSurface::ObjectManager,
                         self.graph,
                         target,
                         &self.set,

@@ -3157,3 +3157,34 @@ fn every_gesture_of_the_mode_leaves_the_header_of_the_active_layer() {
         }
     }
 }
+
+/// #737: in the mode too, an empty frame, a hover and a Ctrl + wheel leave the
+/// node chosen in the Object Manager. Witness: drop the guard of
+/// `handle_navigation`.
+#[test]
+fn hovering_and_wheeling_in_the_mode_leave_the_chosen_node() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::grid(2, 2, false, false, false);
+    let (context, mut view) = in_mode(&fixture);
+    let at = middle(&view, 0);
+    view.choose_tree_node(Some(TreeNode::Series(0)));
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 40.0),
+        modifiers: egui::Modifiers::COMMAND,
+        phase: egui::TouchPhase::Move,
+    };
+    for (what, events, modifiers) in [
+        ("idle", vec![], egui::Modifiers::NONE),
+        (
+            "hover",
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        ),
+        ("wheel", vec![wheel], egui::Modifiers::COMMAND),
+        ("after the wheel", vec![], egui::Modifiers::COMMAND),
+    ] {
+        frame(&context, &mut view, &fixture, events, 0.5, modifiers);
+        assert_eq!(view.chosen_tree_node(), Some(TreeNode::Series(0)), "{what}");
+    }
+}
