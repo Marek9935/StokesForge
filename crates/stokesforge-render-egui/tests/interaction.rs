@@ -3775,12 +3775,19 @@ fn linked(target: stokesforge_plot::TextTarget) -> stokesforge_render_egui::Obje
 
 /// Ctrl + click builds a set of titles and legends across layers (#732), the
 /// one toggled in leading; Ctrl + click on a member takes it out; a curve
-/// replaces the set. Witness: the panel compared for linked texts in
+/// replaces the set, so does a free text. Witnesses: `same_selection` always
+/// true (the free text joins the set); the panel compared for linked texts in
 /// `same_selection`: the second click leaves [legend] alone.
 #[test]
 fn ctrl_click_gathers_titles_and_legends_across_layers() {
     use stokesforge_plot::{AxisSide, TextTarget};
-    let (session, graph) = titled_figure();
+    let (session, graph) = titled_figure_with(|spec| {
+        spec.panels
+            .get_mut(0)
+            .unwrap()
+            .annotations
+            .push(stokesforge_plot::AnnotationSpec::new("Note", 70.0, 30.0));
+    });
     let snapshot = session.handle().snapshot().unwrap();
     let context = new_context();
     let mut view = GraphView::new();
@@ -3810,6 +3817,15 @@ fn ctrl_click_gathers_titles_and_legends_across_layers() {
         vec![linked(title), linked(legend)]
     );
     assert_eq!(view.selected_text(), Some(legend));
+    let note = stokesforge_plot::AnnotationRef { panel: 0, index: 0 };
+    let at_note = view.annotation_screen_box(note).expect("text drawn").0;
+    click(&context, &mut view, &snapshot, graph, at_note, true);
+    assert_eq!(
+        view.selected_object_set(),
+        vec![stokesforge_render_egui::ObjectRef::Annotation(note)],
+        "a free text replaces a set of titles"
+    );
+    click(&context, &mut view, &snapshot, graph, at_title, false);
     let curve = curve_point(&view, 0);
     click(&context, &mut view, &snapshot, graph, curve, true);
     assert_eq!(
@@ -3964,7 +3980,7 @@ fn a_set_of_titles_has_no_resize_handle() {
 /// layer 0, the title and the legend of layer 1 keep their spacing although
 /// each has its own frame. Witnesses: one transform shared by every member
 /// (the title of layer 1 moves elsewhere); `pos - drag_delta()` as the press
-/// point (the gap is half the drag).
+/// point (the gap loses the first pixels).
 #[test]
 fn dragging_a_set_of_titles_moves_each_by_the_same_pixels() {
     use stokesforge_plot::{AxisSide, TextTarget};
@@ -3994,17 +4010,19 @@ fn dragging_a_set_of_titles_moves_each_by_the_same_pixels() {
     let before = members.map(|member| title_centre(&view, member));
     let gap = Vec2::new(-30.0, 25.0);
     let start = before[0];
-    drag(
-        &context,
-        &mut view,
-        &snapshot,
-        graph,
-        start,
-        start + gap,
-        PointerButton::Primary,
-        false,
-        false,
-    );
+    // The pointer creeps a few pixels before egui calls it a drag: the gap is
+    // counted from the press, not from the frame the drag starts in.
+    for events in [
+        vec![
+            pointer_moved(start),
+            pointer_button(start, PointerButton::Primary, true),
+        ],
+        vec![pointer_moved(start + Vec2::new(-4.0, 3.0))],
+        vec![pointer_moved(start + gap)],
+        vec![pointer_button(start + gap, PointerButton::Primary, false)],
+    ] {
+        paint_frame(&context, &mut view, &snapshot, graph, events);
+    }
     paint_frame(&context, &mut view, &snapshot, graph, vec![]);
     for (member, was) in members.into_iter().zip(before) {
         let moved = title_centre(&view, member) - was;
