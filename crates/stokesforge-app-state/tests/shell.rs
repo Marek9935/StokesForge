@@ -13643,9 +13643,9 @@ fn object_manager_setting_stays_active_if_storage_fails() {
 }
 
 #[test]
-fn object_manager_linked_texts_are_never_listed_without_a_reveal() {
+fn object_manager_linked_texts_follow_their_toggle() {
     use stokesforge_app_state::object_manager::{
-        object_tree_with_selection, VisibilityTarget as T,
+        object_tree_with_selection, Shown, VisibilityTarget as T,
     };
     use stokesforge_plot::{AnnotationRef, ShapeRef, TextTarget};
     let dir = tempfile::tempdir().unwrap();
@@ -13653,9 +13653,9 @@ fn object_manager_linked_texts_are_never_listed_without_a_reveal() {
     let (_session, mut state) = start(project, &dir.path().join("cache.stf"));
     let text = AnnotationRef { panel: 0, index: 0 };
     let arrow = ShapeRef { panel: 0, index: 3 };
-    // #214: neither graph title, nor layer title, nor axes, nor legend;
-    // the free text and the four shapes stay.
-    let tree = object_tree_with_selection(state.tree(), graph, None, false, true).unwrap();
+    // Without the toggle: neither graph title, nor layer title, nor axes, nor
+    // legend; the free text and the four shapes stay.
+    let tree = object_tree_with_selection(state.tree(), graph, None, Shown::BASE).unwrap();
     assert_eq!(tree.layers[0].objects.len(), 5);
     assert!(tree.layers[0]
         .objects
@@ -13675,13 +13675,13 @@ fn object_manager_linked_texts_are_never_listed_without_a_reveal() {
         state.tree(),
         graph,
         Some(T::Text(TextTarget::Title)),
-        false,
-        true,
+        Shown::BASE,
     )
     .unwrap();
     assert!(selected.layers[0].objects.iter().all(|o| !o.selected));
-    // #173: the graph's box only controls what the tree shows; the
-    // linked texts keep their state, and do not make the box indeterminate.
+    // #173: with the toggle off, the graph's box leaves the linked texts alone.
+    state.dispatch(Action::SetObjectManagerShowTitles(false));
+    let shown = Shown::from(state.object_manager_settings());
     state.dispatch(Action::SetPlotVisibility {
         graph,
         target: T::Graph,
@@ -13690,24 +13690,112 @@ fn object_manager_linked_texts_are_never_listed_without_a_reveal() {
     let spec = graph_spec(&state, graph);
     assert!(spec.title_visible);
     assert!(spec.panels[0].bottom.title_visible);
-    assert!(!T::Graph.visibility(&spec).checked);
-    assert!(!T::Graph.visibility(&spec).mixed);
+    assert!(!T::Graph.visibility_shown(&spec, shown).checked);
+    assert!(!T::Graph.visibility_shown(&spec, shown).mixed);
     assert!(!spec.panels[0].series[0].visible);
     state.dispatch(Action::Undo);
     assert_eq!(graph_spec(&state, graph), before);
 }
 
+/// #738: unticking the layer hides its titles and legend too, in one history
+/// entry.
+#[test]
+fn object_manager_layer_box_hides_its_titles_in_one_step() {
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    let dir = tempfile::tempdir().unwrap();
+    let (project, graph, before) = object_manager_project();
+    let (_session, mut state) = start(project, &dir.path().join("titres.stf"));
+    assert!(before.panels[0].legend.visible && before.panels[0].bottom.title_visible);
+    state.dispatch(Action::SetPlotVisibility {
+        graph,
+        target: T::Panel(0),
+        visible: false,
+    });
+    let spec = graph_spec(&state, graph);
+    assert!(!spec.panels[0].legend.visible && !spec.panels[0].bottom.title_visible);
+    assert!(spec.title_visible, "the graph title is not the layer's");
+    state.dispatch(Action::Undo);
+    assert_eq!(graph_spec(&state, graph), before);
+    state.dispatch(Action::SetPlotVisibility {
+        graph,
+        target: T::Graph,
+        visible: false,
+    });
+    assert!(!graph_spec(&state, graph).title_visible);
+}
+
+/// #738: the hidden legend of an overlaid layer makes the layer's box mixed
+/// only while the titles are listed. Witness: the `shown.titles` branch of
+/// `contents_shown` removed.
+#[test]
+fn object_manager_an_overlaid_layer_box_is_mixed_by_its_listed_hidden_legend() {
+    use stokesforge_app_state::object_manager::{Shown, VisibilityTarget as T};
+    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
+    let base = PanelSpec::at(0, 0);
+    let mut upper = PanelSpec::overlay_on(&base, OverlaySpec::default());
+    upper
+        .series
+        .push(SeriesSpec::new(stokesforge_core::NodeId::from_raw(901)));
+    assert!(!upper.legend.visible);
+    let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, upper]));
+    for titles in [true, false] {
+        let shown = Shown {
+            titles,
+            ..Shown::BASE
+        };
+        assert_eq!(T::Panel(1).visibility_shown(&spec, shown).mixed, titles);
+    }
+}
+
+/// #738: the box of "Titles and Legend" is mixed with one row hidden; a click
+/// shows them all in one history entry.
+#[test]
+fn object_manager_titles_header_box_shows_every_title_in_one_step() {
+    use stokesforge_app_state::object_manager::{Shown, VisibilityTarget as T};
+    use stokesforge_plot::TextTarget;
+    let dir = tempfile::tempdir().unwrap();
+    let (project, graph, _) = object_manager_project();
+    let (_session, mut state) = start(project, &dir.path().join("titres.stf"));
+    let shown = Shown::from(state.object_manager_settings());
+    state.dispatch(Action::SetPlotVisibility {
+        graph,
+        target: T::Text(TextTarget::Legend { panel: 0 }),
+        visible: false,
+    });
+    let one_hidden = graph_spec(&state, graph);
+    assert!(T::Titles(0).visibility_shown(&one_hidden, shown).mixed);
+    state.dispatch(Action::SetPlotVisibility {
+        graph,
+        target: T::Titles(0),
+        visible: true,
+    });
+    let spec = graph_spec(&state, graph);
+    assert!(T::Titles(0).visibility_shown(&spec, shown).checked);
+    assert!(spec.panels[0].legend.visible);
+    state.dispatch(Action::Undo);
+    assert_eq!(graph_spec(&state, graph), one_hidden);
+}
+
 #[test]
 fn object_manager_show_objects_lists_or_hides_the_free_objects() {
     use stokesforge_app_state::object_manager::{
-        object_tree_with_selection, VisibilityTarget as T,
+        object_tree_with_selection, Shown, VisibilityTarget as T,
     };
     let dir = tempfile::tempdir().unwrap();
     let (project, graph, before) = object_manager_project();
     let (_session, mut state) = start(project, &dir.path().join("objets.stf"));
-    let listed = object_tree_with_selection(state.tree(), graph, None, false, true).unwrap();
+    let listed = object_tree_with_selection(state.tree(), graph, None, Shown::BASE).unwrap();
     assert_eq!(listed.layers[0].objects.len(), 5);
-    let hidden = object_tree_with_selection(state.tree(), graph, None, false, false).unwrap();
+    let hidden = object_tree_with_selection(
+        state.tree(),
+        graph,
+        None,
+        Shown {
+            objects: false,
+            ..Shown::BASE
+        },
+    )
+    .unwrap();
     assert!(hidden.layers[0].objects.is_empty());
     assert!(!hidden.layers[0].series.is_empty());
     // Unlisted objects do not count in the graph's box (#173).
@@ -13727,7 +13815,7 @@ fn object_manager_show_objects_lists_or_hides_the_free_objects() {
 #[test]
 fn object_manager_scales_hidden_by_default_one_box_per_axis() {
     use stokesforge_app_state::object_manager::{
-        object_tree_with_selection, AxisRef, ObjectKind, VisibilityTarget as T,
+        object_tree_with_selection, AxisRef, ObjectKind, Shown, VisibilityTarget as T,
     };
     use stokesforge_plot::AxisSide;
     let dir = tempfile::tempdir().unwrap();
@@ -13742,12 +13830,21 @@ fn object_manager_scales_hidden_by_default_one_box_per_axis() {
             .collect()
     };
     // Hidden by default, even with the texts displayed.
-    let hidden = object_tree_with_selection(state.tree(), graph, None, false, true).unwrap();
+    let hidden = object_tree_with_selection(state.tree(), graph, None, Shown::BASE).unwrap();
     assert!(axes(&hidden).is_empty());
     // Active toggle: the "Axes" group and its four rows, including the top and
     // the right, mirror axes (#176); the other objects of the layer contain
     // none.
-    let shown = object_tree_with_selection(state.tree(), graph, None, true, true).unwrap();
+    let shown = object_tree_with_selection(
+        state.tree(),
+        graph,
+        None,
+        Shown {
+            scales: true,
+            ..Shown::BASE
+        },
+    )
+    .unwrap();
     let axis = |side| T::Axis(AxisRef { panel: 0, side });
     assert_eq!(
         axes(&shown),
@@ -13807,7 +13904,7 @@ fn object_manager_scales_hidden_by_default_one_box_per_axis() {
 #[test]
 fn object_manager_free_objects_tree_visibility_and_file() {
     use stokesforge_app_state::object_manager::{
-        object_tree_with_selection, VisibilityTarget as T,
+        object_tree_with_selection, Shown, VisibilityTarget as T,
     };
     use stokesforge_plot::{AnnotationRef, AxisSide, ShapeRef, TextTarget};
     let dir = tempfile::tempdir().unwrap();
@@ -13815,7 +13912,7 @@ fn object_manager_free_objects_tree_visibility_and_file() {
     let (_session, mut state) = start(project, &dir.path().join("objets.stf"));
     let text = AnnotationRef { panel: 0, index: 0 };
     let arrow = ShapeRef { panel: 0, index: 3 };
-    let model = object_tree_with_selection(state.tree(), graph, Some(T::Shape(arrow)), false, true)
+    let model = object_tree_with_selection(state.tree(), graph, Some(T::Shape(arrow)), Shown::BASE)
         .unwrap();
     assert_eq!(
         model.layers[0].objects.len(),
@@ -13860,8 +13957,8 @@ fn object_manager_free_objects_tree_visibility_and_file() {
     });
     let hidden = graph_spec(&state, graph);
     assert!(
-        hidden.title_visible && hidden.panels[0].bottom.title_visible,
-        "unlisted linked texts keep their state (#214)"
+        !hidden.title_visible && !hidden.panels[0].bottom.title_visible,
+        "listed linked texts follow the graph's box (#738)"
     );
     assert!(hidden.panels[0].bottom.visible);
     assert!(!text.get(&hidden).unwrap().visible);
@@ -13869,7 +13966,7 @@ fn object_manager_free_objects_tree_visibility_and_file() {
     assert!(!T::Graph.visibility(&hidden).checked);
     assert!(!T::Graph.visibility(&hidden).mixed);
     let model =
-        object_tree_with_selection(state.tree(), graph, Some(T::Annotation(text)), false, true)
+        object_tree_with_selection(state.tree(), graph, Some(T::Annotation(text)), Shown::BASE)
             .unwrap();
     assert!(model.layers[0]
         .objects

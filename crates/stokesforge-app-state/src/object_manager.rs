@@ -18,10 +18,11 @@
 //! checkboxes count axes only when **listed** ("Show Axes" toggle,
 //! [`Shown::scales`]); the plot group's checkbox has only its series.
 //!
-//! Default view (#102, #214): layers, plot groups and series, plus the free
-//! objects (shapes, free texts). Linked texts — graph and layer titles, axis
-//! titles, legend — are never listed: they are edited by double-click or in
-//! the properties. The state of a parent checkbox and its toggling count only
+//! Default view (#102, #738): layers, plot groups and series, the free objects
+//! (shapes, free texts) and the linked texts: one "Graph Title" row under the
+//! graph, and under each layer a "Titles and Legend" category (layer title,
+//! axis titles, legend, colour bar; [`linked_texts`]) with its own "Show Titles
+//! and Legend" toggle. "Objects" holds free objects only. The state of a parent checkbox and its toggling count only
 //! the children **shown** in the tree (#173,
 //! [`VisibilityTarget::contents_shown`]).
 
@@ -48,6 +49,62 @@ pub enum VisibilityTarget {
     Axis(AxisRef),
     /// The group of a layer's four axes: it controls only those axes.
     Axes(usize),
+    /// The "Titles and Legend" category of a layer (#738): its linked texts.
+    Titles(usize),
+}
+
+/// The linked texts that exist in layer `panel`, in the Object Manager's list
+/// order: layer title, axis titles ([`axis_sides`]), legend, colour bar. A
+/// title exists when its text is not empty, the legend when the layer has a
+/// series, the colour bar when it is set; hidden ones exist too.
+pub fn linked_texts(spec: &PlotSpec, panel: usize) -> Vec<TextTarget> {
+    let Some(layer) = spec.panels.get(panel) else {
+        return Vec::new();
+    };
+    let mut texts = vec![TextTarget::PanelTitle { panel }];
+    texts.extend(
+        axis_sides(layer)
+            .into_iter()
+            .map(|side| TextTarget::AxisTitle { panel, side }),
+    );
+    texts.retain(|text| text.text(spec).is_some_and(|text| !text.is_empty()));
+    if !layer.series.is_empty() {
+        texts.push(TextTarget::Legend { panel });
+    }
+    if layer.color_bar.is_some() {
+        texts.push(TextTarget::ColorBar { panel });
+    }
+    texts
+}
+
+/// The role of a linked text, the label of its row.
+fn linked_label(spec: &PlotSpec, text: TextTarget) -> String {
+    match text {
+        TextTarget::Title => crate::tr!("object-manager-graph-title"),
+        TextTarget::PanelTitle { .. } => crate::tr!("object-manager-layer-title"),
+        TextTarget::AxisTitle { panel, side } => {
+            let overlaid = spec.panels.get(panel).is_some_and(|p| p.overlay.is_some());
+            crate::tr!("plot-target-axis-title", side = side_key(overlaid, side))
+        }
+        TextTarget::Legend { .. } => crate::tr!("plot-target-legend"),
+        TextTarget::ColorBar { .. } => crate::tr!("plot-target-color-bar"),
+    }
+}
+
+/// The message key of the side where an axis **is displayed**: the X axis of an
+/// overlaid layer is at the top, its Y axis on the right (#171).
+fn side_key(overlaid: bool, side: AxisSide) -> &'static str {
+    let place = if overlaid {
+        displayed_place(side)
+    } else {
+        side
+    };
+    match place {
+        AxisSide::Bottom => "bottom",
+        AxisSide::Left => "left",
+        AxisSide::Right => "right",
+        AxisSide::Top => "top",
+    }
 }
 
 /// An axis of a layer, addressed by the layer's index in `PlotSpec::panels`.
@@ -135,17 +192,21 @@ pub fn axis_sides(panel: &stokesforge_plot::PanelSpec) -> Vec<AxisSide> {
     }
 }
 /// What the tree displays, hence what the parent checkboxes count (#173):
-/// the "Axes" group is listed by its toggle.
+/// the "Axes" group, the linked texts and the free objects are each listed by
+/// their toggle.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Shown {
     pub scales: bool,
+    pub titles: bool,
     pub objects: bool,
 }
 
 impl Shown {
-    /// Free objects listed, axes not (leaves: the value does not matter).
+    /// Free objects listed, axes and linked texts not (leaves: the value does
+    /// not matter).
     pub const BASE: Self = Self {
         scales: false,
+        titles: false,
         objects: true,
     };
 }
@@ -154,6 +215,7 @@ impl From<crate::preferences::ObjectManagerSettings> for Shown {
     fn from(settings: crate::preferences::ObjectManagerSettings) -> Self {
         Self {
             scales: settings.show_scales,
+            titles: settings.show_titles,
             objects: settings.show_objects,
         }
     }
@@ -171,9 +233,9 @@ impl VisibilityTarget {
     pub fn contents(self, spec: &PlotSpec) -> Vec<Self> {
         self.contents_shown(spec, Shown::BASE)
     }
-    /// Leaves that the tree **displays** under this parent (#173): without the
-    /// linked texts (#214) or the unlisted axes, which count neither in the
-    /// checkbox's state nor in its toggling.
+    /// Leaves that the tree **displays** under this parent (#173): the
+    /// unlisted linked texts, axes and objects count neither in the checkbox's
+    /// state nor in its toggling.
     pub fn contents_shown(self, spec: &PlotSpec, shown: Shown) -> Vec<Self> {
         if let Self::Axes(index) = self {
             let Some(panel) = spec.panels.get(index) else {
@@ -182,6 +244,12 @@ impl VisibilityTarget {
             return axis_sides(panel)
                 .into_iter()
                 .map(|side| Self::Axis(AxisRef { panel: index, side }))
+                .collect();
+        }
+        if let Self::Titles(index) = self {
+            return linked_texts(spec, index)
+                .into_iter()
+                .map(Self::Text)
                 .collect();
         }
         if let Self::SeriesGroup(group) = self {
@@ -231,6 +299,17 @@ impl VisibilityTarget {
                 })
             }));
         }
+        // The linked texts of the graph and of each layer concerned (#738).
+        if shown.titles && !matches!(self, Self::Group(_)) {
+            if self == Self::Graph && !spec.title.is_empty() {
+                leaves.push(Self::Text(TextTarget::Title));
+            }
+            for index in 0..spec.panels.len() {
+                if !matches!(self, Self::Panel(i) if i != index) {
+                    leaves.extend(Self::Titles(index).contents_shown(spec, shown));
+                }
+            }
+        }
         leaves
     }
     fn value(self, spec: &PlotSpec) -> Option<bool> {
@@ -244,7 +323,8 @@ impl VisibilityTarget {
             | Self::Panel(_)
             | Self::Group(_)
             | Self::SeriesGroup(_)
-            | Self::Axes(_) => None,
+            | Self::Axes(_)
+            | Self::Titles(_) => None,
         }
     }
     /// Why an axis checkbox is disabled because another layer holds its side
@@ -311,7 +391,8 @@ impl VisibilityTarget {
                 | Self::Panel(_)
                 | Self::Group(_)
                 | Self::SeriesGroup(_)
-                | Self::Axes(_) => {}
+                | Self::Axes(_)
+                | Self::Titles(_) => {}
             }
         }
         changed
@@ -319,7 +400,9 @@ impl VisibilityTarget {
     pub fn exists(self, spec: &PlotSpec) -> bool {
         match self {
             Self::Graph => true,
-            Self::Panel(i) | Self::Group(i) | Self::Axes(i) => spec.panels.get(i).is_some(),
+            Self::Panel(i) | Self::Group(i) | Self::Axes(i) | Self::Titles(i) => {
+                spec.panels.get(i).is_some()
+            }
             Self::SeriesGroup(group) => spec
                 .panels
                 .get(group.panel)
@@ -360,6 +443,7 @@ impl VisibilityTarget {
             T::Panel(p) => T::Panel(to(p)?),
             T::Group(p) => T::Group(to(p)?),
             T::Axes(p) => T::Axes(to(p)?),
+            T::Titles(p) => T::Titles(to(p)?),
             T::SeriesGroup(g) => T::SeriesGroup(SeriesGroupRef {
                 panel: to(g.panel)?,
                 ..g
@@ -538,6 +622,8 @@ pub enum ObjectKind {
     Text,
     Shape(ShapeKind),
     Axis,
+    /// A title, the legend or the colour bar (#738).
+    Linked,
 }
 #[derive(Debug, Clone)]
 pub struct ObjectRow {
@@ -579,12 +665,23 @@ pub struct LayerRow {
     pub slots: Vec<LayerSlot>,
     /// The rows of the "Axes" group (#111); empty without the toggle.
     pub axes: Vec<ObjectRow>,
+    /// The "Titles and Legend" category (#738); empty without the toggle.
+    pub titles: Vec<ObjectRow>,
+    /// A title, the legend or the colour bar of the layer is selected, listed
+    /// or not: with the category unlisted the layer row lights up (#737).
+    pub title_selected: bool,
     pub objects: Vec<ObjectRow>,
 }
 #[derive(Debug, Clone)]
 pub struct ObjectTree {
     pub graph: NodeId,
     pub title: String,
+    /// The "Graph Title" row, first child of the graph node; `None` without a
+    /// title or without the toggle.
+    pub graph_title: Option<ObjectRow>,
+    /// The linked text the tree was built with as selected, listed or not: the
+    /// Delete key acts on it with its category collapsed or unlisted (#738).
+    pub linked_selection: Option<VisibilityTarget>,
     pub layers: Vec<LayerRow>,
     /// Every selected target, the lead included (#705): filled by
     /// [`ObjectTree::mark`], empty for a selection of one. One kind and one
@@ -599,11 +696,15 @@ impl ObjectTree {
     /// remembers the set and its lead, whatever their kind (#705).
     pub fn mark(&mut self, lead: VisibilityTarget, set: &[VisibilityTarget]) {
         self.lead = Some(lead);
+        self.linked_selection = matches!(lead, VisibilityTarget::Text(_)).then_some(lead);
+        if let Some(row) = &mut self.graph_title {
+            row.selected |= set.contains(&row.target);
+        }
         for layer in &mut self.layers {
             for row in &mut layer.series {
                 row.selected |= set.contains(&VisibilityTarget::Series(row.target));
             }
-            for row in &mut layer.objects {
+            for row in layer.titles.iter_mut().chain(&mut layer.objects) {
                 row.selected |= set.contains(&row.target);
             }
             for slot in &mut layer.slots {
@@ -689,21 +790,12 @@ pub fn remove_targets(spec: &mut PlotSpec, targets: &[VisibilityTarget]) -> bool
     changed
 }
 
-/// The name of an axis **where it is displayed**: the X axis of an overlaid
-/// layer is at the top, its Y axis on the right (#171).
+/// The name of an axis, by the side where it is displayed ([`side_key`]).
 fn axis_label(panel: &stokesforge_plot::PanelSpec, side: AxisSide) -> String {
-    let place = if panel.overlay.is_some() {
-        displayed_place(side)
-    } else {
-        side
-    };
-    let place = match place {
-        AxisSide::Bottom => "bottom",
-        AxisSide::Left => "left",
-        AxisSide::Right => "right",
-        AxisSide::Top => "top",
-    };
-    crate::tr!("plot-target-axis", side = place)
+    crate::tr!(
+        "plot-target-axis",
+        side = side_key(panel.overlay.is_some(), side)
+    )
 }
 
 /// The displayed name of a series group (#197): the one given to it, otherwise
@@ -721,24 +813,18 @@ pub fn object_tree(tree: &Tree, graph: NodeId, selected: Option<SeriesRef>) -> O
         tree,
         graph,
         selected.map(VisibilityTarget::Series),
-        false,
-        true,
+        Shown::BASE,
     )
 }
-/// Linked texts (graph and layer titles, axis titles, legend) are never listed
-/// (#214): they are edited by double-click on the figure or in the properties
-/// window. The "Objects" group receives only the free objects (free texts,
-/// shapes), and only with `show_objects`.
-///
-/// `show_scales`: list the "Axes" group under each layer, one row per axis
-/// (all four, including those hidden by default) (#111). False by default,
-/// same pattern.
+/// `shown` says what the settings list: the linked texts (the graph title and
+/// each layer's "Titles and Legend" category), the free objects ("Objects":
+/// free texts and shapes) and the "Axes" group, one row per axis (all four,
+/// including those hidden by default) (#111).
 pub fn object_tree_with_selection(
     tree: &Tree,
     graph: NodeId,
     selected: Option<VisibilityTarget>,
-    show_scales: bool,
-    show_objects: bool,
+    shown: Shown,
 ) -> Option<ObjectTree> {
     let node = tree.node(graph)?;
     let spec = stokesforge_core::compose::current_plot_spec(tree, graph)?;
@@ -748,8 +834,7 @@ pub fn object_tree_with_selection(
         node.name(),
         &spec,
         selected,
-        show_scales,
-        show_objects,
+        shown,
     ))
 }
 
@@ -761,21 +846,32 @@ pub fn object_tree_of_spec(
     title: &str,
     spec: &PlotSpec,
     selected: Option<VisibilityTarget>,
-    show_scales: bool,
-    show_objects: bool,
+    shown: Shown,
 ) -> ObjectTree {
+    let linked_row = |text: TextTarget| {
+        let target = VisibilityTarget::Text(text);
+        ObjectRow {
+            target,
+            label: linked_label(spec, text),
+            kind: ObjectKind::Linked,
+            selected: selected == Some(target),
+        }
+    };
     ObjectTree {
         graph,
         title: title.to_string(),
         set: Vec::new(),
         lead: None,
+        linked_selection: selected.filter(|t| matches!(t, VisibilityTarget::Text(_))),
+        graph_title: (shown.titles && !spec.title.is_empty())
+            .then(|| linked_row(TextTarget::Title)),
         layers: spec
             .panels
             .iter()
             .enumerate()
             .map(|(index, panel)| {
                 let mut objects: Vec<ObjectRow> = Vec::new();
-                let axes: Vec<ObjectRow> = if !show_scales {
+                let axes: Vec<ObjectRow> = if !shown.scales {
                     Vec::new()
                 } else {
                     axis_sides(panel)
@@ -791,7 +887,7 @@ pub fn object_tree_of_spec(
                         })
                         .collect()
                 };
-                let free = if show_objects {
+                let free = if shown.objects {
                     panel.annotations.len()
                 } else {
                     0
@@ -815,7 +911,7 @@ pub fn object_tree_of_spec(
                             }
                         }),
                 );
-                let free = if show_objects { panel.shapes.len() } else { 0 };
+                let free = if shown.objects { panel.shapes.len() } else { 0 };
                 objects.extend(panel.shapes.iter().take(free).enumerate().map(|(rank, s)| {
                     let target = VisibilityTarget::Shape(ShapeRef {
                         panel: index,
@@ -835,6 +931,16 @@ pub fn object_tree_of_spec(
                     }
                 }));
                 LayerRow {
+                    titles: if shown.titles {
+                        linked_texts(spec, index)
+                            .into_iter()
+                            .map(linked_row)
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
+                    title_selected: matches!(selected, Some(VisibilityTarget::Text(text))
+                        if linked_texts(spec, index).contains(&text)),
                     index,
                     selected: selected == Some(VisibilityTarget::Panel(index)),
                     series_selected: selected == Some(VisibilityTarget::Group(index)),
@@ -990,6 +1096,15 @@ mod tests {
         assert_ne!(x, axis_label(&base, AxisSide::Bottom));
         assert_ne!(x, y);
         let spec = PlotSpec::empty("Test").with_panels(Panels::new(vec![base, both]));
+        for (side, displayed) in [(AxisSide::Bottom, "top"), (AxisSide::Left, "right")] {
+            assert_eq!(
+                crate::object_manager::linked_label(
+                    &spec,
+                    stokesforge_plot::TextTarget::AxisTitle { panel: 1, side }
+                ),
+                crate::tr!("plot-target-axis-title", side = displayed)
+            );
+        }
         assert_eq!(T::Axes(0).contents(&spec).len(), 4);
         assert_eq!(T::Axes(1).contents(&spec).len(), 2);
     }
@@ -1050,7 +1165,8 @@ mod tests {
         assert!(!T::Panel(0).visibility_shown(&spec, axes).mixed);
     }
 
-    /// #173, #214: a linked text is never listed; it does not make its parent
+    /// #173: a linked text is not listed without its toggle (#738); it does not
+    /// make its parent
     /// indeterminate and a click on that parent does not toggle it.
     #[test]
     fn a_parent_only_accounts_for_displayed_children() {
@@ -1074,6 +1190,106 @@ mod tests {
         assert_eq!(legend.value(&spec), Some(false));
         assert!(T::Panel(1).set_shown(&mut spec, true, Shown::BASE));
         assert_eq!(legend.value(&spec), Some(false));
+    }
+
+    /// A layer with a title, a left axis title and a series, the bottom title
+    /// left empty; the graph has a title.
+    fn titled() -> (stokesforge_core::Project, NodeId, PlotSpec) {
+        use stokesforge_plot::{PanelSpec, Panels};
+        let mut layer = PanelSpec::at(0, 0);
+        layer.title = "Layer".into();
+        layer.bottom.label = String::new();
+        layer.left.label = "Signal".into();
+        layer.series.push(SeriesSpec::new(NodeId::from_raw(900)));
+        let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![layer]));
+        spec.title = "Headline".into();
+        let mut project = stokesforge_core::Project::new("Titles").unwrap();
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        (project, graph, spec)
+    }
+
+    /// #738: the graph title is a row under the graph; a layer lists its
+    /// title, its non-empty axis titles and its legend, in that order. A hidden
+    /// one is listed, unticked. Without the toggle, none is listed.
+    #[test]
+    fn linked_texts_are_listed_in_order_only_with_their_toggle() {
+        use crate::object_manager::{object_tree_with_selection, Shown, VisibilityTarget as T};
+        use stokesforge_plot::{AxisSide, TextTarget};
+        let (mut project, graph, mut spec) = titled();
+        let titles = Shown {
+            titles: true,
+            ..Shown::BASE
+        };
+        let targets = |project: &stokesforge_core::Project, shown| {
+            let tree = object_tree_with_selection(project.tree(), graph, None, shown).unwrap();
+            let graph_title = tree.graph_title.map(|row| row.target);
+            let rows: Vec<_> = tree.layers[0].titles.iter().map(|row| row.target).collect();
+            (graph_title, rows)
+        };
+        let expected = vec![
+            T::Text(TextTarget::PanelTitle { panel: 0 }),
+            T::Text(TextTarget::AxisTitle {
+                panel: 0,
+                side: AxisSide::Left,
+            }),
+            T::Text(TextTarget::Legend { panel: 0 }),
+        ];
+        assert_eq!(
+            targets(&project, titles),
+            (Some(T::Text(TextTarget::Title)), expected.clone())
+        );
+        assert_eq!(targets(&project, Shown::BASE), (None, Vec::new()));
+        spec.panels.get_mut(0).unwrap().legend.visible = false;
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        let tree = object_tree_with_selection(project.tree(), graph, None, titles).unwrap();
+        let legend = tree.layers[0].titles[2].target;
+        assert_eq!(legend, expected[2]);
+        assert!(!legend.visibility(&spec).checked);
+        spec.panels.get_mut(0).unwrap().color_bar = Some(Default::default());
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        let tree = object_tree_with_selection(project.tree(), graph, None, titles).unwrap();
+        let rows: Vec<_> = tree.layers[0].titles.iter().map(|row| row.target).collect();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[3], T::Text(TextTarget::ColorBar { panel: 0 }));
+    }
+
+    /// #738: a title row is marked by the selection it is built from and by
+    /// [`ObjectTree::mark`].
+    #[test]
+    fn a_selected_linked_text_marks_its_row() {
+        use crate::object_manager::{object_tree_with_selection, Shown, VisibilityTarget as T};
+        use stokesforge_plot::TextTarget;
+        let (project, graph, _) = titled();
+        let shown = Shown {
+            titles: true,
+            ..Shown::BASE
+        };
+        let marked_rows = |tree: &crate::object_manager::ObjectTree| -> Vec<T> {
+            tree.graph_title
+                .iter()
+                .chain(tree.layers.iter().flat_map(|layer| &layer.titles))
+                .filter(|row| row.selected)
+                .map(|row| row.target)
+                .collect()
+        };
+        for text in [TextTarget::Title, TextTarget::Legend { panel: 0 }] {
+            let target = T::Text(text);
+            let built =
+                object_tree_with_selection(project.tree(), graph, Some(target), shown).unwrap();
+            assert_eq!(built.linked_selection, Some(target));
+            assert_eq!(marked_rows(&built), [target]);
+            let mut marked =
+                object_tree_with_selection(project.tree(), graph, None, shown).unwrap();
+            assert_eq!(marked_rows(&marked), []);
+            marked.mark(target, &[target]);
+            assert_eq!(marked_rows(&marked), [target]);
+        }
     }
 
     #[test]

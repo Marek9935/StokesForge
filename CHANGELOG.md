@@ -26,6 +26,8 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- The Object Manager lists the graph title and, under each layer, a **Titles and Legend** category (layer title, axis titles, legend, color bar), collapsed by default, with a check box per row and on the category; **Show Titles and Legend** turns it off. **Objects** still holds the free texts and shapes only. While they are listed, unticking a layer or the graph now hides its titles and legend too (an overlaid layer, whose legend is hidden at creation, shows a partly ticked box) (#738).
+- Free texts and shapes have **Hide** in their right-click menu (all the selected ones at once), and the **Delete** key on a selected title, axis title, legend or color bar hides it and keeps its text; with the Object Manager focused it used to empty a title (#738).
 - The right-click menu of a legend entry has **Reset Position** and **Hide**, for the whole legend (#746).
 - Several selected texts and shapes are resized together by the handles of one box around them; texts keep their font size, <kbd>Shift</kbd> keeps the proportions, and one undo takes it all back; <kbd>Ctrl</kbd> on a resize handle, of a set or of one shape, keeps each object on its own centre, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd> keeps the proportions too (#731).
 - The right-click of a graph offers **New Axis Layer** below **Layout**: a layer with its own top X axis, right Y axis or both, on the layer under the click. The same submenu of the **Graph** menu, until now **New Layer**, takes this name (#662).
@@ -33,7 +35,7 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
-- In the Object Manager, a selected layer, "Series" or "Axes" header, or axis row, is highlighted like a selected curve row (background, bold, keyboard focus outline); the graph title and "Objects" headers stay unselectable, a click in the figure that activates a layer moves the highlight to that layer's header, a click on an axis of the figure highlights that axis row, a folded node lights in place of the selected row it hides, and ↑ and ↓ walk through the headers with the rows (#737).
+- In the Object Manager, a selected layer, "Series" or "Axes" header, or axis row, is highlighted like a selected curve row (background, bold, keyboard focus outline); the graph title and "Objects" headers stay unselectable, a click in the figure that activates a layer moves the highlight to that layer's header, a click on an axis of the figure highlights that axis row, a folded node lights in place of the selected row it hides (a title, the legend or the color bar included; with **Show Titles and Legend** off, the layer or the graph lights), and ↑ and ↓ walk through the headers with the rows (#737).
 - An axis of a graph is picked only on its line, its ticks and its numbers, plus a few pixels. A right-click in the blank past the numbers, or beside the axis title, now opens the menu of the graph instead of the menu of the axis; a double-click there resets the zoom (#746).
 - Dragging one free text, shape, title or legend, or drawing a shape or a zoom rectangle, follows the pointer from where the button went down: the first pixels of the gesture are no longer lost, and a width handle pressed near its edge is grabbed (#758).
 - In the Object Manager, a click on a layer, group or axes header gives the tree the keyboard focus like a row, so Delete right after a click on a layer header removes that layer, even when a curve was selected in the figure (the click clears that selection) (#726).
