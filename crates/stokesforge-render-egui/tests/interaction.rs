@@ -3146,3 +3146,18 @@ fn text_ref(index: usize) -> stokesforge_render_egui::ObjectRef {
         index,
     })
 }
+
+/// With Shift a side handle scales both directions by one factor, about the
+/// middle of the other direction. Witness: Shift not passed on.
+#[test]
+fn shift_on_a_side_of_the_set_box_scales_both_directions() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let before = set.ends(&[0, 1]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle + egui::vec2(bounds.width(), 0.0), true);
+    set.moved();
+    set.frame(vec![]);
+    let anchor = egui::pos2(bounds.min.x, bounds.center().y);
+    assert_scaled(&before, &set.ends(&[0, 1]), anchor, Vec2::splat(2.0));
+}

@@ -19,7 +19,7 @@ A plain drag on an empty part of the plot does nothing with the **Pointer** tool
 | Click | A curve, a free text, a shape, a title or the legend | Selects it. Only the **Pointer** tool selects a curve. |
 | Click | An empty part of the plot | Deselects. Makes the clicked layer the active layer. With the **Text** tool, places a text. |
 | Drag | A free text, a shape, a title or the legend, with the **Pointer** tool | Moves it. The width handles of a text resize it. |
-| Drag | A handle of the box around several selected texts and shapes, with the **Pointer** tool | Resizes all of them and the gaps between them together. Texts keep their font size. <kbd>Shift</kbd> on a corner keeps the proportions. |
+| Drag | A handle of the box around several selected texts and shapes, with the **Pointer** tool | Resizes all of them and the gaps between them together. Texts keep their font size. With <kbd>Shift</kbd>, a corner or a side handle scales both directions and keeps the proportions. |
 | Drag | The plot, with the **Zoom** tool | Draws a zoom rectangle and zooms to it. |
 | Drag | The plot, with a shape tool | Draws the shape. A click without moving places a shape of the default size. |
 | <kbd>Ctrl</kbd>+drag, or middle button+drag | The plot, with any tool | Moves the view (pan). It works even over a text, a shape or the legend, and nothing is moved or drawn. |
