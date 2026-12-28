@@ -15,10 +15,10 @@ stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-plot = { path = "../stokesforge-plot" }
 stokesforge-commands = { path = "../stokesforge-commands" }
-stokesforge-session = { path = "../stokesforge-session" }
 stokesforge-persistence = { path = "../stokesforge-persistence" }
 
 [dev-dependencies]
+stokesforge-session = { path = "../stokesforge-session" }
 # The out-of-process script engine, for the batteries b7 and b9.
 stokesforge-script = { path = "../stokesforge-script" }
 # The application state, for the batteries that test the cell <-> text
