@@ -106,6 +106,8 @@ Deleting a series never deletes the columns of the workbook.
 
 The settings of a graph are in the **Graph Properties** window. A tree at its left, always visible, chooses the page shown at its right. The series have their own window, **Series Properties**.
 
+The first page, **Essentials**, gathers the settings changed most: the graph title, figure size, font and text scale; the title, scale type and range of each axis; and the legend. It opens with **Graph Properties…**, its toolbar button or a right-click on the graph background. The **More…** button of a block opens its detailed page.
+
 You can open them in several ways:
 
 - Double-click an axis, a curve or a shape on the figure. For an axis, double-click its numbers (the tick labels), just outside the plot area, or its line (the edge of the plot area). A double-click on the plot area itself resets the zoom.
@@ -130,7 +132,7 @@ While the window is open, your changes show on the graph at once. Click **OK** t
 | **Color bar** | The color bar of the layer |
 | **Theme** | The theme the graph follows, the themes as tiles (a click shows the theme on the graph), **Save Graph as Theme…** and **Manage themes…** |
 
-Click a row, then use <kbd>↑</kbd> and <kbd>↓</kbd> to walk the tree; <kbd>Tab</kbd> goes to the page. The **Graph** menu, the toolbar and a right-click on the background open the **Graph** row; a right-click on a part of the figure opens its row.
+Click a row, then use <kbd>↑</kbd> and <kbd>↓</kbd> to walk the tree; <kbd>Tab</kbd> goes to the page. The **Graph** menu, the toolbar and a right-click on the background open the **Essentials** row; a right-click on a part of the figure opens its row.
 
 A scale such as **Log10** or **Probit** cannot place every value: zero and negative values on a logarithm, values outside 0 to 1 on **Probability**, **Probit** and **Logit**, 0 on **Reciprocal**. Those points are not drawn. Under the **Type** row, a grey note such as « 2 of 3 points are outside this scale: hidden » tells you how many, and follows the type you pick; a gesture that hides more points (a new scale, a curve added, a value typed in the worksheet) also says so in orange on the status line. With one point or none left in the domain, **Auto** frames the usual range of the scale (1 % to 99 % for the fractions, the decade around the point for a logarithm).
 

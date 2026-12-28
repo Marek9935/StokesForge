@@ -223,7 +223,7 @@ bar, and not from a raw `egui::Window`; only the layer order and the
 full-screen layer that captures clicks set it apart. This layer is
 **invisible**: no dark veil over the rest of the application, so the
 graph rendering stays visible during the adjustment (issue #20). The tree
-(`plot_settings/tree.rs`, #686) has one row per page: Graph, Page, then each
+(`plot_settings/tree.rs`, #686) has one row per page: Essentials, Graph, Page, then each
 layer with its axes, Reference lines, Legend and Color bar, then Theme. The
 parts of a layer hang from its row by the `tree_lines` guides, and the tree
 widens with the window. A row names the page, the layer and the axis; choosing it
@@ -248,6 +248,18 @@ settings on double-click. On a graph with several layers, a double-click
 on an axis and its context menu open the axis page of the targeted layer,
 with the same `Action::OpenObjectProperties` as the Object Manager. The address
 is that of the layer in the grid, independent of the rank of the plotted panels.
+
+**Essentials (#686, `plot_settings/essentials.rs`).** The first row, and the
+page of every route that names no axis, legend, curve or part: Graph menu
+**Graph Properties…**, the toolbar button, a right-click on the graph
+background and the graph row of the Object Manager. It shows framed blocks
+(Graph; one per axis with settings of its own, mirror sides left out; Legend)
+made of the rows of the detailed pages, in one column, or two when each gets
+at least 280 pt. **More…** opens the detailed page (the selected layer's for
+Legend); an axis page then shows the sub-tab last drawn on any axis
+(`AppState::axis_section`, kept until the application closes, stored in no
+file). Several axes can write their range in the same pass, so
+`BodyOutcome::range_write` is a list.
 
 **Axis pages: four sides (#396).** Under each layer the tree always lists Bottom,
 Left, Right, Top, on an ordinary layer as on an overlaid one: an axis is named

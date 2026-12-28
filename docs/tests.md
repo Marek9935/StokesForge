@@ -2240,7 +2240,7 @@ The study was a baseline: re-measure around 2026-11-18 to see what #452 changed.
   `src/app/plot_settings.rs`, #119; also `the_role_badge_fits_in_the_pseudo_locale`,
   `stokesforge-import-wizard/src/origin_body.rs`, #729).
   Second user of the pattern: `src/app/layout_sweep.rs` (#521) sweeps the
-  dialogs that open with a bare action (Graph Properties pages and every layer, axis and sub-tab of its tree,
+  dialogs that open with a bare action (Graph Properties pages, Essentials with two layers, and every layer, axis and sub-tab of its tree,
   #686, Preferences,
   Shortcuts, Formula Functions, About, Status history) and the shell in `en`,
   `fr` and `en-XA`; `en` and `fr` fail on a text that is elided or cut by its

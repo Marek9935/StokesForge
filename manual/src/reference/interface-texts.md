@@ -71,6 +71,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Edit | Édition |
 | Edit Calculation… | Modifier le calcul… |
 | Edit Text | Modifier le texte |
+| Essentials | Essentiels |
 | Export | Exporter |
 | Export Graph | Exporter le graphique |
 | Export Graph… | Exporter le graphique… |
