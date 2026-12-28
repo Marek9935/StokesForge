@@ -47,7 +47,7 @@ Rules by domain: routing (what to load, what not to open) in `.claude/rules.md`;
 
 ## Delegation
 
-Opus scopes (`perimetre`) and reviews, Sonnet implements: `.claude/skills/stokesforge-feature/references/agent-prompts.md`. A search over more than ten files goes to `recherche`; re-check yourself any conclusion of **absence** it gives.
+Opus scopes (`perimetre`) and reviews, Sonnet (`codeur`) implements: `.claude/skills/stokesforge-feature/references/agent-prompts.md`. A search over more than ten files goes to `recherche`; re-check yourself any conclusion of **absence** it gives.
 
 <!-- aidevdesk:begin (written by aidevdesk project init; edit outside this block) -->
 ## AIDevDesk

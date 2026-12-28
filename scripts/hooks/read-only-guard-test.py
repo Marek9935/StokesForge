@@ -154,6 +154,14 @@ DENIED = [
 UNPARSABLE = ["", "not json", "{}", '{"tool_input": {}}', '{"tool_input": {"command": 5}}', "[]"]
 
 
+# Agents that write, hence not bound by the read-only hook (#762). Any other agent with Bash is.
+WRITERS = {"codeur"}
+CODEUR_KEYS = (
+    "model: sonnet",
+    "tools: Read, Edit, Write, Bash, Skill, Monitor, TaskStop, SendMessage",
+)
+
+
 def agent_files():
     return sorted((ROOT / ".claude" / "agents").glob("*.md"))
 
@@ -188,10 +196,20 @@ def main():
     named = holders = 0
     for path in agent_files():
         fm = frontmatter(path)
+        if path.stem in WRITERS:
+            lines = fm.split("\n")
+            for needle in CODEUR_KEYS:
+                if needle not in lines:
+                    print(f"FAIL {path.name}: frontmatter lacks the line {needle!r}")
+                    fails += 1
+            if any(line.startswith("effort:") for line in lines):
+                print(f"FAIL {path.name}: effort must stay unset")
+                fails += 1
+            continue
         if not holds_bash(fm):
             continue
         holders += 1
-        # every agent that holds Bash declares the hook
+        # every agent that holds Bash, writers apart, declares the hook
         for needle in ("hooks:", "PreToolUse:", 'matcher: "Bash"', "type: command", "scripts/hooks/read-only-guard.py"):
             if needle not in fm:
                 print(f"FAIL {path.name} holds Bash but its frontmatter lacks {needle!r}")

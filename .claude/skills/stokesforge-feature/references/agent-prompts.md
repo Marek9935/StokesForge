@@ -8,10 +8,10 @@ The one home of a work package's agent pipeline: who runs, in which order, when 
 |---|---|---|
 | Package orchestrator | the session itself (Opus) | the package; edits code only in a live touch-up (#515) or an escalation (step 6) |
 | `perimetre` | `subagent_type: "perimetre"` (Opus, from `.claude/agents/perimetre.md`) | scopes once per issue or lot, then resumed for every review round |
-| Implementer | `model: "sonnet"`, **effort not set** (the model's default, whatever the Sonnet version) | one per lot; every fix of that lot goes to it |
+| Implementer | `subagent_type: "codeur"` (Sonnet, from `.claude/agents/codeur.md`), **effort not set**, neither in the call nor in the file (the model's default, whatever the Sonnet version) | one per lot; every fix of that lot goes to it |
 | Pre-trial tester | `model: "sonnet"`, **`effort: "low"`** passed to the Agent tool (this skill asks for it) | fresh once per work package, then resumed |
 
-A subagent may spawn one more level of subagents, not two.
+A subagent may spawn one more level of subagents, not two (`codeur` has no Agent tool).
 
 **Resume** = `SendMessage` to the finished agent's id (given by its Agent result): it continues with its whole context. `SendMessage` may be a deferred tool: load it with `ToolSearch` `select:SendMessage`.
 
