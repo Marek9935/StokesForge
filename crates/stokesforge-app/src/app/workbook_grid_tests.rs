@@ -2244,7 +2244,8 @@ fn enter_on_an_unreadable_formula_closes_the_field_and_keeps_the_tint() {
 }
 
 /// #433: a comma range rewritten by the field paints the cell orange, not
-/// red. Witness: without the orange branch the grid paints nothing.
+/// red. Witness: without the tint of `rewritten_formula_state` the grid
+/// paints nothing.
 #[test]
 fn a_rewritten_comma_range_paints_the_cell_orange() {
     let mut bench = Bench::new();
@@ -2301,9 +2302,10 @@ fn orange_after(bench: &mut Bench, frames: usize) -> bool {
 
 /// #433: the orange lives only while the column holds the rewritten
 /// formula. Undone while it still runs, it goes at once; typed while the
-/// cell was red and undone, it never appears. Witness: without the
-/// `formula_rewrite_holds` guard in `rewritten_formula_state` the flag
-/// stays for its 10 s.
+/// cell was red and undone, it never appears. Witness: without both
+/// `clear_formula_rewrite` in Undo and the `formula_rewrite_holds` check of
+/// `take_formula_warning` (reached through `formula_rewrite_notice`) the
+/// notice stays for its 10 s.
 #[test]
 fn the_orange_goes_with_the_formula_it_was_about() {
     let mut bench = Bench::new();
@@ -2429,7 +2431,8 @@ fn a_valid_number_in_a_cell_still_commits() {
 /// #471: in a detached window, with a dialog open in the main window, Enter
 /// on a typed value keeps the cell open with its text, sends nothing and
 /// notes the refusal for the root; once the dialog is closed, Enter writes
-/// it. Witness: removing the guard in `edit_cell_widget`.
+/// it. Witnesses: removing the guard in `edit_cell_widget`; `false` instead
+/// of `hold` in its `show_pinned` (#711).
 #[test]
 fn a_value_typed_in_a_detached_cell_stays_open_while_a_dialog_is_open() {
     use super::window_band::{publish_dialog, take_refusals};
@@ -2444,6 +2447,7 @@ fn a_value_typed_in_a_detached_cell_stays_open_while_a_dialog_is_open() {
     for _ in 0..3 {
         bench.image(Vec::new());
     }
+    assert!(take_refusals(&bench.context).is_empty(), "no end yet");
     bench.press_key(egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(
         bench.state.editing().map(|edit| edit.buffer.as_str()),
@@ -2472,6 +2476,40 @@ fn a_value_typed_in_a_detached_cell_stays_open_while_a_dialog_is_open() {
         .seen
         .iter()
         .any(|action| matches!(action, Action::CommitCellAndAdvance { .. })));
+}
+
+/// #471, #711: the same for a header field, whose refused Enter keeps the
+/// cursor where it was. Witness: `false` instead of `hold` in the header's
+/// `show_pinned`.
+#[test]
+fn a_name_typed_in_a_detached_header_stays_open_while_a_dialog_is_open() {
+    use super::window_band::{publish_dialog, take_refusals};
+    use stokesforge_app_state::state::open_dialog::OpenDialog;
+    let mut bench = Bench::new();
+    let window = egui::ViewportId::from_hash_of("detached-grid");
+    bench.viewport = window;
+    publish_dialog(&bench.context, Some(OpenDialog::GraphProperties));
+    let column = bench.columns[0];
+    bench.state.begin_header_edit(column, HeaderField::Formula);
+    bench.state.header_editing_mut().expect("editing").buffer = "B*2".to_string();
+    for _ in 0..3 {
+        bench.image(Vec::new());
+    }
+    assert!(take_refusals(&bench.context).is_empty(), "no end yet");
+    bench.press_key(egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(take_refusals(&bench.context), vec![window]);
+    for _ in 0..3 {
+        bench.image(Vec::new());
+    }
+    bench.image(vec![egui::Event::Text("7".into())]);
+    assert_eq!(
+        bench
+            .state
+            .header_editing()
+            .map(|edit| edit.buffer.as_str()),
+        Some("B*27"),
+        "typing after the refusal appends"
+    );
 }
 
 /// No line of the grid crosses `tint`: a translucent fill over a line would
