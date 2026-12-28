@@ -1200,10 +1200,12 @@ fn legend_entry_menu(
             ui.close();
         }
         if let Some((legend, spec)) = legend {
-            reset_position_entry(ui, legend.is_moved(spec), actions, || Action::SetTextAnchor {
-                graph: graph_id,
-                target: legend,
-                anchor: None,
+            reset_position_entry(ui, legend.is_moved(spec), actions, || {
+                Action::SetTextAnchor {
+                    graph: graph_id,
+                    target: legend,
+                    anchor: None,
+                }
             });
         }
     });
