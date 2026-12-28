@@ -1050,6 +1050,19 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   Ctrl + click without text or shape,
   feathering cut only during a real gesture;
   proven mutants (pan on plain drag, middle button, object guard, rectangle guard, text and plot guard, feathering)
+- `stokesforge-render-egui/tests/interaction.rs`, the box of a set of texts and shapes (#731, `src/set_resize.rs`), each with its witness:
+  a corner scales objects and gaps, also on a log X axis and the right Y axis (scale about each member; left transform for all);
+  Shift on a corner and on a side (Shift not passed on);
+  a side alone (both factors applied);
+  a flat box has two handles (flat guard removed);
+  mirrored then back (computed frame by frame);
+  minimum size (removed);
+  a text is moved, its width scaled only if it has one (text arm `None`; width always written);
+  a rotated text bounds the box and keeps its width across (cos and sin swapped; rotation ignored in `set_box`);
+  a corner wins over a nearer side (side comparison removed);
+  click and double-click on a handle keep set and zoom (guard removed);
+  a hidden member is left out (fixture `hidden.visible = true`, no code mutation);
+  a whole-box grab fails the tests of the set move
 - `stokesforge-render-egui/{src/handle_follow.rs,tests/layout_mode.rs}` (#512):
   the four L-shaped page corners were removed on purpose (never to be reimplemented): a press where one used to be starts no drag, the hover cursor there is not a resize cursor and no L is drawn (`a_press_at_the_former_page_corner_starts_no_drag`;
   witness: a corner hit test put back);

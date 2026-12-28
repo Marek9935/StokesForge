@@ -1999,8 +1999,9 @@ impl GraphView {
     }
 
     /// False while several free objects are selected: the lead then has no
-    /// resize handle (painted or grabbable); a press on any member moves the
-    /// set. They come back when one object is left.
+    /// resize handle of its own (painted or grabbable). The set has one box
+    /// with handles (#731, `set_resize`); a press on a member away from them
+    /// moves the set. The object's handles come back when one object is left.
     pub(crate) fn lead_has_handles(&self) -> bool {
         !self
             .extra_objects

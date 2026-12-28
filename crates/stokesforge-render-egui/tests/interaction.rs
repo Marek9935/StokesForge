@@ -2961,8 +2961,9 @@ fn the_set_keeps_a_minimum_size() {
     assert!(a.x2 - a.x1 > 0.1 && b.x2 - b.x1 > 0.1 && b.x1 - a.x1 > 0.1);
 }
 
-/// A hidden member is left out of the box and unchanged. Witness: the hidden
-/// shape counted: the box's corner is elsewhere and three shapes move.
+/// A hidden member is left out of the box and unchanged. Witness: the fixture
+/// (`hidden.visible = true`), not a code mutation, since a hidden shape is not
+/// in the drawn figure: the box's corner is elsewhere and three shapes move.
 #[test]
 fn a_hidden_member_is_left_out_of_the_box() {
     let mut hidden = rectangle(70.0, 5.0, 90.0, 15.0);
