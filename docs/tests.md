@@ -233,7 +233,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a graph behind a book in front keeps its selected curve (witness: drop `&& front` in `graph_figure_contents`) and its selected free text (witness: drop `!front ||` in `annotation_interactions`)
 - `stokesforge-app/src/app/graph_window.rs` (tests):
   axis bounds published to the properties panel (#170, point 1, delivered by #221): `published_bounds_are_those_of_the_draw_in_ascending_order` (inverted axis plotted backwards, published bounds ascending, unknown layer = `None`),
-  `bound_fields_show_the_bounds_and_the_grayed_auto_button_says_why` (`plot_settings.rs`, #344) (logarithmic axis from 1 to 1000: "1000" shown, disabled, and `plot-axes-auto-range.disabled` on hover only);
+  `bound_fields_show_the_bounds_and_the_grayed_auto_button_says_why` (`stokesforge-graph-properties/src/plot_settings/axes_page.rs`, #344) (logarithmic axis from 1 to 1000: "1000" shown, disabled, and `plot-axes-auto-range.disabled` on hover only);
   proven mutants: `ascending` removed, `on_disabled_hover_text` removed, published bounds replaced by the logarithms
 - `stokesforge-app/src/app/import_wizard.rs` (tests, bench `import_wizard/test_bench.rs`) and `stokesforge-import-wizard/src/import_body/grid.rs` (tests, bench `import_body/test_bench.rs`, the body painted alone in a fixed rect, #671) (#488):
   the one-screen import: `the_one_screen_paints_its_panel_and_its_footer`,
@@ -324,9 +324,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `a_paste_into_a_closed_folder_opens_it`;
   app-state `tests/project_objects.rs` cut and paste = move (`cut_then_paste_of_the_same_text_moves_the_node_in_one_history_entry`, text from elsewhere, descendant and name refusals),
   `enter_opens_the_window_and_toggles_the_folder`,
-  `the_keyboard_cursor_row_has_the_focus_outline`,
   `the_neighbor_row_is_bounded_and_without_a_cursor_we_start_from_one_end` (`neighbour`);
-  Object Manager side `arrows_and_enter_walk_through_the_object_manager_rows` (neighbor Select, Properties on Enter, Ctrl+↓ = `MoveSeries` without selection) and `the_selected_row_has_the_focus_outline_when_the_panel_is_focused`;
+  Object Manager side `arrows_and_enter_walk_through_the_object_manager_rows` (neighbor Select, Properties on Enter, Ctrl+↓ = `MoveSeries` without selection); kit `a_selected_row_never_has_the_focus_outline`;
   proven mutants (#423):
   open or expand on a plain click,
   close instead of toggle on double-click,
@@ -341,7 +340,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   mark not cleared by Copy,
   descendant and name-taken checks,
   move not run;
-  proven mutants: navigation on `order` instead of the visible rows, arrow read without being consumed, Shift or Alt+↓ variant not consumed, Enter removed, focus outline removed (PM and OM), neighbor not bounded, neighbor without a cursor
+  proven mutants: navigation on `order` instead of the visible rows, arrow read without being consumed, Shift or Alt+↓ variant not consumed, Enter removed, focus outline painted on a selected row (kit), neighbor not bounded, neighbor without a cursor
 - `stokesforge-app/src/app/{project_manager,object_manager_ui,results_pane}.rs` (tests, #723: the three modules reach egui memory only through `stokesforge-ui-memory`, key types private to each module):
   `forget_views_closes_the_name_fields_of_both_panels` (witness: drop the `PmMemory` removal in `forget_views`: both name fields stay open and the focus stays),
   `a_paste_after_forget_views_follows_the_selection_rule` (witness: drop the paste-parent removal: Paste goes into the stale folder),
@@ -853,7 +852,6 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
 - `stokesforge-graph-properties/src/{plot_settings,curve_settings}.rs` (tests) (#715):
   the state of the panel kept through `stokesforge-ui-memory`: `the_size_layout_is_measured_again_when_the_draft_or_the_revision_moves` (witnesses: the `cached == *draft` test, then the `at == revision` test, dropped),
   `the_theme_tab_asks_for_no_repaint_once_its_controls_height_is_stable` (witness: the write of the controls height removed),
-  `the_color_bar_section_opens_when_the_bar_becomes_visible` (witness: the write of "was shown" removed),
   `a_gradient_save_name_typed_is_still_shown_on_the_next_pass` (witness: the write of the name removed);
   `the_custom_stops_come_back_when_custom_is_picked_after_a_preset` (witness: the write of the stops removed);
   the crate has no `disallowed_methods` allow: planting a `ctx.data(..)` access in `plot_settings.rs` fails `cargo clippy -p stokesforge-graph-properties --all-targets -- -D warnings`
@@ -2241,11 +2239,12 @@ The study was a baseline: re-measure around 2026-11-18 to see what #452 changed.
   `src/app/plot_settings.rs`, #119; also `the_role_badge_fits_in_the_pseudo_locale`,
   `stokesforge-import-wizard/src/origin_body.rs`, #729).
   Second user of the pattern: `src/app/layout_sweep.rs` (#521) sweeps the
-  dialogs that open with a bare action (Graph Properties tabs, Preferences,
+  dialogs that open with a bare action (Graph Properties pages, Essentials with two layers, and every layer, axis and sub-tab of its tree,
+  #686, Preferences,
   Shortcuts, Formula Functions, About, Status history) and the shell in `en`,
   `fr` and `en-XA`; `en` and `fr` fail on a text that is elided or cut by its
   clip rectangle (known defects in `KNOWN_FAILURES`), `en-XA` only counts.
-- A number typed for one layer and a pick of another layer in the combo of the
+- A number typed for one layer and a pick of another layer in the tree of the
   Graph Properties window: `a_number_typed_for_one_layer_never_reaches_another_when_the_layer_is_picked`
   (`src/app/plot_settings.rs`, #521).
 - An egui menu is tested really opened (click on its title), and is read
@@ -2354,11 +2353,10 @@ Gestures go through egui events, never through a direct call of the
 | the list selection no longer chooses the page (header pick sets only the series) | `the_list_selection_chooses_the_group_page_or_the_curve_page` (`graph-properties/curve_settings.rs`) |
 | the list's Move Up / Down always `move_series`, even on a group page | `the_list_buttons_move_the_selected_group_or_the_selected_series` |
 | a group page that shares the target key of its first member | `a_width_typed_on_the_group_page_reaches_every_member_and_not_the_reverse` |
-| the bar rows shown off the bar, or a break label on the last group | `the_group_page_carries_the_rows_of_its_segment_on_the_bar` |
+| the bar rows drawn on the group page | `the_group_page_has_no_color_bar_rows` (`graph-properties/curve_settings.rs`) |
+| the Breaks block shown with a single group on the bar | `the_breaks_block_is_for_two_groups_on_the_bar` (`app/plot_settings.rs`) |
 | a stale `selected_group` after the group is gone | `a_group_removed_under_the_draft_gives_the_page_back_to_a_curve` |
 | the `SeriesGroup` arm of `OpenObjectProperties` leaves `selected_group` empty | `object_manager_properties_choose_the_group_page_or_the_curve_page` (`stokesforge-app-state/tests/shell.rs`) |
-| the Color bar section names every group, not those on the bar | `the_color_bar_section_names_the_groups_on_the_bar` (`app/plot_settings.rs`) |
-| a link between the two windows skipping the `Pick::refused` gate, or not setting `selected_group` / the unfold | `the_links_move_between_the_bar_look_and_the_group_page` |
 | `membership_editor`: the selection no longer follows the moved series (`*index = moved` removed) | `the_dropdown_joins_a_group_and_the_editor_follows_the_series` (`graph-properties/curve_settings.rs`) |
 | graph: the "group selected" branch skipped, Del targets the first series | `shortcuts_of_a_selected_group_target_the_group` (`app/graph_window.rs`) |
 | Ctrl+↑/↓ without the `can_move_group` bound | same |

@@ -961,12 +961,22 @@ dialog-close =
 # Window and tabs
 
 plot-window-title = Graph Properties — { $name }
-plot-tab-general = General
+plot-tab-general = Graph
 plot-tab-plot-area = Plot Area
 plot-tab-axes = Axes
 plot-tab-series = Series
 plot-tab-legend = Legend
+plot-tab-essentials = Essentials
+plot-essentials-more = More…
 plot-tab-theme = Theme
+plot-tab-size = Page
+plot-tab-reference-lines = Reference lines
+    .short = Reference lines
+plot-tab-color-bar = Color bar
+plot-axis-tab-title = Title
+plot-axis-tab-scale = Scale
+plot-axis-tab-ticks = Ticks
+plot-axis-tab-labels = Labels
 
 # The three axes of a layer
 
@@ -1058,7 +1068,7 @@ plot-size-placement-grid = Regular grid
 plot-size-placement-free = Free
 plot-size-position-left = Position, left ({ $unit })
 plot-size-position-top = Position, top ({ $unit })
-plot-size-free-note = The plot area values in Advanced belong to the layer chosen in the list. Positions are on the page: they do not change when another layer moves, and they can be negative. The figure grows or shrinks around the layers. Typing a figure size scales every layer and its position about the top left corner.
+plot-size-free-note = Left and Top are positions on the page: they do not change when another layer moves, and they can be negative. The figure grows or shrinks around the layers. Typing a figure size scales every layer and its position about the top left corner.
 
 plot-figure-size = When axes are added
     .hint = Grows with the axes: an added axis or title makes the image larger. Fixed: room for four axes is kept from the start, so adding an axis leaves the image and the plot area as they are
@@ -1079,7 +1089,6 @@ plot-area-gridlines-horizontal = Horizontal (Y ticks)
 plot-axes-title =
     Axis title
     .hint = Free text, drawn as typed. Variables read the column: #ln long name, #sn short name, #u units. A new graph starts with Long name / Units.
-plot-axes-scale-section = Scale
 plot-axes-scale = Type
 plot-axes-scale-linear = Linear
 plot-axes-scale-log10 = Log10
@@ -1108,7 +1117,6 @@ plot-axes-scale-offset = Offset
 plot-axes-from = From
 plot-axes-from-auto = Auto
     .hint = Computes the range from the data now, with the margins of Preferences > Display > Graphs, and writes it in From and to. It no longer follows the data. The axis keeps its direction
-plot-axes-display-section = Display
 plot-axes-decimal-comma = Decimal comma on tick labels
     .hint = Writes 1,5 instead of 1.5 on every axis of this graph, on screen and in exports
 plot-axes-show-axis = Show axis
@@ -1122,7 +1130,6 @@ plot-axes-show-minor-ticks = Show minor ticks
 plot-axes-minor-tick-count = Minor ticks per interval
     .auto = Auto
     .hint = Number of small ticks between two main ticks. Leave empty for Auto.
-plot-axes-reference-section = Reference lines
 plot-axes-reference-line = Line { $number }
 plot-axes-reference-add =
     Add Line
@@ -1130,7 +1137,6 @@ plot-axes-reference-add =
 plot-axes-reference-remove =
     Remove
     .hint = Takes this line out of the list
-plot-axes-ticks-section = Ticks
 
 plot-axes-tick-length = Major tick length (px)
 plot-axes-minor-tick-length = Minor tick length (px)
@@ -1323,7 +1329,6 @@ plot-legend-swatch-length = Line sample length (pt)
 
 # Color bar section of the Legend tab (#499, #510)
 
-plot-color-bar-section = Color bar
 plot-color-bar-show =
     Show color bar
     .hint = Colors the curves of the groups on the bar by their value, and replaces their entries in the legend. Hidden, the curves get their own colors and legend entries back.
@@ -1438,7 +1443,6 @@ layout-mode-distribute = Distribute
 layout-mode-arrange-regular = The grid places the graphs: switch Grid mode to Free to arrange them
 plot-layer-badge = { $n }
     .hint = Makes layer { $n } the target of additions to this graph
-plot-layer-choice-disabled = This page applies to the whole graph, not to a layer
 
 # Export
 

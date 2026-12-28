@@ -47,8 +47,8 @@ keeps only its size and always opens centred on the whole window (#562).
   objects drawn on the figure: the axes, the legend, the colour bar, including
   which groups the bar colours (their range, their breaks, the chaining). The
   Series window sets the curves and their groups: name, type, style,
-  gradient. The colour bar shows it: its whole page is the folded « Color
-  bar » section of the Legend tab; the group page of the Series window keeps
+  gradient. The colour bar shows it: its whole page is « Color bar » in
+  the tree of Graph Properties; the group page of the Series window keeps
   only the gradient. The Series window's list selection chooses the page (a
   group header or a curve): no "scope" choice.
 

@@ -104,7 +104,9 @@ Deleting a series never deletes the columns of the workbook.
 
 ## Open the graph settings
 
-The settings of a graph are in the **Graph Properties** window. It has these tabs: **General**, **Plot Area**, **Axes**, **Legend** and **Theme**. The color bar is a section of the **Legend** tab. The series have their own window, **Series Properties**.
+The settings of a graph are in the **Graph Properties** window. A tree at its left, always visible, chooses the page shown at its right. The series have their own window, **Series Properties**.
+
+The first page, **Essentials**, gathers the settings changed most: the graph title, figure size, font and text scale; the title, scale type and range of each axis; and the legend. It opens with **Graph Properties…**, its toolbar button or a right-click on the graph background. The **More…** button of a block opens its detailed page.
 
 You can open them in several ways:
 
@@ -117,21 +119,26 @@ You can open them in several ways:
 
 While the window is open, your changes show on the graph at once. Click **OK** to keep them as a single undo step. Click **Cancel**, or press <kbd>Esc</kbd>, to go back to how the graph was. The rest of the application is locked while the window is open. If the graph is in its own window, the properties open inside that window; click on the main window to bring them back there.
 
-### The tabs
+### The tree and its pages
 
-| Tab | What you set |
+| Row of the tree | What you set on its page |
 |---|---|
-| **General** | **Title**, **Title color**, **Title size**, **Background**, **Text color**, **Axes color**, **Font**, **Text scale (%)**, **Warn about out-of-date data**, **Size**, and the closed **Advanced** block (**When axes are added**) |
-| **Plot Area** | **Layer title**, **Layer title size**, vertical and horizontal **Gridlines** |
-| **Axes** | One axis at a time: title, **Axis title size**, scale, range, **Tick label size**, ticks, color |
-| **Legend** | **Show legend**, **Position**, **Text from**, the **Text**, **Frame** and **Layout** settings, and the folded **Color bar** section at the bottom |
+| **Graph** | **Title**, **Title color**, **Title size**, **Background**, **Text color**, **Axes color**, **Font**, **Text scale (%)**, **Warn about out-of-date data** |
+| **Page** | **Figure size**, **Layer placement**, and the closed **Advanced** block (plot area sizes and **When axes are added**) |
+| **Layer 1**, **Layer 2**… | The plot area of the layer: **Layer title**, **Layer title size**, vertical and horizontal **Gridlines**; in **Free** placement, its position, size and **Layer Background** |
+| **Bottom Axis**, **Left Axis**, **Right Axis**, **Top Axis** | One axis of the layer, with the sub-pages **Title**, **Scale**, **Ticks** and **Labels** |
+| **Reference lines** | The reference lines of the Bottom, Left and Right axes of the layer |
+| **Legend** | **Show legend**, **Position**, **Text from**, the **Text**, **Frame** and **Layout** settings of the layer |
+| **Color bar** | The color bar of the layer |
 | **Theme** | The theme the graph follows, the themes as tiles (a click shows the theme on the graph), **Save Graph as Theme…** and **Manage themes…** |
+
+Click a row, then use <kbd>↑</kbd> and <kbd>↓</kbd> to walk the tree; <kbd>Tab</kbd> goes to the page. The **Graph** menu, the toolbar and a right-click on the background open the **Essentials** row; a right-click on a part of the figure opens its row.
 
 A scale such as **Log10** or **Probit** cannot place every value: zero and negative values on a logarithm, values outside 0 to 1 on **Probability**, **Probit** and **Logit**, 0 on **Reciprocal**. Those points are not drawn. Under the **Type** row, a grey note such as « 2 of 3 points are outside this scale: hidden » tells you how many, and follows the type you pick; a gesture that hides more points (a new scale, a curve added, a value typed in the worksheet) also says so in orange on the status line. With one point or none left in the domain, **Auto** frames the usual range of the scale (1 % to 99 % for the fractions, the decade around the point for a logarithm).
 
 A new graph has no background color: the figure is transparent when exported, and white on screen. Choose a dark background and the automatic text turns white.
 
-**Text color** and **Axes color** set a color for the whole graph, but only for the parts still on automatic color: the graph title, the axis titles and the free texts for **Text color**, the axis line, ticks, numbers and gridlines for **Axes color**. A part whose color you set yourself in another tab keeps it, and changing the global color later recolors again every part left on automatic. **Text color** reaches every text of the graph: the graph title, the layer titles, the axis titles, the free texts, the legend text and the labels of the color bar; it does not change a frame, an outline or a curve.
+**Text color** and **Axes color** set a color for the whole graph, but only for the parts still on automatic color: the graph title, the axis titles and the free texts for **Text color**, the axis line, ticks, numbers and gridlines for **Axes color**. A part whose color you set yourself on another page keeps it, and changing the global color later recolors again every part left on automatic. **Text color** reaches every text of the graph: the graph title, the layer titles, the axis titles, the free texts, the legend text and the labels of the color bar; it does not change a frame, an outline or a curve.
 
 Under each row, a grey note such as « 1 part has its own color » tells you when some parts keep a color of their own. The **Reset Parts to Graph Settings** button, under **Font** and **Text scale (%)**, is described below. It is one step of **Undo** once you press **OK**. In the color choice of a title, an axis, the legend or a free text, **Auto (graph color)** means that this part follows the graph. Applying **Light**, **Dark**, **Article**, **Slides** or **Slides Dark** puts every part back to automatic or to the theme's ink, since they set **Colours**.
 
@@ -141,7 +148,7 @@ Under each row, a grey note such as « 1 part has its own color » tells you whe
 
 ### Graph size
 
-What you set is the size of the **plot area**, the rectangle bounded by the axes. In **General**, the **Size** section starts with the **Figure size**, then the **Layer placement**. The plot area width of each column of layers and the plot area height of each row are in the closed **Advanced** block below, in the unit chosen in **File ▸ Preferences… ▸ General ▸ Length unit** (centimeters by default; millimeters, points or inches). A graph with one layer has **Plot area width** and **Plot area height**; with several, **Plot area width, column 1**, **Plot area width, column 2**, **Plot area height, row 1** and so on. **Figure size** is the whole figure: the plot areas plus the room taken around them by the margins, the axes with their numbers and titles, and the title of the graph. It has two fields, the width and the height, which you can type in: every plot area grows or shrinks in proportion, and the margins, the axes and the title keep their size, so the figure ends up exactly the size you typed and the plot area fields in **Advanced** follow at once. A size the axes cannot fit is brought back to the nearest one the graph can have: the field turns orange and a bubble tells you the minimum. The padlock beside the two fields is open at first. Click it to keep the proportions of the graph as they are now: typing a width then sets the height to match, and the other way round. Change anything else about the size (a plot area, a move in the Page Layout Mode, **Undo**) and the padlock keeps the proportions of the graph as they have become. The padlock belongs to the window and is not saved in the file; each typed size is one step of **Undo**.
+What you set is the size of the **plot area**, the rectangle bounded by the axes. The **Page** row starts with the **Figure size**, then the **Layer placement**. The plot area width of each column of layers and the plot area height of each row are in the closed **Advanced** block below, in the unit chosen in **File ▸ Preferences… ▸ General ▸ Length unit** (centimeters by default; millimeters, points or inches). A graph with one layer has **Plot area width** and **Plot area height**; with several, **Plot area width, column 1**, **Plot area width, column 2**, **Plot area height, row 1** and so on. **Figure size** is the whole figure: the plot areas plus the room taken around them by the margins, the axes with their numbers and titles, and the title of the graph. It has two fields, the width and the height, which you can type in: every plot area grows or shrinks in proportion, and the margins, the axes and the title keep their size, so the figure ends up exactly the size you typed and the plot area fields in **Advanced** follow at once. A size the axes cannot fit is brought back to the nearest one the graph can have: the field turns orange and a bubble tells you the minimum. The padlock beside the two fields is open at first. Click it to keep the proportions of the graph as they are now: typing a width then sets the height to match, and the other way round. Change anything else about the size (a plot area, a move in the Page Layout Mode, **Undo**) and the padlock keeps the proportions of the graph as they have become. The padlock belongs to the window and is not saved in the file; each typed size is one step of **Undo**.
 
 <img src="../images/graphs-properties-general.png" alt="The General tab of Graph Properties for a graph with two layers side by side: Title, colors, then Size with the Figure size and its padlock first, Layer placement (Regular grid selected), and the opened Advanced block with Plot area width for columns 1 and 2, Plot area height, the distance from the left and top edges, and When axes are added." width="480">
 
@@ -155,19 +162,19 @@ When the graph gets bigger or smaller, whether in the Page Layout Mode, by the *
 
 #### Keeping the image still when axes come and go
 
-Open **Advanced** at the bottom of **General** and set **When axes are added** to **Fixed**. The graph then keeps room for one axis on each side from the start. Add a right axis, a top axis, a mirror axis or an overlaid layer, or remove them again, and neither the image nor the plot area moves: put two such graphs on consecutive slides and the first curves stay where they were. **Grows with the axes**, the default, is what the graph did before: each axis added makes the image bigger.
+Open **Advanced** at the bottom of the **Page** page and set **When axes are added** to **Fixed**. The graph then keeps room for one axis on each side from the start. Add a right axis, a top axis, a mirror axis or an overlaid layer, or remove them again, and neither the image nor the plot area moves: put two such graphs on consecutive slides and the first curves stay where they were. **Grows with the axes**, the default, is what the graph did before: each axis added makes the image bigger.
 
 Fixed is not a hard limit. A second axis on the same side, or a title (of the graph or of a layer), needs more room than was kept: the image grows anyway, the plot area keeps its size, and the status bar and a note under **Size** say so. **Left** and **Top** replace the room kept on their side.
 
 #### Placing layers freely
 
-By default the layers of a graph sit on a regular grid. In **General ▸ Size**, set **Layer placement** to **Free** and each layer gets its own plot area, anywhere in the graph. Nothing moves when you switch: every plot area stays where it was drawn.
+By default the layers of a graph sit on a regular grid. On the **Page** page, set **Layer placement** to **Free** and each layer gets its own plot area, anywhere in the graph. Nothing moves when you switch: every plot area stays where it was drawn.
 
 In **Free**, the plot area fields of **Advanced** belong to one layer, the one chosen in the layer list at the top of the page (**Layer 1**, **Layer 2**…). **Position, left** and **Position, top** place its plot area on the page, in the same unit as the other sizes: what you type is what you read back, and a layer that you do not touch keeps its numbers when you move the others. Right after you switch to **Free**, they are the distances from the left and top edges of the graph. They can be negative, to put a layer left of or above where the graph started; the title of the graph is not counted in **Position, top**. **Plot area width** and **Plot area height** give its size. Without a page, the figure is the smallest rectangle that holds all the layers with their axes and titles, so it grows and shrinks by itself and nothing is cut. A figure size typed in the strip of the **Page Layout Mode** stores a page: from then on the figure is at least that page, and it stays as it is until the layers and their axes leave the page. Layers may overlap.
 
 **Stacking.** Overlapping layers are drawn in the order they were created: the newest is in front, and a layer added with **New Layer Beside** starts in front. Choose **Layout ▸ Bring to Front** or **Layout ▸ Send to Back** (or right-click a layer, on its plot area or in the Object Manager) to change the order. The layer numbers do not change, only what hides what; an entry is grayed out when the layer is already in front or at the back, and the two entries do not exist on the regular grid. A click or a double-click in the area two layers share goes to the one in front, and what lies under the front layer (its axes and titles included) cannot be picked.
 
-**Background.** In **General ▸ Size**, the **Layer Background** is **Auto** by default: nothing is painted unless the layer covers another one, and then the whole layer, axes and titles included, gets a solid background so that the layer behind does not show through. That background is white if the graph has no background color, otherwise the color of the graph. A graph with no overlap looks exactly as before, and a transparent export stays transparent. Pick a color to give a layer its own background even where nothing overlaps.
+**Background.** On the page of a layer in **Free** placement, the **Layer Background** is **Auto** by default: nothing is painted unless the layer covers another one, and then the whole layer, axes and titles included, gets a solid background so that the layer behind does not show through. That background is white if the graph has no background color, otherwise the color of the graph. A graph with no overlap looks exactly as before, and a transparent export stays transparent. Pick a color to give a layer its own background even where nothing overlaps.
 
 **Layout ▸ New Layer Beside** puts the new layer to the left of, to the right of, above or below the active one, with the same plot area, never on top of another layer: if the place is taken it goes further along. **Layout ▸ Delete Layer** (or **Delete** in the Object Manager) removes a layer without moving the others, and the graph shrinks around what is left. **When axes are added = Fixed** (in **Advanced**) then keeps room for one axis on each side of every layer.
 
@@ -198,7 +205,7 @@ By default these entries act on every layer, the active layer being the referenc
 
 Under the figure, a strip of settings follows what is selected.
 
-- **Figure size (cm)** is the width and the height of the whole figure, with the padlock of Graph Properties: closed, the two keep their ratio when you type them. The lock is the same one as in **General ▸ Size**. Beside it, **Fit Page to Layout** resizes the page to the space the layers use, and **Fit Layout to Page** scales the layers to fill the page (see below); each is grayed out, with the reason in the tooltip, when there is nothing to do.
+- **Figure size (cm)** is the width and the height of the whole figure, with the padlock of Graph Properties: closed, the two keep their ratio when you type them. The lock is the same one as on the **Page** page. Beside it, **Fit Page to Layout** resizes the page to the space the layers use, and **Fit Layout to Page** scales the layers to fill the page (see below); each is grayed out, with the reason in the tooltip, when there is nothing to do.
 - **Graph 1** and its **X**, **Y**, **W**, **H** give the position and the size of the selected graph, plot area and axes included, from the top left corner of the figure. On a regular grid **X** and **Y** are grayed out, because the grid places the graphs, and **W** and **H** trade size with the neighbor on the right (the last column with the one on its left, the same for rows): the figure keeps its size. Below, the size of the plot area.
 - **Align**, **Same Size** and **Distribute** are the entries of the **Layout** menu. They are grayed out on a regular grid, with the reason in the tooltip.
 - **Snap** turns the grid on or off (key **G**). Beside it, **Coarse | Fine** is one button that shows both steps, the one in use highlighted: click it anywhere to switch to the other step, and the whole button is outlined in green when the pointer is over it. It is grayed out while Snap is off. Hold **Shift** while dragging to go without, in every gesture of the mode. These are only how you work: they are not saved and not a step of **Undo**.
@@ -273,11 +280,11 @@ To change the order, select the group header or a curve and use **Move Up** and 
 
 ## Axes
 
-Open the **Axes** tab and pick the side in the list at the left of the page: **Bottom**, **Left**, **Right** or **Top**. Or double-click an axis on the figure. Every layer shows the four sides, and each axis is named where it is drawn.
+In the tree, pick **Bottom Axis**, **Left Axis**, **Right Axis** or **Top Axis** under the layer, then the sub-page **Title**, **Scale**, **Ticks** or **Labels**. Or double-click an axis on the figure. Every layer shows the four sides, and each axis is named where it is drawn.
 
 A side that another layer of the same plot area already uses is grayed out. Hover it to see which layer uses it and what to do. An [overlay layer](#overlay-layers) draws its X axis at the top and its Y axis on the right, so its settings are on **Top** and **Right**; **Bottom** and **Left** belong to the layer it covers.
 
-<img src="../images/graphs-properties-axes.png" alt="The Graph Properties window on its Axes tab, Bottom axis: the axes listed at the left, then title, scale, range and display settings." width="480">
+<img src="../images/graphs-properties-axes.png" alt="The Graph Properties window on the Bottom axis of a layer: the tree at the left, the axis sub-pages at the right." width="480">
 
 ### Axis title
 
@@ -304,7 +311,7 @@ A new graph does the same when it is created: its ranges are written once, so th
 
 When you add a series that goes beyond the range (by dragging columns onto the graph, with **Add rows**, or with an analysis result), the axis widens at once on the side that is exceeded, with the same margins, and an orange message tells you so. It is a step of its own in the history: **Ctrl+Z** once gives the old range back and keeps the series, **Ctrl+Z** a second time removes the series. When you open a project made with an earlier version, the ranges that were left on automatic are written once in the same way, the figures may be reframed slightly, and the project is marked as modified: save it to keep them.
 
-<img src="../images/graphs-axes-log-scale.png" alt="The Bottom axis with the Log10 scale picked, the axes listed at the left." width="480">
+<img src="../images/graphs-axes-log-scale.png" alt="The Bottom axis with the Log10 scale picked." width="480">
 
 ### Display and ticks
 
@@ -335,7 +342,7 @@ The rows are grayed out while **Show tick labels** is off. **Multiply labels by*
 
 ### Reference lines
 
-To see a level clearly without turning on the gridlines, such as the zero of a signal, use the **Reference lines** section of the **Axes** tab. Each active axis (Bottom, Left, and Right when a curve is on it) has its own list. Click **Add Line** to add a line at 0, then type the value you want in its field; **Remove** takes a line out. The line is a straight line across the plot area, in the color of the axis, faded, drawn under the curves. **Ctrl+Z** undoes each change.
+To see a level clearly without turning on the gridlines, such as the zero of a signal, use the **Reference lines** page of the layer. Each active axis (Bottom, Left, and Right when a curve is on it) has its own list. Click **Add Line** to add a line at 0, then type the value you want in its field; **Remove** takes a line out. The line is a straight line across the plot area, drawn under the curves. Under its value, each line has its own color and dash (**Solid**, **Dashed** or **Dotted**). With the color on **Auto** the line takes the color of the axis, faded; a color you pick is drawn exactly as picked. **Ctrl+Z** undoes each change.
 
 A line is drawn only when its value lies inside the visible range of the axis. A value the scale cannot show, such as 0 on a logarithmic axis, stays in the list, grayed, with the reason in its bubble, and is drawn again if you pick a scale that holds it. On an **Offset Reciprocal** axis, 0 is the data value 0, so a line at 0 °C is drawn. A reference line never changes the range of the axis, and a theme never sets one.
 
@@ -349,11 +356,11 @@ A top mirror axis can also show a **second unit computed from the bottom axis**,
 
 ## Legend
 
-The **Legend** tab has **Show legend** and **Position**: **Top left**, **Top right**, **Bottom left** or **Bottom right**.
+The **Legend** page has **Show legend** and **Position**: **Top left**, **Top right**, **Bottom left** or **Bottom right**.
 
 Choosing a **Position** puts the legend back in that corner, even if you had dragged it: a dragged legend shows **Dragged** in the list.
 
-<img src="../images/graphs-properties-legend.png" alt="The Graph Properties window on its Legend tab: Show legend, Position, Text from, then the Text, Frame and Layout sections." width="640">
+<img src="../images/graphs-properties-legend.png" alt="The Graph Properties window on its Legend page: Show legend, Position, Text from, then the Text, Frame and Layout sections." width="640">
 
 The **Text** section has **Font**, **Font size (pt)** and **Text color**. They are the values of the **Text format** toolbar: set on the toolbar or here, it is the same setting. **Graph font** and **Auto** follow the figure. In **Font**, type part of a name and the list shows the fonts whose name contains every word you typed, in any order; press <kbd>Enter</kbd> to take the first one, or <kbd>↓</kbd> then <kbd>Enter</kbd> for another. <kbd>Esc</kbd>, <kbd>Tab</kbd> or a click elsewhere give the old name back.
 
@@ -375,11 +382,11 @@ Drag the legend to move it anywhere on the figure. It stays attached to the fram
 
 A color bar colors the curves of one or more groups by a **value** instead of by their rank in the group, and shows the scale. It replaces the entries of those groups in the legend. Each layer has at most one bar. It is the way to show, for example, the time of each spectrum of a kinetic: the curves keep the gradient of their group, and the bar says which color is which time.
 
-The whole bar is set in one place: the **Legend** tab of Graph Properties, **Color bar** section at the bottom (it is closed until the layer has a bar, and opens by itself once the bar is shown). Tick **Show color bar**, then tick the groups to put on the bar in its **Groups** table. A group that had no color gradient gets the first one of the list. Unticking a group gives the curves their own colors and legend entries back: a group left off the bar, like a reference spectrum, keeps its color and its legend entry. While a group is on a visible bar, the line and symbol colors of its curves are greyed out in the Series window: the color comes from the bar. Under **Show color bar**, a small preview of the bar follows each change: one strip per ticked group, with the group names above it, and under it the graduations of its **Ticks** setting and the break labels.
+The whole bar is set in one place: the **Color bar** page of the layer in Graph Properties. Tick **Show color bar**, then tick the groups to put on the bar in its **Groups** table. A group that had no color gradient gets the first one of the list. Unticking a group gives the curves their own colors and legend entries back: a group left off the bar, like a reference spectrum, keeps its color and its legend entry. While a group is on a visible bar, the line and symbol colors of its curves are greyed out in the Series window: the color comes from the bar. Under **Show color bar**, a small preview of the bar follows each change: one strip per ticked group, with the group names above it, and under it the graduations of its **Ticks** setting and the break labels.
 
-<img src="../images/graphs-properties-color-bar.png" alt="The Graph Properties window on its Legend tab, with the Color bar section open: Show color bar ticked, then the Groups table (Kinetics ticked, with its gradient and its From and to range), the Breaks, Value and Look blocks." width="640">
+<img src="../images/graphs-properties-color-bar.png" alt="The Graph Properties window on its Color bar page: Show color bar ticked, then the Groups table (Kinetics ticked, with its gradient and its From and to range), the Breaks, Value and Look blocks." width="640">
 
-The **Color bar** section has:
+The **Color bar** page has:
 
 - **Show color bar**. Cleared, the curves get their own colors and legend entries back; the settings are kept.
 - **Groups**. A table with one row per series group of the layer, in the order of the graph (the same order as in the Object Manager); the order of the bar always follows it, there is nothing to move. Each row has a box with the name of the group (ticked, the group is on the bar), its gradient, and a **From** and **to** range (empty means **Auto**, the smallest and the largest value of the curves of the group; grayed out, with the reason, while the group is not ticked). A group has to be grouped first, in the Series window, to appear here.
@@ -391,7 +398,7 @@ The **Color bar** section has:
 - **Title**: Typst text written under the bar.
 - **Font** and **Font size (pt)** (block **Look**): the font of the bar's texts (title, tick numbers and break labels). Left on **Auto**, each follows the legend's font; with no size set on the legend either, the tick numbers and break labels have the size of the axis tick numbers and the title the size of the axis titles. The same two fields are on the **Text format** toolbar while the bar is selected.
 
-A value outside the range of a segment takes the color of the nearer end. Double-click the bar to open the Legend tab with the section unfolded. In a script, `pyst.color_bar(…)` does the same, with `length=` and `thickness=` for the size of the strip; the order of its `groups` list does not matter, the bar follows the graph.
+A value outside the range of a segment takes the color of the nearer end. Double-click the bar to open its **Color bar** page. In a script, `pyst.color_bar(…)` does the same, with `length=` and `thickness=` for the size of the strip; the order of its `groups` list does not matter, the bar follows the graph.
 
 ## Graph themes
 
@@ -449,15 +456,15 @@ A graph whose look differs from the theme it follows (you changed its background
 
 ### Keep a theme
 
-Choose **Save Graph as Theme…** in the window above, in the **Theme** tab, or **Graph ▸ Save Theme As…**. Type a name, tick the parts to keep (**Curves** is not ticked to start with), then **Save**.
+Choose **Save Graph as Theme…** in the window above, on the **Theme** page, or **Graph ▸ Save Theme As…**. Type a name, tick the parts to keep (**Curves** is not ticked to start with), then **Save**.
 
 - A **new name** makes a theme in **User**, and the graph follows it. Saved themes hold their colours as real colours, so they look the same on any background.
 - An **existing name** says « Replace » with a summary: only the ticked parts change, the others stay as the theme had them. Only your own theme (in **User**, or made in the file) is replaced, with its copy in the file. A default theme is never replaced: a name that only a default theme bears, **Light** say, makes your own theme of that name in **User** and leaves the default one as it is.
 - If the file of your themes is read-only (written by a newer StokesForge), the theme is kept in this file only and the status bar says so.
 
-### The Theme tab of Graph Properties
+### The Theme page of Graph Properties
 
-The **Theme** tab shows **Theme:** and the name of the theme the graph follows, or « No theme ». If you changed something the theme sets, it counts the hand edits and lists their parts, and **Revert to** the theme's name puts the theme's values back.
+The **Theme** page shows **Theme:** and the name of the theme the graph follows, or « No theme ». If you changed something the theme sets, it counts the hand edits and lists their parts, and **Revert to** the theme's name puts the theme's values back.
 
 Click a tile: the theme appears on the graph at once, in the window you are in. **OK** keeps it with your other changes as one step; **Cancel** or **Esc** gives the graph back, and takes back the copy made in the file. Under the tiles, **Sets** and **Leaves alone** describe the selected theme, then **Save Graph as Theme…** and **Manage themes…**, which opens **Apply Theme…**.
 
@@ -593,9 +600,9 @@ To go back to the original view, use any of these:
 - Double-click an empty area of the graph.
 - Choose **Graph ▸ Reset Zoom**.
 
-Zoom and pan only change what you see. They are not part of the graph settings and do not change the range you typed in the **Axes** tab. An exported figure uses the current view.
+Zoom and pan only change what you see. They are not part of the graph settings and do not change the range you typed on the axis page. An exported figure uses the current view.
 
-When you type **From** or **To** in the **Axes** tab, or click **Auto** there, the range you wrote replaces the zoom of that axis at once. The other axes keep their zoom. A range written by a script does the same. Any other setting of the dialog keeps the zoom.
+When you type **From** or **To** on an axis page, or click **Auto** there, the range you wrote replaces the zoom of that axis at once. The other axes keep their zoom. A range written by a script does the same. Any other setting of the dialog keeps the zoom.
 
 For all mouse actions, see [Mouse gestures](../reference/gestures.md).
 
@@ -611,9 +618,9 @@ Choose **Graph ▸ New Axis Layer**, or right-click the background or the plot a
 
 A graph can hold up to three overlay layers. After that, the three choices are disabled.
 
-On an overlay layer, the **Top** and **Right** tabs of **Graph Properties ▸ Axes** each have an **Own scale** box. Ticked, the layer has its own scale on that side. Unticked, the layer follows the layer it covers, and the scale fields and **Show axis** are grayed out. **Show axis** only hides the axis: the curves stay where they are.
+On an overlay layer, the **Top Axis** and **Right Axis** pages of Graph Properties each have an **Own scale** box. Ticked, the layer has its own scale on that side. Unticked, the layer follows the layer it covers, and the scale fields and **Show axis** are grayed out. **Show axis** only hides the axis: the curves stay where they are.
 
-<img src="../images/graphs-properties-overlay-axes.png" alt="The Graph Properties window on its Axes tab for an overlay layer: the Top tab is selected, with Own scale and Show axis; Bottom and Left are grayed out." width="480">
+<img src="../images/graphs-properties-overlay-axes.png" alt="The Graph Properties window for an overlay layer: Top Axis is chosen in the tree, with Own scale and Show axis; Bottom and Left are grayed out." width="480">
 
 ### The active layer
 

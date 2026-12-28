@@ -2703,7 +2703,7 @@ fn every_text_edit_goes_through_the_in_view_helper() {
     let sources = sources::sources();
     for needed in [
         "widgets/text_in_view.rs",
-        "graph-properties/plot_settings.rs",
+        "graph-properties/plot_settings/fields.rs",
     ] {
         assert!(
             sources.iter().any(|f| f.path == needed),
@@ -3668,7 +3668,7 @@ fn ordinary_fields_in_target_pages(sources: &[SourceFile]) -> Vec<String> {
 /// #706: no function that holds a target page draws an ordinary draft field.
 /// The page's methods have the free functions' names and arguments, so the fix
 /// is `page.number_field(…)`. Witness: one `page.number_field_checked` of
-/// `axis_editor` written back as the free function.
+/// `axis_scale_rows` written back as the free function.
 #[test]
 fn no_ordinary_draft_field_in_a_function_that_holds_a_target_page() {
     let sources = sources::sources();
@@ -3682,7 +3682,7 @@ fn no_ordinary_draft_field_in_a_function_that_holds_a_target_page() {
     // The guard has something to hold: the pages of Graph Properties, the bar
     // and the Page Layout box are holders.
     for (holder, call) in [
-        ("axis_editor", "page.number_field_checked("),
+        ("axis_scale_rows", "page.number_field_checked("),
         ("series_style_editor", "page.number_field("),
         ("box_controls", "page.number_field("),
         ("text_format_contents", "page.font_field("),
@@ -3811,7 +3811,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 301),
+    ("widgets/", 304),
     ("shared-pieces/", 50),
     ("graph-properties/", 20),
     ("analysis-forms/", 11),

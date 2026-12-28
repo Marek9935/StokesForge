@@ -154,7 +154,7 @@ pub(super) fn theme_manager(
     let controls = ui
         .scope(|ui| {
             details(ui, tab);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let label = tr!("themes-save-graph-as", graph = tab.graph_name.as_str());
                 if cursors::clickable(ui.button(label))
                     .on_hover_text(tr!("themes-save-graph-as", "hint"))

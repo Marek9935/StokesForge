@@ -845,6 +845,19 @@ fn the_agreement_holds_with_reference_lines() {
     let (with, _) = agree(fixture.project.tree(), &spec, LARGE, "reference lines");
     assert_ne!(with, without, "the lines change the figure");
     assert_eq!(with.len(), without.len() + 2, "one stroke per line");
+    // #686: picked colours and dashes agree too.
+    let panel = spec.panels.get_mut(0).expect("a panel");
+    panel.left.reference_lines[0].color = "#cc0000".to_string();
+    panel.left.reference_lines[0].style = LineStyle::Dash;
+    panel.bottom.reference_lines[0].color = "#0000cc".to_string();
+    panel.bottom.reference_lines[0].style = LineStyle::Dot;
+    let (styled, _) = agree(
+        fixture.project.tree(),
+        &spec,
+        LARGE,
+        "styled reference lines",
+    );
+    assert!(styled.len() > with.len(), "the dashes are several strokes");
 }
 
 /// #680 (invariant 5): a logarithmic axis over fewer than three powers writes

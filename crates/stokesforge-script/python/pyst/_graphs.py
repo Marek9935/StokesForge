@@ -138,9 +138,24 @@ def set_graph(graph, *, panel=(0, 0), axis="left", unit="cm", **options):
             "panel": _panel(panel),
             "axis": _json(axis),
             "unit": _json(unit),
-            "options": _options(options),
+            "options": _set_graph_options(options),
         },
     )
+
+
+def _set_graph_options(options):
+    """:func:`_options`, plus the dicts a reference line list may hold."""
+    pairs = _options(options)
+    for pair in pairs:
+        value = options[pair[0]]
+        if pair[0].endswith("_reference_lines") and isinstance(value, (list, tuple)):
+            pair[1] = [
+                {str(k): _json(v) for k, v in item.items()}
+                if isinstance(item, dict)
+                else _json(item)
+                for item in value
+            ]
+    return pairs
 
 
 def series(graph, *, panel=(0, 0)):

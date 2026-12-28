@@ -1510,8 +1510,7 @@ Battery `b19` covers the absent, read and unknown cases.
 
 ### Reference lines (#665)
 
-`AxisSpecRecord::reference_lines` (`Vec<ReferenceLineRecord>`, a record struct
-with one `value: f64`, so a style can be added as additive fields)
+`AxisSpecRecord::reference_lines` (`Vec<ReferenceLineRecord>`, a record struct)
 carries the reference lines of an axis:
 `#[serde(default, skip_serializing_if = "Vec::is_empty")]`, so an axis without
 any writes no new key and its bytes do not move, and a file without the key
@@ -1525,3 +1524,12 @@ with one line on one axis; the file as it was is frozen in
 `tests/witnesses/v1-before-reference-lines/`: it reads back with empty lists,
 and the current project without its line writes exactly its bytes. Battery
 `b19` covers the key absent, present, and a NaN value.
+
+Colour and dash (#686): each record also has `color: String` and `style`
+(`ReferenceLineStyleRecord`: `Solid`, `Dash`, `Dot`), both
+`#[serde(default, skip_serializing_if = …)]`, so an automatic solid line writes
+neither key and keeps its bytes. An unknown dash name reads as Solid
+(`serde(other)`; `LineStyleRecord` has no fallback); an unreadable colour is
+kept and drawn as Auto. No `FORMAT_VERSION` change; an older version drops both
+when it saves again. The current witness has a red dashed line; the file as it
+was is frozen in `tests/witnesses/v1-before-reference-line-styles/`.

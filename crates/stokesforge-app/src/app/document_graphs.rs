@@ -250,7 +250,7 @@ fn paint_row(
     });
     paint_row_look(ui, rect, selected, readable && response.hovered());
     if focused || response.has_focus() {
-        paint_focus_outline(ui, rect);
+        paint_focus_outline(ui, rect, selected);
     }
     // The thumbnail, centred in its box, over a light frame.
     let frame = egui::Rect::from_min_size(

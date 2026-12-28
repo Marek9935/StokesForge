@@ -1069,6 +1069,47 @@ fn a_file_written_before_the_legend_offset_reads_back_with_none() {
     assert_eq!(legends(&reloaded), old);
 }
 
+/// The V1 witness as it was before the colour and the dash of a reference line
+/// (#686): both keys are absent, so its line reads back automatic; the current
+/// witness carries a red dashed one.
+#[test]
+fn a_file_written_before_the_reference_line_styles_reads_back_automatic() {
+    let styles = |path: PathBuf| {
+        let (project, _, report) = load_with_report(&path).expect("the witness reads back");
+        assert!(report.is_clean(), "{report:?}");
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => Some(
+                    spec.panels
+                        .iter()
+                        .flat_map(|panel| panel.left.reference_lines.clone())
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+            .flatten()
+            .map(|line| (line.value, line.color, line.style))
+            .collect::<Vec<_>>()
+    };
+    let old = witnesses_dir()
+        .join("v1-before-reference-line-styles")
+        .join("project.stf");
+    assert_eq!(
+        styles(old),
+        vec![(100.0, String::new(), stokesforge_plot::LineStyle::Solid)]
+    );
+    assert_eq!(
+        styles(v1_file()),
+        vec![(
+            100.0,
+            "#cc0000".to_string(),
+            stokesforge_plot::LineStyle::Dash
+        )]
+    );
+}
+
 /// The V1 witness as it was before the reference lines (#665): the key is
 /// absent from it, it reads back clean with empty lists, and saving what was
 /// read gives its bytes again. The current witness carries one line.
@@ -1186,6 +1227,10 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one()
         panel.top.tick_label_notation = stokesforge_plot::TickNotation::Automatic;
         // The derived unit of #657 came after the factor.
         panel.top.derived = None;
+        // The colour and the dash of #686 came after all of these.
+        for line in &mut panel.left.reference_lines {
+            *line = stokesforge_plot::ReferenceLine::new(line.value);
+        }
     }
     project.set_plot_spec(graph, spec).expect("spec set");
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -1240,6 +1285,10 @@ fn a_file_written_before_the_derived_unit_reads_back_without_one() {
         panel.left.tick_label_digits = 2;
         panel.top.tick_label_notation = stokesforge_plot::TickNotation::Automatic;
         panel.top.derived = None;
+        // The colour and the dash of #686 came after all of these.
+        for line in &mut panel.left.reference_lines {
+            *line = stokesforge_plot::ReferenceLine::new(line.value);
+        }
     }
     project.set_plot_spec(graph, spec).expect("spec set");
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -1319,6 +1368,10 @@ fn a_file_written_before_the_tick_label_digits_reads_back_with_two_digits() {
             panel.left.tick_label_digits = 2;
             panel.top.tick_label_notation = stokesforge_plot::TickNotation::Automatic;
             panel.top.derived = None;
+            // The colour and the dash of #686 came after all of these.
+            for line in &mut panel.left.reference_lines {
+                *line = stokesforge_plot::ReferenceLine::new(line.value);
+            }
         }
         project.set_plot_spec(graph, spec).expect("spec set");
     }

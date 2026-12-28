@@ -1,5 +1,6 @@
 //! The four axes of a panel: scale, limits, grid.
 
+use crate::style::LineStyle;
 use crate::text_anchor::TextAnchor;
 
 /// Scale of an axis.
@@ -290,20 +291,28 @@ pub const AXIS_TITLE_TEMPLATE: &str =
     "#if ln != \"\" [#ln] else [#sn]#if u != \"\" { \" / \" + u }";
 
 /// A straight line drawn across the plot area at a data value of one axis
-/// (#665: Origin's reference lines). A struct, not a bare number, so a colour,
-/// a width or a dash can be added later as additive fields.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+/// (#665: Origin's reference lines), with its own colour and dash (#686).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ReferenceLine {
     /// The data value on the axis the line belongs to (0 is what "Add line"
     /// proposes). Never moves the framing; drawn only when the axis scale
     /// accepts it and it lies inside the visible range.
     pub value: f64,
+    /// `#RRGGBB[AA]`; empty (or unreadable) is Auto: the colour of the axis,
+    /// faded. A picked colour is drawn as picked.
+    pub color: String,
+    /// Solid, Dash or Dot.
+    pub style: LineStyle,
 }
 
 impl ReferenceLine {
-    /// A line at a data value.
+    /// A line at a data value, in the automatic look.
     pub fn new(value: f64) -> Self {
-        Self { value }
+        Self {
+            value,
+            color: String::new(),
+            style: LineStyle::Solid,
+        }
     }
 }
 
