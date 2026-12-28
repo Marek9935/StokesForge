@@ -1133,6 +1133,33 @@ fn the_curve_picker_shows_the_value_of_a_typed_variable() {
     assert_eq!(view.curves[0].label, "Real");
 }
 
+/// #766: an unnamed curve of the picker reads like in the other lists, from
+/// the « Text from » setting of its layer. Witness: take the label of the
+/// column.
+#[test]
+fn the_curve_picker_names_an_unnamed_curve_like_the_other_lists() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let mut spec = match fx.state.tree().node(fx.graph).expect("graph").kind() {
+        NodeKind::Graph { spec, .. } => spec.clone(),
+        _ => panic!("not a graph"),
+    };
+    let layer = spec.panels.get_mut(0).expect("layer");
+    layer.series[0].name.clear();
+    layer.legend.text.from = stokesforge_plot::LegendTextFrom::ShortName;
+    fx.state.dispatch(Action::SetPlotSpec {
+        graph: fx.graph,
+        spec,
+    });
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    let view = fx.state.extension_view(id).expect("view");
+    // The long name of the column is "Real".
+    assert_eq!(view.curves[0].label, "Y");
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();

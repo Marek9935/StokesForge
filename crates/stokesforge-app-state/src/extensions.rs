@@ -1216,11 +1216,7 @@ impl ExtensionsState {
             if own || !(series.visible || Some(series.y) == current) {
                 continue;
             }
-            let label = if series.name.is_empty() {
-                column_label(tree, series.y)
-            } else {
-                crate::state::series_list_label(tree, series, &panel.legend.text)
-            };
+            let label = crate::state::series_list_label(tree, series, &panel.legend.text);
             curves.push((series.y, label));
         }
         curves
