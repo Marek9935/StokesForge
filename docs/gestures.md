@@ -200,7 +200,7 @@ Sources: `app/object_manager_ui.rs`, `widgets/list_row.rs`, `widgets/reorder_lis
 | Ctrl + click | curve, text, shape or group row (OM) | toggles the row in the selection; the row toggled in is the lead (#705). A row of another layer or of another kind (curves, free objects, groups), is replaced by the row alone |
 | Shift + click | curve, text, shape or group row (OM) | range anchor → row in list order (texts, then shapes), clipped to the kind and the layer; the clicked row is the lead (#705) |
 | Right-click | curve, text, shape or group row (OM), object of the figure | inside the selection of several: keeps it and makes that object the lead (Edit Text, Rename, Ungroup and Select Members act on it, Delete on the whole selection); outside: replaces it by the object (#705). Group (Object Manager only) on two or more selected curves gathers them into one series group, one history entry, and selects the new group (#720) |
-| Click | graph title, title, legend or colour bar row (OM) | selects the text in the figure, as a click on the figure does; Delete then hides it and keeps its text, also while its category is collapsed (#738) |
+| Click | graph title, title, legend or colour bar row (OM) | selects the text in the figure, as a click on the figure does; Delete then hides it and keeps its text, also while its category is collapsed or the titles are not listed (#738) |
 | Delete | layer node (OM) | deletes the cell and its overlay layers (an overlay layer alone); the last cell is refused (#357) |
 | Click | row (PM) | selects the window or the folder, and nothing else: no opening, no expansion (#423) |
 | Ctrl + click | row (PM) | toggles the row in the selection |

@@ -84,20 +84,22 @@ fn linked_label(spec: &PlotSpec, text: TextTarget) -> String {
         TextTarget::PanelTitle { .. } => crate::tr!("object-manager-layer-title"),
         TextTarget::AxisTitle { panel, side } => {
             let overlaid = spec.panels.get(panel).is_some_and(|p| p.overlay.is_some());
-            let place = if overlaid {
-                displayed_place(side)
-            } else {
-                side
-            };
-            crate::tr!("plot-target-axis-title", side = side_key(place))
+            crate::tr!("plot-target-axis-title", side = side_key(overlaid, side))
         }
         TextTarget::Legend { .. } => crate::tr!("plot-target-legend"),
         TextTarget::ColorBar { .. } => crate::tr!("plot-target-color-bar"),
     }
 }
 
-fn side_key(side: AxisSide) -> &'static str {
-    match side {
+/// The message key of the side where an axis **is displayed**: the X axis of an
+/// overlaid layer is at the top, its Y axis on the right (#171).
+fn side_key(overlaid: bool, side: AxisSide) -> &'static str {
+    let place = if overlaid {
+        displayed_place(side)
+    } else {
+        side
+    };
+    match place {
         AxisSide::Bottom => "bottom",
         AxisSide::Left => "left",
         AxisSide::Right => "right",
@@ -668,6 +670,9 @@ pub struct ObjectTree {
     /// The "Graph Title" row, first child of the graph node; `None` without a
     /// title or without the toggle.
     pub graph_title: Option<ObjectRow>,
+    /// The linked text the tree was built with as selected, listed or not: the
+    /// Delete key acts on it with its category collapsed or unlisted (#738).
+    pub linked_selection: Option<VisibilityTarget>,
     pub layers: Vec<LayerRow>,
     /// Every selected target, the lead included (#705): filled by
     /// [`ObjectTree::mark`], empty for a selection of one. One kind and one
@@ -699,16 +704,6 @@ impl ObjectTree {
             }
         }
         self.set = set.to_vec();
-    }
-
-    /// The selected linked text, painted or not: a collapsed category keeps
-    /// the Delete key on it (#738).
-    pub fn selected_linked_text(&self) -> Option<VisibilityTarget> {
-        self.graph_title
-            .iter()
-            .chain(self.layers.iter().flat_map(|layer| &layer.titles))
-            .find(|row| row.selected)
-            .map(|row| row.target)
     }
 
     /// The selected curves of the set, in the set's order (#705).
@@ -785,15 +780,12 @@ pub fn remove_targets(spec: &mut PlotSpec, targets: &[VisibilityTarget]) -> bool
     changed
 }
 
-/// The name of an axis **where it is displayed**: the X axis of an overlaid
-/// layer is at the top, its Y axis on the right (#171).
+/// The name of an axis, by the side where it is displayed ([`side_key`]).
 fn axis_label(panel: &stokesforge_plot::PanelSpec, side: AxisSide) -> String {
-    let place = if panel.overlay.is_some() {
-        displayed_place(side)
-    } else {
-        side
-    };
-    crate::tr!("plot-target-axis", side = side_key(place))
+    crate::tr!(
+        "plot-target-axis",
+        side = side_key(panel.overlay.is_some(), side)
+    )
 }
 
 /// The displayed name of a series group (#197): the one given to it, otherwise
@@ -860,6 +852,7 @@ pub fn object_tree_of_spec(
         title: title.to_string(),
         set: Vec::new(),
         lead: None,
+        linked_selection: selected.filter(|t| matches!(t, VisibilityTarget::Text(_))),
         graph_title: (shown.titles && !spec.title.is_empty())
             .then(|| linked_row(TextTarget::Title)),
         layers: spec
@@ -1088,6 +1081,15 @@ mod tests {
         assert_ne!(x, axis_label(&base, AxisSide::Bottom));
         assert_ne!(x, y);
         let spec = PlotSpec::empty("Test").with_panels(Panels::new(vec![base, both]));
+        for (side, displayed) in [(AxisSide::Bottom, "top"), (AxisSide::Left, "right")] {
+            assert_eq!(
+                crate::object_manager::linked_label(
+                    &spec,
+                    stokesforge_plot::TextTarget::AxisTitle { panel: 1, side }
+                ),
+                crate::tr!("plot-target-axis-title", side = displayed)
+            );
+        }
         assert_eq!(T::Axes(0).contents(&spec).len(), 4);
         assert_eq!(T::Axes(1).contents(&spec).len(), 2);
     }
@@ -1148,7 +1150,8 @@ mod tests {
         assert!(!T::Panel(0).visibility_shown(&spec, axes).mixed);
     }
 
-    /// #173, #214: a linked text is never listed; it does not make its parent
+    /// #173: a linked text is not listed without its toggle (#738); it does not
+    /// make its parent
     /// indeterminate and a click on that parent does not toggle it.
     #[test]
     fn a_parent_only_accounts_for_displayed_children() {
@@ -1231,6 +1234,14 @@ mod tests {
         let legend = tree.layers[0].titles[2].target;
         assert_eq!(legend, expected[2]);
         assert!(!legend.visibility(&spec).checked);
+        spec.panels.get_mut(0).unwrap().color_bar = Some(Default::default());
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        let tree = object_tree_with_selection(project.tree(), graph, None, titles).unwrap();
+        let rows: Vec<_> = tree.layers[0].titles.iter().map(|row| row.target).collect();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[3], T::Text(TextTarget::ColorBar { panel: 0 }));
     }
 
     /// #738: a title row is marked by the selection it is built from and by
@@ -1244,16 +1255,25 @@ mod tests {
             titles: true,
             ..Shown::BASE
         };
+        let marked_rows = |tree: &crate::object_manager::ObjectTree| -> Vec<T> {
+            tree.graph_title
+                .iter()
+                .chain(tree.layers.iter().flat_map(|layer| &layer.titles))
+                .filter(|row| row.selected)
+                .map(|row| row.target)
+                .collect()
+        };
         for text in [TextTarget::Title, TextTarget::Legend { panel: 0 }] {
             let target = T::Text(text);
             let built =
                 object_tree_with_selection(project.tree(), graph, Some(target), shown).unwrap();
-            assert_eq!(built.selected_linked_text(), Some(target));
+            assert_eq!(built.linked_selection, Some(target));
+            assert_eq!(marked_rows(&built), [target]);
             let mut marked =
                 object_tree_with_selection(project.tree(), graph, None, shown).unwrap();
-            assert_eq!(marked.selected_linked_text(), None);
+            assert_eq!(marked_rows(&marked), []);
             marked.mark(target, &[target]);
-            assert_eq!(marked.selected_linked_text(), Some(target));
+            assert_eq!(marked_rows(&marked), [target]);
         }
     }
 

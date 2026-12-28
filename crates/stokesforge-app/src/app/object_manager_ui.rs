@@ -1201,8 +1201,9 @@ pub(super) fn object_manager_contents(
         let chosen_now = requests
             .iter()
             .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(_))));
-        // A selected title keeps the keys when its category is collapsed (#738).
-        let selected = selected.or_else(|| model.selected_linked_text());
+        // A selected title keeps the keys when its row is not painted: category
+        // collapsed, or titles not listed (#738).
+        let selected = selected.or(model.linked_selection);
         if selected.is_some() && !chosen_now {
             Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag);
         } else if let Some(layer) = Slot::<LayerChosenKey>::get(ui.ctx(), layer_flag) {
@@ -4897,8 +4898,8 @@ mod tests {
     }
 
     /// #738: a title selected while its category is collapsed keeps the Delete
-    /// key: it hides the title, the layer chosen earlier stays. Witness: the
-    /// fallback on `selected_linked_text` removed removes the layer.
+    /// key, listed or not: it hides the title, the layer chosen earlier stays.
+    /// Witness: the selection read from the rows only removes the layer.
     #[test]
     fn delete_with_the_titles_category_collapsed_hides_the_title_not_the_layer() {
         let (mut project, _, mut spec, _) = two_layers(None);
@@ -4907,41 +4908,131 @@ mod tests {
             .add_graph(project.root(), None, spec.clone())
             .unwrap();
         let title = T::Text(stokesforge_plot::TextTarget::PanelTitle { panel: 1 });
-        let shown = Shown::from(ObjectManagerSettings::default());
-        let tree_of = |selected| {
-            stokesforge_app_state::object_manager::object_tree_with_selection(
-                project.tree(),
-                graph,
-                selected,
-                shown,
-            )
-            .unwrap()
-        };
-        let model = tree_of(None);
-        let ctx = stokesforge_ui_testkit::context();
-        let layer = tr!("object-manager-layer", index = 2);
-        {
-            let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
-            paint(Vec::new());
-            let (output, _, _) = paint(Vec::new());
-            click_menu(
-                &paint,
-                text_center(&output, &layer),
-                egui::PointerButton::Primary,
+        for show_titles in [true, false] {
+            let settings = ObjectManagerSettings {
+                show_titles,
+                ..Default::default()
+            };
+            let shown = Shown::from(settings);
+            let tree_of = |selected| {
+                stokesforge_app_state::object_manager::object_tree_with_selection(
+                    project.tree(),
+                    graph,
+                    selected,
+                    shown,
+                )
+                .unwrap()
+            };
+            let model = tree_of(None);
+            let ctx = stokesforge_ui_testkit::context();
+            let layer = tr!("object-manager-layer", index = 2);
+            {
+                let paint = |events| {
+                    image_with(
+                        &ctx,
+                        project.tree(),
+                        Some(&model),
+                        Some(&spec),
+                        settings,
+                        events,
+                    )
+                };
+                paint(Vec::new());
+                let (output, _, _) = paint(Vec::new());
+                click_menu(
+                    &paint,
+                    text_center(&output, &layer),
+                    egui::PointerButton::Primary,
+                );
+            }
+            // The title is selected in the figure; its category is collapsed.
+            let model = tree_of(Some(title));
+            let paint = |events| {
+                image_with(
+                    &ctx,
+                    project.tree(),
+                    Some(&model),
+                    Some(&spec),
+                    settings,
+                    events,
+                )
+            };
+            let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
+            assert_eq!(
+                actions,
+                vec![Action::SetPlotVisibility {
+                    graph,
+                    target: title,
+                    visible: false,
+                }],
+                "show_titles: {show_titles}"
             );
         }
-        // The title is selected in the figure; its category is collapsed.
-        let model = tree_of(Some(title));
-        let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
-        let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
-        assert_eq!(
-            actions,
-            vec![Action::SetPlotVisibility {
+    }
+
+    /// #738: a real click on the "Graph Title" row and on a row of "Titles and
+    /// Legend" selects that text in the figure. Witness: the `T::Text` arm of
+    /// `select_manager_target` removed.
+    #[test]
+    fn a_click_on_a_title_row_selects_the_text_in_the_figure() {
+        use stokesforge_plot::TextTarget;
+        let (mut project, _, mut spec, _) = two_layers(None);
+        spec.title = "Headline".to_string();
+        spec.panels.get_mut(0).unwrap().title = "Local".to_string();
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        let settings = ObjectManagerSettings {
+            titles_open: true,
+            ..Default::default()
+        };
+        for (label, text) in [
+            (tr!("object-manager-graph-title"), TextTarget::Title),
+            (
+                tr!("object-manager-layer-title"),
+                TextTarget::PanelTitle { panel: 0 },
+            ),
+        ] {
+            let model = stokesforge_app_state::object_manager::object_tree_with_selection(
+                project.tree(),
                 graph,
-                target: title,
-                visible: false,
-            }]
-        );
+                None,
+                Shown::from(settings),
+            )
+            .unwrap();
+            let ctx = stokesforge_ui_testkit::context();
+            ctx.all_styles_mut(|style| style.animation_time = 0.0);
+            let paint = |events| {
+                image_with(
+                    &ctx,
+                    project.tree(),
+                    Some(&model),
+                    Some(&spec),
+                    settings,
+                    events,
+                )
+            };
+            paint(Vec::new());
+            let (output, _, _) = paint(Vec::new());
+            let (_, _, requests) = click_menu(
+                &paint,
+                text_center(&output, &label),
+                egui::PointerButton::Primary,
+            );
+            let mut view = GraphView::new();
+            let mut actions = Vec::new();
+            for request in requests {
+                apply_object_request(
+                    &ctx,
+                    &mut view,
+                    project.tree(),
+                    graph,
+                    request,
+                    &mut actions,
+                );
+            }
+            assert_eq!(view.selected_text(), Some(text), "{label}");
+        }
     }
 
     /// Group is the Object Manager's own entry (#720): the same two selected

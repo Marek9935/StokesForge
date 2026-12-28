@@ -13724,6 +13724,8 @@ fn object_manager_layer_box_hides_its_titles_in_one_step() {
     assert!(!graph_spec(&state, graph).title_visible);
 }
 
+/// #738: the box of "Titles and Legend" is mixed with one row hidden; a click
+/// shows them all in one history entry.
 #[test]
 fn object_manager_titles_header_box_shows_every_title_in_one_step() {
     use stokesforge_app_state::object_manager::{Shown, VisibilityTarget as T};
