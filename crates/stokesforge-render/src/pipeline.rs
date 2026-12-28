@@ -339,23 +339,19 @@ fn rotated_contains(center: (f64, f64), size: (u32, u32), rotation: f64, x: f64,
 }
 
 /// A tick area: its thickness in pixels (0 if the axis is hidden or absent),
-/// and whether an axis title is written in it — Plotters places it against
-/// the **outer** edge of the area (at the bottom for the bottom axis, on the
-/// left for the left one, on the right for the secondary axis).
+/// and how much of it the axis really occupies, from the plot area outward;
+/// the rest is blank or holds the axis title.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AxisArea {
     /// Thickness, in backend pixels, perpendicular to the axis.
     pub size: u32,
-    /// True if the axis carries a title (non-empty label or unit).
-    pub titled: bool,
+    /// Depth, from the inner edge of the area, of what is drawn there: the
+    /// tick marks and the numbers, title excluded (#746). At most `size`.
+    pub reach: u32,
     /// Distance, in pixels, between the plot area and the inner edge of the
     /// area: 0 in general, a multiple of `size` for the axis of a
     /// superimposed layer stacked behind the axes of older layers (#168).
     pub offset: u32,
-    /// Pixels the title zone gained from larger text (#545) or lost to a graph
-    /// scale under 100 %, 0 at the built-in sizes: the hit test moves the title
-    /// band by as much.
-    pub title_grow: i32,
 }
 
 /// The tick areas of a panel.
@@ -3063,14 +3059,6 @@ impl Grow {
 }
 
 impl CellPlan {
-    /// Change of the title band of the hit test against the built-in one: the
-    /// growth of the title zone, less what a graph scale under 100 % took off
-    /// the default band.
-    fn title_delta(&self, grow: Grow) -> i32 {
-        let lost = f64::from(crate::hit::AXIS_TITLE_BAND as u32) * (1.0 - self.shrink.0);
-        grow.title as i32 - lost.round() as i32
-    }
-
     /// Height of the bottom axis area: today's [`X_LABEL_AREA`] plus the
     /// growth of the text (#545).
     fn bottom_area(&self) -> u32 {
@@ -3340,6 +3328,50 @@ fn need(width: u32, title: u32) -> u32 {
     } else {
         width + title
     }
+}
+
+/// Depth reached outside the frame by each axis of a layer, title excluded:
+/// the source of [`AxisArea::reach`].
+#[derive(Debug, Clone, Copy, Default)]
+struct Reaches {
+    bottom: u32,
+    left: u32,
+    right: u32,
+    top: u32,
+}
+
+/// Depth from the axis line to the far edge of its `numbers`, `gap` pixels away
+/// from the line: their greatest width `beside` a vertical axis, their height
+/// along a horizontal one. 0 when no number is written.
+fn numbers_depth<DB: DrawingBackend>(
+    area: &DrawingArea<DB, Shift>,
+    numbers: &[String],
+    style: &TextStyle<'static>,
+    beside: bool,
+    gap: u32,
+) -> Result<u32, DrawingAreaErrorKind<DB::ErrorType>> {
+    let mut depth = 0;
+    for number in numbers.iter().filter(|number| !number.is_empty()) {
+        let (width, height) = area.estimate_text_size(number, style)?;
+        depth = depth.max(gap + if beside { width } else { height });
+    }
+    Ok(depth)
+}
+
+/// Depth of the tick marks of `axis` outside the frame, 0 when it has none
+/// there.
+fn marks_reach(axis: &AxisSpec, base: Option<&GraphBase>, plot_size: (u32, u32)) -> u32 {
+    if !marks_outside(axis) {
+        return 0;
+    }
+    let ink = (0, 0, 0, 255);
+    let major = MarkStyle::major(axis, base, plot_size, ink).len;
+    let minor = MarkStyle::minor(axis, base, plot_size, ink).len;
+    let longest = [(axis.ticks, major), (axis.minor_ticks, minor)]
+        .into_iter()
+        .filter_map(|(shown, len)| shown.then_some(len))
+        .max();
+    longest.unwrap_or(0).unsigned_abs()
 }
 
 /// The mirror axis draws tick marks outside the frame.
@@ -4219,6 +4251,8 @@ fn draw_panel<DB: DrawingBackend>(
         }
     }
 
+    // The numbers of the data right axis, kept for its reach (#746).
+    let mut y2_numbers: Vec<String> = Vec::new();
     if let Some(range) = y2_range {
         let tick_y2 = collide(
             scale::TickFormat::scaled(
@@ -4243,6 +4277,10 @@ fn draw_panel<DB: DrawingBackend>(
                 String::new()
             }
         };
+        y2_numbers = ticks_of(y2_scale, range, y2_count, y2_mult)
+            .iter()
+            .map(format_y2)
+            .collect();
         let colors = AxisColors::of(&spec.right, ink, &graph_inks, figure_width, graph);
         // The top tick marks only count if the top mirror is drawn.
         let top_custom = mirror_top && custom_ticks(&spec.top, graph.base, frame.1);
@@ -4572,6 +4610,80 @@ fn draw_panel<DB: DrawingBackend>(
         }
     }
 
+    // How far each axis goes out of the frame (#746): the numbers Plotters was
+    // given, measured in the style it wrote them in, and the tick marks.
+    let reaches = {
+        let x_values = ticks_of(x_scale, x_range, x_count, x_mult);
+        let y_values = ticks_of(y_scale, y_range, y_count, y_mult);
+        let numbers = |values: &[f64], format: &dyn Fn(&f64) -> String| -> Vec<String> {
+            values.iter().map(format).collect()
+        };
+        let style = |axis: &AxisSpec| {
+            AxisColors::of(axis, ink, &graph_inks, figure_width, graph).tick_style
+        };
+        let depth = |numbers: &[String], style: &TextStyle<'static>, beside: bool, gap: u32| {
+            numbers_depth(&area, numbers, style, beside, gap)
+        };
+        let gap = 2 * tick_length(frame.1).unsigned_abs();
+        match overlay {
+            // Plotters sizes the tick marks of an "axis only" area on its thin
+            // plot area: they have no length, and the numbers touch the line.
+            Some(_) => Reaches {
+                top: depth(
+                    &numbers(&x_values, &format_x),
+                    &style(&spec.bottom),
+                    false,
+                    0,
+                )?,
+                right: depth(&numbers(&y_values, &format_y), &style(&spec.left), true, 0)?,
+                ..Reaches::default()
+            },
+            None => {
+                let marks = |axis: &AxisSpec| marks_reach(axis, graph.base, frame.1);
+                // The mirror axes are written in the style of the axis Plotters
+                // draws with them.
+                let mirror_style = if y2_range.is_some() {
+                    style(&spec.right)
+                } else {
+                    style(&spec.bottom)
+                };
+                let top_values = match &derived_ticks {
+                    Some(ticks) => ticks.majors(),
+                    None => x_values.clone(),
+                };
+                let right_numbers = if y2_range.is_some() {
+                    y2_numbers
+                } else {
+                    numbers(&y_values, &*labels_right)
+                };
+                Reaches {
+                    bottom: depth(
+                        &numbers(&x_values, &*labels_bottom),
+                        &style(&spec.bottom),
+                        false,
+                        gap,
+                    )?
+                    .max(marks(&spec.bottom)),
+                    left: depth(
+                        &numbers(&y_values, &*labels_left),
+                        &style(&spec.left),
+                        true,
+                        gap,
+                    )?
+                    .max(marks(&spec.left)),
+                    right: depth(&right_numbers, &mirror_style, true, gap)?.max(marks(&spec.right)),
+                    top: depth(
+                        &numbers(&top_values, &*labels_top),
+                        &mirror_style,
+                        false,
+                        gap,
+                    )?
+                    .max(marks(&spec.top)),
+                }
+            }
+        }
+    };
+
     let mut drawn = DrawnPanel {
         index,
         overlay,
@@ -4602,52 +4714,23 @@ fn draw_panel<DB: DrawingBackend>(
         axis_areas: AxisAreas {
             bottom: AxisArea {
                 size: x_area,
-                titled: overlay.is_none()
-                    && spec.bottom.title_visible
-                    && !spec.bottom.display_label().is_empty()
-                    && bottom_anchor.is_none(),
+                reach: reaches.bottom.min(x_area),
                 offset: 0,
-                title_grow: plan.title_delta(plan.grow_bottom),
             },
             left: AxisArea {
                 size: y_area,
-                titled: overlay.is_none()
-                    && spec.left.title_visible
-                    && !spec.left.display_label().is_empty()
-                    && left_anchor.is_none(),
+                reach: reaches.left.min(y_area),
                 offset: 0,
-                title_grow: plan.title_delta(plan.grow_left),
             },
             right: AxisArea {
                 size: right_area,
-                title_grow: plan.title_delta(plan.grow_right),
+                reach: reaches.right.min(right_area),
                 offset: if overlay.is_some() { right_offset } else { 0 },
-                titled: match overlay {
-                    Some(_) => {
-                        spec.left.title_visible
-                            && !spec.left.display_label().is_empty()
-                            && left_anchor.is_none()
-                    }
-                    None => {
-                        spec.right.title_visible
-                            && !spec.right.display_label().is_empty()
-                            && right_anchor.is_none()
-                    }
-                },
             },
             top: AxisArea {
                 size: top_area,
-                title_grow: plan.title_delta(plan.grow_top),
+                reach: reaches.top.min(top_area),
                 offset: if overlay.is_some() { top_offset } else { 0 },
-                titled: if derived_top.is_some() {
-                    spec.top.title_visible
-                        && !spec.top.display_label().is_empty()
-                        && top_anchor.is_none()
-                } else {
-                    spec.bottom.title_visible
-                        && !spec.bottom.display_label().is_empty()
-                        && bottom_anchor.is_none()
-                },
             },
         },
         annotations: Vec::new(),

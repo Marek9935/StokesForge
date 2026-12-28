@@ -14,25 +14,22 @@
 //! ([`DrawnPlot::title_height`]) are those that Plotters actually allocated,
 //! copied over by [`crate::pipeline`].
 //!
-//! The only approximation: the split, within a tick area, between the tick
-//! labels and the axis title. Plotters puts this title against the **outer**
-//! edge of the area (`draw_axis_and_labels`); we give it a band of
-//! [`AXIS_TITLE_BAND`] pixels on that side, at most half the area. A click on
-//! the exact boundary may thus land on either one — harmless, both open the
-//! settings of the same axis.
+//! An axis is picked on its line, its tick marks and its numbers, plus a few
+//! pixels (#746): [`AxisArea::reach`] says how far they go. The rest of its area
+//! is the background, except the axis title, picked on its own text.
 
-use crate::pipeline::{AxisArea, DrawnPanel, DrawnPlot, AXIS_DESC_SIZE};
+use crate::pipeline::{DrawnPanel, DrawnPlot};
 use stokesforge_plot::TextTarget;
 
-/// Thickness given to an axis title in its tick area: the height of a line of
-/// [`AXIS_DESC_SIZE`], line spacing included.
-pub const AXIS_TITLE_BAND: f64 = AXIS_DESC_SIZE * 1.5;
-
 /// Width, **in points on screen**, of the strip inward from the edge of the
-/// plot area that picks the axis line (#385). The caller converts it into
-/// figure pixels (`4 / display_scale`) so that it stays the same on screen
+/// plot area that picks the axis line (#385, narrowed by #746). The caller
+/// gives the figure pixels of one point, so that it stays the same on screen
 /// whatever the display density or the enlargement of the figure.
-pub const AXIS_LINE_TOLERANCE_POINTS: f64 = 4.0;
+pub const AXIS_LINE_TOLERANCE_POINTS: f64 = 2.0;
+
+/// Margin, **in points on screen**, past the numbers (or the tick marks) of an
+/// axis that still picks it (#746).
+pub const AXIS_OUTER_MARGIN_POINTS: f64 = 4.0;
 
 /// Fraction of the size of the plot area that the strip never exceeds, so
 /// that a tiny plot keeps an interior.
@@ -62,8 +59,6 @@ pub enum PlotComponent {
     PlotArea { panel: usize },
     /// An axis: its line and its tick labels.
     Axis { panel: usize, side: AxisSide },
-    /// An axis title.
-    AxisTitle { panel: usize, side: AxisSide },
     /// A free text (issue #35): `index` in `PanelSpec::annotations`.
     /// Takes priority over everything else — it is drawn on top.
     Annotation { panel: usize, index: usize },
@@ -85,19 +80,21 @@ pub enum PlotComponent {
 /// [`DrawnPanel::pixel_origin`]), or `None` if it only points at the
 /// background (margins, space between panels).
 pub fn component_at(plot: &DrawnPlot, x: f64, y: f64) -> Option<PlotComponent> {
-    component_at_with_tolerance(plot, x, y, AXIS_LINE_TOLERANCE_POINTS)
+    component_at_scaled(plot, x, y, 1.0)
 }
 
-/// Same as [`component_at`], with the width of the axis-line strip given in
-/// **figure pixels** (#385): the caller passes
-/// `AXIS_LINE_TOLERANCE_POINTS / display_scale`. It is clamped to a quarter
-/// of the plot area; a negative or non-finite value means no strip.
-pub fn component_at_with_tolerance(
-    plot: &DrawnPlot,
-    x: f64,
-    y: f64,
-    line_tolerance: f64,
-) -> Option<PlotComponent> {
+/// Same as [`component_at`], with the size of one screen point in **figure
+/// pixels** (#385): the caller passes `1 / display_scale`, and the tolerances
+/// around an axis keep their size on screen. A negative or non-finite value
+/// means no tolerance.
+pub fn component_at_scaled(plot: &DrawnPlot, x: f64, y: f64, point: f64) -> Option<PlotComponent> {
+    let point = if point.is_finite() {
+        point.max(0.0)
+    } else {
+        0.0
+    };
+    let line_tolerance = AXIS_LINE_TOLERANCE_POINTS * point;
+    let margin = AXIS_OUTER_MARGIN_POINTS * point;
     // The last drawn is on top: search from the last to the first. In free
     // placement (#398) that is front to back by cell rank, and what lies under
     // the outer rectangle of a cell drawn after its own is hidden. On the grid
@@ -167,7 +164,7 @@ pub fn component_at_with_tolerance(
     // share the plot area, but each has its own axes.
     by_index
         .iter()
-        .find_map(|&index| axis_component_at(index, &plot.panels[index], x, y))
+        .find_map(|&index| axis_component_at(index, &plot.panels[index], x, y, margin))
         .or_else(|| {
             // Then the axis lines: a strip inside the plot area (#385).
             by_index
@@ -227,7 +224,13 @@ fn front_to_back(plot: &DrawnPlot, x: f64, y: f64, top_first: bool) -> Vec<usize
 /// is that of the axis **in the spec**: an overlaid layer shows its X axis
 /// at the top and its Y axis on the right, but they are still `Bottom` and
 /// `Left`.
-fn axis_component_at(index: usize, panel: &DrawnPanel, x: f64, y: f64) -> Option<PlotComponent> {
+fn axis_component_at(
+    index: usize,
+    panel: &DrawnPanel,
+    x: f64,
+    y: f64,
+    margin: f64,
+) -> Option<PlotComponent> {
     let left = panel.pixel_origin.0 as f64;
     let top = panel.pixel_origin.1 as f64;
     let right = left + panel.pixel_size.0 as f64;
@@ -252,8 +255,9 @@ fn axis_component_at(index: usize, panel: &DrawnPanel, x: f64, y: f64) -> Option
         .into_iter()
         .find_map(|(side, aligned, depth, area)| {
             let offset = area.offset as f64;
-            (aligned && depth > offset && depth <= offset + area.size as f64)
-                .then(|| axis_part(index, side, depth - offset, area))
+            let reach = (f64::from(area.reach) + margin).min(f64::from(area.size));
+            (aligned && depth > offset && depth <= offset + reach)
+                .then_some(PlotComponent::Axis { panel: index, side })
         })
 }
 
@@ -281,11 +285,6 @@ fn axis_line_at(
     } else {
         (AxisSide::Top, AxisSide::Right)
     };
-    let tolerance = if tolerance.is_finite() {
-        tolerance.max(0.0)
-    } else {
-        0.0
-    };
     let horizontal = tolerance.min(height * AXIS_LINE_MAX_FRACTION);
     let vertical = tolerance.min(width * AXIS_LINE_MAX_FRACTION);
     // Distance to the edge, inward, and the strip width of that edge.
@@ -310,21 +309,10 @@ fn axis_line_at(
         .map(|(side, ..)| PlotComponent::Axis { panel: index, side })
 }
 
-/// Axis or axis title, depending on the click depth in the area.
-fn axis_part(panel: usize, side: AxisSide, depth: f64, area: AxisArea) -> PlotComponent {
-    let size = area.size as f64;
-    let band = (AXIS_TITLE_BAND + f64::from(area.title_grow)).clamp(0.0, size / 2.0);
-    if area.titled && depth > size - band {
-        PlotComponent::AxisTitle { panel, side }
-    } else {
-        PlotComponent::Axis { panel, side }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pipeline::AxisAreas;
+    use crate::pipeline::{AxisArea, AxisAreas};
     use stokesforge_plot::AxisScale;
 
     /// A 480×360 figure: 40 px title, plot area from (80, 60) to
@@ -333,9 +321,8 @@ mod tests {
     fn figure() -> DrawnPlot {
         let area = |size| AxisArea {
             size,
-            titled: true,
+            reach: 28,
             offset: 0,
-            title_grow: 0,
         };
         DrawnPlot {
             panels: vec![DrawnPanel {
@@ -401,14 +388,10 @@ mod tests {
                 side: AxisSide::Bottom
             })
         );
-        // Against the outer edge of the bottom area: its title.
-        assert_eq!(
-            component_at(&plot, 240.0, 328.0),
-            Some(PlotComponent::AxisTitle {
-                panel,
-                side: AxisSide::Bottom
-            })
-        );
+        // Past its numbers (28 px) and the margin (4 px): the background.
+        assert_eq!(component_at(&plot, 240.0, 312.0), axis(0, AxisSide::Bottom));
+        assert_eq!(component_at(&plot, 240.0, 313.0), None);
+        assert_eq!(component_at(&plot, 240.0, 328.0), None);
         assert_eq!(
             component_at(&plot, 70.0, 150.0),
             Some(PlotComponent::Axis {
@@ -416,44 +399,12 @@ mod tests {
                 side: AxisSide::Left
             })
         );
-        assert_eq!(
-            component_at(&plot, 20.0, 150.0),
-            Some(PlotComponent::AxisTitle {
-                panel,
-                side: AxisSide::Left
-            })
-        );
+        assert_eq!(component_at(&plot, 48.0, 150.0), axis(0, AxisSide::Left));
+        assert_eq!(component_at(&plot, 47.0, 150.0), None);
         // Margin on the right, no secondary axis: nothing.
         assert_eq!(component_at(&plot, 460.0, 150.0), None);
         // Bottom-left corner, outside both areas: nothing.
         assert_eq!(component_at(&plot, 40.0, 320.0), None);
-    }
-
-    /// #696: a left band widened by the room of Scientific labels (77 px
-    /// instead of 64, the plot area pushed right by the room) keeps its title
-    /// in the outer `AXIS_TITLE_BAND` pixels; a click over the labels, even
-    /// where the old band ended, is the axis.
-    #[test]
-    fn a_band_widened_by_the_scientific_room_keeps_its_title_at_the_outer_edge() {
-        let room = 13;
-        let mut plot = figure();
-        let panel = &mut plot.panels[0];
-        panel.pixel_origin.0 += room;
-        panel.axis_areas.left.size += room as u32;
-        let (title, axis) = (
-            PlotComponent::AxisTitle {
-                panel: 0,
-                side: AxisSide::Left,
-            },
-            PlotComponent::Axis {
-                panel: 0,
-                side: AxisSide::Left,
-            },
-        );
-        // The band runs from x = 16 to the plot area at 93.
-        assert_eq!(component_at(&plot, 30.0, 150.0), Some(title));
-        assert_eq!(component_at(&plot, 60.0, 150.0), Some(axis));
-        assert_eq!(component_at(&plot, 85.0, 150.0), Some(axis));
     }
 
     /// #168: the axis of an overlaid layer stacked in a second band is only
@@ -466,15 +417,13 @@ mod tests {
         second.overlay = Some(stokesforge_plot::OverlaySpec::SECOND_AXES);
         plot.panels[0].axis_areas.top = AxisArea {
             size: 8,
-            titled: false,
+            reach: 8,
             offset: 0,
-            title_grow: 0,
         };
         second.axis_areas.top = AxisArea {
             size: 8,
-            titled: false,
+            reach: 8,
             offset: 8,
-            title_grow: 0,
         };
         plot.panels.push(second);
         // The plot area starts at y = 60: 0-8 px above for the
@@ -484,19 +433,6 @@ mod tests {
         // overlaid one reports the field it draws there, `Bottom`.
         assert_eq!(component_at(&plot, 240.0, 56.0), axis(0, AxisSide::Top));
         assert_eq!(component_at(&plot, 240.0, 48.0), axis(1, AxisSide::Bottom));
-    }
-
-    #[test]
-    fn an_untitled_axis_has_no_title_band() {
-        let mut plot = figure();
-        plot.panels[0].axis_areas.bottom.titled = false;
-        assert_eq!(
-            component_at(&plot, 240.0, 328.0),
-            Some(PlotComponent::Axis {
-                panel: 0,
-                side: AxisSide::Bottom
-            })
-        );
     }
 
     /// Issue #35: a rotated text is picked on its **rotated** rectangle,
@@ -726,13 +662,12 @@ mod tests {
             axis(0, AxisSide::Bottom),
             "the edge pixel"
         );
-        assert_eq!(component_at(&plot, 240.0, 277.0), axis(0, AxisSide::Bottom));
-        assert_eq!(component_at(&plot, 83.0, 150.0), axis(0, AxisSide::Left));
+        assert_eq!(component_at(&plot, 82.0, 150.0), axis(0, AxisSide::Left));
         assert_eq!(component_at(&plot, 80.0, 150.0), axis(0, AxisSide::Left));
-        assert_eq!(component_at(&plot, 240.0, 276.0), axis(0, AxisSide::Bottom));
-        assert_eq!(component_at(&plot, 240.0, 275.5), area, "beyond the strip");
-        assert_eq!(component_at(&plot, 240.0, 274.0), area);
-        assert_eq!(component_at(&plot, 85.0, 150.0), area);
+        assert_eq!(component_at(&plot, 240.0, 278.0), axis(0, AxisSide::Bottom));
+        assert_eq!(component_at(&plot, 240.0, 277.5), area, "beyond the strip");
+        assert_eq!(component_at(&plot, 240.0, 276.0), area);
+        assert_eq!(component_at(&plot, 83.0, 150.0), area);
     }
 
     /// #385: no strip for an edge without an axis area, nor for a hidden axis.
@@ -745,15 +680,15 @@ mod tests {
         assert_eq!(component_at(&plot, 438.0, 150.0), area);
         // Hidden bottom axis: its area has no size.
         plot.panels[0].axis_areas.bottom = AxisArea::default();
-        assert_eq!(component_at(&plot, 240.0, 277.0), area);
+        assert_eq!(component_at(&plot, 240.0, 279.0), area);
     }
 
     /// #385: in a corner, the nearest edge wins.
     #[test]
     fn the_nearest_edge_wins_in_a_corner() {
         let plot = figure();
-        assert_eq!(component_at(&plot, 81.0, 277.0), axis(0, AxisSide::Left));
-        assert_eq!(component_at(&plot, 83.0, 279.0), axis(0, AxisSide::Bottom));
+        assert_eq!(component_at(&plot, 81.0, 278.0), axis(0, AxisSide::Left));
+        assert_eq!(component_at(&plot, 82.0, 279.0), axis(0, AxisSide::Bottom));
         // Equidistant: the first candidate (bottom).
         assert_eq!(component_at(&plot, 82.0, 278.0), axis(0, AxisSide::Bottom));
         // Corner outside the plot area: nothing.
@@ -769,9 +704,8 @@ mod tests {
         second.overlay = Some(stokesforge_plot::OverlaySpec::SECOND_AXES);
         let shown = AxisArea {
             size: 30,
-            titled: false,
+            reach: 30,
             offset: 0,
-            title_grow: 0,
         };
         second.axis_areas = AxisAreas {
             bottom: AxisArea::default(),
@@ -796,15 +730,13 @@ mod tests {
         second.overlay = Some(stokesforge_plot::OverlaySpec::SECOND_AXES);
         plot.panels[0].axis_areas.top = AxisArea {
             size: 8,
-            titled: false,
+            reach: 8,
             offset: 0,
-            title_grow: 0,
         };
         second.axis_areas.top = AxisArea {
             size: 8,
-            titled: false,
+            reach: 8,
             offset: 8,
-            title_grow: 0,
         };
         second.axis_areas.bottom = AxisArea::default();
         second.axis_areas.left = AxisArea::default();
@@ -823,46 +755,42 @@ mod tests {
     #[test]
     fn a_tiny_plot_keeps_an_interior() {
         let mut plot = figure();
-        plot.panels[0].pixel_size = (8, 8);
+        plot.panels[0].pixel_size = (4, 4);
         plot.panels[0].axis_areas.top = AxisArea {
             size: 10,
-            titled: false,
+            reach: 10,
             offset: 0,
-            title_grow: 0,
         };
-        // Clamped to 2 px: the centre (4 px from every edge) stays interior.
+        // Clamped to 1 px: the centre (2 px from every edge) stays interior.
         assert_eq!(
-            component_at(&plot, 84.0, 64.0),
+            component_at(&plot, 82.0, 62.0),
             Some(PlotComponent::PlotArea { panel: 0 })
         );
-        assert_eq!(component_at(&plot, 84.0, 66.0), axis(0, AxisSide::Bottom));
+        assert_eq!(component_at(&plot, 82.0, 63.0), axis(0, AxisSide::Bottom));
         plot.panels[0].pixel_size = (0, 0);
         let _ = component_at(&plot, 80.0, 60.0);
-        let _ = component_at_with_tolerance(&plot, 80.0, 60.0, f64::NAN);
+        let _ = component_at_scaled(&plot, 80.0, 60.0, f64::NAN);
     }
 
-    /// #385: the tolerance is in figure pixels given by the caller: a figure
-    /// shown at 2x gets half the strip, so it stays 4 points on screen.
+    /// #385, #746: the caller gives the size of a screen point: a figure shown
+    /// at 2x gets half the figure pixels, on both sides of the axis.
     #[test]
-    fn the_tolerance_is_given_by_the_caller() {
+    fn the_tolerances_keep_their_size_on_screen() {
         let plot = figure();
         let area = Some(PlotComponent::PlotArea { panel: 0 });
-        let at = |y, tolerance| component_at_with_tolerance(&plot, 240.0, y, tolerance);
-        assert_eq!(
-            at(277.0, AXIS_LINE_TOLERANCE_POINTS),
-            axis(0, AxisSide::Bottom)
-        );
-        assert_eq!(at(277.0, AXIS_LINE_TOLERANCE_POINTS / 2.0), area);
-        assert_eq!(
-            at(279.0, AXIS_LINE_TOLERANCE_POINTS / 2.0),
-            axis(0, AxisSide::Bottom)
-        );
-        assert_eq!(
-            at(272.0, AXIS_LINE_TOLERANCE_POINTS * 2.0),
-            axis(0, AxisSide::Bottom)
-        );
-        assert_eq!(at(280.0, 0.0), axis(0, AxisSide::Bottom), "edge pixel");
+        let bottom = axis(0, AxisSide::Bottom);
+        let at = |y, point| component_at_scaled(&plot, 240.0, y, point);
+        assert_eq!(at(278.0, 1.0), bottom);
+        assert_eq!(at(278.0, 0.5), area);
+        assert_eq!(at(279.0, 0.5), bottom);
+        assert_eq!(at(276.0, 2.0), bottom);
+        assert_eq!(at(280.0, 0.0), bottom, "edge pixel");
         assert_eq!(at(279.0, 0.0), area);
+        // Outward: the numbers end 28 px below the frame, at 308.
+        assert_eq!(at(312.0, 1.0), bottom);
+        assert_eq!(at(312.0, 0.5), None);
+        assert_eq!(at(316.0, 2.0), bottom);
+        assert_eq!(at(308.0, 0.0), bottom);
     }
 
     /// A cell hides what a lower-ranked cell draws under its outer rectangle,

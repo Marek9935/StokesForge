@@ -26,12 +26,14 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- The right-click menu of a legend entry has **Reset Position** and **Hide**, for the whole legend (#746).
 - Several selected texts and shapes are resized together by the handles of one box around them; texts keep their font size, <kbd>Shift</kbd> keeps the proportions, and one undo takes it all back; <kbd>Ctrl</kbd> on a resize handle, of a set or of one shape, keeps each object on its own centre, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd> keeps the proportions too (#731).
 - The right-click of a graph offers **New Axis Layer** below **Layout**: a layer with its own top X axis, right Y axis or both, on the layer under the click. The same submenu of the **Graph** menu, until now **New Layer**, takes this name (#662).
 - A Y axis written in Scientific notation with a title gets extra room in its label band, set by its significant digits, so the tick labels no longer touch the axis title; the plot area keeps its size and the image grows (#696).
 
 ### Fixed
 
+- An axis of a graph is picked only on its line, its ticks and its numbers, plus a few pixels. A right-click in the blank past the numbers, or beside the axis title, now opens the menu of the graph instead of the menu of the axis; a double-click there resets the zoom (#746).
 - Dragging one free text, shape, title or legend, or drawing a shape or a zoom rectangle, follows the pointer from where the button went down: the first pixels of the gesture are no longer lost, and a width handle pressed near its edge is grabbed (#758).
 - In the Object Manager, a click on a layer, group or axes header gives the tree the keyboard focus like a row, so Delete right after a click on a layer header removes that layer, even when a curve was selected in the figure (the click clears that selection) (#726).
 - A logarithmic axis (Log10, Ln, Log2) that covers less than two decades (or less than two powers of e, or of 2) shows round values (2, 5, 10…) instead of a single raw 17-digit number (#680), and an axis under two decades no longer writes half decades with fifteen decimals such as 0.0316227766 (#685).

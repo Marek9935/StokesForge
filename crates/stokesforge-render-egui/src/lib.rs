@@ -145,8 +145,7 @@ pub use stokesforge_render::{
 // (see `stokesforge_render::interact`, generic over the backend), this crate
 // only consumes it with egui types.
 pub use stokesforge_render::{
-    component_at_with_tolerance, nearest_on_curve, AxisSide, Gesture, PanelTransform,
-    PlotComponent, AXIS_LINE_TOLERANCE_POINTS,
+    component_at_scaled, nearest_on_curve, AxisSide, Gesture, PanelTransform, PlotComponent,
 };
 pub use typst_screen::{formula_label, FormulaTexture, TextureSet, TypstScreen};
 // Typst on the text model side (compilation, escaping): the interface needs
@@ -2095,14 +2094,14 @@ impl GraphView {
         self.response.as_ref()
     }
 
-    /// The graph component (title, plot area, axis, axis title) under the
+    /// The graph component (title, plot area, axis) under the
     /// egui pixel `pos`, looked up in the **last** drawn figure — same
     /// imperceptible one-frame lag as [`Self::panel_at`].
     pub fn component_at(&self, pos: Pos2) -> Option<PlotComponent> {
         let pos = self.figure_position(pos)?;
-        // The axis-line strip keeps the same width on screen (#385).
-        let tolerance = AXIS_LINE_TOLERANCE_POINTS / self.display_scale().unwrap_or(1.0) as f64;
-        component_at_with_tolerance(self.last.as_ref()?, pos.x as f64, pos.y as f64, tolerance)
+        // The tolerances around an axis keep their size on screen (#385, #746).
+        let point = 1.0 / self.display_scale().unwrap_or(1.0) as f64;
+        component_at_scaled(self.last.as_ref()?, pos.x as f64, pos.y as f64, point)
     }
 
     /// The point designated by the cursor at the last painted frame, if

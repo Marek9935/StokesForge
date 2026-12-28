@@ -35,7 +35,7 @@ The pan is decided when you press the button: if you release <kbd>Ctrl</kbd> dur
 
 ## Axes
 
-An axis is the strip of ticks and numbers just outside the plot area, together with its line (the edge of the plot area). The gestures below work on both. On the line, the axis takes the gesture even if a curve runs along the edge.
+An axis is the strip of ticks and numbers just outside the plot area, together with its line (the edge of the plot area). The blank past the numbers is not part of it. The gestures below work on both. On the line, the axis takes the gesture even if a curve runs along the edge.
 
 | Gesture | Where | What it does |
 |---|---|---|
@@ -43,7 +43,7 @@ An axis is the strip of ticks and numbers just outside the plot area, together w
 | <kbd>Ctrl</kbd>+drag, or middle button+drag | An axis | Moves this scale only. |
 | Double-click | An axis | Opens the settings of the axis. |
 | Drag (plain) | An axis | Nothing. |
-| Right-click | An axis | Opens the menu of the axis. |
+| Right-click | An axis: its line, its ticks or its numbers | Opens the menu of the axis. |
 
 ## Legend and titles
 
@@ -53,7 +53,7 @@ An axis is the strip of ticks and numbers just outside the plot area, together w
 | Drag, with the **Pointer** tool | The legend or a title | Moves it. **Reset Position** in its menu puts it back. |
 | Double-click | A title, an axis title | Edits the text in place. |
 | Double-click | A legend entry | Opens the editing of that entry. |
-| Right-click | The legend, an entry or a title | Opens its menu. |
+| Right-click | The legend, an entry or a title | Opens its menu. On an entry, **Reset Position** and **Hide** act on the whole legend. |
 
 ## Analysis preview
 
