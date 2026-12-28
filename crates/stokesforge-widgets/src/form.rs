@@ -43,6 +43,9 @@ pub struct Form<'a> {
     label_width: f32,
     /// The widest label painted in this frame.
     widest: f32,
+    /// The labels column has a width given by the caller, and labels wrap in
+    /// it ([`form_fixed`]).
+    fixed: bool,
 }
 
 /// The width of the labels column of a form.
@@ -66,6 +69,7 @@ pub fn form<R>(
             ui: &mut *ui,
             label_width,
             widest: 0.0,
+            fixed: false,
         };
         let inner = add(&mut form);
         (inner, form.widest)
@@ -75,6 +79,23 @@ pub fn form<R>(
         ui.ctx().request_discard("labels column of a form");
     }
     inner
+}
+
+/// [`form`] with a labels column of `label_width`, whatever its labels: a long
+/// label wraps inside it. For a window whose pages change in place (Graph
+/// Properties, #686): the fields column does not move from a page or a value
+/// to the next.
+pub fn form_fixed<R>(
+    ui: &mut egui::Ui,
+    label_width: f32,
+    add: impl FnOnce(&mut Form<'_>) -> R,
+) -> R {
+    add(&mut Form {
+        ui,
+        label_width,
+        widest: 0.0,
+        fixed: true,
+    })
 }
 
 impl Form<'_> {
@@ -97,6 +118,24 @@ impl Form<'_> {
         field: impl FnOnce(&mut egui::Ui) -> R,
     ) -> R {
         let label_width = self.label_width;
+        if self.fixed {
+            return self
+                .ui
+                .horizontal(|ui| {
+                    let height = ui.spacing().interact_size.y;
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(label_width, height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_width(label_width);
+                            ui.set_max_width(label_width);
+                            ui.add(egui::Label::new(label).wrap());
+                        },
+                    );
+                    field(ui)
+                })
+                .inner;
+        }
         let (inner, width) = self
             .ui
             .horizontal(|ui| {
@@ -192,12 +231,14 @@ impl Form<'_> {
         add: impl FnOnce(&mut Form<'_>) -> R,
     ) -> egui::InnerResponse<R> {
         let label_width = self.label_width;
+        let fixed = self.fixed;
         let mut widest = self.widest;
         let response = self.ui.add_enabled_ui(enabled, |ui| {
             let mut inner_form = Form {
                 ui,
                 label_width,
                 widest,
+                fixed,
             };
             let inner = add(&mut inner_form);
             widest = inner_form.widest;
@@ -564,9 +605,32 @@ pub fn toggle_texts<T: Clone + PartialEq>(
 #[cfg(test)]
 mod tests {
 
-    use super::{choice, choice_layout, form, toggle_texts, ChoiceLayout, ChoiceOption};
+    use super::{
+        choice, choice_layout, form, form_fixed, toggle_texts, ChoiceLayout, ChoiceOption,
+    };
     use crate::theme;
     use stokesforge_ui_testkit::{click, context, image, texts};
+
+    /// #686: the fields column of a fixed form does not depend on the labels;
+    /// a long label wraps. Witness: `form` in place of `form_fixed` moves the
+    /// field with the label.
+    #[test]
+    fn a_fixed_form_keeps_its_fields_column_and_wraps_long_labels() {
+        let context = context();
+        let paint = |label: &str| {
+            let painted = texts(&image(&context, Vec::new(), |ui| {
+                form_fixed(ui, 100.0, |form| {
+                    form.row(label, |ui| ui.label("field"));
+                });
+            }));
+            painted.iter().find(|t| t.text == "field").unwrap().center
+        };
+        paint("Short");
+        let short = paint("Short");
+        let long = "A label much too long for one hundred points of width";
+        paint(long);
+        assert_eq!(paint(long).x, short.x);
+    }
 
     /// S-C1, S-C2: 2–3 options as radios, side by side as long as each label
     /// fits in 3 words; 4 and more as a list, whatever their length.

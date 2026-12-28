@@ -413,6 +413,39 @@ fn list_row_sensed(
     response
 }
 
+/// A row of a tree that is **one** Tab stop (Graph Properties, #686): a click
+/// only, never focused itself — the tree keeps the focus and moves through the
+/// rows with ↑ and ↓ ([`read_navigation`]), and outlines the selected one
+/// ([`paint_focus_outline`]). A long label wraps and makes the row taller.
+/// Greyed out through `ui.add_enabled_ui`.
+pub fn tree_row(ui: &mut egui::Ui, text: &str, selected: bool) -> egui::Response {
+    let width = ui.available_width();
+    let galley = egui::WidgetText::from(list_row_text(text, selected)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        width - 2.0 * LIST_ROW_PADDING.x,
+        egui::TextStyle::Button,
+    );
+    let height = (galley.size().y + 2.0 * LIST_ROW_PADDING.y).max(LIST_ROW_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::CLICK);
+    let response = crate::cursors::clickable(response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, text)
+    });
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered() && ui.is_enabled();
+        ui.painter()
+            .extend(list_row_background(rect, selected, hovered));
+        let at = egui::pos2(
+            rect.left() + LIST_ROW_PADDING.x,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        let color = list_row_text_color(ui, selected, !ui.is_enabled());
+        ui.painter().galley(at, galley, color);
+    }
+    response
+}
+
 /// The keys of a **tree** (Project Manager, #423): the list keys, plus
 /// Shift+↑ / Shift+↓ (extend the selection) and ← / → (fold, unfold, go to the
 /// parent or the first child).
@@ -461,6 +494,28 @@ pub fn read_tree_navigation(input: &mut egui::InputState) -> Option<TreeKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #686: a tree row takes the click without taking the focus (the tree is
+    /// one Tab stop), and a long label makes it taller. Witness:
+    /// `Sense::click()` in `tree_row` makes the row focusable.
+    #[test]
+    fn a_tree_row_is_not_a_tab_stop_and_wraps() {
+        let context = context();
+        let mut seen = Vec::new();
+        image(&context, |ui| {
+            ui.set_max_width(120.0);
+            seen.push(tree_row(ui, "Legend", false));
+            seen.push(tree_row(
+                ui,
+                "A much longer label than the row is wide",
+                true,
+            ));
+        });
+        assert!(seen.iter().all(|row| !row.sense.is_focusable()));
+        assert!(seen.iter().all(|row| row.sense.senses_click()));
+        assert_eq!(seen[0].rect.height(), LIST_ROW_HEIGHT);
+        assert!(seen[1].rect.height() > LIST_ROW_HEIGHT);
+    }
 
     use stokesforge_ui_testkit::{context, texts};
 
