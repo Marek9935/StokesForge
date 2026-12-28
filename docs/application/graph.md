@@ -1153,7 +1153,7 @@ in `stokesforge-plot` (read before writing, as requested):
   `RemovePlotObject`.
   Former description of the list: (`egui::ScrollArea` bounded in height,
   `selectable_label` per series, label `state::series_list_label`: the name
-  of the series if set, otherwise the long name of the Y column, otherwise
+  of the series if set, shown as the legend renders it (#766), otherwise the long name of the Y column, otherwise
   its node name, otherwise the `graph-series-broken-reference` placeholder:
   `stokesforge_core::series_label` returns data (`SeriesLabel`: `Text`, `Row`,
   `Missing`) and `figure_texts::series_label_text` phrases it), then, for the chosen

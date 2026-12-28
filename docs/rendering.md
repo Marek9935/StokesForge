@@ -168,10 +168,15 @@ fields }` and `SeriesLabel::Typed { name, fields }` carry the text **as typed**
 and the raw fields of the entry's own column (core never builds Typst); the
 renderer binds them (`Prepared::legend_text`) and draws them with the rich style
 (`Prepared::legend_is_typed`), every other label literally. A broken series with
-a template says only that it is broken. The lists (Object Manager, series list)
-show `formula::plain_text` of the bound template (memoized; an empty text or a
-template that does not compile gives the grey fallback of the lists) and a typed
-name as typed. « Custom… » starts from `LegendTextFrom::template()` of the
+a template says only that it is broken. The lists (Object Manager, series list,
+curve picker of an extension panel) show `formula::plain_text` of the bound
+template or typed name (#766, `state::series_list_entry`; memoized without a size
+limit, as a list asks for every row on every frame). An empty text gives the grey
+fallback of the lists (a row series: its row number), as does a template that
+does not compile; a typed name that does not compile shows as typed, like in the
+legend, and so does the name of a series whose Y column is gone. The legend-entry
+name editor starts from `state::series_legend_label`, which keeps a typed name
+as typed. « Custom… » starts from `LegendTextFrom::template()` of the
 previous choice (`LegendText::choose_custom`, never over a typed template). A
 row series ignores the template. Test: `stokesforge-render-egui/tests/agreement.rs`
 (`#499` and `#501` sections).
@@ -228,8 +233,8 @@ row of every field: `#col.A.ln`.
 When Typst refuses a bound text, the `epaint` fallback (invariant 10) draws and
 measures what the user typed: `formula::fallback_text` strips the preamble, so a
 failed template shows `#ln #nope`, never the `#let` lines. The editors (the
-Graph Properties fields, the in-place editor, the Object Manager) show the
-typed source, never the value. A field diagnoses `variables::diagnose_text`
+Graph Properties fields, the in-place editor) show the typed source, never the
+value. A field diagnoses `variables::diagnose_text`
 (the text bound to empty values): `#ln` is valid, `#nope` is red. Tests:
 `variables.rs` (binder, `bind_spec` by text kind, broken reference, `col`), `resolve.rs`
 (`text_context`), `frame_sizes` in `shell.rs`, `agreement.rs` (legend template,
