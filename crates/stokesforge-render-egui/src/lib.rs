@@ -1095,11 +1095,19 @@ impl GraphView {
             || self.selected_text.is_some()
     }
 
-    /// The node is set only when a gesture selects no object: a selection that
-    /// does not change (a click on the curve already selected) would never
-    /// clear it in `follow_selection`, and it would show once the curve is
-    /// deselected (#737).
-    fn drop_node_under_selection(&mut self) {
+    /// What every pointer gesture in the figure leaves in the Object Manager
+    /// (#737): the header of the active layer, or no node while an object or a
+    /// text is selected. Called at the end of each gesture path (figure, layout
+    /// mode, layer badge).
+    pub fn show_active_layer(&mut self, spec: &PlotSpec) {
+        self.tree_node =
+            (!self.holds_object_or_text()).then(|| TreeNode::Layer(self.active_panel(spec)));
+    }
+
+    /// Forgets the node chosen under a selected object: a selection that does
+    /// not change would never clear it in `follow_selection`, and it would
+    /// show once the object is deselected (#737).
+    pub fn drop_node_under_selection(&mut self) {
         if self.holds_object_or_text() {
             self.tree_node = None;
         }
@@ -2628,8 +2636,22 @@ impl GraphView {
         if self.layout.mode {
             self.nav_drag = None;
             self.handle_layout_mode(response, context, spec);
-            return;
+        } else {
+            self.handle_figure_gestures(response, context, spec);
         }
+        // Once the gesture has made its selection, whichever way it returned.
+        if response.clicked() || response.secondary_clicked() || response.drag_started() {
+            self.show_active_layer(spec);
+        }
+    }
+
+    /// The gestures of the figure outside the Page Layout Mode.
+    fn handle_figure_gestures(
+        &mut self,
+        response: &Response,
+        context: &egui::Context,
+        spec: &PlotSpec,
+    ) {
         let nav = self.decide_nav(response, context);
         let pan = nav.is_some_and(NavDrag::is_pan);
 
@@ -2640,10 +2662,6 @@ impl GraphView {
         // start of a tool drag) activates it (#161), even with no object
         // targeted.
         if response.clicked() || response.secondary_clicked() || response.drag_started() {
-            // A gesture in the figure is a new selection: the node the Object
-            // Manager had chosen is forgotten; a layer it activates becomes the
-            // node chosen (#737).
-            self.tree_node = None;
             let hit = pointer
                 .and_then(|pos| self.panel_at(pos))
                 .and_then(|(i, _)| Some(self.last.as_ref()?.panels.get(i)?.index));
@@ -2673,13 +2691,6 @@ impl GraphView {
                     }
                 }
             }
-            // The highlight shows the layer the figure holds active, also after
-            // a click in a cell margin (no plot area hit); a click then picks
-            // its object below, a drag start keeps the selection it found.
-            self.tree_node = Some(TreeNode::Layer(self.active_panel(spec)));
-            if !response.clicked() {
-                self.drop_node_under_selection();
-            }
         }
         if response.clicked() {
             // Ctrl + click on a curve, a text or a shape toggles it in the
@@ -2693,7 +2704,6 @@ impl GraphView {
             if command && self.tool == GraphTool::Pointer {
                 if let Some(hit) = object_hit {
                     self.toggle_object(hit, spec);
-                    self.drop_node_under_selection();
                     return;
                 }
             }
@@ -2753,7 +2763,6 @@ impl GraphView {
                     self.selected_series = hit;
                 }
             }
-            self.drop_node_under_selection();
         }
         if response.double_clicked() {
             let component = pointer.and_then(|pos| self.component_at(pos));

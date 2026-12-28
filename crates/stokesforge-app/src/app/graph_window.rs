@@ -964,9 +964,6 @@ fn layer_badges(
                 Slot::<LayerSelectionKey>::set(ui.ctx(), layer_selection_id(graph), extra);
             } else {
                 view.set_active_panel(index, spec);
-                // The badge is a click in the figure: the layer it activates
-                // becomes the node chosen in the Object Manager (#737).
-                view.choose_tree_node(Some(stokesforge_render_egui::TreeNode::Layer(index)));
                 view.clear_extra_layers();
                 Slot::<ActivePanelKey>::set(ui.ctx(), active_panel_id(graph), index);
                 Slot::<LayerSelectionKey>::set(
@@ -975,6 +972,8 @@ fn layer_badges(
                     Vec::<usize>::new(),
                 );
             }
+            // The badge is a click in the figure (#737).
+            view.show_active_layer(spec);
         }
     }
 }
@@ -1106,6 +1105,8 @@ fn graph_context_menu(
                 ),
                 _ => select_manager_target(view, Some(object), spec),
             }
+            // An axis leaves the selected object alone: no node under it (#737).
+            view.drop_node_under_selection();
         }
         let layer = match component {
             Some(PlotComponent::PlotArea { panel }) => view
@@ -2543,27 +2544,41 @@ pub(super) mod tests {
         (view, bounds)
     }
 
-    /// #737: a click on the badge of another layer activates it and makes it the
-    /// node chosen in the Object Manager; Delete typed in the figure afterwards
-    /// removes no layer. Witness: drop the assignment in the badge branch of
-    /// `layer_badges` (the node stays on layer 1).
-    #[test]
-    fn a_click_on_a_layer_badge_chooses_that_layer_in_the_object_manager() {
-        use stokesforge_plot::Panels;
-        use stokesforge_render_egui::TreeNode;
-        let spec = PlotSpec::empty("Figure")
-            .with_panels(Panels::new(vec![PanelSpec::at(0, 0), PanelSpec::at(0, 1)]));
-        let mut project = Project::new("Badges").unwrap();
-        let root = project.root();
-        let graph = project.add_graph(root, None, spec.clone()).unwrap();
-        let session = Session::spawn(project, None).unwrap();
-        let snapshot = session.handle().snapshot().unwrap();
-        let context = egui::Context::default();
-        context.enable_accesskit();
-        context.set_fonts(stokesforge_render_egui::font_definitions());
-        let mut view = GraphView::new();
-        let frame = |view: &mut GraphView, events: Vec<egui::Event>, actions: &mut Vec<Action>| {
-            let mut output = context.run_ui(
+    /// The window of a graph, painted headless frame by frame.
+    struct PaintedGraph {
+        context: egui::Context,
+        snapshot: stokesforge_session::Snapshot,
+        graph: NodeId,
+        _session: Session,
+        view: GraphView,
+        actions: Vec<Action>,
+    }
+
+    impl PaintedGraph {
+        fn new(spec: PlotSpec) -> Self {
+            let mut project = Project::new("Badges").unwrap();
+            let root = project.root();
+            let graph = project.add_graph(root, None, spec).unwrap();
+            let session = Session::spawn(project, None).unwrap();
+            let snapshot = session.handle().snapshot().unwrap();
+            let context = egui::Context::default();
+            context.enable_accesskit();
+            context.set_fonts(stokesforge_render_egui::font_definitions());
+            let mut painted = Self {
+                context,
+                snapshot,
+                graph,
+                _session: session,
+                view: GraphView::new(),
+                actions: Vec::new(),
+            };
+            painted.frame(Vec::new());
+            painted.frame(Vec::new());
+            painted
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            let mut output = self.context.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -2572,60 +2587,158 @@ pub(super) mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| graph_view_contents(ui, view, &snapshot, graph, actions),
+                |ui| {
+                    graph_view_contents(
+                        ui,
+                        &mut self.view,
+                        &self.snapshot,
+                        self.graph,
+                        &mut self.actions,
+                    )
+                },
             );
             output.textures_delta.clear();
             output
-        };
-        let mut actions = Vec::new();
-        frame(&mut view, Vec::new(), &mut actions);
-        let output = frame(&mut view, Vec::new(), &mut actions);
-        let badge = output
-            .platform_output
-            .accesskit_update
-            .expect("accessibility tree")
-            .nodes
-            .into_iter()
-            .find(|(_, node)| {
-                node.label() == Some(tr!("plot-layer-badge-accessible", n = "2").as_str())
-            })
-            .and_then(|(_, node)| node.bounds())
-            .expect("the badge of layer 2");
-        let at = egui::pos2(
-            ((badge.x0 + badge.x1) / 2.0) as f32,
-            ((badge.y0 + badge.y1) / 2.0) as f32,
-        );
-        view.choose_tree_node(Some(TreeNode::Layer(0)));
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        frame(&mut view, vec![egui::Event::PointerMoved(at)], &mut actions);
-        frame(&mut view, vec![button(true)], &mut actions);
-        frame(&mut view, vec![button(false)], &mut actions);
-        assert_eq!(view.active_panel(&spec), 1, "the badge activates layer 2");
-        assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(1)));
-        // Delete typed with the figure in front reads only texts and shapes.
-        frame(&mut view, Vec::new(), &mut actions);
-        frame(
-            &mut view,
-            vec![egui::Event::Key {
-                key: egui::Key::Delete,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-            &mut actions,
-        );
-        assert!(
-            !actions
-                .iter()
-                .any(|a| matches!(a, Action::RemovePlotObject { .. })),
-            "{actions:?}"
-        );
+        }
+
+        fn click(&mut self, at: egui::Pos2, button: egui::PointerButton, mods: egui::Modifiers) {
+            self.frame(vec![
+                egui::Event::ModifiersChanged(mods),
+                egui::Event::PointerMoved(at),
+            ]);
+            for pressed in [true, false] {
+                self.frame(vec![egui::Event::PointerButton {
+                    pos: at,
+                    button,
+                    pressed,
+                    modifiers: mods,
+                }]);
+            }
+        }
+
+        /// The centre of the badge of layer `number`.
+        fn badge(&mut self, number: &str) -> egui::Pos2 {
+            let bounds = self
+                .frame(Vec::new())
+                .platform_output
+                .accesskit_update
+                .expect("accessibility tree")
+                .nodes
+                .into_iter()
+                .find(|(_, node)| {
+                    node.label() == Some(tr!("plot-layer-badge-accessible", n = number).as_str())
+                })
+                .and_then(|(_, node)| node.bounds())
+                .expect("the badge");
+            egui::pos2(
+                ((bounds.x0 + bounds.x1) / 2.0) as f32,
+                ((bounds.y0 + bounds.y1) / 2.0) as f32,
+            )
+        }
+
+        /// A point on an axis of the figure, searched from the bottom right
+        /// (the top left is under the layer badges).
+        fn axis_point(&self) -> egui::Pos2 {
+            (0..700)
+                .rev()
+                .flat_map(|y| (0..900).rev().map(move |x| egui::pos2(x as f32, y as f32)))
+                .find(|at| {
+                    matches!(
+                        self.view.component_at(*at),
+                        Some(PlotComponent::Axis { .. })
+                    )
+                })
+                .expect("an axis")
+        }
+    }
+
+    fn two_free_layers() -> PlotSpec {
+        use stokesforge_plot::Panels;
+        let mut spec = PlotSpec::empty("Figure")
+            .with_panels(Panels::new(vec![PanelSpec::at(0, 0), PanelSpec::at(0, 1)]));
+        spec.layer_placement = stokesforge_plot::LayerPlacement::Free;
+        spec
+    }
+
+    /// #737: a click on a layer badge leaves the header of the active layer
+    /// chosen in the Object Manager, Shift + click included; with a text
+    /// selected it keeps no node. Delete typed in the figure afterwards removes
+    /// no layer. Witness: drop `show_active_layer` in `layer_badges` (the
+    /// planted node stays); `show_active_layer` ignoring the selection.
+    #[test]
+    fn a_click_on_a_layer_badge_chooses_the_active_layer_in_the_object_manager() {
+        use stokesforge_render_egui::{TextTarget, TreeNode};
+        for (mods, active) in [(egui::Modifiers::NONE, 1), (egui::Modifiers::SHIFT, 0)] {
+            for held in [false, true] {
+                let what = format!("{mods:?}, text selected: {held}");
+                let spec = two_free_layers();
+                let mut painted = PaintedGraph::new(spec.clone());
+                if held {
+                    painted.view.select_text(Some(TextTarget::Title), &spec);
+                    painted.frame(Vec::new());
+                }
+                painted.view.choose_tree_node(Some(TreeNode::Series(0)));
+                let at = painted.badge("2");
+                painted.click(at, egui::PointerButton::Primary, mods);
+                assert_eq!(painted.view.active_panel(&spec), active, "{what}");
+                if held {
+                    painted.view.select_text(None, &spec);
+                    assert_eq!(painted.view.chosen_tree_node(), None, "{what}");
+                    continue;
+                }
+                assert_eq!(
+                    painted.view.chosen_tree_node(),
+                    Some(TreeNode::Layer(active)),
+                    "{what}"
+                );
+                // Delete typed with the figure in front reads only texts and shapes.
+                painted.frame(Vec::new());
+                painted.frame(vec![egui::Event::Key {
+                    key: egui::Key::Delete,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+                assert!(
+                    !painted
+                        .actions
+                        .iter()
+                        .any(|a| matches!(a, Action::RemovePlotObject { .. })),
+                    "{what}: {:?}",
+                    painted.actions
+                );
+            }
+        }
+    }
+
+    /// #737: a right-click on an axis of the figure chooses its row, unless a
+    /// text stays selected, then no node is kept. Witness: drop
+    /// `drop_node_under_selection` in `graph_context_menu`.
+    #[test]
+    fn a_right_click_on_an_axis_chooses_it_only_with_no_object_selected() {
+        use stokesforge_render_egui::{TextTarget, TreeNode};
+        for held in [false, true] {
+            let spec = two_free_layers();
+            let mut painted = PaintedGraph::new(spec.clone());
+            if held {
+                painted.view.select_text(Some(TextTarget::Title), &spec);
+                painted.frame(Vec::new());
+            }
+            let at = painted.axis_point();
+            painted.click(at, egui::PointerButton::Secondary, egui::Modifiers::NONE);
+            if held {
+                assert!(painted.view.selected_text().is_some(), "still selected");
+                painted.view.select_text(None, &spec);
+                assert_eq!(painted.view.chosen_tree_node(), None);
+            } else {
+                assert!(
+                    matches!(painted.view.chosen_tree_node(), Some(TreeNode::Axis(..))),
+                    "{:?}",
+                    painted.view.chosen_tree_node()
+                );
+            }
+        }
     }
 
     /// #395: with two cells side by side, each badge sits in its own cell, at

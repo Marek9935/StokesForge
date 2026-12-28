@@ -392,8 +392,8 @@ fn a_click_activates_the_layer_drawn_under_the_cursor_in_free_placement() {
 
 /// #737: a click on the empty area of a cell activates its layer and makes it
 /// the node chosen in the Object Manager, on another layer as on the same one.
-/// Witness: drop the assignment of the node in the click branch: the node is
-/// forgotten (None) instead.
+/// Witness: drop `show_active_layer` at the end of `handle_navigation`: the node
+/// stays where it was.
 #[test]
 fn a_click_in_the_figure_chooses_the_layer_it_activates_in_the_object_manager() {
     use stokesforge_render_egui::TreeNode;
@@ -458,7 +458,7 @@ fn a_click_in_the_figure_chooses_the_layer_it_activates_in_the_object_manager() 
 /// #737: a click on the curve already selected leaves the selection as it was,
 /// so nothing clears the chosen node in `follow_selection`; the node must not
 /// survive it, or the layer header shows selected once the curve is cleared.
-/// Witness: drop `drop_node_under_selection` after the click block.
+/// Witness: `show_active_layer` setting the layer whatever is selected.
 #[test]
 fn a_click_on_the_selected_curve_leaves_no_node_behind() {
     let fixture = Fixture::free_two_layers();
@@ -495,7 +495,7 @@ fn a_click_on_the_selected_curve_leaves_no_node_behind() {
 
 /// #737: a click in a cell margin (outside the plot area, inside the cell)
 /// selects no object and leaves the node on the layer the figure holds active.
-/// Witness: do not set the node after the gesture block: the node is None.
+/// Witness: drop `show_active_layer` at the end of `handle_navigation`.
 #[test]
 fn a_click_in_a_cell_margin_chooses_the_active_layer() {
     use stokesforge_render_egui::TreeNode;
@@ -1002,4 +1002,96 @@ fn text_shape_and_title_drags_still_work_on_a_free_graph() {
         matches!(&signals[..], [GraphEvent::TextResized { target, .. }] if *target == TextTarget::Title),
         "{signals:?}"
     );
+}
+
+/// #737: a gesture that leaves the selection as it was (a drag started with a
+/// curve selected, a Ctrl + click that removes from the set without changing
+/// its lead) keeps no node under it: none shows once the selection is cleared.
+/// Witness: drop `show_active_layer` at the end of `handle_navigation`: the
+/// planted node comes back.
+#[test]
+fn a_gesture_under_an_unchanged_selection_leaves_no_node_behind() {
+    use stokesforge_render_egui::{ObjectRef, TreeNode};
+
+    // A drag that neither pans nor moves an object, with a curve selected.
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+    frame(&context, &mut view, &fixture, vec![], 0.5);
+    view.choose_tree_node(Some(TreeNode::Layer(0)));
+    let panel = view.last_drawn().expect("drawn").panels[0].clone();
+    let from = Pos2::new(
+        panel.pixel_origin.0 as f32 + 8.0,
+        panel.pixel_origin.1 as f32 + 8.0,
+    );
+    drag(
+        &context,
+        &mut view,
+        &fixture,
+        from,
+        from + egui::vec2(30.0, 25.0),
+    );
+    assert!(view.selected_series().is_some(), "the curve stays selected");
+    view.select_series(None, &spec);
+    assert_eq!(view.chosen_tree_node(), None, "drag start");
+
+    // Ctrl + click removes a free text from the set a shape leads.
+    let fixture = free_with_objects();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    let panel = view.last_drawn().expect("drawn").panels[0].clone();
+    let text = stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 };
+    let shape = stokesforge_render_egui::ShapeRef { panel: 0, index: 0 };
+    view.select_annotation(Some(text), &spec);
+    view.toggle_object(ObjectRef::Shape(shape), &spec);
+    frame(&context, &mut view, &fixture, vec![], 0.5);
+    view.choose_tree_node(Some(TreeNode::Layer(0)));
+    let at = (0..panel.pixel_size.1)
+        .step_by(4)
+        .flat_map(|y| (0..panel.pixel_size.0).step_by(4).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            Pos2::new(
+                (panel.pixel_origin.0 + x as i32) as f32,
+                (panel.pixel_origin.1 + y as i32) as f32,
+            )
+        })
+        .find(|at| view.annotation_at(*at) == Some(text))
+        .expect("a point of the text");
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        at,
+        egui::Modifiers::COMMAND,
+        1.0,
+    );
+    assert_eq!(view.selected_shape(), Some(shape), "the lead stays");
+    assert_eq!(view.selected_object_set(), vec![ObjectRef::Shape(shape)]);
+    view.select_shape(None);
+    assert_eq!(view.chosen_tree_node(), None, "Ctrl + toggle");
+}
+
+/// #737: a Shift + click on a layer keeps the header of the active layer
+/// highlighted. Witness: drop `show_active_layer` at the end of
+/// `handle_navigation`.
+#[test]
+fn a_shift_click_on_a_layer_keeps_the_header_of_the_active_layer() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    // Off the curve: the object selection stays empty.
+    let at = center(&free_cell(&mut view, &context, &fixture, 1), 1.0) + egui::vec2(0.0, -40.0);
+    view.choose_tree_node(Some(TreeNode::Series(1)));
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        at,
+        egui::Modifiers::SHIFT,
+        1.0,
+    );
+    assert_eq!(view.extra_layers(&spec), vec![1]);
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(0)));
 }
