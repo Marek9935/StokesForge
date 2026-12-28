@@ -23,6 +23,7 @@
 use eframe::egui;
 use stokesforge_app_state::i18n::{self, Language, LANGUAGE_VARIABLE};
 use stokesforge_app_state::state::{Action, AxisSection, PlotAxis, PlotSettingsTab};
+use stokesforge_app_state::tr;
 use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
 
 use super::test_support::bench::{Bench, Pass};
@@ -174,6 +175,27 @@ fn paints(output: &egui::FullOutput) -> Vec<Painted> {
         .collect()
 }
 
+/// Drags the bottom-right corner of the dialog `by` points to the right.
+fn widen(bench: &mut Bench, size: egui::Vec2, by: f32) {
+    let corner = dialog_rect(bench).expect("dialog").right_bottom() - egui::vec2(1.0, 1.0);
+    let to = corner + egui::vec2(by, 0.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    for event in [
+        egui::Event::PointerMoved(corner),
+        button(corner, true),
+        egui::Event::PointerMoved(to),
+        button(to, false),
+    ] {
+        let pass = Pass::root().focused(true).size(size.x, size.y);
+        bench.root(pass.events(vec![event]));
+    }
+}
+
 /// The rectangle of the dialog: the smallest foreground area (the invisible
 /// backdrop is as large as the screen).
 fn dialog_rect(bench: &Bench) -> Option<egui::Rect> {
@@ -272,6 +294,35 @@ fn the_dialogs_clip_no_text_in_the_process_language() {
         let now = paints(&output);
         checked += now.len();
         found.extend(problems(&name, &now, &before, window));
+        bench.finish();
+    }
+    // #686: Essentials in two columns, the window dragged wider.
+    {
+        let size = egui::vec2(1900.0, 900.0);
+        let mut bench = bench_with_layers();
+        let before = paints(&settle(&mut bench, size));
+        bench.app.state.dispatch(Action::OpenPlotSettings {
+            graph: bench.graph,
+            tab: PlotSettingsTab::Essentials,
+            axis: None,
+            section: None,
+        });
+        settle(&mut bench, size);
+        widen(&mut bench, size, 600.0);
+        let output = settle(&mut bench, size);
+        let window = dialog_rect(&bench);
+        let now = paints(&output);
+        let left_of = |text: String| {
+            let found = now.iter().filter(|item| item.text == text);
+            found.map(|item| item.left).fold(0.0, f32::max)
+        };
+        assert!(
+            left_of(tr!("plot-target-axis", side = "bottom"))
+                > left_of(tr!("plot-tab-general")) + 200.0,
+            "two columns: {window:?}"
+        );
+        checked += now.len();
+        found.extend(problems("Essentials, two columns", &now, &before, window));
         bench.finish();
     }
     for width in [1100.0, 1400.0, 1920.0] {

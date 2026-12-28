@@ -537,9 +537,6 @@ pub fn plot_settings_contents(
             );
             // « More… » is a pick like a row of the tree (#498).
             if let Some(more) = asked {
-                if more.tab == PlotSettingsTab::Axes {
-                    chosen_section = last_section;
-                }
                 picked = Some(SettingsNode {
                     tab: more.tab,
                     layer: more.layer.unwrap_or(edit.selected_panel),
@@ -678,6 +675,10 @@ pub fn plot_settings_contents(
                 });
         }
         if let Some(node) = picked.filter(|_| !pick.refused()) {
+            // An axis reached from another page opens on the sub-tab last drawn.
+            if node.tab == PlotSettingsTab::Axes && chosen_tab != PlotSettingsTab::Axes {
+                chosen_section = last_section;
+            }
             chosen_tab = node.tab;
             edit.selected_panel = node.layer;
             chosen_axis = node.axis;
@@ -1392,24 +1393,69 @@ mod tests {
     }
 
     /// #686: typing on one axis then Auto on another writes both, in the pass
-    /// that does both. Witness: a one-value slot instead of the list.
+    /// that does both, as one undo step. Witness: a one-value slot instead of
+    /// the list.
     #[test]
     fn essentials_keeps_both_writes_of_a_typed_bound_and_an_auto() {
         let mut page = Essentials::new();
+        let graph = page.harness.graph;
+        // A range Auto has to replace, in the draft.
+        page.settled();
+        let settings = page.harness.state.plot_settings().unwrap();
+        page.harness.state.begin_plot_edit(settings.graph);
+        let edit = page.harness.state.plot_edit_mut().unwrap();
+        let left = &mut edit.spec.panels.get_mut(0).unwrap().left;
+        (left.auto_range, left.range_min, left.range_max) = (false, Some(100.0), Some(200.0));
         let auto = page.on_page(&tr!("plot-axes-from-auto"));
+        let before = page.harness.state.plot_spec(graph).unwrap();
         page.overtype("5", "3");
         page.click_at(auto[1]);
         assert!(page
             .writes
             .contains(&(0, stokesforge_plot::AxisSide::Bottom)));
         assert!(page.writes.contains(&(0, stokesforge_plot::AxisSide::Left)));
+        let after = page.harness.state.plot_spec(graph).unwrap();
+        assert_eq!(after.panels[0].bottom.range_min, Some(3.0));
+        assert_ne!(after.panels[0].left.range_min, Some(100.0));
+        page.harness.state.close_plot_settings();
+        page.harness.state.dispatch(Action::Undo);
+        assert_eq!(page.harness.state.plot_spec(graph).unwrap(), before);
     }
 
-    /// #686: « More… » of an axis leads to the sub-tab last drawn, even after
-    /// the window was closed. Witness: the default sub-tab instead.
-    #[test]
-    fn essentials_more_reopens_the_last_axis_sub_tab() {
+    /// Opens `tab` anew, with the sub-tab left as it is.
+    fn reopen(page: &mut Essentials, tab: PlotSettingsTab) {
+        page.harness.state.close_plot_settings();
+        page.harness.state.dispatch(Action::OpenPlotSettings {
+            graph: page.harness.graph,
+            tab,
+            axis: None,
+            section: None,
+        });
+    }
+
+    /// The « More… » on the line of the last heading `title`.
+    fn more_of(page: &mut Essentials, title: &str) -> egui::Pos2 {
+        let title = *page.on_page(title).last().expect("block");
+        page.on_page(&tr!("plot-essentials-more"))
+            .into_iter()
+            .filter(|more| more.x > title.x)
+            .min_by(|a, b| {
+                let off = |p: &egui::Pos2| (p.y - title.y).abs() * 1000.0 + p.x;
+                off(a).total_cmp(&off(b))
+            })
+            .expect("More")
+    }
+
+    /// Draws the Labels sub-tab once, then comes back to Essentials with a
+    /// second layer in its own cell.
+    fn after_the_labels_sub_tab() -> Essentials {
         let mut page = Essentials::new();
+        page.harness.state.dispatch(Action::AddCell {
+            graph: page.harness.graph,
+            panel: 0,
+            side: stokesforge_core::compose::CellSide::Right,
+            columns: Vec::new(),
+        });
         page.harness.state.dispatch(Action::OpenPlotSettings {
             graph: page.harness.graph,
             tab: PlotSettingsTab::Axes,
@@ -1417,18 +1463,44 @@ mod tests {
             section: Some(AxisSection::Labels),
         });
         page.settled();
-        page.harness.state.close_plot_settings();
-        page.harness.state.dispatch(Action::OpenPlotSettings {
-            graph: page.harness.graph,
-            tab: PlotSettingsTab::Essentials,
-            axis: None,
-            section: None,
-        });
-        let more = page.on_page(&tr!("plot-essentials-more"));
-        page.click_at(more[1]);
-        assert_eq!(page.tab(), PlotSettingsTab::Axes);
-        let section = page.harness.state.plot_settings().unwrap().section;
-        assert_eq!(section, AxisSection::Labels);
+        reopen(&mut page, PlotSettingsTab::Essentials);
+        page
+    }
+
+    fn assert_labels_of_the_second_left_axis(page: &Essentials) {
+        let settings = page.harness.state.plot_settings().unwrap();
+        assert_eq!(settings.tab, PlotSettingsTab::Axes);
+        assert_eq!(settings.axis, stokesforge_app_state::state::PlotAxis::Left);
+        assert_eq!(page.harness.state.plot_edit().unwrap().selected_panel, 1);
+        assert_eq!(settings.section, AxisSection::Labels);
+    }
+
+    /// #686: « More… » of an axis leads to the sub-tab last drawn, even after
+    /// the window was closed. Witness: the default sub-tab instead.
+    #[test]
+    fn essentials_more_reopens_the_last_axis_sub_tab() {
+        let mut page = after_the_labels_sub_tab();
+        let more = more_of(&mut page, &axis_title("left"));
+        page.click_at(more);
+        page.settled();
+        assert_labels_of_the_second_left_axis(&page);
+    }
+
+    /// #686: a tree row of an axis, clicked from another page, does the same.
+    /// Witness: the sub-tab of the freshly opened window, Scale.
+    #[test]
+    fn a_tree_pick_of_an_axis_reopens_the_last_sub_tab() {
+        let mut page = after_the_labels_sub_tab();
+        let row = page
+            .settled()
+            .iter()
+            .filter(|t| t.text == axis_title("left") && t.center.x < 140.0)
+            .map(|t| t.center)
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("row");
+        page.click_at(row);
+        page.settled();
+        assert_labels_of_the_second_left_axis(&page);
     }
 
     /// #686, #498: a bound that cannot be read keeps the page. Witness: a
@@ -1437,34 +1509,55 @@ mod tests {
     fn essentials_more_waits_for_an_unreadable_bound() {
         let mut page = Essentials::new();
         let more = page.on_page(&tr!("plot-essentials-more"));
+        page.overtype("5", "3");
+        page.click_at(more[0]);
+        assert_ne!(
+            page.tab(),
+            PlotSettingsTab::Essentials,
+            "control: a readable draft leaves"
+        );
+        let mut page = Essentials::new();
         page.overtype("5", "abc");
         page.click_at(more[0]);
         assert_eq!(page.tab(), PlotSettingsTab::Essentials);
+        assert!(!page.on_page("abc").is_empty(), "the draft stays");
     }
 
-    /// #686: one column at the default width, two when wide, and the fields
-    /// stay where they are when the scale changes. Witness: a minimum column
-    /// no window reaches.
+    /// #686: the « More… » of the Graph and Legend blocks lead to their pages,
+    /// and each layer has its heading once there are two. Witness: the two
+    /// blocks asking for the same page.
+    #[test]
+    fn essentials_graph_and_legend_blocks_lead_to_their_pages() {
+        for tab in [PlotSettingsTab::Graph, PlotSettingsTab::Legend] {
+            let title = tab.label();
+            let mut page = Essentials::new();
+            let more = more_of(&mut page, &title);
+            page.click_at(more);
+            assert_eq!(page.tab(), tab);
+        }
+        let layer = |index: usize| tr!("object-manager-layer", index = index);
+        let mut page = Essentials::new();
+        assert!(page.on_page(&layer(1)).is_empty(), "one layer, no heading");
+        page.harness.state.close_plot_settings();
+        page.harness.state.dispatch(Action::AddCell {
+            graph: page.harness.graph,
+            panel: 0,
+            side: stokesforge_core::compose::CellSide::Right,
+            columns: Vec::new(),
+        });
+        reopen(&mut page, PlotSettingsTab::Essentials);
+        // Over its axes and over its legend.
+        assert_eq!(page.on_page(&layer(1)).len(), 2);
+        assert_eq!(page.on_page(&layer(2)).len(), 2);
+    }
+
+    /// #686: one column at the default width, two when both fit unwrapped, and
+    /// the rows keep their places. Witness: a minimum column of 280 wraps the
+    /// From row; a gutter left as the spacing of the columns moves « to ».
     #[test]
     fn essentials_takes_two_columns_only_when_they_fit() {
-        let graph = tr!("plot-tab-general");
         let mut page = Essentials::new();
-        page.width = 480.0;
-        let (first, axis) = (
-            page.on_page(&graph)[0],
-            page.on_page(&axis_title("bottom"))[0],
-        );
-        assert!(
-            axis.y > first.y && (axis.x - first.x).abs() < 40.0,
-            "one column: {first:?} {axis:?}"
-        );
-        page.width = 1400.0;
-        let (first, axis) = (
-            page.on_page(&graph)[0],
-            page.on_page(&axis_title("bottom"))[0],
-        );
-        assert!(axis.x > first.x + 200.0, "two columns");
-        let to = page.on_page(&tr!("analysis-field-to"))[0];
+        page.settled();
         let settings = page.harness.state.plot_settings().unwrap();
         page.harness.state.begin_plot_edit(settings.graph);
         page.harness
@@ -1476,31 +1569,66 @@ mod tests {
             .get_mut(0)
             .unwrap()
             .bottom
-            .scale = stokesforge_plot::AxisScale::Log;
-        assert_eq!(page.on_page(&tr!("analysis-field-to"))[0].x, to.x);
+            .scale = stokesforge_plot::AxisScale::OffsetReciprocal;
+        // The places of the rows relative to their block, and the columns.
+        let mut measure = |width: f32| {
+            page.width = width;
+            let graph = page.on_page(&tr!("plot-tab-general"))[0];
+            let bottom = page.on_page(&axis_title("bottom"))[0];
+            let left = page.on_page(&axis_title("left"))[0];
+            let legend = page.on_page(&PlotSettingsTab::Legend.label())[0];
+            let from = page.on_page(&tr!("plot-axes-from"))[0];
+            let to = page.on_page(&tr!("analysis-field-to"))[0];
+            let auto = page.on_page(&tr!("plot-axes-from-auto"))[0];
+            assert!(
+                (auto.y - to.y).abs() < 4.0 && (from.y - to.y).abs() < 4.0,
+                "{width}: a wrapped From row: {from:?} {to:?} {auto:?}"
+            );
+            let two = bottom.x > graph.x + 200.0;
+            let graph_height = if two { legend.y } else { bottom.y } - graph.y;
+            (
+                two,
+                [
+                    graph_height,
+                    left.y - bottom.y,
+                    to.x - from.x,
+                    auto.x - from.x,
+                ],
+            )
+        };
+        // Wide enough for one column not to wrap (at 480 it does, by design).
+        let (two, one_column) = measure(700.0);
+        assert!(!two);
+        let mut seen = [false; 2];
+        for width in (860..=1060).step_by(10).chain([1400]) {
+            let (two, rows) = measure(width as f32);
+            seen[usize::from(two)] = true;
+            for (row, reference) in rows.iter().zip(one_column) {
+                assert!((row - reference).abs() < 1.0, "{width}: {rows:?}");
+            }
+        }
+        assert_eq!(seen, [true; 2], "the widths straddle the threshold");
     }
 
     /// #686: a mirror side has no block; an overlaid layer's own top and right
-    /// have theirs. Witness: a block for every side.
+    /// have theirs, not the side it does not draw. Witness: a block for every
+    /// side.
     #[test]
     fn essentials_shows_the_axes_with_settings_of_their_own() {
-        let mut page = Essentials::new();
-        assert!(page.on_page(&axis_title("top")).is_empty());
-        assert!(page.on_page(&axis_title("right")).is_empty());
-        page.harness.state.close_plot_settings();
-        page.harness.state.dispatch(Action::AddLayer {
-            graph: page.harness.graph,
-            panel: 0,
-            x_top: true,
-            y_right: true,
-        });
-        page.harness.state.dispatch(Action::OpenPlotSettings {
-            graph: page.harness.graph,
-            tab: PlotSettingsTab::Essentials,
-            axis: None,
-            section: None,
-        });
-        assert_eq!(page.on_page(&axis_title("top")).len(), 1);
-        assert_eq!(page.on_page(&axis_title("right")).len(), 1);
+        for x_top in [true, false] {
+            let mut page = Essentials::new();
+            assert!(page.on_page(&axis_title("top")).is_empty());
+            assert!(page.on_page(&axis_title("right")).is_empty());
+            page.harness.state.close_plot_settings();
+            page.harness.state.dispatch(Action::AddLayer {
+                graph: page.harness.graph,
+                panel: 0,
+                x_top,
+                y_right: true,
+            });
+            reopen(&mut page, PlotSettingsTab::Essentials);
+            assert_eq!(page.on_page(&axis_title("top")).len(), usize::from(x_top));
+            assert_eq!(page.on_page(&axis_title("right")).len(), 1);
+        }
     }
 }

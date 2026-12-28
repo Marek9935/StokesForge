@@ -15,7 +15,7 @@ use stokesforge_app_state::length_unit::LengthUnit;
 use stokesforge_app_state::state::{PlotAxis, PlotSettingsTab};
 use stokesforge_app_state::tr;
 use stokesforge_core::Tree;
-use stokesforge_plot::PlotSpec;
+use stokesforge_plot::{AxisSide, PlotSpec};
 use stokesforge_render_egui::FigureLayout;
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::form::form_fixed;
@@ -24,8 +24,9 @@ use stokesforge_widgets::theme;
 
 /// The labels column, the same in every block so the fields never move.
 const LABELS: f32 = 96.0;
-/// A column narrower than this wraps its rows: one column below twice this.
-const MIN_COLUMN: f32 = 280.0;
+/// Below this the From / To / Auto and figure size rows wrap: one column
+/// until two of these fit.
+const MIN_COLUMN: f32 = 350.0;
 const MAX_COLUMN: f32 = 420.0;
 const GUTTER: f32 = 2.0 * theme::SPACE_SECTION;
 
@@ -121,13 +122,17 @@ pub(super) fn essentials_page(
             if width >= 2.0 * MIN_COLUMN + GUTTER {
                 let column = ((width - GUTTER) / 2.0).min(MAX_COLUMN).floor();
                 ui.horizontal_top(|ui| {
+                    // The gutter is between the columns only.
+                    let spacing = ui.spacing().item_spacing.x;
                     ui.spacing_mut().item_spacing.x = GUTTER;
                     ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.x = spacing;
                         ui.set_width(column);
                         commit |= graph_block(ui, spec, &mut inputs);
                         commit |= legend_block(ui, spec, (inputs.asked, &mut inputs.buttons));
                     });
                     ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.x = spacing;
                         ui.set_width(column);
                         commit |= axis_blocks(ui, spec, &mut inputs);
                     });
@@ -172,8 +177,19 @@ fn graph_block(ui: &mut egui::Ui, spec: &mut PlotSpec, inputs: &mut Essentials<'
     })
 }
 
-/// One block per axis that has settings of its own: a mirror side has none, a
-/// hidden axis keeps its own.
+/// Whether `place` is an overlaid layer's own side that it does not draw
+/// (`x_top` / `y_right` off).
+fn side_is_off(spec: &PlotSpec, layer: usize, place: AxisSide) -> bool {
+    let overlay = spec.panels.get(layer).and_then(|panel| panel.overlay);
+    cell_sides::side_use(spec, layer, place).own_scale
+        && overlay.is_some_and(|overlay| match place {
+            AxisSide::Top => !overlay.x_top,
+            _ => !overlay.y_right,
+        })
+}
+
+/// One block per axis that has settings of its own: a mirror side and a side
+/// an overlaid layer does not draw have none, a hidden axis keeps its own.
 fn axis_blocks(ui: &mut egui::Ui, spec: &mut PlotSpec, inputs: &mut Essentials<'_>) -> bool {
     let mut commit = false;
     let layers = spec.panels.len();
@@ -186,7 +202,7 @@ fn axis_blocks(ui: &mut egui::Ui, spec: &mut PlotSpec, inputs: &mut Essentials<'
         }
         for place in PLACES {
             let axis = PlotAxis::from_side(place);
-            if target_axis(spec, layer, axis).is_some() {
+            if !side_is_off(spec, layer, place) && target_axis(spec, layer, axis).is_some() {
                 let title = tr!("plot-target-axis", side = axis.key());
                 let more = More {
                     tab: PlotSettingsTab::Axes,

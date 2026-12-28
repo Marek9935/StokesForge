@@ -411,7 +411,25 @@ mod tests {
     /// The page anchors of the window tests: what the layout of the window
     /// decides is read here only.
     fn tree_anchor(painted: &[Text]) -> egui::Pos2 {
-        text_exact(painted, &tr!("plot-tab-essentials")).center
+        let first = tr!("plot-tab-essentials");
+        if painted.iter().any(|t| t.text == first) {
+            return text_exact(painted, &first).center;
+        }
+        // The tree has scrolled to its selected row (#686): its topmost row
+        // in view stands for the first one.
+        let rows = [
+            tr!("plot-target-axis", side = "bottom"),
+            tr!("plot-target-axis", side = "left"),
+            tr!("plot-target-axis", side = "right"),
+            tr!("plot-target-axis", side = "top"),
+            tr!("plot-tab-reference-lines", "short"),
+        ];
+        painted
+            .iter()
+            .filter(|t| rows.contains(&t.text))
+            .map(|t| t.center)
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("a row of the tree")
     }
 
     fn has_tree(painted: &[Text]) -> bool {
@@ -644,13 +662,19 @@ mod tests {
 
             // The tree is beside every page, the Series window excepted.
             if tab != PlotSettingsTab::Series {
-                for row in [
-                    PlotSettingsTab::Essentials.label(),
-                    PlotSettingsTab::Graph.label(),
-                    PlotSettingsTab::Size.label(),
-                    PlotSettingsTab::Legend.label(),
-                    // Theme, last, is below the fold at the default size.
-                ] {
+                // Theme, last, is below the fold at the default size: on its
+                // page the tree has scrolled down to it.
+                let rows = if tab == PlotSettingsTab::Theme {
+                    vec![PlotSettingsTab::Legend, PlotSettingsTab::Theme]
+                } else {
+                    vec![
+                        PlotSettingsTab::Essentials,
+                        PlotSettingsTab::Graph,
+                        PlotSettingsTab::Size,
+                        PlotSettingsTab::Legend,
+                    ]
+                };
+                for row in rows.into_iter().map(PlotSettingsTab::label) {
                     assert!(is_painted(&painted, &row), "{tab:?}: no row {row:?}");
                 }
             }
@@ -6143,7 +6167,12 @@ mod tests {
                 Picked::Series(_) => String::new(),
                 Picked::Section(section) => section.label(),
             };
-            let painted = paint_window(context, &mut harness.state, Vec::new());
+            let mut painted = paint_window(context, &mut harness.state, Vec::new());
+            // The first rows of a tree scrolled to the selected one (#686).
+            if matches!(self, Picked::Tab(_)) && !painted.iter().any(|t| t.text == label) {
+                scroll_tree(context, &mut harness.state, 1000.0);
+                painted = paint_window(context, &mut harness.state, Vec::new());
+            }
             // The Series list is the column on the left of the window.
             let at = match self {
                 Picked::Series(nth) => {

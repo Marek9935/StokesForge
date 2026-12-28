@@ -7,6 +7,7 @@ use stokesforge_app_state::cell_sides::{self, PLACES};
 use stokesforge_app_state::state::{PlotAxis, PlotSettingsTab};
 use stokesforge_app_state::tr;
 use stokesforge_plot::PlotSpec;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::keys::{KEY_ARROW_DOWN, KEY_ARROW_UP};
 use stokesforge_widgets::list_row::{neighbour, tree_row};
 use stokesforge_widgets::target_page::Pick;
@@ -32,6 +33,13 @@ pub(super) struct SettingsNode {
     pub(super) tab: PlotSettingsTab,
     pub(super) layer: usize,
     pub(super) axis: PlotAxis,
+}
+
+/// The page the tree last showed, to scroll to the next one.
+struct ShownNodeKey;
+
+impl Key for ShownNodeKey {
+    type Value = SettingsNode;
 }
 
 /// A row of the tree: the page it opens, its text, the full name when the
@@ -99,7 +107,8 @@ struct Drawn<'a> {
     anchor: egui::Id,
     /// The rows that can be chosen, top to bottom, and where they are.
     enabled: Vec<SettingsNode>,
-    rects: Vec<egui::Rect>,
+    /// The row of the page on screen.
+    selected: Option<egui::Rect>,
     picked: &'a mut Option<SettingsNode>,
 }
 
@@ -124,7 +133,9 @@ impl Drawn<'_> {
         }
         if row.reason.is_none() {
             self.enabled.push(row.node);
-            self.rects.push(response.rect);
+        }
+        if selected {
+            self.selected = Some(response.rect);
         }
         response.rect.center().y
     }
@@ -196,7 +207,7 @@ pub(super) fn settings_tree(
                 current,
                 anchor,
                 enabled: Vec::new(),
-                rects: Vec::new(),
+                selected: None,
                 picked: &mut picked,
             };
             drawn.row(ui, global(Tab::Essentials));
@@ -227,23 +238,23 @@ pub(super) fn settings_tree(
             }
             ui.add_space(GROUP_GAP);
             drawn.row(ui, global(Tab::Theme));
+            // Whatever changed the page (arrows, « More… »), its row is shown.
+            let shown = Slot::<ShownNodeKey>::get(ui.ctx(), anchor);
+            if !shown.is_some_and(|shown| is_current(shown, current)) {
+                if let Some(rect) = drawn.selected {
+                    ui.scroll_to_rect(rect, None);
+                }
+                Slot::<ShownNodeKey>::set(ui.ctx(), anchor, current);
+            }
             if step != 0 {
-                let Drawn {
-                    enabled,
-                    rects,
-                    picked,
-                    ..
-                } = drawn;
-                let here = enabled
+                let here = drawn
+                    .enabled
                     .iter()
                     .copied()
                     .find(|node| is_current(*node, current));
-                if let Some(next) = neighbour(&enabled, here, step) {
-                    if let Some(at) = enabled.iter().position(|node| *node == next) {
-                        ui.scroll_to_rect(rects[at], None);
-                    }
+                if let Some(next) = neighbour(&drawn.enabled, here, step) {
                     if Some(next) != here {
-                        *picked = Some(next);
+                        *drawn.picked = Some(next);
                     }
                 }
             }

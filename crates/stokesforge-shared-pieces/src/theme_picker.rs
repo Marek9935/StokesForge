@@ -487,4 +487,43 @@ mod tests {
         assert_eq!(empty_groups(&draw(&ctx, "a")), ThemeGroup::ALL.len() - 1);
         assert_eq!(empty_groups(&draw(&ctx, "b")), ThemeGroup::ALL.len() - 1);
     }
+
+    /// #686: a selected tile with the keyboard focus has no outline. Witness:
+    /// unselected, the same focused tile has one.
+    #[test]
+    fn a_selected_tile_never_has_the_focus_outline() {
+        let ctx = kit::context();
+        let stroke = ctx.global_style().visuals.selection.stroke;
+        let items = [ThemeItem {
+            key: ThemeKey::Software(0),
+            group: ThemeGroup::ALL[0],
+            name: "A".into(),
+            theme: stokesforge_plot::GraphTheme::capture("A", &Default::default()),
+            origin: None,
+            is_default: false,
+        }];
+        for (selected, expected) in [(true, 0), (false, 1)] {
+            let view = ThemePicker {
+                items: &items,
+                counts: &[],
+                own: &[],
+                selected: ThemeKey::Software(if selected { 0 } else { 1 }),
+            };
+            let draw = || {
+                kit::image(&ctx, vec![], |ui| {
+                    let rect =
+                        egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(160.0, 160.0));
+                    let mut drawings = Drawings::default();
+                    let texts = figure_texts();
+                    tile(ui, ("t", 0), &mut drawings, &texts, rect, 0, &view).request_focus();
+                })
+            };
+            draw();
+            let outlines = draw()
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.stroke == stroke))
+                .count();
+            assert_eq!(outlines, expected, "selected: {selected}");
+        }
+    }
 }

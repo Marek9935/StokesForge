@@ -253,12 +253,15 @@ is that of the layer in the grid, independent of the rank of the plotted panels.
 page of every route that names no axis, legend, curve or part: Graph menu
 **Graph Properties…**, the toolbar button, a right-click on the graph
 background and the graph row of the Object Manager. It shows framed blocks
-(Graph; one per axis with settings of its own, mirror sides left out; Legend)
+(Graph; one per axis with settings of its own, mirror sides and the sides an
+overlaid layer does not draw left out; Legend)
 made of the rows of the detailed pages, in one column, or two when each gets
-at least 280 pt. **More…** opens the detailed page (the selected layer's for
-Legend); an axis page then shows the sub-tab last drawn on any axis
+at least 350 pt. **More…** opens the detailed page (the selected layer's for
+Legend); an axis page reached from another page, by **More…** or by its tree
+row, then shows the sub-tab last drawn on any axis
 (`AppState::axis_section`, kept until the application closes, stored in no
-file). Several axes can write their range in the same pass, so
+file). The tree scrolls to the row of the page whenever the page changes.
+Several axes can write their range in the same pass, so
 `BodyOutcome::range_write` is a list.
 
 **Axis pages: four sides (#396).** Under each layer the tree always lists Bottom,

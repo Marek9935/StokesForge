@@ -714,6 +714,22 @@ mod tests {
                 .count();
             assert_eq!(outlines, expected, "selected: {selected}");
         }
+        // The same for a focused `list_row`.
+        for (selected, expected) in [(true, 0), (false, 1)] {
+            let run = || {
+                image(&context, |ui| {
+                    list_row(ui, None, "Object", selected, false).request_focus();
+                })
+            };
+            run();
+            let output = run();
+            let outlines = output
+                .shapes
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.stroke == stroke))
+                .count();
+            assert_eq!(outlines, expected, "list_row, selected: {selected}");
+        }
     }
 
     /// A row that is only hovered has the light grey background and no bar;
