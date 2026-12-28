@@ -3819,7 +3819,8 @@ impl PlotTarget {
     /// component.
     pub fn settings_page(self) -> (PlotSettingsTab, Option<PlotAxis>) {
         match self {
-            PlotTarget::Background | PlotTarget::Title => (PlotSettingsTab::Graph, None),
+            PlotTarget::Background => (PlotSettingsTab::Essentials, None),
+            PlotTarget::Title => (PlotSettingsTab::Graph, None),
             PlotTarget::LayerTitle
             | PlotTarget::PlotArea
             | PlotTarget::Annotation(_)
@@ -8439,6 +8440,7 @@ impl AppState {
                     T::Text(TextTarget::PanelTitle { panel }) => {
                         (PlotSettingsTab::PlotArea, None, panel, None)
                     }
+                    T::Graph => (PlotSettingsTab::Essentials, None, 0, None),
                     _ => (PlotSettingsTab::Graph, None, 0, None),
                 };
                 let section = matches!(target, T::Text(TextTarget::AxisTitle { .. }))

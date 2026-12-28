@@ -1374,7 +1374,7 @@ pub(super) fn graph_properties_menu(ui: &mut egui::Ui, graph: NodeId, actions: &
         (
             tr!("menu-graph-properties"),
             tr!("menu-graph-properties", "hint"),
-            PlotSettingsTab::Graph,
+            PlotSettingsTab::Essentials,
         ),
         (
             tr!("menu-graph-plot-area"),

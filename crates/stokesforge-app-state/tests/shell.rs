@@ -8084,6 +8084,13 @@ fn opening_the_properties_of_an_overlay_axis_selects_the_side_it_is_drawn_on() {
         assert_eq!(settings.axis, opened, "layer {panel}, field {side:?}");
         assert_eq!(state.plot_edit().unwrap().selected_panel, panel);
     }
+    // #686: the graph row names no part: the Essentials page.
+    state.dispatch(Action::OpenObjectProperties {
+        graph,
+        target: T::Graph,
+    });
+    let settings = state.plot_settings().expect("window open");
+    assert_eq!(settings.tab, PlotSettingsTab::Essentials);
 }
 
 /// A row outside the sheet is ignored; a sheet without x' refuses with
@@ -8642,7 +8649,7 @@ fn a_right_clicked_component_opens_the_settings_page_that_sets_it() {
     );
     assert_eq!(
         PlotTarget::Background.settings_page(),
-        (PlotSettingsTab::Graph, None)
+        (PlotSettingsTab::Essentials, None)
     );
     assert_eq!(
         PlotTarget::PlotArea.settings_page(),
@@ -8726,7 +8733,7 @@ fn each_route_opens_its_page_and_sub_tab() {
         (PlotSettingsTab::Axes, PlotAxis::Left, AxisSection::Title)
     );
     for (target, tab) in [
-        (PlotTarget::Background, PlotSettingsTab::Graph),
+        (PlotTarget::Background, PlotSettingsTab::Essentials),
         (PlotTarget::Title, PlotSettingsTab::Graph),
         (PlotTarget::LayerTitle, PlotSettingsTab::PlotArea),
         (PlotTarget::PlotArea, PlotSettingsTab::PlotArea),
