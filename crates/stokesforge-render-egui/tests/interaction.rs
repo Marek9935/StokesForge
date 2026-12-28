@@ -3502,3 +3502,179 @@ fn ctrl_drag_away_from_a_handle_still_pans() {
         assert!(events.is_empty(), "{case}: {events:?}");
     }
 }
+
+// A drag of one object starts from the press point (#758).
+
+/// The figure of [`resize_figure`] with a line as only shape, a title on the
+/// bottom axis, and nothing selected.
+fn lone_objects() -> Set {
+    let (session, graph) = resize_figure(false, &[(line(40.0, 35.0, 50.0, 45.0), false)]);
+    let handle = session.handle();
+    let snapshot = handle.snapshot().unwrap();
+    let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    spec.panels.get_mut(0).unwrap().bottom.label = "Wavelength".to_owned();
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    let mut set = Set::new((session, graph), &[shape_ref(0)]);
+    let spec = set.spec();
+    set.view.select_text(None, &spec);
+    set.frame(vec![]);
+    set
+}
+
+/// A primary drag that leaves its press point a little each frame, as a hand
+/// does: egui only calls it a drag some frames later.
+fn slow_drag(set: &mut Set, from: Pos2, travel: Vec2) {
+    set.frame(vec![pointer_moved(from)]);
+    set.frame(vec![
+        pointer_moved(from),
+        pointer_button(from, PointerButton::Primary, true),
+    ]);
+    for step in 1..=15 {
+        set.frame(vec![pointer_moved(from + travel * (step as f32 / 15.0))]);
+    }
+    set.frame(vec![pointer_button(
+        from + travel,
+        PointerButton::Primary,
+        false,
+    )]);
+    set.frame(vec![]);
+}
+
+/// The full pointer travel, for a free text, a shape, an axis title and the
+/// legend dragged alone. Witness: the press point taken as
+/// `pos - drag_delta()`, which loses the travel egui spends telling a drag
+/// from a click.
+#[test]
+fn a_slow_drag_of_one_object_keeps_the_whole_travel() {
+    use stokesforge_plot::{AnnotationRef, AxisSide, TextTarget};
+    type Centre = fn(&Set) -> Pos2;
+    let objects: [(&str, Centre); 4] = [
+        ("free text", |set| {
+            let target = AnnotationRef { panel: 0, index: 0 };
+            set.view.annotation_screen_box(target).unwrap().0
+        }),
+        ("shape", |set| {
+            let ends = set.ends(&[0]);
+            ends[0].lerp(ends[1], 0.5)
+        }),
+        ("axis title", |set| {
+            let target = TextTarget::AxisTitle {
+                panel: 0,
+                side: AxisSide::Bottom,
+            };
+            set.view.text_screen_box(target).unwrap().0
+        }),
+        ("legend", |set| {
+            let target = TextTarget::Legend { panel: 0 };
+            set.view.text_screen_box(target).unwrap().0
+        }),
+    ];
+    let travel = egui::vec2(-30.0, -18.0);
+    let mut lost = Vec::new();
+    for (name, centre) in objects {
+        let mut set = lone_objects();
+        let before = centre(&set);
+        slow_drag(&mut set, before, travel);
+        let moved = centre(&set) - before;
+        if (moved - travel).length() >= 1.5 {
+            lost.push((name, moved));
+        }
+    }
+    assert!(lost.is_empty(), "{lost:?} instead of {travel:?}");
+}
+
+/// A shape drawn with a slow start begins at the press point, also when the
+/// first move reaches the view in the frame of the press. Witness: the press
+/// taken as `pos - drag_delta()`, the pointer of the first frame seen.
+#[test]
+fn a_slow_start_draws_the_shape_from_the_press_point() {
+    use stokesforge_render_egui::{GraphEvent, GraphTool};
+    let from = egui::pos2(300.0, 250.0);
+    let to = from + egui::vec2(60.0, 40.0);
+    let mut set = lone_objects();
+    set.view.set_tool(GraphTool::Rectangle);
+    set.frame(vec![pointer_moved(from)]);
+    set.frame(vec![
+        pointer_button(from, PointerButton::Primary, true),
+        pointer_moved(from + egui::vec2(4.0, 3.0)),
+    ]);
+    set.frame(vec![pointer_moved(to)]);
+    set.frame(vec![pointer_button(to, PointerButton::Primary, false)]);
+    set.frame(vec![]);
+    let events = set.view.take_events();
+    let [GraphEvent::ShapeChanged { target, .. }] = events.as_slice() else {
+        panic!("one ShapeChanged expected: {events:?}");
+    };
+    let drawn = set.view.drawn_shape(*target).unwrap();
+    let corner = set.on_screen((drawn.p1.0.min(drawn.p2.0), drawn.p1.1.min(drawn.p2.1)));
+    assert!((corner - from).length() < 1.5, "drawn from {corner:?}");
+}
+
+/// The zoom rectangle of a slow start frames what the same rectangle made in
+/// one move frames. Witness: its start taken as `pos - drag_delta()`.
+#[test]
+fn a_slow_start_draws_the_zoom_rectangle_from_the_press_point() {
+    use stokesforge_render_egui::GraphTool;
+    let from = egui::pos2(300.0, 250.0);
+    let travel = egui::vec2(60.0, 40.0);
+    let framing = |slow: bool| {
+        let mut set = lone_objects();
+        set.view.set_tool(GraphTool::ZoomBox);
+        if slow {
+            slow_drag(&mut set, from, travel);
+        } else {
+            set.drag(from, from + travel, false);
+            set.frame(vec![]);
+        }
+        set.view.last_drawn().unwrap().x_range()
+    };
+    let (slow, fast) = (framing(true), framing(false));
+    assert!(
+        (slow.0 - fast.0).abs() < 0.5 && (slow.1 - fast.1).abs() < 0.5,
+        "slow {slow:?}, fast {fast:?}"
+    );
+}
+
+/// A width handle pressed near the edge of its reach, pulled slowly outward, is
+/// still the handle grabbed, for a free text and an axis title. Witness: the
+/// handle judged at `pos - drag_delta()`, some pixels beyond the press.
+#[test]
+fn a_slow_start_grabs_the_width_handle_pressed() {
+    use stokesforge_plot::{AnnotationRef, AxisSide, TextTarget};
+    use stokesforge_render_egui::GraphEvent;
+    let text = AnnotationRef { panel: 0, index: 0 };
+    let title = TextTarget::AxisTitle {
+        panel: 0,
+        side: AxisSide::Bottom,
+    };
+    let mut lost = Vec::new();
+    for on_title in [false, true] {
+        let mut set = lone_objects();
+        let spec = set.spec();
+        let (centre, size, _) = if on_title {
+            set.view.select_text(Some(title), &spec);
+            set.view.text_screen_box(title).unwrap()
+        } else {
+            set.view.select_annotation(Some(text), &spec);
+            set.view.annotation_screen_box(text).unwrap()
+        };
+        set.frame(vec![]);
+        // The handle sits 3 px past the edge and reaches 7 px around.
+        let from = centre + egui::vec2(size.x / 2.0 + 3.0 + 5.0, 0.0);
+        slow_drag(&mut set, from, egui::vec2(30.0, 0.0));
+        let events = set.view.take_events();
+        let resized = match events.as_slice() {
+            [GraphEvent::TextResized { .. }] => on_title,
+            [GraphEvent::AnnotationMoved { annotation, .. }] => {
+                !on_title && annotation.width.is_some()
+            }
+            _ => false,
+        };
+        if !resized {
+            lost.push((on_title, events));
+        }
+    }
+    assert!(lost.is_empty(), "{lost:?}");
+}

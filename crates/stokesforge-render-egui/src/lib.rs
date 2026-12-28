@@ -443,6 +443,17 @@ fn paint_width_handles(painter: &Painter, handles: [Pos2; 2]) {
 /// Maximum distance, in egui points, at which a width handle is grabbed.
 const WIDTH_HANDLE_RADIUS: f32 = 7.0;
 
+/// Where the button of the drag in progress went down, `pos` being the pointer
+/// now. egui only calls it a drag some pixels after the press, and
+/// `drag_delta` holds the last frame's travel alone: what was hit and the
+/// travel of the gesture are both taken from here (#758).
+pub(crate) fn press_point(response: &Response, pos: Pos2) -> Pos2 {
+    response
+        .ctx
+        .input(|input| input.pointer.press_origin())
+        .unwrap_or_else(|| pos - response.drag_delta())
+}
+
 /// Maximum distance, in pixels, at which a point is still "designated" by
 /// the cursor (task R7.2). Beyond that, nobody is under the mouse.
 pub const HIT_RADIUS: f32 = 12.0;
@@ -2543,12 +2554,11 @@ impl GraphView {
         context: &egui::Context,
         spec: &PlotSpec,
     ) -> Option<NavDrag> {
-        let (primary, middle, command, press) = context.input(|input| {
+        let (primary, middle, command) = context.input(|input| {
             (
                 input.pointer.button_down(PointerButton::Primary),
                 input.pointer.button_down(PointerButton::Middle),
                 input.modifiers.command,
-                input.pointer.press_origin(),
             )
         });
         let down =
@@ -2561,11 +2571,9 @@ impl GraphView {
             });
         }
         if self.nav_drag.is_none() {
-            let origin = press.or_else(|| {
-                response
-                    .interact_pointer_pos()
-                    .map(|pos| pos - response.drag_delta())
-            });
+            let origin = response
+                .interact_pointer_pos()
+                .map(|pos| press_point(response, pos));
             let wants_pan = middle
                 || (primary
                     && command
@@ -2866,23 +2874,9 @@ impl GraphView {
 
         if self.tool == GraphTool::ZoomBox && !pan && response.dragged_by(PointerButton::Primary) {
             if let Some(pos) = response.interact_pointer_pos() {
-                // **Do not** rely on `drag_started_by` to capture the start
-                // point: on a widget sensitive to click *and* drag, `egui`
-                // postpones the "click or drag" decision as long as the
-                // movement does not settle it
-                // (`egui::interaction::interact`, comment *"the mouse
-                // first is pressed, it could be either [...] so we postpone
-                // the decision"*) — `drag_started_by` only becomes true at the
-                // frame where the decision falls, and `interact_pointer_pos()`
-                // already carries the **current** position at that moment, not
-                // that of the initial press. `drag_delta()` stays reliable
-                // (it is the movement of **this** frame, whatever the date of
-                // the decision): `pos - drag_delta()` thus recovers the real
-                // start point the first time `dragged_by` is seen, without
-                // depending on `drag_started_by` at all.
                 let start = self
                     .drag_box
-                    .map_or_else(|| pos - response.drag_delta(), |(start, _)| start);
+                    .map_or_else(|| press_point(response, pos), |(start, _)| start);
                 self.drag_box = Some((start, pos));
             }
         }
@@ -2959,8 +2953,7 @@ impl GraphView {
             return self.annotation_drag.is_some();
         };
         if self.annotation_drag.is_none() {
-            // The real start point, as for the rubber-band rectangle.
-            let origin = pos - response.drag_delta();
+            let origin = press_point(response, pos);
             let handle = self
                 .selected_annotation
                 .filter(|target| self.width_handle_at(*target, origin));
@@ -3084,7 +3077,7 @@ impl GraphView {
             return self.text_drag.is_some();
         };
         if self.text_drag.is_none() {
-            let origin = pos - response.drag_delta();
+            let origin = press_point(response, pos);
             let handle = self
                 .selected_text
                 .filter(|target| self.text_width_handle_at(*target, origin));
