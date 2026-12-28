@@ -713,9 +713,16 @@ pub fn diagnose(text: &str) -> Option<String> {
 }
 
 /// The plain text Typst produces for `markup` (#499), or `None` if it does
-/// not compile. Memoized per text, bounded: a list asks on every frame.
+/// not compile. Memoized per text for the life of the process: a list asks for
+/// all of its rows on every frame, so a memo that drops entries at a fixed size
+/// compiles every row on every frame once there is one row too many (#766).
+///
+/// An entry is the bound text and its plain text: short, except for a text that
+/// reads `#col` as a whole (`#col.at(x)`), whose key holds the header fields of
+/// every column of the sheet. No limit is needed: a new entry comes only from
+/// typing, an edit of the headers or a change of language, never from a frame
+/// on its own.
 pub fn plain_text(markup: &str) -> Option<String> {
-    const MAX_ENTRIES: usize = 256;
     static MEMO: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let memo = MEMO.get_or_init(Default::default);
     if let Some(known) = memo
@@ -725,18 +732,24 @@ pub fn plain_text(markup: &str) -> Option<String> {
     {
         return known.clone();
     }
+    #[cfg(test)]
+    PLAIN_TEXT_COMPILES.with(|count| count.set(count.get() + 1));
     let text = match resolve_fonts(&FontChoice::default()) {
         Ok((sans, math)) => compile(markup, 12.0, [0, 0, 0, 255], sans, math)
             .ok()
             .map(|compiled| compiled.plain_text()),
         Err(_) => None,
     };
-    let mut memo = memo.lock().unwrap_or_else(|err| err.into_inner());
-    if memo.len() >= MAX_ENTRIES {
-        memo.clear();
-    }
-    memo.insert(markup.to_owned(), text.clone());
+    memo.lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .insert(markup.to_owned(), text.clone());
     text
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The texts [`plain_text`] compiled on this thread.
+    static PLAIN_TEXT_COMPILES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Compiles a complete Typst document, page settings included.
@@ -1299,6 +1312,22 @@ mod tests {
     }
 
     const BLACK_INK: Ink = [0, 0, 0, 255];
+
+    /// #766: a list asks for the text of every row on every frame, however many
+    /// rows there are. Witness: clear the memo when it reaches 256 entries, and
+    /// the second pass compiles again.
+    #[test]
+    fn the_plain_text_memo_keeps_every_text_in_use() {
+        let pass = || {
+            for row in 0..300 {
+                let text = format!("memo row {row}");
+                assert_eq!(plain_text(&text).as_deref(), Some(text.as_str()));
+            }
+            PLAIN_TEXT_COMPILES.with(std::cell::Cell::get)
+        };
+        assert_eq!(pass(), 300);
+        assert_eq!(pass(), 300);
+    }
 
     fn width_of(text: &str) -> f64 {
         let (sans, math) = noto();
