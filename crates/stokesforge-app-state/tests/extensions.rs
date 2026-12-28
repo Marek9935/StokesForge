@@ -1160,6 +1160,32 @@ fn the_curve_picker_names_an_unnamed_curve_like_the_other_lists() {
     assert_eq!(view.curves[0].label, "Y");
 }
 
+/// #766: the picker chooses a whole column, so an unnamed "row" series keeps
+/// the name of its column, not "Row n". Witness: remove the branch of the row
+/// series in the picker.
+#[test]
+fn the_curve_picker_names_the_column_of_an_unnamed_row_series() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let mut spec = match fx.state.tree().node(fx.graph).expect("graph").kind() {
+        NodeKind::Graph { spec, .. } => spec.clone(),
+        _ => panic!("not a graph"),
+    };
+    let series = &mut spec.panels.get_mut(0).expect("layer").series[0];
+    series.name.clear();
+    series.row = Some(0);
+    fx.state.dispatch(Action::SetPlotSpec {
+        graph: fx.graph,
+        spec,
+    });
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.curves[0].label, "Real");
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();
