@@ -210,7 +210,8 @@ the axis is drawn), legend, colour bar. A title is listed when its text is not
 empty, the legend when the layer has a series, the colour bar when it is set;
 hidden ones are listed, unticked. A row is labelled by its role, its text is the
 tooltip. A click selects the text in the figure, Delete hides it and keeps its
-text, also while its category is collapsed. It has its toggle "Show Titles and
+text, also while its category is collapsed. While listed, they count in the
+checkbox of their layer and of the graph, and follow it. It has its toggle "Show Titles and
 Legend" (`show_titles`, `Action::SetObjectManagerShowTitles`, listed by default).
 The group "Objects" lists only free objects, is collapsed by default and
 disappears when it is empty. "Objects" has its toggle "Show Objects" (`show_objects`, listed by default); when unchecked, its objects do not count in the parent checkboxes. The **axes** (#111, #147) follow the same

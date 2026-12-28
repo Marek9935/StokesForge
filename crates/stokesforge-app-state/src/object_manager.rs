@@ -297,6 +297,17 @@ impl VisibilityTarget {
                 })
             }));
         }
+        // The linked texts of the graph and of each layer concerned (#738).
+        if shown.titles && !matches!(self, Self::Group(_)) {
+            if self == Self::Graph && !spec.title.is_empty() {
+                leaves.push(Self::Text(TextTarget::Title));
+            }
+            for index in 0..spec.panels.len() {
+                if !matches!(self, Self::Panel(i) if i != index) {
+                    leaves.extend(Self::Titles(index).contents_shown(spec, shown));
+                }
+            }
+        }
         leaves
     }
     fn value(self, spec: &PlotSpec) -> Option<bool> {
