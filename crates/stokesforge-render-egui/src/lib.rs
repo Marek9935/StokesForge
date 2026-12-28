@@ -2526,9 +2526,7 @@ impl GraphView {
         let Some(press) = self.figure_position(origin) else {
             return false;
         };
-        // A text over a shape's handle takes the drag (`handle_annotation_drag`).
-        self.set_box_handle_at(press, spec).is_some()
-            || (self.annotation_at(origin).is_none() && self.shape_handle_at(press).is_some())
+        self.set_box_handle_at(press, spec).is_some() || self.shape_handle_at(press).is_some()
     }
 
     /// Decides, at the press, what the drag in progress will do (#318): a pan
@@ -2959,6 +2957,15 @@ impl GraphView {
             return self.annotation_drag.is_some();
         };
         if self.annotation_drag.is_none() {
+            // A handle of the selected shape wins over a text lying on it, and a
+            // shape's drag in progress keeps the gesture: its handle has left
+            // the press point by the second frame (#731).
+            let press = response.ctx.input(|input| input.pointer.press_origin());
+            if self.shape_drag.is_some()
+                || press.is_some_and(|press| self.on_resize_handle(press, spec))
+            {
+                return false;
+            }
             // The real start point, as for the rubber-band rectangle.
             let origin = pos - response.drag_delta();
             let handle = self
