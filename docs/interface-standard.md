@@ -97,15 +97,15 @@ mechanics.
 | S-C3 | `choix-de-menu-coche` | An exclusive choice in a menu is a check mark alone, without radio. |
 | S-C4 | `champ-vide-egale-auto` | A number or a text that has an Auto: emptied field = Auto (the text size of the format bar has one). |
 | S-C5 | `bascule-case-a-cocher` | A toggle is a checkbox, label on the right. |
-| S-L1 | `formulaire-en-grille` | A form is a two-column grid: labels on the left, aligned fields. |
+| S-L1 | `formulaire-en-grille` | A form is a two-column grid: labels on the left, aligned fields. In a window whose pages change under the same controls (Graph Properties), the label column has a fixed width (`form_fixed`), so the fields do not move from a page or a value to another. |
 | S-L2 | `quatre-largeurs-de-champ` | Four named field widths in `theme.rs`: a few digits, short, medium, full. |
 | S-L3 | `titre-de-section-entre-blocs` | A section heading between two blocks, never a rule line alone. |
 | S-L4 | `deux-espacements` | Two spacing constants in `theme.rs`; no numeric `add_space` elsewhere. |
 | S-L5 | `pas-de-section-repliable` | No collapsible section in a form; too long, switch to tabs. Only exception: the "Advanced" block (S-L8). |
 | S-L6 | `quatre-niveaux-de-texte` | Four text levels named in `theme.rs`: section heading, table header, secondary text (slightly smaller than body, 11 pt), dimmed text; never `bold(…).small()` nor `.weak()` written in place. |
 | S-L7 | `hauteur-de-ligne-unique` | A list or tree row has a single height, `LIST_ROW_HEIGHT`, composed or not. |
-| S-L8 | `bloc-avance-replie` | Settings that are almost never touched, all Auto by default, go in a collapsible "Advanced" block, closed by default, at the bottom of their section; never a common setting nor one without Auto. One written exception (#426): in Graph Properties › General the **plot area rows** (the width of each column, the height of each row, Left and Top; in Free, the four fields of the chosen layer) sit in Advanced although they have no Auto, because the Figure size must come first in Size and these rows are the ones the Page Layout Mode edits with the mouse. Nothing else may use it. |
-| S-L9 | `onglets-secondaires-a-gauche` | One level of tabs: the strip is on top. Two levels: the primary tabs are horizontal on top, the secondary tabs vertical at the left of the content; the secondary strip stays fixed, only the content scrolls. |
+| S-L8 | `bloc-avance-replie` | Settings that are almost never touched, all Auto by default, go in a collapsible "Advanced" block, closed by default, at the bottom of their section; never a common setting nor one without Auto. One written exception (#426): in the Page page of Graph Properties the **plot area rows** (the width of each column, the height of each row) sit in Advanced although they have no Auto, because the Figure size must come first and these rows are the ones the Page Layout Mode edits with the mouse. Nothing else may use it. |
+| S-L9 | `onglets-secondaires-a-gauche` | One level of tabs: the strip is on top. Two levels: the primary tabs are horizontal on top, the secondary tabs vertical at the left of the content; the secondary strip stays fixed, only the content scrolls. Graph Properties has a tree at the left instead of primary tabs, and the sub-tabs of an axis page on top of the page. |
 | S-K1 | `registre-des-touches` | All keys are in the registry of `keys.rs`; no `consume_key` elsewhere. |
 | S-K2 | `suppr-immediat-annulable` | Del deletes the selection right away, undoable, everywhere (the grid empties first). |
 | S-K3 | `double-clic-par-sorte` | Double-click: text or name → in-place editing; object → Properties; empty background of a graph → view reset; in a tree (Project Manager) → activates the window, never closes it, and toggles a folder once. A single click in a tree only selects. |
@@ -114,7 +114,7 @@ mechanics.
 | S-K6 | `tab-suit-la-lecture` | Tab follows the reading order: top-bottom, left-right. |
 | S-K7 | `outils-dans-la-barre-tools` | No tool selector in a window: tools stay in the Tools bar, the object first; an accepted exit (analysis tools), always justified in the code and the docs. |
 | S-K8 | `gestes-dans-la-matrice` | Every mouse wheel or double-click gesture is filed in the `gestures.md` matrix, where one sees whether the same gesture does something else elsewhere. |
-| S-K9 | `fleches-dans-les-gestionnaires` | In the focused Project Manager and Object Manager, ↑ and ↓ move the selection from one visible row to the next (without opening or writing to the history), Enter opens the window, expands or collapses the folder, or opens the Properties of the object; the cursor row carries the focus outline, a layer, "Series" or "Axes" header included (↑ and ↓ walk through it in reading order, arriving on it as a click does; it is shown selected like a curve row; the graph title header and "Objects" are never selected; a folded node hiding a selected row is shown like it in its place, never the graph title, as a picture only: no key acts on it and ↑ and ↓ start from it; the keys of the tree have no target while the lead of the selection is not visible; with a visible lead they act on the whole selection, #737). While the Project Manager has the focus, the clipboard and object keys (Ctrl+C/X/V, Delete, F2, Ctrl+D, Enter, arrows) go to it alone: the window in front does not react to them; a click elsewhere gives them back. In a tree (Project Manager), Shift+↑/↓ extend the selection, → and ← unfold, fold and walk to the first child or the parent, and Cut + Paste moves. A drag moves too, or reorders (#425, see the detail below); in the Object Manager, the dropped item stays selected at its new place, and the curves, the free texts and shapes (together) and the series groups can be selected several at a time, one kind and one layer at a time: Ctrl+click toggles, Shift+click and Shift+↑/↓ take the range from the anchor, a selected curve row drags the whole selection (#705, see the detail below). |
+| S-K9 | `fleches-dans-les-gestionnaires` | In the focused Project Manager and Object Manager, ↑ and ↓ move the selection from one visible row to the next (without opening or writing to the history), Enter opens the window, expands or collapses the folder, or opens the Properties of the object; the cursor row carries the focus outline, a layer, "Series" or "Axes" header included (↑ and ↓ walk through it in reading order, arriving on it as a click does; it is shown selected like a curve row; the graph title header and "Objects" are never selected; a folded node hiding a selected row is shown like it in its place, never the graph title, as a picture only: no key acts on it and ↑ and ↓ start from it; the keys of the tree have no target while the lead of the selection is not visible; with a visible lead they act on the whole selection, #737). While the Project Manager has the focus, the clipboard and object keys (Ctrl+C/X/V, Delete, F2, Ctrl+D, Enter, arrows) go to it alone: the window in front does not react to them; a click elsewhere gives them back. In a tree (Project Manager), Shift+↑/↓ extend the selection, → and ← unfold, fold and walk to the first child or the parent, and Cut + Paste moves. A drag moves too, or reorders (#425, see the detail below); in the Object Manager, the dropped item stays selected at its new place, and the curves, the free texts and shapes (together) and the series groups can be selected several at a time, one kind and one layer at a time: Ctrl+click toggles, Shift+click and Shift+↑/↓ take the range from the anchor, a selected curve row drags the whole selection (#705, see the detail below). The tree of Graph Properties takes ↑ and ↓ the same way (#686): the next row that can be chosen, greyed sides skipped; Tab leaves the tree in one step. |
 | S-X1 | `ctrl-molette-zoom` | Ctrl+wheel zooms, everywhere. |
 | S-X2 | `curseurs` | Open then closed hand for dragging, resize arrow on a handle, finger on a clickable element that is not a button. |
 | S-X3 | `fenetre-preferences` | **Planned (#148).** Application settings go in Edit › Preferences…; menus keep the frequent display toggles. |
@@ -762,23 +762,24 @@ History: #226.
   A single exception, the **"Advanced"** block (S-L8, #344, `Form::collapsible`):
   closed by default, at the bottom of its section, for settings that are all Auto by
   default (length, thickness and color of the tick marks; **When axes are added**
-  of Graph Properties › General, #405); its arrow
+  of the Page page of Graph Properties, #405); its arrow
   and its title form a single clickable area, without dead space, in the
   label column (like "Tick direction"), the title not being
   selectable; its fields stay aligned on the
   grid; the open/closed state is kept only for the session. Written exception to
-  "all Auto" (#426): the **plot area rows** of Graph Properties › General
-  (column widths, row heights, Left, Top; in Free the four fields of the chosen
-  layer) have no Auto and sit in this block so that the Figure size comes first
-  in Size; the exception covers those rows and nothing else.
+  "all Auto" (#426): the **plot area rows** of the Page page of Graph
+  Properties (column widths, row heights) have no Auto and sit in this block so
+  that the Figure size comes first; the exception covers those rows and nothing
+  else.
 - **Tab orientation** (S-L9, #393): a window with a single level of tabs puts
   its strip on top (`TabStripSide::Top`). A window with two levels puts the
   **primary** tabs horizontally on top and the **secondary** tabs vertically at
   the left of the content (`TabStripSide::Left`), the content on their right.
   The secondary strip does not scroll away: only the page content scrolls
   (`theme::page_scroll_area` inside the column at the right of the strip).
-  Examples: Preferences (rubrics on top, Display sub-tabs at the left), Graph
-  Properties › Axes (Bottom, Left, Right, Top at the left, under the main tabs).
+  Example: Preferences (rubrics on top, Display sub-tabs at the left). Graph
+  Properties (#686) replaces the primary strip by a tree at the left, always
+  visible, with the sub-tabs of an axis page on top of its page.
 - **Four text levels** (S-L6, #170, #392): `theme::section_heading` (section
   heading, bold), `theme::table_header` (column header of a table, bold
   in small size), `theme::secondary_text` (dimmed, slightly smaller than body, 11 pt),

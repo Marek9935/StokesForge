@@ -198,7 +198,7 @@ absent.
 
 ### Graph properties
 
-The settings of a graph live in a **floating window with tabs**
+The settings of a graph live in a **floating window, a tree at the left and its page at the right**
 (`app::plot_settings::plot_settings_window`), a **modal dialog** (`modal_dialog`, `src/app/dialogs.rs`):
 in the foreground, the rest of the interface no longer receives any click, and a
 click elsewhere makes its outline flash dark red
@@ -222,15 +222,20 @@ from the same building block as the content windows (`show_window_in_layer`,
 bar, and not from a raw `egui::Window`; only the layer order and the
 full-screen layer that captures clicks set it apart. This layer is
 **invisible**: no dark veil over the rest of the application, so the
-graph rendering stays visible during the adjustment (issue #20). Its tabs are the
-same strip as those of the sheets (`tab_strip`, issue #19): this is the project
-standard for any set of tabs. The detached OS
+graph rendering stays visible during the adjustment (issue #20). The tree
+(`plot_settings/tree.rs`, #686) has one row per page: Graph, Page, then each
+layer with its axes, Reference lines, Legend and Color bar, then + New Axis
+Layer and Theme. A row names the page, the layer and the axis; choosing it
+writes nothing. ↑ and ↓ walk it and skip greyed rows, Tab leaves it (S-K9). The
+sub-tabs of an axis page use the strip of the sheets (`tab_strip`, issue #19).
+The detached OS
 windows, other viewports, are not covered by this blocking. The window
 takes no space while it is closed.
 It replaces the former fixed panel on the right of the workspace, displayed
 permanently as soon as a graph was active. Its state (which graph, which
 tab, which axis) is `state::PlotSettings`, in `AppState`; it is opened
-by `Action::OpenPlotSettings { graph, tab, axis }`.
+by `Action::OpenPlotSettings { graph, tab, axis, section }` (`section`: the
+sub-tab of an axis page, Scale when none is named).
 
 **Double-click on the figure** (#113): on an axis, a curve or a graphic
 object, it opens their settings (`GraphEvent::OpenAxisProperties`,
@@ -239,11 +244,11 @@ object, it opens their settings (`GraphEvent::OpenAxisProperties`,
 in the bare plot area, it resets the zoom. In the Object Manager,
 every row (graph, layer, groups, series, axes, objects) opens its
 settings on double-click. On a graph with several layers, a double-click
-on an axis and its context menu open the Axes tab of the targeted layer,
+on an axis and its context menu open the axis page of the targeted layer,
 with the same `Action::OpenObjectProperties` as the Object Manager. The address
 is that of the layer in the grid, independent of the rank of the plotted panels.
 
-**Axes tab: four sides (#396).** The strip at the left always lists Bottom,
+**Axis pages: four sides (#396).** Under each layer the tree always lists Bottom,
 Left, Right, Top, on an ordinary layer as on an overlaid one: an axis is named
 **where it is drawn**. Which `PanelSpec` field a side edits, and whether another
 layer holds the side, is one rule, `stokesforge_app_state::cell_sides`
@@ -713,7 +718,7 @@ linked object mode refuses it (`disabled-object-edit-add-graphs`).
 "General" (title and its color, background, Text color and Axes color, Font and Text scale), "Plot Area" (layer title,
 grid lines), "Axes" (one side of the cell at a time, chosen in the vertical
 strip at the left of the page: axis title (quantity and units), scale, display,
-axis color; see "Axes tab: four sides" below),
+axis color; see "Axis pages: four sides" below),
 "Legend" and "Theme". The series no longer have a tab (#179): they have their
 own window, **Series Properties**, described below. The texts of the whole window are `plot-*` keys
 of the `en` catalog (tooltip in a `.hint` attribute), following the glossary
@@ -734,8 +739,8 @@ Typst text (interface side: "Math", #322) goes through `formula_field`; any othe
 The test `each_reminder_example_compiles` checks that each example compiles. A
 series name left empty takes that of the column, displayed as is.
 
-**Graph font and Text scale (General tab, #545)**: two rows under the global
-colour rows (`global_text_rows` in `graph-properties/plot_settings.rs`), stored on the graph
+**Graph font and Text scale (Graph page, #545)**: two rows under the global
+colour rows (`global_text_rows` in `graph-properties/plot_settings/graph_page.rs`), stored on the graph
 (`PlotSpec::text_font`, `text_scale`) and **read by rendering**, not written into
 the local fields. **Font** is the same list as the format toolbar (« Graph font »
 = the embedded default); **Text scale (%)** takes 25 to 400, Auto = 100 %. Every
@@ -748,8 +753,8 @@ is one history step (`GraphProperties`); Cancel writes nothing. The Title fonts
 theme family carries both. `pyst.set_graph(text_font=…, text_scale=…)`.
 
 **Every text size is a field of Graph Properties (#545, after the trial)**, an
-Auto-capable number field like the Legend tab's (`text_size_row`,
-`quantities::TEXT_FORMAT_SIZE`): General › **Title size** under Title color,
+Auto-capable number field like the Legend page's (`text_size_row`,
+`quantities::TEXT_FORMAT_SIZE`): Graph › **Title size** under Title color,
 Plot Area › **Layer title size** under Layer title, Axes › **Axis title size**
 under the axis title color and **Tick label size** under Show tick labels
 (Display; none on a mirror axis, which follows the opposite one), Legend ›
@@ -761,10 +766,10 @@ Axes theme family, read through `GraphText::size` for measuring, tick count,
 edge reserves and drawing. Both views (toolbar, Graph Properties) edit the same
 fields; the window stays one history step.
 
-**Global colors (General tab, #542)**: Text color and Axes color
+**Global colors (Graph page, #542)**: Text color and Axes color
 (`plot-general-text-color`, `plot-general-axes-color`; the background is the row
-above them; they were on the Theme tab, form 514-4 V5) are laid out with the
-other rows of the General form (`global_color_rows` in `graph-properties/plot_settings.rs`, no
+above them; they were on the Theme page, form 514-4 V5) are laid out with the
+other rows of the Graph page's form (`global_color_rows` in `graph-properties/plot_settings/graph_page.rs`, no
 collapsible section, S-L5). A global color is **written into the graph-level
 field only** (`PlotSpec::text_color` / `axes_color`, through
 `set_text_color`/`set_axes_color`, #550): a part with its own colour keeps it,
@@ -773,7 +778,7 @@ and the parts left on automatic follow the global colour (resolution order in
 changed it. Everything stays in the draft of the window: a single history step
 on confirmation. `stokesforge_plot::THEMES` (Light and Dark) now only holds the
 colors of the two first built-in themes (`builtin_themes`); the old two-button
-list of the Theme tab and `figure_texts::theme_name` are gone.
+list of the Theme page and `figure_texts::theme_name` are gone.
 
 **"Theme" tab: the theme manager (#542, S5 of #514)**. The shared picker
 (`shared-pieces/theme_picker.rs`: rows Project and Mine, specimen tiles, More themes)
@@ -1079,7 +1084,7 @@ in `stokesforge-plot` (read before writing, as requested):
 - **Plot area** (`PlotSpec::panels`[0] only, see below):
   `PanelSpec::title`, grid of the bottom and left axes;
 - **Axes**: the four sides of the cell, Bottom, Left, Right, Top, on every
-  layer (#396, "Axes tab: four sides" below): `AxisSpec::label`,
+  layer (#396, "Axis pages: four sides" below): `AxisSpec::label`,
   `unit`, `scale` (`AxisScale::Linear`/`Log`), `visible`, `grid`, the
   "From" / "to" limits (#344: **neither an "Inverted axis" box nor an "Auto range" box**;
   "From" and "to" are always editable, show the computed limits as long as
@@ -1089,7 +1094,7 @@ in `stokesforge-plot` (read before writing, as requested):
   the direction), then the "Ticks" section (tick marks, direction, minor ticks)
   and its collapsible "Advanced" block (`tick_length`, `minor_tick_length`,
   `tick_width`, `tick_mark_color`, closed by default, `Form::collapsible`);
-  `graph-properties/plot_settings.rs`, `axis_editor` and `mirror_axis_editor` (same
+  `graph-properties/plot_settings/axes_page.rs`, `axis_editor` and `mirror_axis_editor` (same
   sections, each for itself);
 - **Series** (#179: separate window, `graph-properties/curve_settings.rs`; `PlotSettingsTab::Series`
   is no longer in `PlotSettingsTab::ALL` but selects this page in
@@ -1112,7 +1117,7 @@ in `stokesforge-plot` (read before writing, as requested):
   as single series with their style; **Delete Group**, the group and its
   series; both give the page back to a curve), then **Colors**: the
   **gradient** (#178, always active; the colour bar is not here, it is the
-  Legend tab of Graph Properties, #510), then the line and symbol of the
+  Color bar page of Graph Properties, #510), then the line and symbol of the
   whole group: the first member is edited and what changes is copied into each
   member (`propagate_style`); the colors are not offered (the gradient gives
   them, #213). The Symbol section shows if at least one member draws symbols, with the values of the first of them, and `propagate_style` copies shape, size and density only to the members that draw symbols (#547). The **curve page** has the fields of one series
@@ -1260,7 +1265,7 @@ A graph stores the **plot area** (the frame) of each grid column and row
 and the title band are added around it. Adding an axis or a title grows the
 image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands".
 
-- **Graph Properties > General > Size** (#426): the "Figure size" first (the
+- **Graph Properties > Page** (#426): the "Figure size" first (the
   frames plus the bands the figure has now, `FigureLayout::size_with_frames`,
   two fields and the padlock shared with the Page Layout Mode strip), then the
   Layer Placement. The plot area rows are in the closed **Advanced** block
@@ -1275,7 +1280,7 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
   size. The fields are `quantities::frame_size` (36 to 2000 pt, wide enough for
   six digits).
 - **Total size (#407).** **Figure size** is two editable fields `[width] × [height]`
-  and a padlock (`total_row`, `type_total` in `graph-properties/plot_settings.rs`;
+  and a padlock (`total_row`, `type_total` in `graph-properties/plot_settings/size_page.rs`;
   `quantities::figure_total`). Typing one calls `frame_sizes::set_total_in_draft`
   (`stokesforge_render::pipeline::fit_figure_size`: every frame in proportion,
   bands untouched; a Free graph scales frames and positions about the corner of
@@ -1302,14 +1307,14 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
   The mouse handles of the outer boundary of a cell (#394) are gone (#426): a grid
   is pulled with the mouse only in the Page Layout Mode, which commits
   `Action::SetGridFrames` (all columns and rows at once).
-- **Advanced › Figure size, Left, Top (#405).** General has a closed **Advanced**
+- **Advanced › Figure size, Left, Top (#405).** The Page page has a closed **Advanced**
   block (S-L8, `Form::collapsible`) at the bottom with **When axes are added**:
   Grows with the axes (default) / Fixed (`PlotSpec::fixed_figure`; reserve of one
   axis per side, see `docs/rendering.md`), after the plot area rows, which also
   hold **Plot area, from the left edge** and **from the top edge** (`quantities::figure_offset`, Auto when
   empty, never below `FigureLayout::min_left` / `min_top`: a smaller value is
   raised and the field's bubble says why). While a Fixed figure is bigger than
-  its reserve, a note under Size says so (`status-figure-grew`, also put in the
+  its reserve, a note on that page says so (`status-figure-grew`, also put in the
   status bar when the change is made). All edits go through the draft
   (`frame_sizes::set_fixed_in_draft`, `set_offset_in_draft`: a legacy draft is
   given its frames in the same edit). Left and Top are typed here (or set by `pyst`); the mouse
@@ -1353,7 +1358,7 @@ deletion (`compose::remap_after_removal`) or, for Undo/Redo, the content match
 
 ### Free layer placement (#398)
 
-**Graph Properties > General > Size > Layer placement** chooses **Regular grid**
+**Graph Properties > Page > Layer placement** chooses **Regular grid**
 (default, everything above) or **Free** (`PlotSpec::layer_placement`,
 `frame_sizes::set_placement_in_draft`, in the draft like every field: one undo
 step for the window). Grid to Free leaves every plot area where it is drawn and
@@ -1362,11 +1367,10 @@ its frames first). Free to grid is `compose::set_grid_placement`: layers whose
 vertical extents overlap share a row, left to right inside a row, then each
 column takes its widest frame and each row its tallest.
 
-In Free, **Size** shows the **Figure size** first, the Layer Placement, the Layer
-Background and a note; **Advanced** holds **Position, left**, **Position, top**,
-**Plot area width** and **Plot area height** of the layer chosen in the layer
-list (which stays live on this page, greyed out only on the grid)
-(`free_plot_area_rows`, #426). Width and Height are the plot area
+In Free, **Page** shows the **Figure size** first and the Layer Placement. The
+**Plot area** page of each layer holds its **Layer Background**, **Position,
+left**, **Position, top**, **Plot area width** and **Plot area height**, and a
+note (`free_layer_rows`, #686). Width and Height are the plot area
 (`quantities::frame_size`, 36 to 2000 pt). The two positions are **stable page
 coordinates** (`frame_sizes::free_fields`): exactly the stored
 `FreeFrame::left` / `top`, in the Preferences unit, so a value is read back as
@@ -1419,7 +1423,7 @@ node, only in Free, grayed out with a reason when already in front / at the back
 `Action::BringLayerToFront` / `SendLayerToBack` / `SetLayerBackground` are each
 one `EditPlotSpec` step (`PlotEditKind::BringLayerToFront`, `SendLayerToBack`,
 `LayerBackground`). A layer added beside is created in front. **Layer Background** is
-a color field in **General > Size** (Free only, base layer's value): **Auto** by
+a color field on the **Plot area** page of a layer (Free only): **Auto** by
 default, see `docs/rendering.md`. Going back to the grid drops the stacking keys
 and keeps the colors.
 

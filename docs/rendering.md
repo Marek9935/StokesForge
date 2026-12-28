@@ -233,7 +233,7 @@ typed source, never the value. A field diagnoses `variables::diagnose_text`
 (the text bound to empty values): `#ln` is valid, `#nope` is red. Tests:
 `variables.rs` (binder, `bind_spec` by text kind, broken reference, `col`), `resolve.rs`
 (`text_context`), `frame_sizes` in `shell.rs`, `agreement.rs` (legend template,
-typed name, variable title on screen and in the SVG, `col` in an axis title and a typed name), `graph-properties/plot_settings.rs`
+typed name, variable title on screen and in the SVG, `col` in an axis title and a typed name), `graph-properties/plot_settings/axis_title.rs`
 (`a_variable_is_valid_in_a_text_field_and_an_unknown_name_is_red`).
 
 Legend box (#507): `LegendSpec` carries the frame (shown, colour, thickness in

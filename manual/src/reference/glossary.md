@@ -58,7 +58,7 @@ This page defines the terms you meet in StokesForge, in alphabetical order. Each
 
 **Graph**. A window that plots your data as a figure. A graph holds one or more layers. See [Graphs](../guide/graphs.md).
 
-**Graph Properties**. The window that holds the settings of a graph, in the tabs **General**, **Plot Area**, **Axes**, **Legend** and **Theme**. See [Open the graph settings](../guide/graphs.md#open-the-graph-settings).
+**Graph Properties**. The window that holds the settings of a graph, one page per row of the tree at its left: **Graph**, **Page**, then each layer with its axes, **Reference lines**, **Legend** and **Color bar**, and **Theme**. See [Open the graph settings](../guide/graphs.md#open-the-graph-settings).
 
 ## H
 
