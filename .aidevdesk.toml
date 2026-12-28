@@ -15,7 +15,6 @@ backend = "gitlab-tickets"
 start        = "aidevdesk git start"                          # branch item/<n>-<slug>, worktree, claim
 deliver      = "aidevdesk git deliver"                        # the merge button's merge (--no-ff, push)
 test         = "scripts/test-all.sh"                          # `aidevdesk test` stamps the commit it passed on
-before_merge = ["aidevdesk stokesforge screenshots"]          # regenerates the manual screenshots when needed
 try          = "aidevdesk stokesforge try {args}"             # {args}: <item> [--release] [<file.stf>]
 try_check    = "aidevdesk stokesforge try --dry-run {args}"   # `trial add` dry-runs every entry's try
 cleanup      = "aidevdesk cargo-template prune"               # idle worktrees lose debug/incremental and release
@@ -31,6 +30,24 @@ heavy = [
   "scripts/cli-dist.sh",
   "scripts/release-linux-packages.sh",
   "scripts/icons-build.sh",
+]
+# Gate steps whose measured time sits on the 120 s edge between the two classes (#750).
+small = ["cargo clippy*--target x86_64-pc-windows-gnu*", "cargo test -p stokesforge-app --test guards*"]
+
+# Paths whose move on the target does not ask for a second test run before a merge: the documentation
+# of `is_doc_path` in scripts/test-all.sh (#619), keep both lists in sync (#750). fnmatch patterns,
+# `*` matches `/` too: the root pages are named, since "*.md" would match crates/x/README.md.
+[merge]
+no_retest = [
+  "docs/*.md",
+  ".claude/*.md",
+  ".claude/skills/*/.aidevdesk-stamp",
+  ".codex/*.md",
+  "manual/src/*.md",
+  "CHANGELOG.md",
+  "CLAUDE.md",
+  "CONTRIBUTING.md",
+  "README.md",
 ]
 
 [policy]
@@ -106,7 +123,7 @@ max_gb        = 80
 prune_days    = 3
 min_free_gb   = 40
 
-# Manual screenshots before a merge, trying an item (also a paused one) with scripts/try.sh --dir <folder>.
+# Trying an item (also a paused one) with scripts/try.sh --dir <folder>.
 [modules.stokesforge]
 after_create = ["aidevdesk cargo-template copy {dir}"]
 

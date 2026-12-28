@@ -486,7 +486,7 @@ the interface (`AppState::plot_columns`, in `stokesforge-app-state`, `add_series
 - **layers**: `overlay_base` (the ordinary layer that an overlay layer covers),
   `role_layer_of` (the layer numbered 2 to 4, `OverlaySpec::role_layer`),
   `overlays_full` / `free_role_layer` (at most three overlay layers per
-  cell for "New Layer", #168);
+  cell for "New Axis Layer", #168);
   the layers are named in `stokesforge-plot` (`OverlaySpec::role_layer`, `SECOND_AXES`,
   `TOP_X`, `new`);
 - **rows** (`row_series`, `x_prime_columns`, `spec_has_x`): the name of the series

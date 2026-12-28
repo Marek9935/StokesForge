@@ -145,13 +145,14 @@ source has changed, "Values edited" when a value of a linked column has been edi
 Recalculate (Relink with confirmation in the latter case). Model details:
 [`../data-model.md`](../data-model.md), "Linked transposed sheets (#253)".
 
-**Overlaid layers (#167).** Graph › New Layer (Top X, Right Y, Top X Right Y)
+**Overlaid layers (#167).** Graph › New Axis Layer (Top X, Right Y, Top X Right Y),
+also in the right-click of the figure on the layer under the click (#662),
 adds, through `Action::AddLayer`, a `PanelSpec::overlay_on` to the base layer of the
 active layer. The columns with role **Y2, Y3, Y4** (paired with the nearest **X2, X3, X4** to
 their left) go, when the graph is created (Plot) as well as on drop or "Send
 to", each to its own numbered layer (X axis at the top, Y axis on the right, own
 scales; the axes stack outward, the oldest against the plot
-area, #168), reused if it exists. "New Layer" is disabled at three
+area, #168), reused if it exists. "New Axis Layer" is disabled at three
 overlaid layers per cell; a layer with two axes takes the first free number. Zoom, pan and the zoom rectangle act on the
 **scales**: the gesture, expressed in pixels of the plot area (shared by the
 layers of a cell), applies to all the own scales of all the
@@ -273,7 +274,7 @@ context menu).
   (Bottom/Top, Left/Right), then to the first available tab
   (`usable_place`, applied by `axes_settings_page` on every frame).
 - Conflict: creating an overlay axis at the top or on the right while the
-  mirror is displayed (Graph › New Layer, drop of rows with "Create Axis",
+  mirror is displayed (Graph › New Axis Layer, drop of rows with "Create Axis",
   Y2/Y3/Y4 plotting) switches the mirror off **in the same command**
   (`switch_off_mirrors_under_overlays`): one Undo gives both back. An old file
   with both keeps the overlay drawn and the mirror blocked; the model is not

@@ -1616,8 +1616,9 @@ fn paint_refusal_tint(ui: &egui::Ui, cell: egui::Rect) {
 }
 
 /// The orange state of a formula the field just rewrote (a range written with a
-/// comma, #433, S-R17): the app state hands the sentence over once, the cell
-/// stays orange with a bubble for [`stokesforge_widgets::field_state::REWRITTEN_SECONDS`].
+/// comma, #433, S-R17): the app state holds the sentence and its deadline for
+/// this cell, which stays orange with a bubble for
+/// [`stokesforge_widgets::field_state::REWRITTEN_SECONDS`].
 fn rewritten_formula_state(
     ui: &egui::Ui,
     state: &mut AppState,
@@ -1628,30 +1629,27 @@ fn rewritten_formula_state(
     shown: Option<&str>,
 ) {
     let now = ui.input(|i| i.time);
-    // The orange lives only while the column holds the rewritten formula: red,
-    // undone, replaced or removed, a running flag and a pending sentence go.
-    if !state.formula_rewrite_holds(column) {
-        stokesforge_widgets::field_state::clear(ui.ctx(), id);
-        state.forget_formula_rewrite(column);
+    let Some((message, left)) = state.formula_rewrite_notice(
+        column,
+        id.value(),
+        now,
+        stokesforge_widgets::field_state::REWRITTEN_SECONDS,
+    ) else {
         return;
-    }
-    if let Some(message) = state.take_formula_warning(column) {
-        stokesforge_widgets::field_state::flag(
-            ui.ctx(),
-            id,
-            stokesforge_widgets::field_state::FieldIssue::Clamped { message },
-            now,
-            stokesforge_widgets::field_state::REWRITTEN_SECONDS,
-        );
-    }
-    if let Some(issue) = stokesforge_widgets::field_state::active(ui.ctx(), id, now) {
-        ui.painter().rect_filled(
-            refusal_tint_rect(ui, rect),
-            0.0,
-            stokesforge_widgets::theme::field_clamped_fill(),
-        );
-        stokesforge_widgets::field_state::show_bubble(response, &issue, shown);
-    }
+    };
+    // Wake at the deadline, else the tint stays painted until the next event.
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(left));
+    ui.painter().rect_filled(
+        refusal_tint_rect(ui, rect),
+        0.0,
+        stokesforge_widgets::theme::field_clamped_fill(),
+    );
+    stokesforge_widgets::field_state::show_bubble(
+        response,
+        &stokesforge_widgets::field_state::FieldIssue::Clamped { message },
+        shown,
+    );
 }
 
 /// True if `text` does not fit on one line of `rect` (the label elides it).
@@ -1777,6 +1775,8 @@ fn header_field_widget(
             // The icon never takes the focus whose loss ends the edit.
             let id = stable_edit_id(ui.ctx(), ("header_edit", column.raw(), field as u8));
             let deferred = edit.deferred_end.take().map(edit_end);
+            // Not `refuses_entry()`: that one notes a refusal, only due at an end.
+            let hold = pass.inputs.main_window_blocked;
             let mut paint = |ui: &mut egui::Ui, width: f32| {
                 inplace_edit::show_pinned(
                     ui,
@@ -1787,7 +1787,7 @@ fn header_field_widget(
                     opening,
                     inplace_edit::FocusLoss::Ends,
                     None,
-                    deferred,
+                    (deferred, hold),
                 )
             };
             // A text that will not compute tints the cell itself (#410): the fill
@@ -1821,7 +1821,6 @@ fn header_field_widget(
                     // A dialog is open in the main window: the write would be
                     // refused, so the field stays open with its text (#471).
                     if pass.refuses_entry() {
-                        inplace_edit::keep_open(ui.ctx(), id);
                         return;
                     }
                     // Enter, Tab and a click elsewhere always write (#433): a text that does
@@ -4197,6 +4196,8 @@ fn edit_cell_widget(
     // anything; any other end validates, and Enter/Shift+Enter/Tab/Shift+Tab also
     // move the selection, as in any spreadsheet.
     let deferred = edit.deferred_end.take().map(edit_end);
+    // Not `refuses_entry()`: that one notes a refusal, only due at an end.
+    let hold = pass.inputs.main_window_blocked;
     let shown = inplace_edit::show_pinned(
         ui,
         id,
@@ -4206,7 +4207,7 @@ fn edit_cell_widget(
         opening,
         inplace_edit::FocusLoss::Ends,
         None,
-        deferred,
+        (deferred, hold),
     );
     if let Some(message) = refusal.as_deref().filter(|_| visible) {
         stokesforge_widgets::field_state::show_bubble(
@@ -4226,7 +4227,6 @@ fn edit_cell_widget(
     // the write would be refused, so the cell stays open with its text and the
     // cursor where it was (#471).
     if pass.refuses_entry() {
-        inplace_edit::keep_open(ui.ctx(), shown.response.id);
         return;
     }
     // Enter or Tab on a refused number: the cell stays open. A click elsewhere
