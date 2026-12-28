@@ -412,7 +412,8 @@ says it as an error; Undo gives back the old formula and values. While typing,
 the cell tints red for each of these except a syntax error. Validating the
 displayed text as is (even with `#REF`) writes nothing. A range written with a
 decimal comma (`max(B,1,5)`) is rewritten `max(B, 1, 5)` and the cell is orange
-for 10 s (S-R17). When pasting a rectangle, a formula that cannot be read is
+for 10 s (S-R17): `AppState::formula_rewrite_notice` holds the sentence and its
+deadline for the cell that took it (#711). When pasting a rectangle, a formula that cannot be read is
 kept like a typed one (#433: framed, the column emptied, never the copied
 values), the other fields and columns are pasted and the status bar names the
 columns that do not compute, then the reason of the first. The decision is made in
@@ -574,7 +575,9 @@ columns keeps its "No columns" empty state and has no entry row.
   shortcuts of that frame are skipped, #708); the grid takes it out of the edit
   when it paints the field and passes it to `inplace_edit::show_pinned`, whose
   `finish` applies it on the paint that receives it. It dies with the edit: another field
-  never receives it. For a field opened by
+  never receives it. While a dialog is open in the main window the grid also
+  passes `hold`, so a refused end leaves the field open, its text not reselected
+  (#471, #711). For a field opened by
   typing (`Opening::KeepCursor`) that frame also reads Enter/Tab/Escape directly.
   Other fields (`SelectAll`) still ignore keys on the opening frame, so the Enter
   that opened them cannot close them. A same-batch Escape is consumed earlier by

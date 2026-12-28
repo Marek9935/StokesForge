@@ -839,7 +839,6 @@ pub(super) fn annotation_editor_ui(
                     })
                     .hint_text(tr!("plot-text-placeholder")),
             );
-            inplace_edit::measured(ui.ctx(), field_id, &editor.draft.text);
             keep_selection(ui.ctx(), field_id);
             // The common contract, except the click elsewhere: the editor carries
             // settings (size, rotation, color) that take focus without
@@ -847,11 +846,11 @@ pub(super) fn annotation_editor_ui(
             let end = inplace_edit::finish(
                 ui,
                 &response,
-                fresh,
+                (fresh, editor.draft.text.chars().count()),
                 inplace_edit::Opening::SelectAll,
                 inplace_edit::FocusLoss::Ignored,
                 None,
-                None,
+                (None, false),
             );
             editor.focus = false;
             match end {

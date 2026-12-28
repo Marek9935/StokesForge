@@ -349,7 +349,8 @@ constraint between fields (S-N11) and the Typst error of rich texts (S-T3).
   `max(B, 1, 5)`), the text is kept as rewritten and the cell is **orange for
   10 s** (a longer time than the 2 s of a clamped number: there is a sentence to
   read), with the sentence in a tooltip, in the status bar as a warning and in
-  its history (`field_state::REWRITTEN_SECONDS`, `AppState::take_formula_warning`).
+  its history (`field_state::REWRITTEN_SECONDS`, `AppState::formula_rewrite_notice`, which holds the
+  sentence and its deadline for the cell).
 - **Typst error of a rich text** (S-T3, in place, #240): title, axis titles,
   legend — every field placed by `plot_settings::formula_field` — paints, **once the field is
   left** (not while typing), the red frame and the Typst message in a tooltip
@@ -487,7 +488,7 @@ History: #222, #218 (dates).
 
 How it is held:
 
-- **`inplace_edit.rs`** (`begin` / `show` / `finish`, `resolve`) reads the
+- **`inplace_edit.rs`** (`begin` / `show` / `show_pinned` / `finish`, `resolve`) reads the
   focus and the keys of a field placed by the caller and returns its end
   (`EditEnd`: Enter, Tab, elsewhere, Esc); it consumes Enter, Tab and Esc
   (never reread further down). `resolve` is the pure decision: refused input →

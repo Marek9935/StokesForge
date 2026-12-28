@@ -24,7 +24,7 @@
 //! keys and focus.
 
 use crate::field_state::{show_issue, FieldIssue};
-use stokesforge_ui_memory::{Key, Mailbox, Slot};
+use stokesforge_ui_memory::{Key, Mailbox};
 
 /// The keys the field keeps for itself: Tab must not make the focus leave for
 /// the rest of the interface (the field reads it, #38). Escape stays with egui,
@@ -122,30 +122,25 @@ pub fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
     fresh
 }
 
-/// The caller keeps the field open although [`finish`] reported an end (a
-/// gesture refused because a dialog is open in the main window, #471): marks the
-/// field as already seen, so that the next frame does not read it as a new
-/// opening. Without it a `SelectAll` field would select all its text again and
-/// the next keystroke would replace it.
-pub fn keep_open(ctx: &egui::Context, id: egui::Id) {
-    Mailbox::<SeenKey>::post(ctx, id.with("inplace_seen"), ());
-}
-
 /// Reads the end of the entry of an already painted field (`response`): focus
 /// and selection on opening, Enter, Tab, Escape, loss of focus. `fresh` comes
-/// from [`begin`], the `TextEdit` carried [`KEYS`] and the identifier
+/// from [`begin`], `text_len` is the length of the field's text in characters
+/// (to select it all), the `TextEdit` carried [`KEYS`] and the identifier
 /// `response.id`. `refusal`: the sentence that says why the current text is
 /// refused, painted as a red frame. `deferred`: an end of entry that the caller
 /// kept for this field (Enter or Tab pressed in the batch that opened it, #708);
-/// applied on the paint that receives it.
+/// applied on the paint that receives it. `hold`: the caller keeps the field
+/// open whatever ends it but Escape (a gesture refused because a dialog is open
+/// in the main window, #471): the field stays seen, so the next frame does not
+/// read it as a new opening, which would select all its text again.
 pub fn finish(
     ui: &egui::Ui,
     response: &egui::Response,
-    fresh: bool,
+    (fresh, text_len): (bool, usize),
     opening: Opening,
     loss: FocusLoss,
     refusal: Option<&str>,
-    deferred: Option<EditEnd>,
+    (deferred, hold): (Option<EditEnd>, bool),
 ) -> Option<EditEnd> {
     let ctx = ui.ctx().clone();
     let id = response.id;
@@ -156,12 +151,11 @@ pub fn finish(
         response.request_focus();
         if opening == Opening::SelectAll {
             if let Some(mut state) = egui::TextEdit::load_state(&ctx, id) {
-                let end = state_text_len(&ctx, id);
                 state
                     .cursor
                     .set_char_range(Some(egui::text::CCursorRange::two(
                         egui::text::CCursor::new(0),
-                        egui::text::CCursor::new(end),
+                        egui::text::CCursor::new(text_len),
                     )));
                 state.store(&ctx, id);
             }
@@ -214,32 +208,14 @@ pub fn finish(
         }
         None
     };
-    if end.is_some() {
+    if let Some(ended) = end {
         response.surrender_focus();
-        Mailbox::<SeenKey>::remove(&ctx, id.with("inplace_seen"));
+        if !hold || ended == EditEnd::Cancel {
+            Mailbox::<SeenKey>::remove(&ctx, id.with("inplace_seen"));
+        }
         ctx.request_repaint();
     }
     end
-}
-
-/// The field's text, measured in characters, to select it all.
-fn state_text_len(ctx: &egui::Context, id: egui::Id) -> usize {
-    Slot::<TextLenKey>::get(ctx, id.with("inplace_len")).map_or(0, |TextLen(len)| len)
-}
-
-/// Text length seen by [`show`] or [`measured`] this frame.
-#[derive(Clone, Copy)]
-struct TextLen(usize);
-
-struct TextLenKey;
-impl Key for TextLenKey {
-    type Value = TextLen;
-}
-
-/// Records the text length of a field placed outside [`show`] (before
-/// [`finish`], which selects everything on opening).
-pub fn measured(ctx: &egui::Context, id: egui::Id, text: &str) {
-    Slot::<TextLenKey>::set(ctx, id.with("inplace_len"), TextLen(text.chars().count()));
 }
 
 /// Paints the field and reads its end of entry. `edit` is the caller's
@@ -256,13 +232,14 @@ pub fn show(
 ) -> Shown {
     let fresh = begin(ui.ctx(), id);
     let output = crate::text_in_view::show(ui, edit.id(id).event_filter(KEYS));
-    finished(ui, (id, fresh), output, opening, loss, refusal, None)
+    finished(ui, fresh, output, opening, loss, refusal, (None, false))
 }
 
 /// [`show`] for a field whose scrolling parent keeps its own view (the
 /// worksheet grid, whose editors may sit under a clip that is not theirs):
 /// the page does not follow the caret here: the grid follows its editors
-/// through its own `follow_edit` (S-T8, #681). `deferred`: see [`finish`].
+/// through its own `follow_edit` (S-T8, #681). `kept`: `deferred` and `hold`,
+/// see [`finish`].
 pub fn show_pinned(
     ui: &mut egui::Ui,
     id: egui::Id,
@@ -270,25 +247,33 @@ pub fn show_pinned(
     opening: Opening,
     loss: FocusLoss,
     refusal: Option<&str>,
-    deferred: Option<EditEnd>,
+    kept: (Option<EditEnd>, bool),
 ) -> Shown {
     let fresh = begin(ui.ctx(), id);
     let output = crate::text_in_view::show_pinned(ui, edit.id(id).event_filter(KEYS));
-    finished(ui, (id, fresh), output, opening, loss, refusal, deferred)
+    finished(ui, fresh, output, opening, loss, refusal, kept)
 }
 
 fn finished(
     ui: &mut egui::Ui,
-    (id, fresh): (egui::Id, bool),
+    fresh: bool,
     output: egui::text_edit::TextEditOutput,
     opening: Opening,
     loss: FocusLoss,
     refusal: Option<&str>,
-    deferred: Option<EditEnd>,
+    kept: (Option<EditEnd>, bool),
 ) -> Shown {
-    measured(ui.ctx(), id, output.galley.text());
+    let text_len = output.galley.text().chars().count();
     let response = output.response.response;
-    let end = finish(ui, &response, fresh, opening, loss, refusal, deferred);
+    let end = finish(
+        ui,
+        &response,
+        (fresh, text_len),
+        opening,
+        loss,
+        refusal,
+        kept,
+    );
     Shown { response, end }
 }
 
@@ -362,6 +347,7 @@ mod tests {
         opening: Opening,
         refusal: Option<String>,
         deferred: Option<EditEnd>,
+        hold: bool,
     }
 
     impl Bench {
@@ -373,6 +359,7 @@ mod tests {
                 opening,
                 refusal: None,
                 deferred: None,
+                hold: false,
             }
         }
 
@@ -384,9 +371,11 @@ mod tests {
                 opening,
                 refusal,
                 deferred,
+                hold,
             } = self;
             image(context, events, |ui| {
-                let shown = if let Some(end) = deferred.take() {
+                let kept = (deferred.take(), *hold);
+                let shown = if kept != (None, false) {
                     show_pinned(
                         ui,
                         egui::Id::new("field"),
@@ -394,7 +383,7 @@ mod tests {
                         *opening,
                         FocusLoss::Ends,
                         refusal.as_deref(),
-                        Some(end),
+                        kept,
                     )
                 } else {
                     show(
@@ -454,6 +443,68 @@ mod tests {
             bench.image(vec![key(pressed)]);
             assert_eq!(bench.ends, [end], "{pressed:?}");
         }
+    }
+
+    /// #711: a field placed by `ui.put` selects all its text on opening, from
+    /// the length it hands to `finish`. Witness: length 0.
+    #[test]
+    fn a_field_placed_by_put_selects_the_length_it_is_given() {
+        let context = context();
+        let id = egui::Id::new("placed");
+        let mut text = "Spectrum".to_string();
+        for events in [vec![], vec![], vec![egui::Event::Text("x".to_string())]] {
+            image(&context, events, |ui| {
+                let fresh = begin(ui.ctx(), id);
+                let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(120.0, 20.0));
+                let response = ui.put(
+                    rect,
+                    egui::TextEdit::singleline(&mut text)
+                        .id(id)
+                        .event_filter(KEYS),
+                );
+                let len = text.chars().count();
+                finish(
+                    ui,
+                    &response,
+                    (fresh, len),
+                    Opening::SelectAll,
+                    FocusLoss::Ignored,
+                    None,
+                    (None, false),
+                );
+            });
+        }
+        assert_eq!(text, "x");
+    }
+
+    /// #711, #471: a held end is reported but the field stays seen, so the next
+    /// frames do not select all again. Witness: `hold = false` leaves "c".
+    #[test]
+    fn a_held_end_does_not_reopen_the_field() {
+        let mut bench = Bench::new(Opening::SelectAll);
+        bench.hold = true;
+        bench.open();
+        bench.image(vec![egui::Event::Text("ab".to_string())]);
+        bench.image(vec![key(egui::Key::Enter)]);
+        assert_eq!(bench.ends, [ENTER]);
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        bench.image(vec![egui::Event::Text("c".to_string())]);
+        assert_eq!(bench.text, "abc");
+    }
+
+    /// #711: Escape ends even a held field: the next paint is an opening.
+    /// Witness: the stamp kept on `Cancel` too.
+    #[test]
+    fn escape_ends_a_held_field() {
+        let mut bench = Bench::new(Opening::SelectAll);
+        bench.hold = true;
+        bench.open();
+        bench.image(vec![key(egui::Key::Escape)]);
+        assert_eq!(bench.ends, [EditEnd::Cancel]);
+        bench.open();
+        bench.image(vec![egui::Event::Text("New".to_string())]);
+        assert_eq!(bench.text, "New");
     }
 
     /// The opening frame of a field opened by a menu or a double-click ignores the

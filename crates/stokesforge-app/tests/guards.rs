@@ -2741,7 +2741,7 @@ fn the_in_view_guard_sees_a_bare_text_edit() {
     let inplace =
         "fn f() { inplace_edit::show(\nui,\nid,\negui::TextEdit::singleline(&mut a),\nx); }";
     assert!(seen(inplace).is_empty(), "through the in-place block");
-    let pinned = "fn f() { inplace_edit::show_pinned(ui, id, egui::TextEdit::singleline(&mut a), o, l, None); }";
+    let pinned = "fn f() { inplace_edit::show_pinned(ui, id, egui::TextEdit::singleline(&mut a), o, l, None, (None, false)); }";
     assert!(seen(pinned).is_empty(), "through the pinned in-place block");
     let marked = "fn f() {\n// CARET-IN-VIEW(#681): a popup, no scrolling page\nui.add(TextEdit::singleline(&mut a)); }";
     assert!(seen(marked).is_empty(), "justified marker");
@@ -3811,7 +3811,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 306),
+    ("widgets/", 302),
     ("shared-pieces/", 50),
     ("graph-properties/", 20),
     ("analysis-forms/", 11),
@@ -4746,19 +4746,7 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "flag",
         DoorKind::Write,
-        "#711: writes the remembered issue of a field under the field's id; the grid and graph-properties write their own refusals, `active` reads them",
-    ),
-    (
-        "widgets/",
-        "active",
-        DoorKind::Read,
-        "#711: reads the issue `flag` remembered for a field id; the grid reads it to paint a red frame",
-    ),
-    (
-        "widgets/",
-        "clear",
-        DoorKind::Clear,
-        "#711: removes the issue `flag` remembered for a field id; the grid calls it when its cell commits",
+        "#711: writes the remembered issue of a field under the field's id; only graph-properties writes it (its own refusals), the kit reads it",
     ),
     (
         "widgets/",
@@ -4768,21 +4756,9 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
-        "keep_open",
-        DoorKind::Write,
-        "#711: posts the same stamp for a field the caller keeps open after an end; the grid calls it, `begin` reads it on the next frame",
-    ),
-    (
-        "widgets/",
-        "measured",
-        DoorKind::Write,
-        "#711: stores the text length of a field placed outside `show`, which `finish` reads to select everything on opening; the shell's graph text editor calls it",
-    ),
-    (
-        "widgets/",
         "finish",
         DoorKind::Clear,
-        "#711: reads the text length `measured` stored and removes the 'seen' stamp at the end; the shell's graph text editor and the grid call it (an end the caller kept comes in as a parameter, #708)",
+        "#711: removes the 'seen' stamp `begin` posted, at an end the caller does not hold; the shell's graph text editor calls it after placing its field (the text length, a kept end and the hold come in as parameters)",
     ),
     (
         "widgets/",
@@ -4965,13 +4941,13 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "show",
         DoorKind::Entry,
-        "own state, two functions merged under this name: `inplace_edit::show` draws an in-place edit field (the 'seen' stamp and the text length under the id the caller gives, through `begin` and `finish`; the cycle itself is #711; an end the caller kept comes in as a parameter, #708) and `text_in_view::show` adds a text edit that keeps its caret in view (its memory under the field's own id plus \"caret_in_view\")",
+        "own state, two functions merged under this name: `inplace_edit::show` draws an in-place edit field (the 'seen' stamp under the id the caller gives, through `begin` and `finish`; the cycle itself is #711) and `text_in_view::show` adds a text edit that keeps its caret in view (its memory under the field's own id plus \"caret_in_view\")",
     ),
     (
         "widgets/",
         "show_pinned",
         DoorKind::Entry,
-        "own state: `inplace_edit::show` for a field whose scrolling parent follows its own editors (the grid, #681): the same 'seen' stamp and text length through `begin` and `finish` (#711); the kept end comes in as a parameter",
+        "own state: `inplace_edit::show` for a field whose scrolling parent follows its own editors (the grid, #681): the same 'seen' stamp through `begin` and `finish` (#711); the kept end and the hold come in as parameters",
     ),
     (
         "widgets/",
