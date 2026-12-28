@@ -1067,6 +1067,8 @@ pub(super) fn object_manager_contents(
             .map(|live| tr!("object-drag-badge", count = live.block.origin.len())),
         visible: std::cell::RefCell::new(Vec::new()),
         has_focus: ui.memory(|m| m.focused()) == Some(focus),
+        lead: model.lead,
+        stand: std::cell::Cell::new(None),
     };
     // RAW-SCROLL(#347): tree: the area under the last row is the drop target of object_dnd::end_of_frame
     egui::ScrollArea::both().show(ui, |ui| {
@@ -1098,7 +1100,18 @@ pub(super) fn object_manager_contents(
         match ui.input_mut(read_navigation) {
             Some(key @ (NavKey::Up | NavKey::Down)) => {
                 let step = if key == NavKey::Up { -1 } else { 1 };
-                if let Some(next) = neighbour(&paint.visible.borrow(), selected, step) {
+                let visible = paint.visible.borrow();
+                let hidden = !selected.is_some_and(|row| visible.contains(&row));
+                let next = match paint.stand.get().filter(|_| hidden) {
+                    Some((rank, listed)) => if step < 0 {
+                        rank.checked_sub(1)
+                    } else {
+                        Some(rank + usize::from(listed))
+                    }
+                    .and_then(|at| visible.get(at).copied()),
+                    None => neighbour(&visible, selected, step),
+                };
+                if let Some(next) = next {
                     requests.push(ObjectManagerRequest::Select(next));
                     ui.ctx().request_repaint();
                 }
@@ -1213,9 +1226,53 @@ struct ObjectManagerPaint<'a> {
     /// The panel has keyboard focus: its selected row carries the focus
     /// outline.
     has_focus: bool,
+    /// The lead of a multi-selection, if any.
+    lead: Option<T>,
+    /// The folded node lit in place of the selected row (#737): its rank in
+    /// `visible` and whether it is listed there ("Objects" is not). Where ↑ and
+    /// ↓ start from; nothing else acts on it.
+    stand: std::cell::Cell<Option<(usize, bool)>>,
+}
+
+/// Whether a selected row, or chosen header, is inside the node of `layer`.
+fn layer_holds_selection(layer: &LayerRow) -> bool {
+    series_holds_selection(layer)
+        || layer.series_selected
+        || layer.axes_selected
+        || layer
+            .axes
+            .iter()
+            .chain(&layer.objects)
+            .any(|row| row.selected)
+}
+
+/// The same for its "Series" node.
+fn series_holds_selection(layer: &LayerRow) -> bool {
+    layer.series.iter().any(|row| row.selected)
+        || layer
+            .slots
+            .iter()
+            .any(|slot| matches!(slot, LayerSlot::Group(group) if group.selected))
 }
 
 impl ObjectManagerPaint<'_> {
+    /// Whether the folded node about to be painted stands in for the selected
+    /// row it hides (#737): a picture only, never the lead. It is recorded for
+    /// ↑ and ↓; `has_lead` takes the record from an earlier node.
+    fn stand_in(
+        &self,
+        state: &egui::collapsing_header::CollapsingState,
+        holds: bool,
+        listed: bool,
+        has_lead: bool,
+    ) -> bool {
+        let lit = holds && !state.is_open();
+        if lit && (self.stand.get().is_none() || has_lead) {
+            self.stand.set(Some((self.visible.borrow().len(), listed)));
+        }
+        lit
+    }
+
     /// The selected curves of the set (#705).
     fn curves(&self) -> Vec<stokesforge_plot::SeriesRef> {
         self.set
@@ -1241,6 +1298,7 @@ impl ObjectManagerPaint<'_> {
         target: T,
         compact: f32,
         selected: bool,
+        lit: bool,
         lead: &mut Option<T>,
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
@@ -1275,6 +1333,7 @@ impl ObjectManagerPaint<'_> {
         if selected {
             *lead = Some(target);
         }
+        let selected = selected || lit;
         let background = ListRowBackground::reserve(ui);
         let row = with_list_row_height(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1342,6 +1401,7 @@ impl ObjectManagerPaint<'_> {
                 T::Graph,
                 compact,
                 false,
+                false,
                 &mut None,
                 actions,
                 requests,
@@ -1369,12 +1429,13 @@ impl ObjectManagerPaint<'_> {
         // The toggle is placed before the header's content: the row height is
         // raised around the whole header (#737), the body takes it back.
         let compact = raise_to_list_row_height(ui);
-        let (layer_toggle, _, _) =
-            egui::collapsing_header::CollapsingState::load_with_default_open(
-                ui.ctx(),
-                id,
-                self.settings.group_open(ObjectManagerGroup::Layers),
-            )
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            self.settings.group_open(ObjectManagerGroup::Layers),
+        );
+        let lit = self.stand_in(&state, layer_holds_selection(layer), true, false);
+        let (layer_toggle, _, _) = state
             .show_header(ui, |ui| {
                 self.header(
                     ui,
@@ -1382,6 +1443,7 @@ impl ObjectManagerPaint<'_> {
                     T::Panel(layer.index),
                     compact,
                     layer.selected,
+                    lit,
                     selected,
                     actions,
                     requests,
@@ -1424,12 +1486,13 @@ impl ObjectManagerPaint<'_> {
         // The toggle is placed before the header's content: the row height is
         // raised around the whole header (#737), the body takes it back.
         let compact = raise_to_list_row_height(ui);
-        let (group_toggle, _, _) =
-            egui::collapsing_header::CollapsingState::load_with_default_open(
-                ui.ctx(),
-                id,
-                self.settings.group_open(ObjectManagerGroup::Plots),
-            )
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            self.settings.group_open(ObjectManagerGroup::Plots),
+        );
+        let lit = self.stand_in(&state, series_holds_selection(layer), true, false);
+        let (group_toggle, _, _) = state
             .show_header(ui, |ui| {
                 self.header(
                     ui,
@@ -1437,6 +1500,7 @@ impl ObjectManagerPaint<'_> {
                     T::Group(layer.index),
                     compact,
                     layer.series_selected,
+                    lit,
                     selected,
                     actions,
                     requests,
@@ -1513,33 +1577,41 @@ impl ObjectManagerPaint<'_> {
         // The toggle is placed before the header's content: the row height is
         // raised around the whole header (#737), the body takes it back.
         let compact = raise_to_list_row_height(ui);
-        let (toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             self.settings.group_open(ObjectManagerGroup::Plots),
-        )
-        .show_header(ui, |ui| {
-            if group.selected {
-                *selected = Some(T::SeriesGroup(group.target));
-            }
-            self.group_header(ui, group, actions, requests);
-        })
-        .body(|ui| {
-            restore_row_height(ui, compact);
-            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                for rank in &group.members {
-                    let series = &layer.series[*rank];
-                    if self.hidden.contains(&T::Series(series.target)) {
-                        continue;
-                    }
-                    if series.selected {
-                        *selected = Some(T::Series(series.target));
-                    }
-                    let y = self.series_row(ui, series, actions, requests);
-                    branch.mark(y);
+        );
+        let members = || group.members.iter().map(|rank| &layer.series[*rank]);
+        let lit = self.stand_in(
+            &state,
+            members().any(|series| series.selected),
+            true,
+            members().any(|series| Some(T::Series(series.target)) == self.lead),
+        );
+        let (toggle, _, _) = state
+            .show_header(ui, |ui| {
+                if group.selected {
+                    *selected = Some(T::SeriesGroup(group.target));
                 }
+                self.group_header(ui, group, lit, actions, requests);
             })
-        });
+            .body(|ui| {
+                restore_row_height(ui, compact);
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                    for rank in &group.members {
+                        let series = &layer.series[*rank];
+                        if self.hidden.contains(&T::Series(series.target)) {
+                            continue;
+                        }
+                        if series.selected {
+                            *selected = Some(T::Series(series.target));
+                        }
+                        let y = self.series_row(ui, series, actions, requests);
+                        branch.mark(y);
+                    }
+                })
+            });
         restore_row_height(ui, compact);
         toggle.rect.center().y
     }
@@ -1552,10 +1624,12 @@ impl ObjectManagerPaint<'_> {
         &self,
         ui: &mut egui::Ui,
         group: &GroupRow,
+        lit: bool,
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
     ) {
         let target = T::SeriesGroup(group.target);
+        let selected = group.selected || lit;
         self.visible.borrow_mut().push(target);
         let background = ListRowBackground::reserve(ui);
         let row = with_list_row_height(ui, |ui| {
@@ -1587,9 +1661,9 @@ impl ObjectManagerPaint<'_> {
                             Shown::from(self.settings),
                             actions,
                         );
-                        let text = list_row_text(&group.name, group.selected)
-                            .color(list_row_text_color(ui, group.selected, false));
-                        let response = list_row_grip(ui, text, group.selected);
+                        let text = list_row_text(&group.name, selected)
+                            .color(list_row_text_color(ui, selected, false));
+                        let response = list_row_grip(ui, text, selected);
                         if response.clicked() || response.secondary_clicked() {
                             requests.push(click_request(
                                 &self.set,
@@ -1651,7 +1725,7 @@ impl ObjectManagerPaint<'_> {
         })
         .response
         .rect;
-        background.paint(ui, row, group.selected, group.selected && self.has_focus);
+        background.paint(ui, row, selected, selected && self.has_focus);
     }
 
     fn axes(
@@ -1667,29 +1741,37 @@ impl ObjectManagerPaint<'_> {
         // raised around the whole header (#737), the body takes it back.
         let compact = raise_to_list_row_height(ui);
         // The default comes from the preferences (#139), without overriding a collapse state already chosen.
-        let (axes_toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             self.settings.group_open(ObjectManagerGroup::Axes),
-        )
-        .show_header(ui, |ui| {
-            self.header(
-                ui,
-                &tr!("object-manager-axes"),
-                T::Axes(layer.index),
-                compact,
-                layer.axes_selected,
-                selected,
-                actions,
-                requests,
-            );
-        })
-        .body(|ui| {
-            restore_row_height(ui, compact);
-            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                self.objects(ui, &layer.axes, branch, actions, requests, selected);
+        );
+        let lit = self.stand_in(
+            &state,
+            layer.axes.iter().any(|row| row.selected),
+            true,
+            false,
+        );
+        let (axes_toggle, _, _) = state
+            .show_header(ui, |ui| {
+                self.header(
+                    ui,
+                    &tr!("object-manager-axes"),
+                    T::Axes(layer.index),
+                    compact,
+                    layer.axes_selected,
+                    lit,
+                    selected,
+                    actions,
+                    requests,
+                );
             })
-        });
+            .body(|ui| {
+                restore_row_height(ui, compact);
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                    self.objects(ui, &layer.axes, branch, actions, requests, selected);
+                })
+            });
 
         restore_row_height(ui, compact);
         axes_toggle.rect.center().y
@@ -1710,19 +1792,31 @@ impl ObjectManagerPaint<'_> {
             return;
         }
         let id = ui.make_persistent_id((self.graph, layer, "objects"));
-        let (toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
+        let compact = raise_to_list_row_height(ui);
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             self.settings.group_open(ObjectManagerGroup::Objects),
-        )
-        .show_header(ui, |ui| {
-            ui.label(tr!("object-manager-objects"));
-        })
-        .body(|ui| {
-            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                self.objects(ui, objects, branch, actions, requests, selected);
+        );
+        let holds = objects.iter().any(|row| row.selected);
+        let lit = self.stand_in(&state, holds, false, false);
+        let (toggle, _, _) = state
+            .show_header(ui, |ui| {
+                let background = ListRowBackground::reserve(ui);
+                let row = with_list_row_height(ui, |ui| {
+                    ui.horizontal(|ui| ui.label(list_row_text(&tr!("object-manager-objects"), lit)))
+                })
+                .response
+                .rect;
+                background.paint(ui, row, lit, lit && self.has_focus);
+            })
+            .body(|ui| {
+                restore_row_height(ui, compact);
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                    self.objects(ui, objects, branch, actions, requests, selected);
+                });
             });
-        });
+        restore_row_height(ui, compact);
         branch.mark(toggle.rect.center().y);
     }
 
@@ -5445,6 +5539,182 @@ mod tests {
                 })
                 .count()
         }
+    }
+
+    impl ViewBench {
+        /// Folds or unfolds the node whose header reads `text`: a click on the
+        /// triangle of its row.
+        fn toggle(&self, text: &str) {
+            let output = self.paint(Vec::new()).0;
+            let y = text_center(&output, text).y;
+            let pos = output
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Path(path) if path.closed && path.points.len() == 3 => {
+                        Some(item.shape.visual_bounding_rect().center())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let pos = *pos
+                .iter()
+                .find(|triangle| (triangle.y - y).abs() < 6.0)
+                .unwrap_or_else(|| panic!("{text} at {y}: triangles {pos:?}"));
+            let event = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.paint(vec![egui::Event::PointerMoved(pos)]);
+            self.paint(vec![event(true)]);
+            self.paint(vec![event(false)]);
+            self.paint(Vec::new());
+        }
+    }
+
+    fn lit(text: &str) -> (usize, Vec<String>) {
+        (1, vec![text.to_string()])
+    }
+
+    /// #737: the row of what is selected, hidden in a folded node, lights the
+    /// nearest visible ancestor in its place, and the row again once unfolded.
+    /// A folded graph lights nothing, nor does a row that does not exist.
+    /// Witness: `stand_in` answering false.
+    #[test]
+    fn a_folded_selection_lights_its_nearest_visible_ancestor() {
+        use stokesforge_render_egui::TreeNode;
+        let bench = ViewBench::new(2);
+        let series = tr!("object-manager-group");
+        let axes = tr!("object-manager-axes");
+        bench
+            .view
+            .borrow_mut()
+            .select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+        assert_eq!(bench.selected(), lit("Curve 0"));
+        // The first "Series" row is that of layer 1.
+        bench.toggle(&series);
+        assert_eq!(bench.selected(), lit(&series));
+        bench.toggle(&series);
+        assert_eq!(bench.selected(), lit("Curve 0"), "unfolded");
+        bench.toggle(&layer_text(1));
+        assert_eq!(bench.selected(), lit(&layer_text(1)));
+        let title = bench.project.tree().node(bench.graph).unwrap().name();
+        bench.toggle(title);
+        assert_eq!(bench.selected(), (0, Vec::new()), "folded graph");
+
+        // An axis: "Axes" is folded by default.
+        let mut bench = ViewBench::new(1);
+        bench
+            .view
+            .borrow_mut()
+            .choose_tree_node(Some(TreeNode::Axis(0, stokesforge_plot::AxisSide::Bottom)));
+        assert_eq!(bench.selected(), lit(&axes));
+        bench.toggle(&axes);
+        let (count, bold) = bench.selected();
+        assert_eq!(count, 1, "the axis row: {bold:?}");
+        assert_ne!(bold, vec![axes]);
+        bench.settings.show_scales = false;
+        assert_eq!(bench.selected(), (0, Vec::new()), "Show Axes off");
+    }
+
+    /// #737: a lit ancestor is only a picture. Delete from the focused tree
+    /// does not remove the layer standing in for a folded curve. Witness: the
+    /// header setting `lead` from `lit` too: Delete removes layer 1.
+    #[test]
+    fn delete_never_removes_the_node_that_stands_in() {
+        let bench = ViewBench::new(2);
+        // The click gives the tree the focus; the curve is then selected.
+        bench.click(&layer_text(2));
+        bench.toggle(&layer_text(1));
+        bench.click(&layer_text(2));
+        bench
+            .view
+            .borrow_mut()
+            .select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+        assert_eq!(bench.selected(), lit(&layer_text(1)));
+        assert_eq!(bench.focus_outlines(), 1);
+        for name in [egui::Key::Delete, egui::Key::Enter, egui::Key::F2] {
+            let (_, actions, requests) = bench.press(name);
+            assert!(actions.is_empty(), "{name:?}: {actions:?}");
+            assert!(requests.is_empty(), "{name:?}");
+        }
+    }
+
+    /// #737: free texts under the folded "Objects" light it, several of them
+    /// once; ↑ and ↓ start from the lit row. Witness: the arrows ignoring
+    /// `stand`: ↓ goes to the first row, ↑ to the last.
+    #[test]
+    fn the_arrows_start_from_the_lit_row() {
+        let (mut project, graph, mut spec, _) = layers(2, None);
+        let panel = spec.panels.get_mut(0).unwrap();
+        for name in ["Peak", "Dip"] {
+            panel
+                .annotations
+                .push(stokesforge_plot::AnnotationSpec::new(name, 0.0, 0.0));
+        }
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let bench = ViewBench::of(project, graph, spec);
+        let objects = tr!("object-manager-objects");
+        bench.click(&layer_text(2));
+        let text = stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 };
+        {
+            let mut view = bench.view.borrow_mut();
+            view.select_annotation(Some(text), &bench.spec);
+            view.toggle_object(
+                stokesforge_render_egui::ObjectRef::Annotation(
+                    stokesforge_render_egui::AnnotationRef { panel: 0, index: 1 },
+                ),
+                &bench.spec,
+            );
+            view.toggle_object(
+                stokesforge_render_egui::ObjectRef::Annotation(text),
+                &bench.spec,
+            );
+            view.toggle_object(
+                stokesforge_render_egui::ObjectRef::Annotation(text),
+                &bench.spec,
+            );
+        }
+        assert_eq!(selected_manager_set(&bench.view.borrow()).len(), 2);
+        assert_eq!(bench.selected(), lit(&objects), "both under one node");
+
+        bench
+            .view
+            .borrow_mut()
+            .select_annotation(Some(text), &bench.spec);
+        assert_eq!(bench.selected(), lit(&objects));
+        let (_, _, requests) = bench.press(egui::Key::ArrowDown);
+        assert!(matches!(
+            requests[..],
+            [ObjectManagerRequest::Select(T::Panel(1))]
+        ));
+
+        // ↑ from "Objects": the listed row above it, the "Axes" header.
+        bench
+            .view
+            .borrow_mut()
+            .select_annotation(Some(text), &bench.spec);
+        let (_, _, requests) = bench.press(egui::Key::ArrowUp);
+        assert!(matches!(
+            requests[..],
+            [ObjectManagerRequest::Select(T::Axes(0))]
+        ));
+
+        // From a listed header: the row above the "Series" of layer 1. The
+        // click after the fold gives the tree the focus back.
+        bench.toggle(&tr!("object-manager-group"));
+        bench.click(&layer_text(2));
+        bench
+            .view
+            .borrow_mut()
+            .select_series(Some(SeriesRef::new(0, 0)), &bench.spec);
+        let (_, _, requests) = bench.press(egui::Key::ArrowUp);
+        assert!(matches!(
+            requests[..],
+            [ObjectManagerRequest::Select(T::Panel(0))]
+        ));
     }
 
     fn layer_text(index: usize) -> String {
