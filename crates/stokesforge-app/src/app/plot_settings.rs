@@ -1230,6 +1230,52 @@ mod tests {
         assert!(lines(&harness.model()).is_empty(), "Ctrl+Z restores");
     }
 
+    /// #686: a dash picked on the second line changes that line only, and one
+    /// undo restores it. Witness: the rows sharing one dash.
+    #[test]
+    fn a_dash_belongs_to_one_reference_line() {
+        use stokesforge_plot::LineStyle;
+        let mut harness = harness(|spec| {
+            first_panel(spec).bottom.reference_lines = vec![
+                stokesforge_plot::ReferenceLine::new(10.0),
+                stokesforge_plot::ReferenceLine::new(20.0),
+            ];
+        });
+        harness.open(PlotSettingsTab::ReferenceLines, None);
+        let context = stokesforge_ui_testkit::context();
+        scroll_down(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-show-gridlines"),
+        );
+        click_nth(
+            &context,
+            &mut harness.state,
+            &tr!("plot-line-style-dashed"),
+            1,
+        );
+        let styles = |spec: &PlotSpec| {
+            spec.panels
+                .first()
+                .unwrap()
+                .bottom
+                .reference_lines
+                .iter()
+                .map(|line| line.style)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            styles(&harness.model()),
+            vec![LineStyle::Solid, LineStyle::Dash]
+        );
+        harness.state.close_plot_settings();
+        harness.state.dispatch(Action::Undo);
+        assert_eq!(
+            styles(&harness.model()),
+            vec![LineStyle::Solid, LineStyle::Solid]
+        );
+    }
+
     /// #665: a value the scale cannot place stays in the list, greyed, with
     /// the reason on hover; a value it holds is not. Witness: the greying
     /// dropped, or the row removed with the scale.

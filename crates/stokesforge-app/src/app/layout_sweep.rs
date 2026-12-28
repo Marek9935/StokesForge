@@ -127,6 +127,17 @@ fn bench_with_layers() -> Bench {
     for _ in 0..2 {
         panel.push_series_batch(vec![model.clone(), model.clone()]);
     }
+    // #686: three lines, one with a colour and a dash, for the reference lines
+    // page.
+    panel.bottom.reference_lines = vec![
+        stokesforge_plot::ReferenceLine::new(1.0),
+        stokesforge_plot::ReferenceLine {
+            color: "#cc0000".to_string(),
+            style: stokesforge_plot::LineStyle::Dash,
+            ..stokesforge_plot::ReferenceLine::new(2.0)
+        },
+        stokesforge_plot::ReferenceLine::new(3.0),
+    ];
     panel.color_bar = Some(ColorBarSpec {
         segments: vec![ColorBarSegment::new(1), ColorBarSegment::new(2)],
         ..ColorBarSpec::default()

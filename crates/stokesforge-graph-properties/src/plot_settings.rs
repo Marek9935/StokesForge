@@ -637,7 +637,13 @@ pub fn plot_settings_contents(
                             );
                         }
                         PlotSettingsTab::ReferenceLines => {
-                            commit |= reference_lines_page(ui, spec, edit.selected_panel, &pick);
+                            commit |= reference_lines_page(
+                                ui,
+                                spec,
+                                edit.selected_panel,
+                                &pick,
+                                &mut env,
+                            );
                         }
                         PlotSettingsTab::Legend => {
                             let scale = TextBasis::of(spec);

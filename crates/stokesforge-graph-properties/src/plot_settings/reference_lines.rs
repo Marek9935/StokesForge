@@ -2,21 +2,29 @@
 
 use super::axes_page::target_axis;
 use super::axis_scale::{displayed, stored};
+use super::curve_fields::line_style_label;
 use super::LABEL_WIDTH;
 use stokesforge_app_state::cell_sides;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::PlotAxis;
 use stokesforge_app_state::tr;
-use stokesforge_plot::{AxisSide, AxisSpec, PlotSpec};
-use stokesforge_widgets::form::{form_fixed, Form};
+use stokesforge_plot::{AxisSide, AxisSpec, LineStyle, PlotSpec};
+use stokesforge_widgets::color_picker::{color_button, ColorUsage, PickerEnv};
+use stokesforge_widgets::form::{choice, form_fixed, ChoiceOption, Form};
 use stokesforge_widgets::target_page::{DraftFields, Pick, TargetPage};
 
-/// The reference lines of an axis (#665): a row per line (its value and a
-/// Remove button) and an Add Line button that appends 0. A value the scale
+/// The reference lines of an axis (#665): two rows per line (its value and a
+/// Remove button, then its colour and dash, #686) and an Add Line button that appends 0. A value the scale
 /// cannot place (0 on a logarithmic axis) stays in the list, greyed, with the
 /// reason on hover: it is not drawn, and it draws again under a scale that
 /// holds it.
-fn reference_lines_rows(form: &mut Form<'_>, page: &TargetPage<'_>, axis: &mut AxisSpec) -> bool {
+fn reference_lines_rows(
+    form: &mut Form<'_>,
+    page: &TargetPage<'_>,
+    owner: (usize, AxisSide),
+    axis: &mut AxisSpec,
+    env: &mut PickerEnv,
+) -> bool {
     let transform = axis.transform();
     // The values are typed and shown in the numbers of the tick labels (#676);
     // the stored ones stay data values.
@@ -66,6 +74,28 @@ fn reference_lines_rows(form: &mut Form<'_>, page: &TargetPage<'_>, axis: &mut A
                 }
             });
         });
+        let id = (owner, index);
+        commit |= form.field(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                let colored = color_button(
+                    ui,
+                    ("reference_line_color", id),
+                    &mut line.color,
+                    ColorUsage::Curves,
+                    Some(&tr!("common-auto")),
+                    env,
+                );
+                let dashed = choice(
+                    ui,
+                    ("reference_line_style", id),
+                    &mut line.style,
+                    &[LineStyle::Solid, LineStyle::Dash, LineStyle::Dot]
+                        .map(|style| ChoiceOption::new(style, line_style_label(style))),
+                );
+                colored | dashed
+            })
+            .inner
+        });
     }
     if let Some(index) = remove {
         axis.reference_lines.remove(index);
@@ -92,6 +122,7 @@ pub(super) fn reference_lines_page(
     spec: &mut PlotSpec,
     layer: usize,
     pick: &Pick,
+    env: &mut PickerEnv,
 ) -> bool {
     let sides = cell_sides::sides(spec, layer);
     form_fixed(ui, LABEL_WIDTH, |form| {
@@ -118,7 +149,9 @@ pub(super) fn reference_lines_page(
             };
             form.section(tr!("plot-target-axis", side = place.key()));
             let page = TargetPage::new((layer, field), pick);
-            let rows = form.enabled(enabled, |form| reference_lines_rows(form, &page, axis));
+            let rows = form.enabled(enabled, |form| {
+                reference_lines_rows(form, &page, (layer, field), axis, env)
+            });
             if !enabled {
                 rows.response
                     .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"));

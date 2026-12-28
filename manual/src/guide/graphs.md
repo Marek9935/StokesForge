@@ -342,7 +342,7 @@ The rows are grayed out while **Show tick labels** is off. **Multiply labels by*
 
 ### Reference lines
 
-To see a level clearly without turning on the gridlines, such as the zero of a signal, use the **Reference lines** page of the layer. Each active axis (Bottom, Left, and Right when a curve is on it) has its own list. Click **Add Line** to add a line at 0, then type the value you want in its field; **Remove** takes a line out. The line is a straight line across the plot area, in the color of the axis, faded, drawn under the curves. **Ctrl+Z** undoes each change.
+To see a level clearly without turning on the gridlines, such as the zero of a signal, use the **Reference lines** page of the layer. Each active axis (Bottom, Left, and Right when a curve is on it) has its own list. Click **Add Line** to add a line at 0, then type the value you want in its field; **Remove** takes a line out. The line is a straight line across the plot area, drawn under the curves. Under its value, each line has its own color and dash (**Solid**, **Dashed** or **Dotted**). With the color on **Auto** the line takes the color of the axis, faded; a color you pick is drawn exactly as picked. **Ctrl+Z** undoes each change.
 
 A line is drawn only when its value lies inside the visible range of the axis. A value the scale cannot show, such as 0 on a logarithmic axis, stays in the list, grayed, with the reason in its bubble, and is drawn again if you pick a scale that holds it. On an **Offset Reciprocal** axis, 0 is the data value 0, so a line at 0 °C is drawn. A reference line never changes the range of the axis, and a theme never sets one.
 
