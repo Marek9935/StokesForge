@@ -15,7 +15,7 @@ use stokesforge_app_state::cell_sides;
 use stokesforge_app_state::state::{AxisSection, PlotAxis};
 use stokesforge_app_state::tr;
 use stokesforge_core::Tree;
-use stokesforge_plot::{AxisScale, AxisSide, AxisSpec, PlotSpec};
+use stokesforge_plot::{AxisScale, AxisSide, AxisSpec, PanelSpec, PlotSpec};
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::color_picker::PickerEnv;
 use stokesforge_widgets::form::{form_fixed, Form};
@@ -62,6 +62,55 @@ pub(super) fn note_axis<K: Key<Value = Vec<(usize, PlotAxis)>>>(
     let mut list = Slot::<K>::get(ctx, id).unwrap_or_default();
     list.push(at);
     Slot::<K>::set(ctx, id, list);
+}
+
+/// What the last draw computed for the axis of `field`: its bounds, and the
+/// points its scale hides out of those it had to place (#684).
+pub(super) fn drawn_of(
+    bounds: Option<PanelBounds>,
+    own_scale: bool,
+    field: AxisSide,
+) -> (Option<(f64, f64)>, (usize, usize)) {
+    let computed = bounds.and_then(|bounds| match field {
+        AxisSide::Bottom => bounds.bottom,
+        AxisSide::Left => bounds.left,
+        _ => bounds.right,
+    });
+    let hidden = bounds.map_or((0, 0), |bounds| {
+        let h = bounds.hidden;
+        match (own_scale, field) {
+            // An overlaid layer's own axes are drawn at the top and on the
+            // right.
+            (true, AxisSide::Bottom) => (h.top, h.of_top),
+            (true, _) => (h.right, h.of_right),
+            (false, AxisSide::Bottom) => (h.bottom, h.of_bottom),
+            (false, AxisSide::Left) => (h.left, h.of_left),
+            (false, AxisSide::Top) => (h.top, h.of_top),
+            (false, AxisSide::Right) => (h.right, h.of_right),
+        }
+    });
+    (computed, hidden)
+}
+
+/// An overlaid layer's top / right: the "Own scale" of the layer and the axis
+/// it edits, its own bottom / left.
+pub(super) fn own_scale_parts(
+    panel: &mut PanelSpec,
+    field: AxisSide,
+) -> (Option<&mut bool>, &mut AxisSpec) {
+    let own = panel.overlay.as_mut().map(|overlay| {
+        if field == AxisSide::Bottom {
+            &mut overlay.x_top
+        } else {
+            &mut overlay.y_right
+        }
+    });
+    let axis = if field == AxisSide::Bottom {
+        &mut panel.bottom
+    } else {
+        &mut panel.left
+    };
+    (own, axis)
 }
 
 /// The axis of the draft the page of `place` edits, with the rule of
@@ -160,26 +209,7 @@ pub(super) fn axes_settings_page(
             let Some(field) = side.field else {
                 return false;
             };
-            let computed = bounds.and_then(|bounds| match field {
-                AxisSide::Bottom => bounds.bottom,
-                AxisSide::Left => bounds.left,
-                _ => bounds.right,
-            });
-            // The points this axis' scale hides, as the last draw counted
-            // them (#684).
-            let hidden = bounds.map_or((0, 0), |bounds| {
-                let h = bounds.hidden;
-                match (side.own_scale, field) {
-                    // An overlaid layer's own axes are drawn at the top and
-                    // on the right.
-                    (true, AxisSide::Bottom) => (h.top, h.of_top),
-                    (true, _) => (h.right, h.of_right),
-                    (false, AxisSide::Bottom) => (h.bottom, h.of_bottom),
-                    (false, AxisSide::Left) => (h.left, h.of_left),
-                    (false, AxisSide::Top) => (h.top, h.of_top),
-                    (false, AxisSide::Right) => (h.right, h.of_right),
-                }
-            });
+            let (computed, hidden) = drawn_of(bounds, side.own_scale, field);
             let scale = TextBasis::of(spec);
             let at = (panel_index, *chosen_axis);
             // The sub-tabs that have something for this side: a mirror
@@ -251,18 +281,7 @@ pub(super) fn axes_settings_page(
                         } else if side.own_scale {
                             // An overlaid layer's top / right: the axis
                             // fields plus the "Own scale" of the layer.
-                            let own = panel.overlay.as_mut().map(|overlay| {
-                                if field == AxisSide::Bottom {
-                                    &mut overlay.x_top
-                                } else {
-                                    &mut overlay.y_right
-                                }
-                            });
-                            let axis = if field == AxisSide::Bottom {
-                                &mut panel.bottom
-                            } else {
-                                &mut panel.left
-                            };
+                            let (own, axis) = own_scale_parts(panel, field);
                             axis_editor(
                                 form,
                                 &page,

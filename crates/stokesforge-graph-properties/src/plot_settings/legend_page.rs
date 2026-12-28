@@ -47,7 +47,10 @@ pub(super) fn legend_editor(
 
 /// Position: a dragged legend (its offset wins over the corner) shows
 /// « Dragged »; choosing any corner, even the one it names, drops the offset.
-fn legend_position_row(form: &mut Form<'_>, legend: &mut stokesforge_plot::LegendSpec) -> bool {
+pub(super) fn legend_position_row(
+    form: &mut Form<'_>,
+    legend: &mut stokesforge_plot::LegendSpec,
+) -> bool {
     let dragged = legend.is_dragged();
     let mut shown = (!dragged).then_some(legend.position);
     let mut options: Vec<ChoiceOption<Option<LegendPosition>>> = [
@@ -111,6 +114,14 @@ fn legend_font_section(
     commit
 }
 
+/// Show or hide the frame of the legend.
+pub(super) fn legend_frame_row(
+    form: &mut Form<'_>,
+    legend: &mut stokesforge_plot::LegendSpec,
+) -> bool {
+    form.checkbox(&mut legend.frame, tr!("plot-legend-frame-show"), None)
+}
+
 /// Frame (shown, color, thickness) and background of the legend.
 fn legend_frame_section(
     form: &mut Form<'_>,
@@ -118,7 +129,7 @@ fn legend_frame_section(
     env: &mut PickerEnv,
 ) -> bool {
     form.section(tr!("plot-legend-frame-section"));
-    let mut commit = form.checkbox(&mut legend.frame, tr!("plot-legend-frame-show"), None);
+    let mut commit = legend_frame_row(form, legend);
     let shown = legend.frame;
     commit |= form
         .enabled(shown, |form| {

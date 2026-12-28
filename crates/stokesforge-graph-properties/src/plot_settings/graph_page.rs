@@ -69,7 +69,7 @@ fn reset_parts_button(form: &mut Form<'_>, spec: &mut PlotSpec) -> bool {
 /// default of every text left on Auto. Each is stored on the graph and read by
 /// rendering; a text with its own font or size keeps it. Auto (the first font
 /// entry, an emptied scale) clears the graph setting.
-fn global_text_rows(form: &mut Form<'_>, spec: &mut PlotSpec) -> bool {
+pub(super) fn global_text_rows(form: &mut Form<'_>, spec: &mut PlotSpec) -> bool {
     let mut commit = form.row(tr!("format-font"), |ui| {
         font_row(ui, "plot_general_font", &mut spec.text_font)
     });

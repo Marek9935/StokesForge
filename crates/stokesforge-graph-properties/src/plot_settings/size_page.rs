@@ -155,6 +155,49 @@ pub(super) fn size_page(
     })
 }
 
+/// A grid draws one frame width per column and one height per row.
+fn frames_match_grid(spec: &PlotSpec, layout: Option<&FigureLayout>) -> bool {
+    let (widths, heights) = drawn_frames(spec, layout);
+    widths.len() == spec.columns() && heights.len() == spec.rows()
+}
+
+/// The size of the figure of the draft, in points, as `layout` lays it out.
+fn figure_total(spec: &PlotSpec, layout: Option<&FigureLayout>) -> Option<(f64, f64)> {
+    if spec.layer_placement == LayerPlacement::Free {
+        // The extent as frames and bands add up, not the whole-point size: a
+        // total typed and reached reads back as typed (#407).
+        return layout.map(|layout| {
+            stokesforge_render::pipeline::free_extent(spec, layout)
+                .unwrap_or((f64::from(layout.size.0), f64::from(layout.size.1)))
+        });
+    }
+    if !frames_match_grid(spec, layout) {
+        return None;
+    }
+    // The figure the frames make once the axes and the title are added around
+    // them, as the last painted figure lays them out.
+    let (drawn_widths, drawn_heights) = drawn_frames(spec, layout);
+    let widths = spec.sanitized_frame_widths().unwrap_or(drawn_widths);
+    let heights = spec.sanitized_frame_heights().unwrap_or(drawn_heights);
+    Some(layout.map_or_else(
+        || (widths.iter().sum(), heights.iter().sum()),
+        |layout| layout.size_with_frames(&widths, &heights),
+    ))
+}
+
+/// The total width and height of the figure with their lock, when they are
+/// known.
+pub(super) fn figure_total_row(
+    form: &mut Form<'_>,
+    (tree, layout): (&Tree, Option<&FigureLayout>),
+    spec: &mut PlotSpec,
+    size_lock: &mut Option<SizeLock>,
+    unit: LengthUnit,
+) -> bool {
+    figure_total(spec, layout)
+        .is_some_and(|total| total_row(form, tree, spec, size_lock, total, unit))
+}
+
 /// Page › Size (#394): the width of the plot area (the frame) of each grid
 /// column and its height for each grid row, in the unit of the Preferences, and
 /// the size of the graph they add up to with the axes and the title (read-only).
@@ -171,29 +214,11 @@ pub(super) fn size_section(
     if spec.layer_placement == LayerPlacement::Free {
         return free_size_section(form, (tree, layout), spec, size_lock, unit);
     }
-    let (drawn_widths, drawn_heights) = drawn_frames(spec, layout);
-    if drawn_widths.len() != spec.columns() || drawn_heights.len() != spec.rows() {
+    if !frames_match_grid(spec, layout) {
         return false;
     }
     form.section(tr!("plot-size"));
-    // The figure the frames make once the axes and the title are added around
-    // them, as the last painted figure lays them out.
-    let frames = (
-        spec.sanitized_frame_widths().unwrap_or(drawn_widths),
-        spec.sanitized_frame_heights().unwrap_or(drawn_heights),
-    );
-    let (total_width, total_height) = layout.map_or_else(
-        || (frames.0.iter().sum(), frames.1.iter().sum()),
-        |layout| layout.size_with_frames(&frames.0, &frames.1),
-    );
-    let mut commit = total_row(
-        form,
-        tree,
-        spec,
-        size_lock,
-        (total_width, total_height),
-        unit,
-    );
+    let mut commit = figure_total_row(form, (tree, layout), spec, size_lock, unit);
     form.note_dimmed(tr!("plot-size-figure-note"));
     commit |= placement_row(form, tree, spec);
     form.note(tr!("plot-size-note"));
@@ -459,18 +484,7 @@ fn free_size_section(
     let Some(layout) = layout else {
         return placement_row(form, tree, spec);
     };
-    // The extent as frames and bands add up, not the whole-point size: a total
-    // typed and reached reads back as typed (#407).
-    let (total_width, total_height) = stokesforge_render::pipeline::free_extent(spec, layout)
-        .unwrap_or((f64::from(layout.size.0), f64::from(layout.size.1)));
-    let mut commit = total_row(
-        form,
-        tree,
-        spec,
-        size_lock,
-        (total_width, total_height),
-        unit,
-    );
+    let mut commit = figure_total_row(form, (tree, Some(layout)), spec, size_lock, unit);
     form.note_dimmed(tr!("plot-size-figure-note"));
     commit |= placement_row(form, tree, spec);
     commit
