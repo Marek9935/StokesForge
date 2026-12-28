@@ -14,8 +14,9 @@
 //!   the old value.
 //!
 //! The building block owns neither the buffer nor the model: the caller keeps
-//! its `String` and its state, sets its layout (the block creates no `Ui`, so
-//! changes no egui identifier) and translates [`Resolution`] into an action.
+//! its `String` and its state, sets its layout ([`show`] adds the field,
+//! [`show_at`] places it at a rect; the block creates no `Ui`, so changes no
+//! egui identifier) and translates [`Resolution`] into an action.
 //! Enter, Tab and Escape are **consumed** here: no shortcut further down the
 //! frame sees them again (the trap of the grid's double move, #38).
 //!
@@ -29,7 +30,7 @@ use stokesforge_ui_memory::{Key, Mailbox};
 /// The keys the field keeps for itself: Tab must not make the focus leave for
 /// the rest of the interface (the field reads it, #38). Escape stays with egui,
 /// which gives the focus back: [`show`] reads it first.
-pub const KEYS: egui::EventFilter = egui::EventFilter {
+pub(crate) const KEYS: egui::EventFilter = egui::EventFilter {
     tab: true,
     horizontal_arrows: true,
     vertical_arrows: true,
@@ -115,7 +116,7 @@ impl Key for SeenKey {
 
 /// Is the opening of the field `id` this frame? To be called **before**
 /// painting the `TextEdit`, once per frame and per field.
-pub fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
+pub(crate) fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
     let seen_id = id.with("inplace_seen");
     let fresh = Mailbox::<SeenKey>::peek(ctx, seen_id, 2).is_none();
     Mailbox::<SeenKey>::post(ctx, seen_id, ());
@@ -133,7 +134,7 @@ pub fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
 /// open whatever ends it but Escape (a gesture refused because a dialog is open
 /// in the main window, #471): the field stays seen, so the next frame does not
 /// read it as a new opening, which would select all its text again.
-pub fn finish(
+pub(crate) fn finish(
     ui: &egui::Ui,
     response: &egui::Response,
     (fresh, text_len): (bool, usize),
@@ -220,8 +221,8 @@ pub fn finish(
 
 /// Paints the field and reads its end of entry. `edit` is the caller's
 /// `TextEdit` (width, font, frame, hint text): the block only sets its
-/// identifier and the key filter on it. For a field placed by `ui.put` or in a
-/// particular layout: [`begin`] then [`finish`].
+/// identifier and the key filter on it. For a field placed at a fixed rect:
+/// [`show_at`].
 pub fn show(
     ui: &mut egui::Ui,
     id: egui::Id,
@@ -233,6 +234,37 @@ pub fn show(
     let fresh = begin(ui.ctx(), id);
     let output = crate::text_in_view::show(ui, edit.id(id).event_filter(KEYS));
     finished(ui, fresh, output, opening, loss, refusal, (None, false))
+}
+
+/// [`show`] for a field placed at a fixed `rect` (a canvas editor, no scroll
+/// area): the block builds the `TextEdit` on `text`, `style` sets its font,
+/// frame, alignment or hint, and the identifier and key filter are set after it.
+pub fn show_at(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    id: egui::Id,
+    text: &mut String,
+    style: impl FnOnce(egui::TextEdit<'_>) -> egui::TextEdit<'_>,
+    opening: Opening,
+    loss: FocusLoss,
+) -> Shown {
+    let fresh = begin(ui.ctx(), id);
+    // CARET-IN-VIEW(#681): placed at a fixed rect by the caller, no scroll area
+    let edit = style(egui::TextEdit::singleline(text))
+        .id(id)
+        .event_filter(KEYS);
+    let response = ui.put(rect, edit);
+    let len = text.chars().count();
+    let end = finish(
+        ui,
+        &response,
+        (fresh, len),
+        opening,
+        loss,
+        None,
+        (None, false),
+    );
+    Shown { response, end }
 }
 
 /// [`show`] for a field whose scrolling parent keeps its own view (the
@@ -445,36 +477,76 @@ mod tests {
         }
     }
 
-    /// #711: a field placed by `ui.put` selects all its text on opening, from
-    /// the length it hands to `finish`. Witness: length 0.
+    /// One frame of a field placed by [`show_at`] at `rect`, followed by a
+    /// button the focus could go to.
+    fn frame_at(
+        context: &egui::Context,
+        rect: egui::Rect,
+        text: &mut String,
+        events: Vec<egui::Event>,
+    ) -> (egui::Rect, Option<EditEnd>) {
+        let mut seen = None;
+        image(context, events, |ui| {
+            let shown = show_at(
+                ui,
+                rect,
+                egui::Id::new("placed"),
+                text,
+                |edit| edit.desired_width(rect.width()),
+                Opening::SelectAll,
+                FocusLoss::Ignored,
+            );
+            let _ = ui.button("next");
+            seen = Some((shown.response.rect, shown.end));
+        });
+        seen.expect("painted")
+    }
+
+    fn placed_rect() -> egui::Rect {
+        egui::Rect::from_center_size(egui::pos2(200.0, 150.0), egui::vec2(120.0, 40.0))
+    }
+
+    /// #711: a field placed at a rect selects all its text on opening.
+    /// Witness: length 0 in `show_at`.
     #[test]
-    fn a_field_placed_by_put_selects_the_length_it_is_given() {
+    fn a_field_at_a_rect_selects_all_its_text_on_opening() {
         let context = context();
-        let id = egui::Id::new("placed");
         let mut text = "Spectrum".to_string();
         for events in [vec![], vec![], vec![egui::Event::Text("x".to_string())]] {
-            image(&context, events, |ui| {
-                let fresh = begin(ui.ctx(), id);
-                let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(120.0, 20.0));
-                let response = ui.put(
-                    rect,
-                    egui::TextEdit::singleline(&mut text)
-                        .id(id)
-                        .event_filter(KEYS),
-                );
-                let len = text.chars().count();
-                finish(
-                    ui,
-                    &response,
-                    (fresh, len),
-                    Opening::SelectAll,
-                    FocusLoss::Ignored,
-                    None,
-                    (None, false),
-                );
-            });
+            frame_at(&context, placed_rect(), &mut text, events);
         }
         assert_eq!(text, "x");
+    }
+
+    /// #711: the field sits on the rect it is given. Witness: `ui.add` instead
+    /// of `ui.put`.
+    #[test]
+    fn a_field_at_a_rect_is_centred_on_it() {
+        let context = context();
+        let mut text = "Spectrum".to_string();
+        let (response, _) = frame_at(&context, placed_rect(), &mut text, Vec::new());
+        let gap = response.center() - placed_rect().center();
+        assert!(gap.length() < 0.5, "{response:?}");
+    }
+
+    /// #711: Enter, Tab and Escape end a field placed at a rect; Tab does not
+    /// move the focus away first. Witness: without `.event_filter(KEYS)` in
+    /// `show_at`.
+    #[test]
+    fn a_field_at_a_rect_reads_enter_tab_and_escape() {
+        for (pressed, end) in [
+            (egui::Key::Enter, ENTER),
+            (egui::Key::Tab, TAB),
+            (egui::Key::Escape, EditEnd::Cancel),
+        ] {
+            let context = context();
+            let mut text = "Spectrum".to_string();
+            for _ in 0..2 {
+                frame_at(&context, placed_rect(), &mut text, Vec::new());
+            }
+            let (_, got) = frame_at(&context, placed_rect(), &mut text, vec![key(pressed)]);
+            assert_eq!(got, Some(end), "{pressed:?}");
+        }
     }
 
     /// #711, #471: a held end is reported but the field stays seen, so the next

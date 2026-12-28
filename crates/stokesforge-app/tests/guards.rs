@@ -3811,7 +3811,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 302),
+    ("widgets/", 300),
     ("shared-pieces/", 50),
     ("graph-properties/", 20),
     ("analysis-forms/", 11),
@@ -4750,18 +4750,6 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
-        "begin",
-        DoorKind::Write,
-        "#711: posts the 'seen' stamp of an in-place field under the id the caller gives; the shell's graph text editor calls it before painting, `finish` removes it",
-    ),
-    (
-        "widgets/",
-        "finish",
-        DoorKind::Clear,
-        "#711: removes the 'seen' stamp `begin` posted, at an end the caller does not hold; the shell's graph text editor calls it after placing its field (the text length, a kept end and the hold come in as parameters)",
-    ),
-    (
-        "widgets/",
         "dragging",
         DoorKind::Read,
         "#710: reads the kit's `RowDrag` drag payload (egui drag-and-drop state, not memory) for shared-pieces `object_dnd::live`, to know a row drag is under way; the payload is set by `reorder_row_with` (also called directly by the Object Manager and the series window); `object_dnd::set_item` and `end_of_frame` reach it through `object_dnd::live` and are not listed, because the door closure stops at the crate boundary",
@@ -4941,13 +4929,19 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "show",
         DoorKind::Entry,
-        "own state, two functions merged under this name: `inplace_edit::show` draws an in-place edit field (the 'seen' stamp under the id the caller gives, through `begin` and `finish`; the cycle itself is #711) and `text_in_view::show` adds a text edit that keeps its caret in view (its memory under the field's own id plus \"caret_in_view\")",
+        "own state, two functions merged under this name: `inplace_edit::show` draws an in-place edit field (the 'seen' stamp under the id the caller gives, through `begin` and `finish`) and `text_in_view::show` adds a text edit that keeps its caret in view (its memory under the field's own id plus \"caret_in_view\")",
     ),
     (
         "widgets/",
         "show_pinned",
         DoorKind::Entry,
-        "own state: `inplace_edit::show` for a field whose scrolling parent follows its own editors (the grid, #681): the same 'seen' stamp through `begin` and `finish` (#711); the kept end and the hold come in as parameters",
+        "own state: `inplace_edit::show` for a field whose scrolling parent follows its own editors (the grid, #681): the same 'seen' stamp through `begin` and `finish`; the kept end and the hold come in as parameters",
+    ),
+    (
+        "widgets/",
+        "show_at",
+        DoorKind::Entry,
+        "own state: `inplace_edit::show` for a field placed at a fixed rect (the shell's graph free text editor): the same 'seen' stamp under the id the caller gives, through `begin` and `finish`",
     ),
     (
         "widgets/",

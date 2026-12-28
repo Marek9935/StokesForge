@@ -488,7 +488,7 @@ History: #222, #218 (dates).
 
 How it is held:
 
-- **`inplace_edit.rs`** (`begin` / `show` / `show_pinned` / `finish`, `resolve`) reads the
+- **`inplace_edit.rs`** (`show` / `show_pinned` / `show_at`, `resolve`) reads the
   focus and the keys of a field placed by the caller and returns its end
   (`EditEnd`: Enter, Tab, elsewhere, Esc); it consumes Enter, Tab and Esc
   (never reread further down). `resolve` is the pure decision: refused input →

@@ -1200,7 +1200,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   witnesses: the cell or header branch of `start_grid_typing` writes nothing, the header painter passes `None`, `begin_header_edit` / `begin_edit` carry the value over, `finish` ignores its parameter
 - `stokesforge-widgets/src/inplace_edit.rs`, `stokesforge-app/src/app/workbook_grid_tests.rs`, `stokesforge-app-state/tests/formula_gestures.rs`, #711:
   the text length and the hold of an in-place field, and the rewrite notice, pass through signatures:
-  `a_field_placed_by_put_selects_the_length_it_is_given` (mutant: length 0),
+  `a_field_at_a_rect_selects_all_its_text_on_opening` (mutant: length 0),
+  `a_field_at_a_rect_is_centred_on_it` (mutant: `ui.add` for `ui.put`), `a_field_at_a_rect_reads_enter_tab_and_escape` (mutant: no `.event_filter(KEYS)`),
   `a_held_end_does_not_reopen_the_field` and `escape_ends_a_held_field` (mutants: `hold = false`; stamp kept on `Cancel`),
   `a_value_typed_in_a_detached_cell_stays_open_while_a_dialog_is_open` and `a_name_typed_in_a_detached_header_stays_open_while_a_dialog_is_open` (mutant: `false` for `hold` at either grid site),
   `the_rewrite_notice_ends_at_its_deadline`, `…_belongs_to_the_holder_that_took_it`, `…_goes_with_its_formula` (mutants: no deadline test; no holder comparison; no `formula_rewrite_holds` check)
