@@ -9431,7 +9431,7 @@ fn an_empty_value_cell_of_a_row_series_names_the_row() {
     );
 }
 
-/// #766: the Object Manager row of a curve named `#c` reads the comment.
+/// #766: the Object Manager row of a curve named `#sn` reads the short name.
 /// Witness: read `series.name` in the Object Manager.
 #[test]
 fn the_object_manager_shows_the_value_of_a_typed_variable() {
