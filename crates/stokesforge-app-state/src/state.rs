@@ -4626,6 +4626,9 @@ pub struct AppState {
     /// The (graph, layer, axis) whose range a script wrote, until the app
     /// drains them with [`AppState::take_script_range_writes`] (#583).
     script_range_writes: Vec<(NodeId, usize, stokesforge_plot::AxisSide)>,
+    /// The sub-tab of the last axis page drawn, on any axis: where the
+    /// « More… » of an axis leads (#686). Lives as long as the application.
+    axis_section: AxisSection,
 }
 
 /// Shared slot holding the script engine once the run thread has created it.
@@ -4829,6 +4832,7 @@ impl AppState {
             script_prepared: None,
             script_ranges_before: None,
             script_range_writes: Vec::new(),
+            axis_section: AxisSection::default(),
         };
         state.remap_default_theme_after_migration();
         state.seed_low_r2();
@@ -4904,6 +4908,16 @@ impl AppState {
     #[must_use]
     pub fn replace_session_identity(&mut self, handle: SessionHandle) -> SessionHandle {
         std::mem::replace(&mut self.handle, handle)
+    }
+
+    /// The sub-tab of the last axis page drawn (#686).
+    pub fn axis_section(&self) -> AxisSection {
+        self.axis_section
+    }
+
+    /// Records the sub-tab an axis page shows.
+    pub fn set_axis_section(&mut self, section: AxisSection) {
+        self.axis_section = section;
     }
 
     /// The (graph, layer, axis) whose range a script wrote since the last

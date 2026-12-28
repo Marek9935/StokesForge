@@ -967,6 +967,7 @@ plot-tab-axes = Axes
 plot-tab-series = Series
 plot-tab-legend = Legend
 plot-tab-essentials = Essentials
+plot-essentials-more = More…
 plot-tab-theme = Theme
 plot-tab-size = Page
 plot-tab-reference-lines = Reference lines

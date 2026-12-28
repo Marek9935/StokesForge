@@ -349,6 +349,10 @@ pub fn plot_settings_contents(
     let pick = Pick::default();
     let mut commit = false;
     let unit = state.length_unit();
+    // Read before the draft is borrowed; written back when an axis page was
+    // drawn (#686).
+    let last_section = state.axis_section();
+    let mut drawn_section = None;
     let margins = state.auto_margins();
     // The ratio lock is session state of the graph, shared with the strip of
     // the Page Layout Mode (#426): the page edits a copy and hands it back.
@@ -516,6 +520,7 @@ pub fn plot_settings_contents(
                 published.clone(),
                 (&bind_tree, revision),
             );
+            let mut asked = None;
             commit |= essentials_page(
                 ui,
                 spec,
@@ -526,8 +531,21 @@ pub fn plot_settings_contents(
                     unit,
                     bounds,
                     pick: &pick,
+                    asked: &mut asked,
+                    buttons: Vec::new(),
                 },
             );
+            // « More… » is a pick like a row of the tree (#498).
+            if let Some(more) = asked {
+                if more.tab == PlotSettingsTab::Axes {
+                    chosen_section = last_section;
+                }
+                picked = Some(SettingsNode {
+                    tab: more.tab,
+                    layer: more.layer.unwrap_or(edit.selected_panel),
+                    axis: more.axis.unwrap_or(chosen_axis),
+                });
+            }
             for (layer, place) in take_range_touched(ui.ctx()) {
                 if !pick.refused() {
                     if let Some(field) = range_field(spec, layer, place) {
@@ -568,6 +586,7 @@ pub fn plot_settings_contents(
                 &mut env,
                 &pick,
             );
+            drawn_section = Some(chosen_section);
             // A range typed or asked for removes the zoom of that axis (#583),
             // unless a field refused its draft this pass (#498).
             for (layer, place) in take_range_touched(ui.ctx()) {
@@ -689,6 +708,9 @@ pub fn plot_settings_contents(
                 target: request.target,
             },
         });
+    }
+    if let Some(section) = drawn_section {
+        state.set_axis_section(section);
     }
     if size_lock != size_lock_before {
         state.set_size_lock(settings.graph, size_lock);
@@ -1240,5 +1262,245 @@ mod tests {
             None,
             "a dragged bar has its own place"
         );
+    }
+
+    /// The Essentials page (#686), driven through the body. `width` bounds it,
+    /// the testkit screen being wide enough for two columns.
+    struct Essentials {
+        context: egui::Context,
+        harness: Harness,
+        width: f32,
+        /// The range writes of every frame so far.
+        writes: Vec<(usize, stokesforge_plot::AxisSide)>,
+    }
+
+    impl Essentials {
+        fn new() -> Self {
+            let mut harness = harness();
+            harness.state.dispatch(Action::OpenPlotSettings {
+                graph: harness.graph,
+                tab: PlotSettingsTab::Essentials,
+                axis: None,
+                section: None,
+            });
+            Self {
+                context: stokesforge_ui_testkit::context(),
+                harness,
+                width: 1400.0,
+                writes: Vec::new(),
+            }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> Vec<Text> {
+            let settings = self.harness.state.plot_settings().expect("open");
+            self.harness.state.begin_plot_edit(settings.graph);
+            self.harness.state.init_plot_edit_panel(settings.graph, 0);
+            let tree = self.harness.state.tree().clone();
+            let bounds = [PanelBounds {
+                index: 0,
+                bottom: Some((5.0, 20.0)),
+                left: Some((7.0, 30.0)),
+                ..Default::default()
+            }];
+            let (mut drawings, mut drag) = (None, None);
+            let mut outcome = BodyOutcome::default();
+            let width = self.width;
+            let shapes = image(&self.context, events, |ui| {
+                ui.allocate_ui(egui::vec2(width, ui.available_height()), |ui| {
+                    outcome = plot_settings_contents(
+                        ui,
+                        &mut self.harness.state,
+                        &tree,
+                        settings,
+                        inputs(&bounds, false, &mut drawings, &mut drag),
+                    );
+                });
+            });
+            self.writes.extend(outcome.range_write);
+            texts(&shapes)
+        }
+
+        fn settled(&mut self) -> Vec<Text> {
+            for _ in 0..3 {
+                self.frame(Vec::new());
+            }
+            self.frame(Vec::new())
+        }
+
+        /// The occurrences of `label` right of the tree, top to bottom.
+        fn on_page(&mut self, label: &str) -> Vec<egui::Pos2> {
+            let painted = self.settled();
+            // Past the centre of every row of the tree.
+            let edge = 140.0;
+            let mut found: Vec<egui::Pos2> = painted
+                .iter()
+                .filter(|t| t.text == label && t.center.x > edge)
+                .map(|t| t.center)
+                .collect();
+            found.sort_by(|a, b| a.y.total_cmp(&b.y));
+            found
+        }
+
+        fn click_at(&mut self, pos: egui::Pos2) {
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.frame(vec![click_event(pos, true)]);
+            self.frame(vec![click_event(pos, false)]);
+            self.frame(Vec::new());
+        }
+
+        /// Replaces the content of the field showing `shown`, without leaving it.
+        fn overtype(&mut self, shown: &str, typed: &str) {
+            let pos = self.on_page(shown)[0];
+            self.click_at(pos);
+            let all = egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            };
+            self.frame(vec![all]);
+            self.frame(vec![egui::Event::Text(typed.into())]);
+        }
+
+        fn draft(&self) -> PlotSpec {
+            self.harness.state.plot_edit().unwrap().spec.clone()
+        }
+
+        fn tab(&self) -> PlotSettingsTab {
+            self.harness.state.plot_settings().unwrap().tab
+        }
+    }
+
+    fn axis_title(side: &str) -> String {
+        tr!("plot-target-axis", side = side)
+    }
+
+    /// #686: a bound typed in an axis block writes that axis only. Witness:
+    /// an axis block that writes the other axis of the layer.
+    #[test]
+    fn essentials_writes_a_typed_bound_on_its_axis_only() {
+        let mut page = Essentials::new();
+        page.settled();
+        let before = page.draft();
+        page.overtype("5", "3");
+        page.frame(vec![stokesforge_ui_testkit::key(egui::Key::Enter)]);
+        let after = page.draft();
+        assert_eq!(after.panels[0].bottom.range_min, Some(3.0));
+        assert_eq!(after.panels[0].left, before.panels[0].left);
+        assert_eq!(page.writes, vec![(0, stokesforge_plot::AxisSide::Bottom)]);
+    }
+
+    /// #686: typing on one axis then Auto on another writes both, in the pass
+    /// that does both. Witness: a one-value slot instead of the list.
+    #[test]
+    fn essentials_keeps_both_writes_of_a_typed_bound_and_an_auto() {
+        let mut page = Essentials::new();
+        let auto = page.on_page(&tr!("plot-axes-from-auto"));
+        page.overtype("5", "3");
+        page.click_at(auto[1]);
+        assert!(page
+            .writes
+            .contains(&(0, stokesforge_plot::AxisSide::Bottom)));
+        assert!(page.writes.contains(&(0, stokesforge_plot::AxisSide::Left)));
+    }
+
+    /// #686: « More… » of an axis leads to the sub-tab last drawn, even after
+    /// the window was closed. Witness: the default sub-tab instead.
+    #[test]
+    fn essentials_more_reopens_the_last_axis_sub_tab() {
+        let mut page = Essentials::new();
+        page.harness.state.dispatch(Action::OpenPlotSettings {
+            graph: page.harness.graph,
+            tab: PlotSettingsTab::Axes,
+            axis: None,
+            section: Some(AxisSection::Labels),
+        });
+        page.settled();
+        page.harness.state.close_plot_settings();
+        page.harness.state.dispatch(Action::OpenPlotSettings {
+            graph: page.harness.graph,
+            tab: PlotSettingsTab::Essentials,
+            axis: None,
+            section: None,
+        });
+        let more = page.on_page(&tr!("plot-essentials-more"));
+        page.click_at(more[1]);
+        assert_eq!(page.tab(), PlotSettingsTab::Axes);
+        let section = page.harness.state.plot_settings().unwrap().section;
+        assert_eq!(section, AxisSection::Labels);
+    }
+
+    /// #686, #498: a bound that cannot be read keeps the page. Witness: a
+    /// pick applied without reading the refusal.
+    #[test]
+    fn essentials_more_waits_for_an_unreadable_bound() {
+        let mut page = Essentials::new();
+        let more = page.on_page(&tr!("plot-essentials-more"));
+        page.overtype("5", "abc");
+        page.click_at(more[0]);
+        assert_eq!(page.tab(), PlotSettingsTab::Essentials);
+    }
+
+    /// #686: one column at the default width, two when wide, and the fields
+    /// stay where they are when the scale changes. Witness: a minimum column
+    /// no window reaches.
+    #[test]
+    fn essentials_takes_two_columns_only_when_they_fit() {
+        let graph = tr!("plot-tab-general");
+        let mut page = Essentials::new();
+        page.width = 480.0;
+        let (first, axis) = (
+            page.on_page(&graph)[0],
+            page.on_page(&axis_title("bottom"))[0],
+        );
+        assert!(
+            axis.y > first.y && (axis.x - first.x).abs() < 40.0,
+            "one column: {first:?} {axis:?}"
+        );
+        page.width = 1400.0;
+        let (first, axis) = (
+            page.on_page(&graph)[0],
+            page.on_page(&axis_title("bottom"))[0],
+        );
+        assert!(axis.x > first.x + 200.0, "two columns");
+        let to = page.on_page(&tr!("analysis-field-to"))[0];
+        let settings = page.harness.state.plot_settings().unwrap();
+        page.harness.state.begin_plot_edit(settings.graph);
+        page.harness
+            .state
+            .plot_edit_mut()
+            .unwrap()
+            .spec
+            .panels
+            .get_mut(0)
+            .unwrap()
+            .bottom
+            .scale = stokesforge_plot::AxisScale::Log;
+        assert_eq!(page.on_page(&tr!("analysis-field-to"))[0].x, to.x);
+    }
+
+    /// #686: a mirror side has no block; an overlaid layer's own top and right
+    /// have theirs. Witness: a block for every side.
+    #[test]
+    fn essentials_shows_the_axes_with_settings_of_their_own() {
+        let mut page = Essentials::new();
+        assert!(page.on_page(&axis_title("top")).is_empty());
+        assert!(page.on_page(&axis_title("right")).is_empty());
+        page.harness.state.close_plot_settings();
+        page.harness.state.dispatch(Action::AddLayer {
+            graph: page.harness.graph,
+            panel: 0,
+            x_top: true,
+            y_right: true,
+        });
+        page.harness.state.dispatch(Action::OpenPlotSettings {
+            graph: page.harness.graph,
+            tab: PlotSettingsTab::Essentials,
+            axis: None,
+            section: None,
+        });
+        assert_eq!(page.on_page(&axis_title("top")).len(), 1);
+        assert_eq!(page.on_page(&axis_title("right")).len(), 1);
     }
 }

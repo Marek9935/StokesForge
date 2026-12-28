@@ -17,6 +17,7 @@ use stokesforge_app_state::tr;
 use stokesforge_core::Tree;
 use stokesforge_plot::PlotSpec;
 use stokesforge_render_egui::FigureLayout;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::form::form_fixed;
 use stokesforge_widgets::target_page::{Pick, TargetPage};
 use stokesforge_widgets::theme;
@@ -28,12 +29,54 @@ const MIN_COLUMN: f32 = 280.0;
 const MAX_COLUMN: f32 = 420.0;
 const GUTTER: f32 = 2.0 * theme::SPACE_SECTION;
 
-/// A framed, titled box.
-fn block(ui: &mut egui::Ui, title: String, add: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
+/// The detailed page a « More… » button asks for; `None` keeps the selected
+/// layer or the current axis.
+pub(super) struct More {
+    pub(super) tab: PlotSettingsTab,
+    pub(super) layer: Option<usize>,
+    pub(super) axis: Option<PlotAxis>,
+}
+
+impl More {
+    /// A page of the whole graph or of the selected layer.
+    fn page(tab: PlotSettingsTab) -> Self {
+        Self {
+            tab,
+            layer: None,
+            axis: None,
+        }
+    }
+}
+
+/// The « More… » buttons of the last pass.
+struct MoreButtonsKey;
+
+impl Key for MoreButtonsKey {
+    type Value = Vec<egui::Id>;
+}
+
+/// A framed, titled box with its « More… » button, which writes `more` in
+/// `asked`.
+fn block(
+    ui: &mut egui::Ui,
+    title: String,
+    more: More,
+    (asked, buttons): (&mut Option<More>, &mut Vec<egui::Id>),
+    add: impl FnOnce(&mut egui::Ui) -> bool,
+) -> bool {
     let commit = egui::Frame::group(ui.style())
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(theme::section_heading(title));
+            ui.horizontal(|ui| {
+                ui.label(theme::section_heading(title));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let button = ui.small_button(tr!("plot-essentials-more"));
+                    buttons.push(button.id);
+                    if button.clicked() {
+                        *asked = Some(more);
+                    }
+                });
+            });
             add(ui)
         })
         .inner;
@@ -49,6 +92,8 @@ pub(super) struct Essentials<'a> {
     pub(super) unit: LengthUnit,
     pub(super) bounds: &'a [PanelBounds],
     pub(super) pick: &'a Pick,
+    pub(super) asked: &'a mut Option<More>,
+    pub(super) buttons: Vec<egui::Id>,
 }
 
 pub(super) fn essentials_page(
@@ -56,7 +101,17 @@ pub(super) fn essentials_page(
     spec: &mut PlotSpec,
     mut inputs: Essentials<'_>,
 ) -> bool {
-    theme::page_scroll_area()
+    // A « More… » click is noted before any field is drawn, so that a field
+    // left by it with an unreadable text stays open (#498).
+    let buttons_id = egui::Id::new("essentials_more_buttons");
+    let clicked = Slot::<MoreButtonsKey>::get(ui.ctx(), buttons_id)
+        .unwrap_or_default()
+        .into_iter()
+        .any(|id| ui.ctx().read_response(id).is_some_and(|r| r.clicked()));
+    if clicked {
+        inputs.pick.note();
+    }
+    let commit = theme::page_scroll_area()
         .id_salt("plot_essentials")
         .auto_shrink([false, false])
         .show(ui, |ui| {
@@ -70,28 +125,32 @@ pub(super) fn essentials_page(
                     ui.vertical(|ui| {
                         ui.set_width(column);
                         commit |= graph_block(ui, spec, &mut inputs);
-                        commit |= legend_block(ui, spec);
+                        commit |= legend_block(ui, spec, (inputs.asked, &mut inputs.buttons));
                     });
                     ui.vertical(|ui| {
                         ui.set_width(column);
-                        commit |= axis_blocks(ui, spec, &inputs);
+                        commit |= axis_blocks(ui, spec, &mut inputs);
                     });
                 });
             } else {
                 ui.vertical(|ui| {
                     ui.set_max_width(width.min(MAX_COLUMN));
                     commit |= graph_block(ui, spec, &mut inputs);
-                    commit |= axis_blocks(ui, spec, &inputs);
-                    commit |= legend_block(ui, spec);
+                    commit |= axis_blocks(ui, spec, &mut inputs);
+                    commit |= legend_block(ui, spec, (inputs.asked, &mut inputs.buttons));
                 });
             }
             commit
         })
-        .inner
+        .inner;
+    Slot::<MoreButtonsKey>::set(ui.ctx(), buttons_id, inputs.buttons);
+    commit
 }
 
 fn graph_block(ui: &mut egui::Ui, spec: &mut PlotSpec, inputs: &mut Essentials<'_>) -> bool {
-    block(ui, PlotSettingsTab::Graph.label(), |ui| {
+    let more = More::page(PlotSettingsTab::Graph);
+    let title = PlotSettingsTab::Graph.label();
+    block(ui, title, more, (inputs.asked, &mut inputs.buttons), |ui| {
         form_fixed(ui, LABELS, |form| {
             let mut commit = salted_formula_field(
                 form,
@@ -115,7 +174,7 @@ fn graph_block(ui: &mut egui::Ui, spec: &mut PlotSpec, inputs: &mut Essentials<'
 
 /// One block per axis that has settings of its own: a mirror side has none, a
 /// hidden axis keeps its own.
-fn axis_blocks(ui: &mut egui::Ui, spec: &mut PlotSpec, inputs: &Essentials<'_>) -> bool {
+fn axis_blocks(ui: &mut egui::Ui, spec: &mut PlotSpec, inputs: &mut Essentials<'_>) -> bool {
     let mut commit = false;
     let layers = spec.panels.len();
     for layer in 0..layers {
@@ -129,7 +188,15 @@ fn axis_blocks(ui: &mut egui::Ui, spec: &mut PlotSpec, inputs: &Essentials<'_>) 
             let axis = PlotAxis::from_side(place);
             if target_axis(spec, layer, axis).is_some() {
                 let title = tr!("plot-target-axis", side = axis.key());
-                commit |= block(ui, title, |ui| axis_block(ui, spec, (layer, axis), inputs));
+                let more = More {
+                    tab: PlotSettingsTab::Axes,
+                    layer: Some(layer),
+                    axis: Some(axis),
+                };
+                let (bounds, pick) = (inputs.bounds, inputs.pick);
+                commit |= block(ui, title, more, (inputs.asked, &mut inputs.buttons), |ui| {
+                    axis_block(ui, spec, (layer, axis), bounds, pick)
+                });
             }
         }
     }
@@ -140,7 +207,8 @@ fn axis_block(
     ui: &mut egui::Ui,
     spec: &mut PlotSpec,
     (layer, place): (usize, PlotAxis),
-    inputs: &Essentials<'_>,
+    bounds: &[PanelBounds],
+    pick: &Pick,
 ) -> bool {
     let Some(side) = cell_sides::sides(spec, layer)
         .into_iter()
@@ -151,14 +219,14 @@ fn axis_block(
     let (Some(field), Some(panel)) = (side.field, spec.panels.get_mut(layer)) else {
         return false;
     };
-    let bounds = inputs.bounds.iter().find(|bounds| bounds.index == layer);
+    let bounds = bounds.iter().find(|bounds| bounds.index == layer);
     let drawn = drawn_of(bounds.copied(), side.own_scale, field);
     let (own, axis) = if side.own_scale {
         own_scale_parts(panel, field)
     } else {
         (None, panel.axis_mut(field))
     };
-    let page = TargetPage::new((layer, field), inputs.pick);
+    let page = TargetPage::new((layer, field), pick);
     form_fixed(ui, LABELS, |form| {
         let mut commit = salted_formula_field(
             form,
@@ -172,28 +240,41 @@ fn axis_block(
     })
 }
 
-fn legend_block(ui: &mut egui::Ui, spec: &mut PlotSpec) -> bool {
+fn legend_block(
+    ui: &mut egui::Ui,
+    spec: &mut PlotSpec,
+    (asked, buttons): (&mut Option<More>, &mut Vec<egui::Id>),
+) -> bool {
     let layers = spec.panels.len();
-    block(ui, PlotSettingsTab::Legend.label(), |ui| {
-        let mut commit = false;
-        for layer in 0..layers {
-            if layers > 1 {
-                ui.label(theme::section_heading(tr!(
-                    "object-manager-layer",
-                    index = (layer + 1)
-                )));
+    let more = More::page(PlotSettingsTab::Legend);
+    block(
+        ui,
+        PlotSettingsTab::Legend.label(),
+        more,
+        (asked, buttons),
+        |ui| {
+            let mut commit = false;
+            for layer in 0..layers {
+                if layers > 1 {
+                    ui.label(theme::section_heading(tr!(
+                        "object-manager-layer",
+                        index = (layer + 1)
+                    )));
+                }
+                let Some(panel) = spec.panels.get_mut(layer) else {
+                    continue;
+                };
+                commit |= form_fixed(ui, LABELS, |form| {
+                    let legend = &mut panel.legend;
+                    let mut commit =
+                        form.checkbox(&mut legend.visible, tr!("plot-legend-show"), None);
+                    commit |=
+                        legend_position_row(form, legend, ("essentials_legend_position", layer));
+                    commit |= legend_frame_row(form, legend);
+                    commit
+                });
             }
-            let Some(panel) = spec.panels.get_mut(layer) else {
-                continue;
-            };
-            commit |= form_fixed(ui, LABELS, |form| {
-                let legend = &mut panel.legend;
-                let mut commit = form.checkbox(&mut legend.visible, tr!("plot-legend-show"), None);
-                commit |= legend_position_row(form, legend, ("essentials_legend_position", layer));
-                commit |= legend_frame_row(form, legend);
-                commit
-            });
-        }
-        commit
-    })
+            commit
+        },
+    )
 }
