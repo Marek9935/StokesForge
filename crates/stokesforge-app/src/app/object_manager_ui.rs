@@ -52,8 +52,8 @@ use stokesforge_widgets::keys::{
     SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT,
 };
 use stokesforge_widgets::list_row::{
-    list_row_grip, list_row_text, list_row_text_color, neighbour, read_navigation,
-    with_list_row_height, ListRowBackground, NavKey,
+    list_row_grip, list_row_text, list_row_text_color, neighbour, raise_to_list_row_height,
+    read_navigation, restore_row_height, with_list_row_height, ListRowBackground, NavKey,
 };
 use stokesforge_widgets::menu_sections::MenuSections;
 use stokesforge_widgets::reorder_list::reorder_row_badged;
@@ -1230,13 +1230,16 @@ impl ObjectManagerPaint<'_> {
     /// A node header of the tree. The graph header is a plain label (never
     /// selectable, #726); a layer, "Series" or "Axes" header is painted like a
     /// group header: a list row that shows `selected` and the focus outline, and
-    /// that makes the target the lead (#737).
+    /// that makes the target the lead (#737). Its collapsing header is painted
+    /// with the row height raised, `compact` being the height before: the
+    /// checkbox keeps it, so its label stays at the same distance.
     #[allow(clippy::too_many_arguments)]
     fn header(
         &self,
         ui: &mut egui::Ui,
         text: &str,
         target: T,
+        compact: f32,
         selected: bool,
         lead: &mut Option<T>,
         actions: &mut Vec<Action>,
@@ -1275,6 +1278,7 @@ impl ObjectManagerPaint<'_> {
         let background = ListRowBackground::reserve(ui);
         let row = with_list_row_height(ui, |ui| {
             ui.horizontal(|ui| {
+                restore_row_height(ui, compact);
                 object_visibility(
                     ui,
                     self.graph,
@@ -1283,6 +1287,7 @@ impl ObjectManagerPaint<'_> {
                     Shown::from(self.settings),
                     actions,
                 );
+                raise_to_list_row_height(ui);
                 let label =
                     list_row_text(text, selected).color(list_row_text_color(ui, selected, false));
                 let response = list_row_grip(ui, label, selected);
@@ -1330,10 +1335,12 @@ impl ObjectManagerPaint<'_> {
             self.settings.group_open(ObjectManagerGroup::Graph),
         )
         .show_header(ui, |ui| {
+            let compact = ui.spacing().interact_size.y;
             self.header(
                 ui,
                 &model.title,
                 T::Graph,
+                compact,
                 false,
                 &mut None,
                 actions,
@@ -1359,6 +1366,9 @@ impl ObjectManagerPaint<'_> {
         selected: &mut Option<T>,
     ) -> f32 {
         let id = ui.make_persistent_id((self.graph, layer.index));
+        // The toggle is placed before the header's content: the row height is
+        // raised around the whole header (#737), the body takes it back.
+        let compact = raise_to_list_row_height(ui);
         let (layer_toggle, _, _) =
             egui::collapsing_header::CollapsingState::load_with_default_open(
                 ui.ctx(),
@@ -1370,6 +1380,7 @@ impl ObjectManagerPaint<'_> {
                     ui,
                     &tr!("object-manager-layer", index = (layer.index + 1)),
                     T::Panel(layer.index),
+                    compact,
                     layer.selected,
                     selected,
                     actions,
@@ -1377,6 +1388,7 @@ impl ObjectManagerPaint<'_> {
                 );
             })
             .body(|ui| {
+                restore_row_height(ui, compact);
                 stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                     let y = self.series(ui, layer, actions, requests, selected);
                     branch.mark(y);
@@ -1396,6 +1408,7 @@ impl ObjectManagerPaint<'_> {
                 })
             });
 
+        restore_row_height(ui, compact);
         layer_toggle.rect.center().y
     }
 
@@ -1408,6 +1421,9 @@ impl ObjectManagerPaint<'_> {
         selected: &mut Option<T>,
     ) -> f32 {
         let id = ui.make_persistent_id((self.graph, layer.index, "group"));
+        // The toggle is placed before the header's content: the row height is
+        // raised around the whole header (#737), the body takes it back.
+        let compact = raise_to_list_row_height(ui);
         let (group_toggle, _, _) =
             egui::collapsing_header::CollapsingState::load_with_default_open(
                 ui.ctx(),
@@ -1419,6 +1435,7 @@ impl ObjectManagerPaint<'_> {
                     ui,
                     &tr!("object-manager-group"),
                     T::Group(layer.index),
+                    compact,
                     layer.series_selected,
                     selected,
                     actions,
@@ -1426,6 +1443,7 @@ impl ObjectManagerPaint<'_> {
                 );
             })
             .body(|ui| {
+                restore_row_height(ui, compact);
                 stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                     // A series group (#177, #197) is a parent node like the
                     // others: collapsible header, members in a branch. A single
@@ -1465,6 +1483,7 @@ impl ObjectManagerPaint<'_> {
                 })
             });
 
+        restore_row_height(ui, compact);
         group_toggle.rect.center().y
     }
 
@@ -1491,6 +1510,9 @@ impl ObjectManagerPaint<'_> {
     ) -> f32 {
         let id =
             ui.make_persistent_id((self.graph, layer.index, "series-group", group.target.group));
+        // The toggle is placed before the header's content: the row height is
+        // raised around the whole header (#737), the body takes it back.
+        let compact = raise_to_list_row_height(ui);
         let (toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
@@ -1503,6 +1525,7 @@ impl ObjectManagerPaint<'_> {
             self.group_header(ui, group, actions, requests);
         })
         .body(|ui| {
+            restore_row_height(ui, compact);
             stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                 for rank in &group.members {
                     let series = &layer.series[*rank];
@@ -1517,6 +1540,7 @@ impl ObjectManagerPaint<'_> {
                 }
             })
         });
+        restore_row_height(ui, compact);
         toggle.rect.center().y
     }
 
@@ -1639,6 +1663,9 @@ impl ObjectManagerPaint<'_> {
         selected: &mut Option<T>,
     ) -> f32 {
         let id = ui.make_persistent_id((self.graph, layer.index, "axes"));
+        // The toggle is placed before the header's content: the row height is
+        // raised around the whole header (#737), the body takes it back.
+        let compact = raise_to_list_row_height(ui);
         // The default comes from the preferences (#139), without overriding a collapse state already chosen.
         let (axes_toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
@@ -1650,6 +1677,7 @@ impl ObjectManagerPaint<'_> {
                 ui,
                 &tr!("object-manager-axes"),
                 T::Axes(layer.index),
+                compact,
                 layer.axes_selected,
                 selected,
                 actions,
@@ -1657,11 +1685,13 @@ impl ObjectManagerPaint<'_> {
             );
         })
         .body(|ui| {
+            restore_row_height(ui, compact);
             stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                 self.objects(ui, &layer.axes, branch, actions, requests, selected);
             })
         });
 
+        restore_row_height(ui, compact);
         axes_toggle.rect.center().y
     }
 
@@ -4887,6 +4917,82 @@ mod tests {
             !is_bold("Second") && !is_bold("Last"),
             "witness: the others"
         );
+    }
+
+    /// #737: on a layer, "Series" or "Axes" header the collapse triangle (and
+    /// so the tree connector) is level with the label, in a row of
+    /// `LIST_ROW_HEIGHT`. Witness: the row height raised inside `show_header`
+    /// only: the triangle sits above the label.
+    #[test]
+    fn the_triangle_of_a_header_row_is_level_with_its_label() {
+        use stokesforge_widgets::list_row::LIST_ROW_HEIGHT;
+        let (project, graph, spec, _) = layers(1, None);
+        let settings = ObjectManagerSettings {
+            show_scales: true,
+            ..ObjectManagerSettings::default()
+        };
+        for target in [T::Panel(0), T::Group(0), T::Axes(0)] {
+            let model = stokesforge_app_state::object_manager::object_tree_with_selection(
+                project.tree(),
+                graph,
+                Some(target),
+                true,
+                true,
+            )
+            .unwrap();
+            let ctx = stokesforge_ui_testkit::context();
+            ctx.all_styles_mut(|style| style.animation_time = 0.0);
+            let mut output = None;
+            for _ in 0..3 {
+                output = Some(frame_of(&ctx, egui::vec2(600.0, 500.0), Vec::new(), |ui| {
+                    object_manager_contents(
+                        ui,
+                        project.tree(),
+                        Some(&model),
+                        Some(&spec),
+                        settings,
+                        &mut None,
+                        &mut Vec::new(),
+                    );
+                }));
+            }
+            let output = output.unwrap();
+            let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
+            assert_eq!(marks.len(), 1, "{target:?}: one selected row");
+            let row = marks[0];
+            assert_eq!(row.height(), LIST_ROW_HEIGHT, "{target:?}");
+            let on_row = |y: &f32| row.y_range().contains(*y);
+            let labels: Vec<f32> = output
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Text(text) if !text.galley.text().is_empty() => {
+                        Some(text.pos.y + text.galley.rect.center().y)
+                    }
+                    _ => None,
+                })
+                .filter(on_row)
+                .collect();
+            // The triangle is the only closed three-point path.
+            let triangles: Vec<f32> = output
+                .shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Path(path) if path.closed && path.points.len() == 3 => {
+                        Some(item.shape.visual_bounding_rect().center().y)
+                    }
+                    _ => None,
+                })
+                .filter(on_row)
+                .collect();
+            assert_eq!((labels.len(), triangles.len()), (1, 1), "{target:?}");
+            assert!(
+                (triangles[0] - labels[0]).abs() <= 0.5,
+                "{target:?}: triangle at {}, label at {}",
+                triangles[0],
+                labels[0]
+            );
+        }
     }
 
     /// #170, point 5: a selected group, series and free object paint a
