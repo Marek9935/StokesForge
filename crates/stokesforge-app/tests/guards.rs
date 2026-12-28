@@ -3812,7 +3812,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
     ("widgets/", 303),
-    ("shared-pieces/", 52),
+    ("shared-pieces/", 50),
     ("graph-properties/", 20),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),

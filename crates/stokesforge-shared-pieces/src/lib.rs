@@ -26,7 +26,6 @@
 
 pub mod analysis_menu;
 pub mod legend_template;
-pub mod new_axis_layer;
 pub mod object_dnd;
 pub mod result_table;
 pub mod theme_picker;

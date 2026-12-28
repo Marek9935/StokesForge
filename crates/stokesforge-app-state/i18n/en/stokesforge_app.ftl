@@ -975,7 +975,6 @@ plot-axis-tab-title = Title
 plot-axis-tab-scale = Scale
 plot-axis-tab-ticks = Ticks
 plot-axis-tab-labels = Labels
-plot-tree-new-layer = + New Axis Layer
 
 # The three axes of a layer
 

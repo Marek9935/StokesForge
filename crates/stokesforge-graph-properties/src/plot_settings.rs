@@ -41,7 +41,7 @@ use stokesforge_shared_pieces::theme_picker::Drawings;
 use stokesforge_ui_memory::Slot;
 use stokesforge_widgets::color_picker::{PickerEnv, SavedColorEdit};
 use stokesforge_widgets::target_page::Pick;
-use tree::{settings_tree, tree_focus_id, SettingsNode, TreeRequest, TREE_WIDTH};
+use tree::{settings_tree, tree_focus_id, tree_width, SettingsNode};
 
 mod axes_page;
 mod axis_labels;
@@ -346,8 +346,6 @@ pub fn plot_settings_contents(
     // marks it, and the pick is applied only if none did (#498).
     let pick = Pick::default();
     let mut commit = false;
-    // A layer asked for in the tree: added after the draft is committed.
-    let mut new_layer = None;
     let unit = state.length_unit();
     let margins = state.auto_margins();
     // The ratio lock is session state of the graph, shared with the strip of
@@ -386,7 +384,7 @@ pub fn plot_settings_contents(
         } else {
             let area = ui.available_rect_before_wrap();
             ui.allocate_rect(area, egui::Sense::hover());
-            let split = area.left() + TREE_WIDTH;
+            let split = area.left() + tree_width(area.width());
             let gap = ui.spacing().item_spacing.x;
             let mut tree_ui = ui.new_child(
                 egui::UiBuilder::new()
@@ -407,7 +405,7 @@ pub fn plot_settings_contents(
                     chosen_axis.side(),
                 )),
             };
-            picked = settings_tree(&mut tree_ui, settings.graph, spec, current, &pick);
+            picked = settings_tree(&mut tree_ui, spec, current, &pick);
             let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
             ui.painter().vline(split + gap, area.y_range(), stroke);
             page_ui = ui.new_child(
@@ -624,55 +622,17 @@ pub fn plot_settings_contents(
                     }
                 });
         }
-        match picked {
-            Some(TreeRequest::Page(node)) if !pick.refused() => {
-                chosen_tab = node.tab;
-                edit.selected_panel = node.layer;
-                chosen_axis = node.axis;
-                // Only now: a field that refused its draft keeps the focus.
-                ui.memory_mut(|memory| memory.request_focus(tree_focus_id()));
-                ui.ctx().request_repaint();
-            }
-            Some(TreeRequest::NewLayer {
-                panel,
-                x_top,
-                y_right,
-            }) if !pick.refused() => {
-                commit = true;
-                new_layer = Some((panel, x_top, y_right));
-            }
-            _ => {}
+        if let Some(node) = picked.filter(|_| !pick.refused()) {
+            chosen_tab = node.tab;
+            edit.selected_panel = node.layer;
+            chosen_axis = node.axis;
+            // Only now: a field that refused its draft keeps the focus.
+            ui.memory_mut(|memory| memory.request_focus(tree_focus_id()));
+            ui.ctx().request_repaint();
         }
     }
     if commit {
         state.commit_plot_edit();
-    }
-    if let Some((panel, x_top, y_right)) = new_layer {
-        let layers = |state: &AppState| state.plot_spec(settings.graph).map(|s| s.panels.len());
-        let before = layers(state);
-        state.dispatch(Action::AddLayer {
-            graph: settings.graph,
-            panel,
-            x_top,
-            y_right,
-        });
-        // The draft takes the new layer, then the window shows its new axis.
-        state.begin_plot_edit(settings.graph);
-        if let Some(edit) = state.plot_edit_mut() {
-            let last = edit.spec.panels.len().saturating_sub(1);
-            // The action can fail, and the snapshot can lag behind it.
-            if before.is_some_and(|before| edit.spec.panels.len() > before) {
-                edit.selected_panel = last;
-                chosen_tab = PlotSettingsTab::Axes;
-                chosen_axis = if x_top {
-                    PlotAxis::Top
-                } else {
-                    PlotAxis::Right
-                };
-                chosen_section = Default::default();
-            }
-        }
-        ui.ctx().request_repaint();
     }
     for action in gradient_actions {
         state.dispatch(action);
@@ -974,8 +934,8 @@ mod tests {
         }
         let at = text_exact(&painted, row).center;
         let memo = tr!("plot-math-memo-header");
-        for step in 0..120 {
-            let pointer = egui::pos2(at.x + 20.0 * step as f32, at.y);
+        for step in 0..300 {
+            let pointer = egui::pos2(at.x + 8.0 * step as f32, at.y);
             paint_body_with(&context, &mut harness, hidden, pointer);
             if is_painted(
                 &paint_body_with(&context, &mut harness, hidden, pointer),

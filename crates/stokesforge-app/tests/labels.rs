@@ -378,7 +378,6 @@ const ZONE_43: &[&str] = &[
     "reference_lines_rows",
     "size_page",
     "settings_tree",
-    "new_axis_layer_menu",
     "axis_ticks_section",
     "series_curve_editor",
     "series_style_editor",

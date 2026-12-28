@@ -459,26 +459,53 @@ mod tests {
         paint_window(context, state, vec![egui::Event::PointerMoved(pos)])
     }
 
-    /// Clicks the tree row `label` of `layer` (the layers follow each other in
-    /// the tree, and repeat the same labels), then returns the next frame.
-    fn click_node(
+    /// Where the tree row `label` of `layer` is (the layers follow each other
+    /// and repeat the same labels): the tree is scrolled to the end that shows
+    /// it, the top for the first layer.
+    fn layer_row(
         context: &egui::Context,
         state: &mut AppState,
         layer: usize,
         label: &str,
-    ) -> Vec<Text> {
+    ) -> egui::Pos2 {
+        let delta = if layer == 0 { 1000.0 } else { -1000.0 };
+        scroll_tree(context, state, delta);
         let painted = paint_window(context, state, Vec::new());
         // The rows of the tree are left of its own width.
-        let limit = tree_anchor(&painted).x + 100.0;
+        let limit = text_exact(&painted, &tr!("dialog-ok")).center.x.min(
+            painted
+                .iter()
+                .find(|t| t.text == tr!("plot-target-axis", side = "bottom"))
+                .map_or(f32::INFINITY, |t| t.center.x + 100.0),
+        );
         let mut rows: Vec<egui::Pos2> = painted
             .iter()
             .filter(|t| t.text == label && t.center.x < limit)
             .map(|t| t.center)
             .collect();
         rows.sort_by(|a, b| a.y.total_cmp(&b.y));
-        click(context, rows[layer], egui::PointerButton::Primary, |ui| {
+        // At the end of the tree, the last of the name is that of the layer.
+        *if layer == 0 {
+            rows.first()
+        } else {
+            rows.last()
+        }
+        .unwrap_or_else(|| panic!("no row {label:?} for layer {layer}"))
+    }
+
+    /// Clicks the tree row `label` of `layer`, then returns the next frame.
+    fn click_node(
+        context: &egui::Context,
+        state: &mut AppState,
+        layer: usize,
+        label: &str,
+    ) -> Vec<Text> {
+        let pos = layer_row(context, state, layer, label);
+        click(context, pos, egui::PointerButton::Primary, |ui| {
             run_window(ui.ctx(), state, &mut None)
         });
+        // Back to the top, where the tests read the tree from.
+        scroll_tree(context, state, 1000.0);
         paint_window(context, state, Vec::new())
     }
 
@@ -734,7 +761,7 @@ mod tests {
             // The rows of the second layer are below the window: scroll the
             // tree, where they are then the last of their name.
             if layer == 1 {
-                scroll_tree(&context, &mut harness, -1000.0);
+                scroll_tree(&context, &mut harness.state, -1000.0);
             }
             let click_row = |harness: &mut Harness, label: &str| {
                 let painted = paint_window(&context, &mut harness.state, Vec::new());
@@ -768,54 +795,13 @@ mod tests {
             PlotSettingsTab::Graph,
         ] {
             if tab == PlotSettingsTab::Size {
-                scroll_tree(&context, &mut harness, 1000.0);
+                scroll_tree(&context, &mut harness.state, 1000.0);
             }
             click_label(&context, &mut harness.state, &tab.label());
             assert_eq!(at(&harness).0, tab);
         }
         assert_eq!(harness.model(), original);
         assert_eq!(harness.state.undo_label(), history);
-    }
-
-    /// #686: "+ New Axis Layer" of the tree adds the layer and shows its new
-    /// axis on Scale; the next edit keeps it; one Undo after OK
-    /// removes both, like Cancel. Witness: no commit of the draft before the action.
-    #[test]
-    fn a_new_axis_layer_from_the_tree_is_kept_by_the_next_edit() {
-        for cancel in [false, true] {
-            let mut harness = harness(|_| {});
-            harness.open(PlotSettingsTab::Graph, None);
-            let context = stokesforge_ui_testkit::context();
-            let original = harness.model();
-            click_label(&context, &mut harness.state, &tr!("plot-tree-new-layer"));
-            click_label(
-                &context,
-                &mut harness.state,
-                &tr!("action-new-layer-right-y"),
-            );
-            assert_eq!(harness.draft().panels.len(), 2);
-            let settings = harness.state.plot_settings().unwrap();
-            assert_eq!(
-                (settings.tab, settings.axis, settings.section),
-                (PlotSettingsTab::Axes, PlotAxis::Right, AxisSection::Scale)
-            );
-            assert_eq!(harness.state.plot_edit().unwrap().selected_panel, 1);
-            // An edit of the draft keeps the layer.
-            harness.show(AxisSection::Labels);
-            click_label(
-                &context,
-                &mut harness.state,
-                &tr!("plot-axes-show-gridlines"),
-            );
-            assert_eq!(harness.model().panels.len(), 2);
-            if cancel {
-                harness.state.cancel_plot_settings();
-            } else {
-                harness.state.close_plot_settings();
-                harness.state.dispatch(Action::Undo);
-            }
-            assert_eq!(harness.model(), original, "cancel: {cancel}");
-        }
     }
 
     /// S-L9: the sub-tabs and the tree stay put while the axis page scrolls,
@@ -1669,16 +1655,28 @@ mod tests {
 
     /// The wheel over the page of General (below its tab strip: the bottom
     /// row of the window holds OK and Cancel).
-    fn scroll_tree(context: &egui::Context, harness: &mut Harness, delta: f32) {
-        let painted = paint_window(context, &mut harness.state, Vec::new());
-        let row = axis_row(PlotAxis::Bottom);
+    fn scroll_tree(context: &egui::Context, state: &mut AppState, delta: f32) {
+        let painted = paint_window(context, state, Vec::new());
+        // The last axis row in view gives the column of the tree.
+        let rows = [
+            PlotAxis::Bottom,
+            PlotAxis::Left,
+            PlotAxis::Right,
+            PlotAxis::Top,
+        ]
+        .map(axis_row);
         let pos = egui::pos2(
-            painted.iter().find(|t| t.text == row).unwrap().center.x,
+            painted
+                .iter()
+                .find(|t| rows.contains(&t.text))
+                .unwrap()
+                .center
+                .x,
             text_exact(&painted, &tr!("dialog-ok")).center.y - 120.0,
         );
         paint_window(
             context,
-            &mut harness.state,
+            state,
             vec![
                 egui::Event::PointerMoved(pos),
                 egui::Event::MouseWheel {
@@ -1690,7 +1688,7 @@ mod tests {
             ],
         );
         for _ in 0..3 {
-            paint_window(context, &mut harness.state, Vec::new());
+            paint_window(context, state, Vec::new());
         }
     }
 
@@ -6038,8 +6036,6 @@ mod tests {
         Group(u32),
         /// A sub-tab of the axis page.
         Section(AxisSection),
-        /// "+ New Axis Layer" under the tree, then "Y on the right".
-        NewLayer,
     }
 
     /// What the window shows as its target: tab, axis, series row, group.
@@ -6085,7 +6081,7 @@ mod tests {
             },
             Picked::Tab(_) => format!("{:?}", layer.legend),
             // Nothing of the graph is theirs: they must never apply.
-            Picked::Section(_) | Picked::NewLayer => String::new(),
+            Picked::Section(_) => String::new(),
             // The Bar width shown as automatic is stored when the page is
             // drawn: it is not what was typed.
             Picked::Series(index) => format!("{:?}", plain(&layer.series[index])),
@@ -6123,7 +6119,6 @@ mod tests {
                 Picked::Group(group) => tr!("curve-group-name", number = group),
                 Picked::Series(_) => String::new(),
                 Picked::Section(section) => section.label(),
-                Picked::NewLayer => tr!("plot-tree-new-layer"),
             };
             let painted = paint_window(context, &mut harness.state, Vec::new());
             // The Series list is the column on the left of the window.
@@ -6155,7 +6150,7 @@ mod tests {
                 }
                 Picked::Axis(_) => {
                     let layer = harness.state.plot_edit().unwrap().selected_panel;
-                    nth_pos(&painted, &label, layer)
+                    layer_row(context, &mut harness.state, layer, &label)
                 }
                 // The topmost: the sub-tab strip is above the page.
                 Picked::Section(_) => nth_pos(&painted, &label, 0),
@@ -6164,15 +6159,10 @@ mod tests {
             click(context, at, egui::PointerButton::Primary, |ui| {
                 run_window(ui.ctx(), &mut harness.state, &mut None)
             });
-            let painted = paint_window(context, &mut harness.state, Vec::new());
-            if let Picked::NewLayer = self {
-                let entry = tr!("action-new-layer-right-y");
-                let at = text_exact(&painted, &entry).center;
-                click(context, at, egui::PointerButton::Primary, |ui| {
-                    run_window(ui.ctx(), &mut harness.state, &mut None)
-                });
-                paint_window(context, &mut harness.state, Vec::new());
+            if let Picked::Axis(_) = self {
+                scroll_tree(context, &mut harness.state, 1000.0);
             }
+            paint_window(context, &mut harness.state, Vec::new());
         }
 
         /// The selection once the pick is applied.
@@ -6181,7 +6171,6 @@ mod tests {
                 Picked::Axis(axis) => Selection { axis, ..before },
                 Picked::Tab(tab) => Selection { tab, ..before },
                 Picked::Section(section) => Selection { section, ..before },
-                Picked::NewLayer => before,
                 Picked::Series(series) => Selection {
                     series,
                     group: None,
@@ -6722,8 +6711,7 @@ mod tests {
             PlotAxis::Left,
             [None, Some(2), None, None],
         ));
-        pages.last_mut().unwrap().picks =
-            vec![Picked::Section(AxisSection::Labels), Picked::NewLayer];
+        pages.last_mut().unwrap().picks = vec![Picked::Section(AxisSection::Labels)];
         assert_clean(&pages);
     }
 

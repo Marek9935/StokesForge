@@ -1306,14 +1306,7 @@ fn background_menu(
                     ui, tree, graph_id, spec, active, &extra, actions,
                 );
             });
-            stokesforge_shared_pieces::new_axis_layer::new_axis_layer_menu(
-                ui,
-                tr!("menu-new-layer"),
-                graph_id,
-                Some(spec),
-                active,
-                actions,
-            );
+            super::menus::new_axis_layer_menu(ui, graph_id, Some(spec), active, actions);
         });
     }
     sections.section(ui, true, |ui| {

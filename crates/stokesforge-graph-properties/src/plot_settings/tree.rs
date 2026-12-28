@@ -4,20 +4,27 @@
 //! which applies it after the page it leaves is drawn (#498).
 
 use stokesforge_app_state::cell_sides::{self, PLACES};
-use stokesforge_app_state::state::{Action, PlotAxis, PlotSettingsTab};
+use stokesforge_app_state::state::{PlotAxis, PlotSettingsTab};
 use stokesforge_app_state::tr;
-use stokesforge_core::NodeId;
 use stokesforge_plot::PlotSpec;
-use stokesforge_shared_pieces::new_axis_layer::new_axis_layer_menu;
 use stokesforge_widgets::keys::{KEY_ARROW_DOWN, KEY_ARROW_UP};
 use stokesforge_widgets::list_row::{neighbour, paint_focus_outline, tree_row};
 use stokesforge_widgets::target_page::Pick;
+use stokesforge_widgets::theme::{dimmed_text, page_scroll_area};
+use stokesforge_widgets::tree_lines::{begin_tree, tree_children};
 
-/// Width of the tree, at the left of every page.
-pub(super) const TREE_WIDTH: f32 = 150.0;
+/// Width of the tree, at the left of every page: narrow in the default size
+/// of the window, wider as the user enlarges it.
+pub(super) fn tree_width(window: f32) -> f32 {
+    (window * 0.28).clamp(150.0, 200.0)
+}
 
-/// Indent of the parts of a layer under its row.
-const INDENT: f32 = 12.0;
+/// Indent of one level, which holds its guide line.
+const INDENT: f32 = 14.0;
+
+/// Room between two rows, and between two groups of rows.
+const ROW_GAP: f32 = 2.0;
+const GROUP_GAP: f32 = 4.0;
 
 /// A page of the window, with the layer and the axis it goes with.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,18 +34,6 @@ pub(super) struct SettingsNode {
     pub(super) axis: PlotAxis,
 }
 
-/// What a gesture in the tree asks for.
-pub(super) enum TreeRequest {
-    /// Show this page.
-    Page(SettingsNode),
-    /// Run New Axis Layer on the layer chosen last.
-    NewLayer {
-        panel: usize,
-        x_top: bool,
-        y_right: bool,
-    },
-}
-
 /// A row of the tree: the page it opens, its text, the full name when the
 /// text is shortened, and why it is greyed.
 struct Row {
@@ -46,59 +41,97 @@ struct Row {
     text: String,
     full: Option<String>,
     reason: Option<String>,
-    indent: bool,
 }
 
-/// The rows of the graph, top to bottom. A page of the whole graph keeps the
-/// layer and the axis of `current`.
-fn rows(spec: &PlotSpec, current: SettingsNode) -> Vec<Row> {
-    use PlotSettingsTab as Tab;
-    let global = |tab: Tab| Row {
-        node: SettingsNode { tab, ..current },
-        text: tab.label(),
-        full: None,
-        reason: None,
-        indent: false,
-    };
-    let mut rows = vec![global(Tab::Graph), global(Tab::Size)];
-    for layer in 0..spec.panels.len() {
-        let node = |tab, axis| SettingsNode { tab, layer, axis };
-        let part = |tab, text| Row {
-            node: node(tab, current.axis),
+impl Row {
+    fn new(node: SettingsNode, text: String) -> Self {
+        Self {
+            node,
             text,
             full: None,
             reason: None,
-            indent: true,
-        };
-        rows.push(Row {
-            indent: false,
-            ..part(
-                Tab::PlotArea,
-                tr!("object-manager-layer", index = (layer + 1)),
-            )
-        });
-        let sides = cell_sides::sides(spec, layer);
-        for place in PLACES {
+        }
+    }
+}
+
+/// The rows of one layer: the layer itself, its axes, then its other parts.
+fn layer_rows(spec: &PlotSpec, layer: usize, current: SettingsNode) -> (Row, Vec<Row>, Vec<Row>) {
+    use PlotSettingsTab as Tab;
+    let node = |tab, axis| SettingsNode { tab, layer, axis };
+    let part = |tab: Tab, text| Row::new(node(tab, current.axis), text);
+    let sides = cell_sides::sides(spec, layer);
+    let axes = PLACES
+        .into_iter()
+        .map(|place| {
             let axis = PlotAxis::from_side(place);
             let side = sides.iter().find(|side| side.place == place);
-            rows.push(Row {
-                node: node(Tab::Axes, axis),
+            Row {
                 reason: side.and_then(|side| side.reason()),
-                ..part(Tab::Axes, tr!("plot-target-axis", side = axis.key()))
-            });
+                ..Row::new(
+                    node(Tab::Axes, axis),
+                    tr!("plot-target-axis", side = axis.key()),
+                )
+            }
+        })
+        .collect();
+    let lines = Row {
+        full: Some(Tab::ReferenceLines.label()),
+        ..part(
+            Tab::ReferenceLines,
+            tr!("plot-tab-reference-lines", "short"),
+        )
+    };
+    let parts = vec![
+        lines,
+        part(Tab::Legend, Tab::Legend.label()),
+        part(Tab::ColorBar, Tab::ColorBar.label()),
+    ];
+    let title = part(
+        Tab::PlotArea,
+        tr!("object-manager-layer", index = (layer + 1)),
+    );
+    (title, axes, parts)
+}
+
+/// What the rows of one pass report.
+struct Drawn<'a> {
+    current: SettingsNode,
+    focused: bool,
+    anchor: egui::Id,
+    /// The rows that can be chosen, top to bottom, and where they are.
+    enabled: Vec<SettingsNode>,
+    rects: Vec<egui::Rect>,
+    picked: &'a mut Option<SettingsNode>,
+}
+
+impl Drawn<'_> {
+    /// Draws `row`; returns the height of its middle, for the guide lines.
+    fn row(&mut self, ui: &mut egui::Ui, row: Row) -> f32 {
+        let selected = is_current(row.node, self.current);
+        let response = ui
+            .add_enabled_ui(row.reason.is_none(), |ui| tree_row(ui, &row.text, selected))
+            .inner;
+        let response = match (&row.reason, &row.full) {
+            (Some(reason), _) => response.on_disabled_hover_text(reason),
+            (None, Some(full)) => response.on_hover_text(full),
+            (None, None) => response,
+        };
+        if selected && self.focused {
+            paint_focus_outline(ui, response.rect);
         }
-        rows.push(Row {
-            full: Some(Tab::ReferenceLines.label()),
-            ..part(
-                Tab::ReferenceLines,
-                tr!("plot-tab-reference-lines", "short"),
-            )
-        });
-        rows.push(part(Tab::Legend, Tab::Legend.label()));
-        rows.push(part(Tab::ColorBar, Tab::ColorBar.label()));
+        if response.clicked() {
+            if selected {
+                ui.memory_mut(|memory| memory.request_focus(self.anchor));
+            } else {
+                *self.picked = Some(row.node);
+            }
+        }
+        if row.reason.is_none() {
+            self.enabled.push(row.node);
+            self.rects.push(response.rect);
+        }
+        response.rect.center().y
     }
-    rows.push(global(Tab::Theme));
-    rows
 }
 
 /// Whether `node` is the page on screen.
@@ -115,13 +148,14 @@ pub(super) fn tree_focus_id() -> egui::Id {
 }
 
 /// Draws the tree, scrolling, in `ui`; `current` is the page on screen.
+/// Returns the page a gesture asks for.
 pub(super) fn settings_tree(
     ui: &mut egui::Ui,
-    graph: NodeId,
     spec: &PlotSpec,
     current: SettingsNode,
     pick: &Pick,
-) -> Option<TreeRequest> {
+) -> Option<SettingsNode> {
+    use PlotSettingsTab as Tab;
     // The one Tab stop of the rows: it holds the focus and reads the arrows.
     let anchor = tree_focus_id();
     ui.interact(
@@ -149,71 +183,58 @@ pub(super) fn settings_tree(
             }
         });
     }
-    let rows = rows(spec, current);
-    let last_layer_row = rows.len() - 1;
+    // A page of the whole graph keeps the layer and the axis of `current`.
+    let global = |tab: Tab| Row::new(SettingsNode { tab, ..current }, tab.label());
     let mut picked = None;
-    let mut actions = Vec::new();
-    let mut menu_opened = false;
-    stokesforge_widgets::theme::page_scroll_area()
+    page_scroll_area()
         .id_salt("plot_settings_tree")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            // Every row of one layer must fit in the small size of the window.
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let mut enabled = Vec::new();
-            let mut rects = Vec::new();
-            for (index, row) in rows.iter().enumerate() {
-                if index == last_layer_row {
-                    // The last row is the Theme: New Axis Layer sits under the
-                    // last layer.
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().button_padding.y = 0.0;
-                        // The short label, the full name on hover.
-                        menu_opened = new_axis_layer_menu(
-                            ui,
-                            tr!("plot-tree-new-layer"),
-                            graph,
-                            Some(spec),
-                            current.layer,
-                            &mut actions,
-                        )
-                        .on_hover_text(tr!("menu-new-layer"))
-                        .clicked();
-                    });
-                }
-                let selected = is_current(row.node, current);
-                let response = ui
-                    .horizontal(|ui| {
-                        if row.indent {
-                            ui.add_space(INDENT);
+            begin_tree(ui);
+            ui.spacing_mut().item_spacing.y = ROW_GAP;
+            ui.spacing_mut().indent = INDENT;
+            let mut drawn = Drawn {
+                current,
+                focused,
+                anchor,
+                enabled: Vec::new(),
+                rects: Vec::new(),
+                picked: &mut picked,
+            };
+            drawn.row(ui, global(Tab::Graph));
+            drawn.row(ui, global(Tab::Size));
+            for layer in 0..spec.panels.len() {
+                let (title, axes, parts) = layer_rows(spec, layer, current);
+                ui.add_space(GROUP_GAP);
+                drawn.row(ui, title);
+                ui.indent(("plot_tree_layer", layer), |ui| {
+                    tree_children(ui, |ui, branch| {
+                        let heading = ui.add(
+                            egui::Label::new(dimmed_text(Tab::Axes.label())).selectable(false),
+                        );
+                        branch.mark(heading.rect.center().y);
+                        ui.indent(("plot_tree_axes", layer), |ui| {
+                            tree_children(ui, |ui, branch| {
+                                for row in axes {
+                                    branch.mark(drawn.row(ui, row));
+                                }
+                            });
+                        });
+                        for row in parts {
+                            branch.mark(drawn.row(ui, row));
                         }
-                        ui.add_enabled_ui(row.reason.is_none(), |ui| {
-                            tree_row(ui, &row.text, selected)
-                        })
-                        .inner
-                    })
-                    .inner;
-                let response = match (&row.reason, &row.full) {
-                    (Some(reason), _) => response.on_disabled_hover_text(reason),
-                    (None, Some(full)) => response.on_hover_text(full),
-                    (None, None) => response,
-                };
-                if selected && focused {
-                    paint_focus_outline(ui, response.rect);
-                }
-                if response.clicked() {
-                    if selected {
-                        ui.memory_mut(|memory| memory.request_focus(anchor));
-                    } else {
-                        picked = Some(row.node);
-                    }
-                }
-                if row.reason.is_none() {
-                    enabled.push(row.node);
-                    rects.push(response.rect);
-                }
+                    });
+                });
             }
+            ui.add_space(GROUP_GAP);
+            drawn.row(ui, global(Tab::Theme));
             if step != 0 {
+                let Drawn {
+                    enabled,
+                    rects,
+                    picked,
+                    ..
+                } = drawn;
                 let here = enabled
                     .iter()
                     .copied()
@@ -223,27 +244,13 @@ pub(super) fn settings_tree(
                         ui.scroll_to_rect(rects[at], None);
                     }
                     if Some(next) != here {
-                        picked = Some(next);
+                        *picked = Some(next);
                     }
                 }
             }
         });
-    let request = match actions.into_iter().next() {
-        Some(Action::AddLayer {
-            panel,
-            x_top,
-            y_right,
-            ..
-        }) => Some(TreeRequest::NewLayer {
-            panel,
-            x_top,
-            y_right,
-        }),
-        _ => picked.map(TreeRequest::Page),
-    };
-    // Opening the menu leaves the field already: it must refuse there too.
-    if request.is_some() || menu_opened {
+    if picked.is_some() {
         pick.note();
     }
-    request
+    picked
 }

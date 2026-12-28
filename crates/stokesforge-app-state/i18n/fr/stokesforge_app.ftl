@@ -974,7 +974,6 @@ plot-axis-tab-title = Titre
 plot-axis-tab-scale = Échelle
 plot-axis-tab-ticks = Graduations
 plot-axis-tab-labels = Étiquettes
-plot-tree-new-layer = + Nouveau calque
 
 # Les trois axes d'un calque
 

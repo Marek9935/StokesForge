@@ -224,8 +224,9 @@ full-screen layer that captures clicks set it apart. This layer is
 **invisible**: no dark veil over the rest of the application, so the
 graph rendering stays visible during the adjustment (issue #20). The tree
 (`plot_settings/tree.rs`, #686) has one row per page: Graph, Page, then each
-layer with its axes, Reference lines, Legend and Color bar, then + New Axis
-Layer and Theme. A row names the page, the layer and the axis; choosing it
+layer with its axes, Reference lines, Legend and Color bar, then Theme. The
+parts of a layer hang from its row by the `tree_lines` guides, and the tree
+widens with the window. A row names the page, the layer and the axis; choosing it
 writes nothing. ↑ and ↓ walk it and skip greyed rows, Tab leaves it (S-K9). The
 sub-tabs of an axis page use the strip of the sheets (`tab_strip`, issue #19).
 The detached OS

@@ -128,7 +128,6 @@ While the window is open, your changes show on the graph at once. Click **OK** t
 | **Reference lines** | The reference lines of the Bottom, Left and Right axes of the layer |
 | **Legend** | **Show legend**, **Position**, **Text from**, the **Text**, **Frame** and **Layout** settings of the layer |
 | **Color bar** | The color bar of the layer |
-| **+ New Axis Layer** | Adds an axis layer over the layer chosen, then shows its new axis |
 | **Theme** | The theme the graph follows, the themes as tiles (a click shows the theme on the graph), **Save Graph as Theme…** and **Manage themes…** |
 
 Click a row, then use <kbd>↑</kbd> and <kbd>↓</kbd> to walk the tree; <kbd>Tab</kbd> goes to the page. The **Graph** menu, the toolbar and a right-click on the background open the **Graph** row; a right-click on a part of the figure opens its row.
