@@ -111,7 +111,7 @@ You can open them in several ways:
 - Use the **Graph** menu, then **Properties**. It lists **Graph Properties…**, **Plot Area…**, **Axes…**, **Series…**, **Legend…** and **Theme…**.
 - Double-click a row in the Object Manager.
 
-<img src="../images/graphs-graph-menu.png" alt="The Graph menu: Show Data, Add Text, New Layer, the mirror axes, Reset Zoom, Export and Properties." width="139">
+<img src="../images/graphs-graph-menu.png" alt="The Graph menu: Show Data, Add Text, New Axis Layer, the mirror axes, Reset Zoom, Export and Properties." width="139">
 
 While the window is open, your changes show on the graph at once. Click **OK** to keep them as a single undo step. Click **Cancel**, or press <kbd>Esc</kbd>, to go back to how the graph was. The rest of the application is locked while the window is open. If the graph is in its own window, the properties open inside that window; click on the main window to bring them back there.
 
@@ -601,13 +601,13 @@ For all mouse actions, see [Mouse gestures](../reference/gestures.md).
 
 An overlay layer draws a second set of curves on top of the first, with its own axes. Use it when two series share X values but have very different Y scales.
 
-Choose **Graph ▸ New Layer** and pick one:
+Choose **Graph ▸ New Axis Layer**, or right-click the background or the plot area of the graph and choose **New Axis Layer**, and pick one:
 
 - **Top X (Linked Y)**: a new X axis at the top. The Y scale follows the active layer.
 - **Right Y (Linked X)**: a new Y axis on the right. The X scale follows the active layer.
 - **Top X, Right Y**: both new axes.
 
-A graph can hold up to three overlay layers. After that, **New Layer** is disabled.
+A graph can hold up to three overlay layers. After that, the three choices are disabled.
 
 On an overlay layer, the **Top** and **Right** tabs of **Graph Properties ▸ Axes** each have an **Own scale** box. Ticked, the layer has its own scale on that side. Unticked, the layer follows the layer it covers, and the scale fields and **Show axis** are grayed out. **Show axis** only hides the axis: the curves stay where they are.
 
@@ -619,7 +619,7 @@ Additions go to the **active layer**. A small numbered badge for each layer sits
 
 <img src="../images/graphs-layer-badges.png" alt="A graph with two cells side by side: badges 1 and 2 at the top left of their own cells." width="560">
 
-These actions use the active layer: dropping columns, **Send to**, **Add Text** and **New Layer**.
+These actions use the active layer: dropping columns, **Send to**, **Add Text** and **New Axis Layer**.
 
 Zoom and pan act on all the layers that share a plot area.
 

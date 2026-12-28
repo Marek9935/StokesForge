@@ -65,7 +65,8 @@ fi
 # shellcheck source=python-env.sh
 . scripts/python-env.sh
 
-# Documentation-only change against a fully tested ancestor (#619)?
+# Documentation-only change against a fully tested ancestor (#619)? Same list as `[merge] no_retest`
+# of .aidevdesk.toml (#750): keep both in sync.
 is_doc_path() {
     case "$1" in
         docs/*.md | .claude/*.md | .claude/*/*.md | .claude/*/*/*.md | .claude/*/*/*/*.md | .claude/skills/*/.aidevdesk-stamp | .codex/*.md | manual/src/*.md | manual/src/*/*.md | manual/src/*/*/*.md) return 0 ;;

@@ -819,42 +819,34 @@ pub(super) fn annotation_editor_ui(
             ui.painter()
                 .rect_stroke(field.rect, 2.0, outline, egui::StrokeKind::Inside);
             let padding = (field.font_size * 0.3).round() as i8;
-            let fresh = inplace_edit::begin(ui.ctx(), field_id);
-            let response = ui.put(
-                field.rect,
-                // CARET-IN-VIEW(#681): canvas editor: a text on the graph canvas, no scroll area
-                egui::TextEdit::singleline(&mut editor.draft.text)
-                    .id(field_id)
-                    .event_filter(inplace_edit::KEYS)
-                    .font(egui::FontId::proportional(field.font_size))
-                    .frame(egui::Frame::NONE)
-                    .margin(egui::Margin::same(padding))
-                    .desired_width(field.rect.width())
-                    .horizontal_align(egui::Align::Center)
-                    .vertical_align(egui::Align::Center)
-                    .text_color(if typing {
-                        visuals.text_color()
-                    } else {
-                        egui::Color32::TRANSPARENT
-                    })
-                    .hint_text(tr!("plot-text-placeholder")),
-            );
-            inplace_edit::measured(ui.ctx(), field_id, &editor.draft.text);
-            keep_selection(ui.ctx(), field_id);
             // The common contract, except the click elsewhere: the editor carries
             // settings (size, rotation, color) that take focus without
             // ending the input, `outside` decides (further down).
-            let end = inplace_edit::finish(
+            let shown = inplace_edit::show_at(
                 ui,
-                &response,
-                fresh,
+                field.rect,
+                field_id,
+                &mut editor.draft.text,
+                |edit| {
+                    edit.font(egui::FontId::proportional(field.font_size))
+                        .frame(egui::Frame::NONE)
+                        .margin(egui::Margin::same(padding))
+                        .desired_width(field.rect.width())
+                        .horizontal_align(egui::Align::Center)
+                        .vertical_align(egui::Align::Center)
+                        .text_color(if typing {
+                            visuals.text_color()
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        })
+                        .hint_text(tr!("plot-text-placeholder"))
+                },
                 inplace_edit::Opening::SelectAll,
                 inplace_edit::FocusLoss::Ignored,
-                None,
-                None,
             );
+            keep_selection(ui.ctx(), field_id);
             editor.focus = false;
-            match end {
+            match shown.end {
                 Some(inplace_edit::EditEnd::Enter { .. } | inplace_edit::EditEnd::Tab { .. }) => {
                     accept = true;
                 }

@@ -16,6 +16,9 @@ REPO_ROOT="$(dirname "$HERE")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 PKG="$HERE/release-linux-packages.sh"
+# The runs of the script under test are part of this test, not packaging jobs: scripts/buildq.sh
+# must not queue each of them (#748). A real packaging run still queues.
+export AIDEVDESK_BUILDQ_HELD=1
 
 fail=0
 count=0
