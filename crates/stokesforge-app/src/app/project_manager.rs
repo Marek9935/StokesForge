@@ -39,8 +39,8 @@
 //! consumed here, before a workbook's grid (painted after the panel), which
 //! reads the arrows without consuming them; Alt+↓, which egui would confuse
 //! with ↓ (it ignores extra Shift and Alt), is consumed first and left without
-//! effect. The row that carries the keyboard cursor has the focus outline of
-//! list rows (`list_row::paint_focus_outline`).
+//! effect. The row that carries the keyboard cursor is always selected: its
+//! accent strip shows it, with no focus outline.
 
 use std::collections::HashSet;
 
@@ -60,7 +60,7 @@ use stokesforge_widgets::inplace_edit;
 use stokesforge_widgets::keys::shortcut_text_delete;
 use stokesforge_widgets::keys::{SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_RENAME_OBJECT};
 use stokesforge_widgets::list_row::{
-    list_row_focused, neighbour, raise_to_list_row_height, read_tree_navigation,
+    list_row_cuttable, neighbour, raise_to_list_row_height, read_tree_navigation,
     restore_row_height, with_list_row_height, TreeKey, LIST_ROW_HEIGHT,
 };
 use stokesforge_widgets::menu_sections::MenuSections;
@@ -1031,20 +1031,6 @@ fn begin_drag(
     super::project_dnd::begin(ui.ctx(), ids);
 }
 
-/// The row that carries the focus outline: the keyboard cursor, as long as the
-/// panel has the focus (`PmMemory::focus`, set by a click inside). Returns
-/// `None` when the panel is not focused or while renaming.
-fn keyboard_cursor(
-    ctx: &egui::Context,
-    memory_key: egui::Id,
-    selection: &HashSet<PmEntry>,
-) -> Option<PmEntry> {
-    let memory = Slot::<PmMemoryKey>::get(ctx, memory_key)?;
-    (memory.focus && memory.rename.is_empty())
-        .then(|| cursor_of(selection, &memory))
-        .flatten()
-}
-
 /// Scrolls the area to the row the keyboard has just reached.
 fn reveal_if_reached(
     ctx: &egui::Context,
@@ -1110,16 +1096,13 @@ fn project_tree_node_ui(
                 // #170 point 4: a folder is a list row like a window
                 // (background, bar, hover), selectable.
                 let selected = interaction.selection.contains(&entry);
-                let focused =
-                    keyboard_cursor(ui.ctx(), memory_key, interaction.selection) == Some(entry);
-                let response = list_row_focused(
+                let response = list_row_cuttable(
                     ui,
                     Some(icon_image(Icon::Folder, IconRole::Folder)),
                     name,
                     selected,
                     false,
                     interaction.cut.contains(id),
-                    focused,
                 );
                 reveal_if_reached(ui.ctx(), memory_key, entry, &response);
                 note_rect(ui.ctx(), memory_key, *id, response.rect);
@@ -1187,20 +1170,17 @@ fn project_tree_node_ui(
             let selected = interaction.selection.contains(&entry);
             let is_closed = !interaction.open.contains(&tab);
             let is_cut = interaction.cut.contains(id);
-            let focused =
-                keyboard_cursor(ui.ctx(), memory_key, interaction.selection) == Some(entry);
             // The per-tab salt prevents all the rows from sharing the same Id.
             let response = ui
                 .push_id(tab, |ui| {
                     // #169: a list row (`list_row`), never a `.selected()` button.
-                    list_row_focused(
+                    list_row_cuttable(
                         ui,
                         Some(icon_image(icon.0, icon.1)),
                         name,
                         selected,
                         is_closed,
                         is_cut,
-                        focused,
                     )
                 })
                 .inner;
@@ -3612,45 +3592,6 @@ pub(super) mod tests {
             painted(&paint(&context, vec![]), "Beta"),
             "opened by the paste"
         );
-    }
-
-    /// The row that carries the keyboard cursor has the focus outline of
-    /// `selection.stroke`, like a list row that has egui's focus;
-    /// without panel focus, no outline. Witness: the outline removed from the
-    /// painting of rows makes this test fail.
-    #[test]
-    fn the_keyboard_cursor_row_has_the_focus_outline() {
-        let (tree, _tabs) = tree_with_collapsed_folder();
-        let context = stokesforge_ui_testkit::context();
-        let bench = Bench::new(HashSet::new());
-        let outline = |output: &egui::FullOutput| -> usize {
-            let stroke = context.global_style().visuals.selection.stroke;
-            output
-                .shapes
-                .iter()
-                .filter(|shape| {
-                    matches!(&shape.shape, egui::Shape::Rect(rect) if rect.stroke == stroke)
-                })
-                .count()
-        };
-        bench.paint(&context, &tree, vec![]);
-        let first = bench.paint(&context, &tree, vec![]);
-        bench
-            .selection
-            .borrow_mut()
-            .insert(PmEntry::Folder(tree_folder()));
-        let without_focus = bench.paint(&context, &tree, vec![]);
-        assert_eq!(
-            outline(&without_focus),
-            0,
-            "panel without focus: no outline"
-        );
-        let pos = find_text_center(&first.shapes, "Alpha");
-        click_at(&context, pos, egui::Modifiers::NONE, |ctx, events| {
-            bench.paint(ctx, &tree, events)
-        });
-        let with_focus = bench.paint(&context, &tree, vec![]);
-        assert_eq!(outline(&with_focus), 1, "a single row, the cursor's");
     }
 
     /// `neighbour`: bounded visible neighbor; without a cursor ↓ goes to the start and ↑

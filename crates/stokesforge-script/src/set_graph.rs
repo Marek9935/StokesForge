@@ -11,7 +11,8 @@
 use stokesforge_core::compose::{self, FigureOffset, FrameAxis, FreeField};
 use stokesforge_core::NodeId;
 use stokesforge_plot::{
-    AxisScale, AxisSpec, LayerPlacement, LegendPosition, LengthUnit, PlotSpec, SeriesAxis,
+    AxisScale, AxisSpec, LayerPlacement, LegendPosition, LengthUnit, PlotSpec, ReferenceLine,
+    SeriesAxis,
 };
 use stokesforge_render_svg::SizeAxis;
 use stokesforge_session::Snapshot;
@@ -137,9 +138,9 @@ pub(crate) struct AxisChange {
     pub(crate) auto_range: Option<bool>,
     pub(crate) inverted: Option<bool>,
     pub(crate) grid: Option<bool>,
-    /// The data values of the reference lines (#665); replaces the whole list,
-    /// an empty one clears it.
-    pub(crate) reference_lines: Option<Vec<f64>>,
+    /// The reference lines (#665), with their colour and dash (#686); replaces
+    /// the whole list, an empty one clears it.
+    pub(crate) reference_lines: Option<Vec<ReferenceLine>>,
     /// What the tick labels are multiplied by (#676): finite and above 0.
     pub(crate) tick_label_factor: Option<f64>,
     /// Significant digits of the scientific and engineering tick labels (#689): 1 to 10.
@@ -167,10 +168,7 @@ impl AxisChange {
             axis.grid = grid;
         }
         if let Some(lines) = &self.reference_lines {
-            axis.reference_lines = lines
-                .iter()
-                .map(|&value| stokesforge_plot::ReferenceLine::new(value))
-                .collect();
+            axis.reference_lines = lines.clone();
         }
         if let Some(factor) = self.tick_label_factor {
             axis.tick_label_factor = factor;

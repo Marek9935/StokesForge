@@ -858,8 +858,9 @@ fn graph_tools(
         if let Some(graph) = graph {
             requests.push(ToolbarRequest::Action(Box::new(Action::OpenPlotSettings {
                 graph,
-                tab: stokesforge_app_state::state::PlotSettingsTab::Graph,
+                tab: stokesforge_app_state::state::PlotSettingsTab::Essentials,
                 axis: None,
+                section: None,
             })));
         }
     }

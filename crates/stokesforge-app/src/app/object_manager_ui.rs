@@ -1166,7 +1166,6 @@ pub(super) fn object_manager_contents(
             .filter(|live| !live.block.is_empty())
             .map(|live| tr!("object-drag-badge", count = live.block.origin.len())),
         visible: std::cell::RefCell::new(Vec::new()),
-        has_focus: ui.memory(|m| m.focused()) == Some(focus),
         lead: model.lead,
         stand: std::cell::Cell::new(None),
     };
@@ -1314,9 +1313,6 @@ struct ObjectManagerPaint<'a> {
     /// The selectable rows **painted** this frame, in reading order: what ↑ and
     /// ↓ walk through (#170, point 6); a collapsed section is not in it.
     visible: std::cell::RefCell<Vec<T>>,
-    /// The panel has keyboard focus: its selected row carries the focus
-    /// outline.
-    has_focus: bool,
     /// The lead of a multi-selection, if any.
     lead: Option<T>,
     /// The folded node lit in place of the selected row (#737): its rank in
@@ -1381,7 +1377,7 @@ impl ObjectManagerPaint<'_> {
 
     /// A node header of the tree. The graph header is a plain label (never
     /// selectable, #726); a layer, "Series" or "Axes" header is painted like a
-    /// group header: a list row that shows `selected` and the focus outline, and
+    /// group header: a list row that shows `selected`, and
     /// that makes the target the lead (#737). Its collapsing header is painted
     /// with the row height raised, `compact` being the height before: the
     /// checkbox keeps it, so its label stays at the same distance.
@@ -1414,7 +1410,7 @@ impl ObjectManagerPaint<'_> {
             } else {
                 manager_header_label(ui, text, target, requests)
             };
-            background.paint(ui, response.rect, lit, lit && self.has_focus);
+            background.paint(ui, response.rect, lit, false);
             response.context_menu(|ui| {
                 object_node_menu(
                     ui,
@@ -1478,7 +1474,7 @@ impl ObjectManagerPaint<'_> {
         })
         .response
         .rect;
-        background.paint(ui, row, selected, selected && self.has_focus);
+        background.paint(ui, row, selected, false);
     }
 
     fn graph(
@@ -1857,7 +1853,7 @@ impl ObjectManagerPaint<'_> {
         })
         .response
         .rect;
-        background.paint(ui, row, selected, selected && self.has_focus);
+        background.paint(ui, row, selected, false);
     }
 
     fn axes(
@@ -1950,7 +1946,7 @@ impl ObjectManagerPaint<'_> {
                 })
                 .response
                 .rect;
-                background.paint(ui, row, lit, lit && self.has_focus);
+                background.paint(ui, row, lit, false);
             })
             .body(|ui| {
                 restore_row_height(ui, compact);
@@ -1998,7 +1994,7 @@ impl ObjectManagerPaint<'_> {
                 })
                 .response
                 .rect;
-                background.paint(ui, row, lit, lit && self.has_focus);
+                background.paint(ui, row, lit, false);
             })
             .body(|ui| {
                 restore_row_height(ui, compact);
@@ -2154,7 +2150,7 @@ impl ObjectManagerPaint<'_> {
             })
             .response
             .rect;
-            background.paint(ui, row, series.selected, series.selected && self.has_focus);
+            background.paint(ui, row, series.selected, false);
             row.center().y
         })
         .inner
@@ -2492,7 +2488,7 @@ fn object_manager_object_row(
         })
         .response
         .rect;
-        background.paint(ui, row, object.selected, object.selected && dnd.has_focus);
+        background.paint(ui, row, object.selected, false);
         row.center().y
     })
     .inner
@@ -6139,18 +6135,6 @@ mod tests {
                 bold,
             )
         }
-
-        fn focus_outlines(&self) -> usize {
-            let stroke = self.ctx.global_style().visuals.selection.stroke;
-            self.paint(Vec::new())
-                .0
-                .shapes
-                .iter()
-                .filter(|shape| {
-                    matches!(&shape.shape, egui::Shape::Rect(rect) if rect.stroke == stroke)
-                })
-                .count()
-        }
     }
 
     impl ViewBench {
@@ -6385,7 +6369,6 @@ mod tests {
             }
             assert_eq!(selected_manager_set(&bench.view.borrow()).len(), curves);
             assert_eq!(bench.selected(), lit(&layer_text(1)), "{curves}");
-            assert_eq!(bench.focus_outlines(), 1);
             for (name, modifiers) in [
                 (egui::Key::Delete, egui::Modifiers::NONE),
                 (egui::Key::Enter, egui::Modifiers::NONE),
@@ -6859,21 +6842,6 @@ mod tests {
         );
     }
 
-    /// #737: the header carries the keyboard focus outline when the panel has
-    /// focus, and only then. Witness: painting with `selected && false`.
-    #[test]
-    fn the_selected_header_has_the_focus_outline_only_while_the_panel_is_focused() {
-        let bench = ViewBench::new(2);
-        assert_eq!(bench.focus_outlines(), 0);
-        bench.click(&layer_text(2));
-        assert_eq!(bench.focus_outlines(), 1, "focused: the header");
-        let away = egui::pos2(590.0, 490.0);
-        bench.paint(vec![egui::Event::PointerMoved(away)]);
-        bench.paint(vec![pointer(away, true)]);
-        bench.paint(vec![pointer(away, false)]);
-        assert_eq!(bench.focus_outlines(), 0, "focus given back");
-    }
-
     /// #737: Enter on a header asks for its properties, like the double-click.
     /// Witness: a header that is not the lead (`*lead = Some(target)` removed)
     /// sends nothing.
@@ -7289,42 +7257,6 @@ mod tests {
             r,
             ObjectManagerRequest::Select(T::Series(s)) if *s == SeriesRef::new(0, 1)
         )));
-    }
-
-    /// #170, point 6: the selected row carries the focus outline when the panel
-    /// has keyboard focus, and only then.
-    #[test]
-    fn the_selected_row_has_the_focus_outline_when_the_panel_is_focused() {
-        let (project, _graph, spec, model) = three_series();
-        let ctx = egui::Context::default();
-        stokesforge_widgets::theme::install(&ctx);
-        let image = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
-        let stroke = ctx.global_style().visuals.selection.stroke;
-        let contours = |output: &egui::FullOutput| {
-            output
-                .shapes
-                .iter()
-                .filter(|shape| {
-                    matches!(&shape.shape, egui::Shape::Rect(rect) if rect.stroke == stroke)
-                })
-                .count()
-        };
-        image(Vec::new());
-        let (output, _, _) = image(Vec::new());
-        assert_eq!(contours(&output), 0, "without focus, no outline");
-        let row = text_center(&output, "First");
-        image(vec![egui::Event::PointerMoved(row)]);
-        image(vec![pointer(row, true)]);
-        image(vec![pointer(row, false)]);
-        let (output, _, _) = image(Vec::new());
-        assert_eq!(contours(&output), 1, "focused: the selected row");
-        // Witness: a click elsewhere gives the focus back, the outline disappears.
-        let away = egui::pos2(590.0, 490.0);
-        image(vec![egui::Event::PointerMoved(away)]);
-        image(vec![pointer(away, true)]);
-        image(vec![pointer(away, false)]);
-        let (output, _, _) = image(Vec::new());
-        assert_eq!(contours(&output), 0, "focus given back, no more outline");
     }
 
     /// Delete removes the selected object, but only when the panel has keyboard

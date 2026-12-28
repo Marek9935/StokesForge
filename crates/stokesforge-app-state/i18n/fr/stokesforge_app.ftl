@@ -960,12 +960,22 @@ dialog-close =
 # Fenêtre et onglets
 
 plot-window-title = Propriétés du graphique — { $name }
-plot-tab-general = Général
+plot-tab-general = Graphique
 plot-tab-plot-area = Zone de tracé
 plot-tab-axes = Axes
 plot-tab-series = Séries
 plot-tab-legend = Légende
+plot-tab-essentials = Essentiels
+plot-essentials-more = Plus…
 plot-tab-theme = Thème
+plot-tab-size = Page
+plot-tab-reference-lines = Lignes de référence
+    .short = Lignes de réf.
+plot-tab-color-bar = Barre de couleurs
+plot-axis-tab-title = Titre
+plot-axis-tab-scale = Échelle
+plot-axis-tab-ticks = Graduations
+plot-axis-tab-labels = Étiquettes
 
 # Les trois axes d'un calque
 
@@ -1057,7 +1067,7 @@ plot-size-placement-grid = Grille régulière
 plot-size-placement-free = Libre
 plot-size-position-left = Position, gauche ({ $unit })
 plot-size-position-top = Position, haut ({ $unit })
-plot-size-free-note = Les valeurs de la zone de tracé dans Avancé sont celles du calque choisi dans la liste. Les positions sont celles de la page : elles ne changent pas quand un autre calque bouge, et elles peuvent être négatives. La figure grandit ou rétrécit autour des calques. Saisir une taille de figure met à l'échelle chaque calque et sa position, depuis le coin en haut à gauche.
+plot-size-free-note = Gauche et Haut sont des positions sur la page : elles ne changent pas quand un autre calque bouge, et elles peuvent être négatives. La figure grandit ou rétrécit autour des calques. Saisir une taille de figure met à l'échelle chaque calque et sa position, depuis le coin en haut à gauche.
 
 plot-figure-size = Quand on ajoute des axes
     .hint = Grandit avec les axes : un axe ou un titre ajouté agrandit l'image. Fixe : la place de quatre axes est gardée d'avance, donc ajouter un axe laisse l'image et la zone de tracé telles quelles
@@ -1078,7 +1088,6 @@ plot-area-gridlines-horizontal = Horizontales (graduations Y)
 plot-axes-title =
     Titre de l'axe
     .hint = Texte libre, dessiné tel quel. Les variables lisent la colonne : #ln nom long, #sn nom court, #u unités. Un nouveau graphe commence par « Nom long / Unités ».
-plot-axes-scale-section = Échelle
 plot-axes-scale = Type
 plot-axes-scale-linear = Linéaire
 plot-axes-scale-log10 = Log10
@@ -1107,7 +1116,6 @@ plot-axes-hidden-points-note =
 plot-axes-from = De
 plot-axes-from-auto = Auto
     .hint = Calcule maintenant la plage à partir des données, avec les marges de Préférences > Affichage > Graphiques, et l'écrit dans De et à. Elle ne suit plus les données. L'axe garde son sens
-plot-axes-display-section = Affichage
 plot-axes-decimal-comma = Virgule décimale sur les graduations
     .hint = Écrit 1,5 au lieu de 1.5 sur tous les axes de ce graphe, à l'écran et dans les exports
 plot-axes-show-axis = Afficher l'axe
@@ -1121,7 +1129,6 @@ plot-axes-show-minor-ticks = Afficher les sous-graduations
 plot-axes-minor-tick-count = Sous-graduations
     .auto = Auto
     .hint = Nombre de petits tirets entre deux graduations principales. Vide = Auto.
-plot-axes-reference-section = Lignes de référence
 plot-axes-reference-line = Ligne { $number }
 plot-axes-reference-add =
     Ajouter une ligne
@@ -1129,7 +1136,6 @@ plot-axes-reference-add =
 plot-axes-reference-remove =
     Retirer
     .hint = Retire cette ligne de la liste
-plot-axes-ticks-section = Graduations
 
 plot-axes-tick-length = Grands tirets (px)
 plot-axes-minor-tick-length = Petits tirets (px)
@@ -1322,7 +1328,6 @@ plot-legend-swatch-length = Longueur de l'échantillon de trait (pt)
 
 # Section Barre de couleurs de l'onglet Légende (#499, #510)
 
-plot-color-bar-section = Barre de couleurs
 plot-color-bar-show =
     Afficher la barre de couleurs
     .hint = Colore les courbes des groupes de la barre selon leur valeur, et remplace leurs entrées dans la légende. Masquée, la barre rend aux courbes leurs couleurs et leurs entrées de légende.
@@ -1437,7 +1442,6 @@ layout-mode-distribute = Répartir
 layout-mode-arrange-regular = La grille place les graphiques : passer le mode de grille en libre pour les disposer
 plot-layer-badge = { $n }
     .hint = Fait du calque { $n } la cible des ajouts à ce graphique
-plot-layer-choice-disabled = Cette page vaut pour tout le graphique, pas pour un calque
 
 # Export
 

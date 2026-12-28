@@ -8,6 +8,8 @@
 # #725: egui plugins (`Context::add_plugin` and the other entry points) and
 # `CacheStorage::cache` are fenced too; the two shell functions that register a
 # plugin carry an item allow listed in `PLUGIN_SITES` of `stokesforge-arch-guard`.
+# #686: `Ui::small_button` grows on hover; the one small button is
+# `stokesforge_widgets::theme::small_button`.
 # The tag values a `Ui` hands to its children (`UiStackInfo::with_tag_value`,
 # `UiTags`) are fenced with no allow: nothing uses them (#725, card A2). The
 # public field `UiTags.0` is out of clippy's reach.
@@ -43,4 +45,5 @@ disallowed-methods = [
     { path = "egui::UiTags::insert", reason = "egui Ui tag values are fenced (#725)" },
     { path = "egui::UiTags::get_downcast", reason = "egui Ui tag values are fenced (#725)" },
     { path = "egui::UiTags::get_any", reason = "egui Ui tag values are fenced (#725)" },
+    { path = "egui::Ui::small_button", reason = "use stokesforge_widgets::theme::small_button (#686)" },
 ]

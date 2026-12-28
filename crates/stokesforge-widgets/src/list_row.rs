@@ -7,7 +7,8 @@
 //! Look: selected, a pale accent background over the whole width remaining
 //! since the row's indent, an accent strip of [`LIST_ROW_MARK`] points on
 //! the left, bold label (`theme::bold`); hovered, a light grey background;
-//! keyboard focus, an outline of `selection.stroke`. The colors come from
+//! keyboard focus on an **unselected** row, an outline of `selection.stroke` (a
+//! selected row never has it, its strip is the cue). The colors come from
 //! `crate::theme`, nowhere else.
 //!
 //! Two uses:
@@ -140,11 +141,12 @@ pub fn list_row_grip(ui: &mut egui::Ui, text: egui::RichText, selected: bool) ->
 
 /// The keyboard focus outline of a row (#170, point 6): that of
 /// `selection.stroke`, inset by one point. A single implementation for
-/// all rows: a [`list_row`] row that has egui focus, the row of the Project
-/// Manager keyboard cursor (which follows its own focus, not egui's)
-/// and that of the Object Manager (a focus anchor for the whole
-/// panel).
-pub fn paint_focus_outline(ui: &egui::Ui, rect: egui::Rect) {
+/// all rows and tiles that can carry the focus. A **selected** row or tile never has it: nothing is painted, so no
+/// caller has to decide.
+pub fn paint_focus_outline(ui: &egui::Ui, rect: egui::Rect, selected: bool) {
+    if selected {
+        return;
+    }
     ui.painter().rect_stroke(
         rect.shrink(1.0),
         0.0,
@@ -258,7 +260,8 @@ impl ListRowBackground {
 
     /// Lays the background under row `row`, extended to the right edge of
     /// the `Ui` (the row runs across the whole remaining width), and the keyboard
-    /// focus outline when it carries the cursor (`focused`, #170 point 6).
+    /// focus outline when it carries the cursor (`focused`, #170 point 6) without
+    /// being selected ([`paint_focus_outline`]).
     pub fn paint(self, ui: &egui::Ui, row: egui::Rect, selected: bool, focused: bool) {
         let rect = egui::Rect::from_min_max(
             row.min,
@@ -276,7 +279,7 @@ impl ListRowBackground {
             ui.painter().set(index, shape);
         }
         if focused {
-            paint_focus_outline(ui, rect);
+            paint_focus_outline(ui, rect, selected);
         }
     }
 }
@@ -298,25 +301,21 @@ pub fn list_row(
         text,
         selected,
         RowFade::text_if(dimmed),
-        false,
         egui::Sense::click(),
     )
 }
 
-/// [`list_row`] whose focus outline is also painted when the caller knows
-/// that the row carries the keyboard cursor without having egui focus (the Project
-/// Manager follows its focus itself, #170 point 6). `cut` (#423) is a cut row:
-/// label **and** icon faded, unlike `dimmed` (closed window), which fades the
-/// label only. The row also senses a drag (the Project Manager's drag and
-/// drop, #425); the other lists keep a click-only row.
-pub fn list_row_focused(
+/// [`list_row`] for the Project Manager. `cut` (#423) is a cut row: label
+/// **and** icon faded, unlike `dimmed` (closed window), which fades the label
+/// only. The row also senses a drag (drag and drop, #425); the other lists keep
+/// a click-only row.
+pub fn list_row_cuttable(
     ui: &mut egui::Ui,
     icon: Option<egui::Image<'static>>,
     text: &str,
     selected: bool,
     dimmed: bool,
     cut: bool,
-    focused: bool,
 ) -> egui::Response {
     list_row_sensed(
         ui,
@@ -328,7 +327,6 @@ pub fn list_row_focused(
         } else {
             RowFade::text_if(dimmed)
         },
-        focused,
         egui::Sense::click_and_drag(),
     )
 }
@@ -353,7 +351,6 @@ pub fn list_row_draggable_dimmed(
         text,
         selected,
         RowFade::text_if(dimmed),
-        false,
         egui::Sense::click_and_drag(),
     )
 }
@@ -364,7 +361,6 @@ fn list_row_sensed(
     text: &str,
     selected: bool,
     fade: RowFade,
-    focused: bool,
     sense: egui::Sense,
 ) -> egui::Response {
     let galley = egui::WidgetText::from(list_row_text(text, selected)).into_galley(
@@ -406,9 +402,41 @@ fn list_row_sensed(
         let text_index = egui::pos2(text_left, rect.center().y - galley.size().y / 2.0);
         let color = list_row_text_color(ui, selected, fade != RowFade::None);
         ui.painter().galley(text_index, galley, color);
-        if focused || response.has_focus() {
-            paint_focus_outline(ui, rect);
+        if response.has_focus() {
+            paint_focus_outline(ui, rect, selected);
         }
+    }
+    response
+}
+
+/// A row of a tree that is **one** Tab stop (Graph Properties, #686): a click
+/// only, never focused itself — the tree keeps the focus and moves through the
+/// rows with ↑ and ↓ ([`read_navigation`]), which move the selection. A long label wraps and makes the row taller.
+/// Greyed out through `ui.add_enabled_ui`.
+pub fn tree_row(ui: &mut egui::Ui, text: &str, selected: bool) -> egui::Response {
+    let width = ui.available_width();
+    let galley = egui::WidgetText::from(list_row_text(text, selected)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        width - 2.0 * LIST_ROW_PADDING.x,
+        egui::TextStyle::Button,
+    );
+    let height = (galley.size().y + 2.0 * LIST_ROW_PADDING.y).max(LIST_ROW_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::CLICK);
+    let response = crate::cursors::clickable(response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, text)
+    });
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered() && ui.is_enabled();
+        ui.painter()
+            .extend(list_row_background(rect, selected, hovered));
+        let at = egui::pos2(
+            rect.left() + LIST_ROW_PADDING.x,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        let color = list_row_text_color(ui, selected, !ui.is_enabled());
+        ui.painter().galley(at, galley, color);
     }
     response
 }
@@ -461,6 +489,28 @@ pub fn read_tree_navigation(input: &mut egui::InputState) -> Option<TreeKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #686: a tree row takes the click without taking the focus (the tree is
+    /// one Tab stop), and a long label makes it taller. Witness:
+    /// `Sense::click()` in `tree_row` makes the row focusable.
+    #[test]
+    fn a_tree_row_is_not_a_tab_stop_and_wraps() {
+        let context = context();
+        let mut seen = Vec::new();
+        image(&context, |ui| {
+            ui.set_max_width(120.0);
+            seen.push(tree_row(ui, "Legend", false));
+            seen.push(tree_row(
+                ui,
+                "A much longer label than the row is wide",
+                true,
+            ));
+        });
+        assert!(seen.iter().all(|row| !row.sense.is_focusable()));
+        assert!(seen.iter().all(|row| row.sense.senses_click()));
+        assert_eq!(seen[0].rect.height(), LIST_ROW_HEIGHT);
+        assert!(seen[1].rect.height() > LIST_ROW_HEIGHT);
+    }
 
     use stokesforge_ui_testkit::{context, texts};
 
@@ -642,6 +692,43 @@ mod tests {
                 assert!(fill.is_none(), "witness: nothing without selection");
                 assert!(rects(&output, theme::accent()).is_empty());
             }
+        }
+    }
+
+    /// #686: a selected row with the keyboard focus has no outline, its strip
+    /// is the cue. Witness: unselected, the same focused row has one.
+    #[test]
+    fn a_selected_row_never_has_the_focus_outline() {
+        let context = context();
+        let stroke = context.global_style().visuals.selection.stroke;
+        for (selected, expected) in [(true, 0), (false, 1)] {
+            let output = image(&context, |ui| {
+                let background = ListRowBackground::reserve(ui);
+                let row = ui.label("Object").rect;
+                background.paint(ui, row, selected, true);
+            });
+            let outlines = output
+                .shapes
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.stroke == stroke))
+                .count();
+            assert_eq!(outlines, expected, "selected: {selected}");
+        }
+        // The same for a focused `list_row`.
+        for (selected, expected) in [(true, 0), (false, 1)] {
+            let run = || {
+                image(&context, |ui| {
+                    list_row(ui, None, "Object", selected, false).request_focus();
+                })
+            };
+            run();
+            let output = run();
+            let outlines = output
+                .shapes
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.stroke == stroke))
+                .count();
+            assert_eq!(outlines, expected, "list_row, selected: {selected}");
         }
     }
 

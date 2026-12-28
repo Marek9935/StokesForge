@@ -107,7 +107,7 @@ See [Plot columns from a workbook](../guide/graphs.md#plot-columns-from-a-workbo
 
 ### 8. Write the title of the X axis
 
-Double-click the numbers of the X axis, under the graph, or the line of the axis (the bottom edge of the plot). The **Graph Properties** window opens on the **Axes** tab, on the **Bottom** axis.
+Double-click the numbers of the X axis, under the graph, or the line of the axis (the bottom edge of the plot). The **Graph Properties** window opens on the **Bottom Axis** of the layer.
 
 In the **Axis title** field, type `$lambda$ / nm`.
 
@@ -119,7 +119,7 @@ See [Axis title](../guide/graphs.md#axis-title) and [Titles and formulas](../gui
 
 ### 9. Write the title of the Y axis, with a subscript
 
-In the same window, pick the **Left** axis at the top of the **Axes** tab.
+In the same window, pick **Left Axis** in the tree at the left.
 
 Type `Absorbance of $"Ru(bpy)"_3$ / a.u.` in **Axis title**. The `_3` makes a subscript. The quotes keep `Ru(bpy)` in upright letters.
 

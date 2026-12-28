@@ -172,6 +172,7 @@ fn the_draft_apply_joins_the_window_macro_and_cancel_takes_the_copy_back() {
             graph: g,
             tab: PlotSettingsTab::Theme,
             axis: None,
+            section: None,
         });
         state.begin_plot_edit(g);
         state.dispatch(Action::ApplyThemeIntoDraft {
@@ -969,6 +970,7 @@ fn theme_gestures_mark_the_project_modified_and_survive_save_and_reopen() {
         graph: b,
         tab: PlotSettingsTab::Theme,
         axis: None,
+        section: None,
     });
     state.begin_plot_edit(b);
     state.dispatch(Action::ApplyThemeIntoDraft {

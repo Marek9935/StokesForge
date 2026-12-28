@@ -1442,11 +1442,34 @@ pub(crate) struct AxisSpecRecord {
     pub(crate) reference_lines: Vec<ReferenceLineRecord>,
 }
 
-/// [`stokesforge_plot::ReferenceLine`], flat: a struct so a style can be added
-/// later as additive fields (#665).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// [`stokesforge_plot::ReferenceLine`], flat (#665).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ReferenceLineRecord {
     pub(crate) value: f64,
+    /// Colour (#686); absent = Auto. Additive.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) color: String,
+    /// Dash (#686); absent = Solid. Additive.
+    #[serde(default, skip_serializing_if = "ReferenceLineStyleRecord::is_solid")]
+    pub(crate) style: ReferenceLineStyleRecord,
+}
+
+/// The dash of a reference line (#686). Apart from [`LineStyleRecord`] so that
+/// a name this version does not know reads as Solid instead of failing the
+/// file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub(crate) enum ReferenceLineStyleRecord {
+    Dash,
+    Dot,
+    #[default]
+    #[serde(other)]
+    Solid,
+}
+
+impl ReferenceLineStyleRecord {
+    fn is_solid(&self) -> bool {
+        *self == Self::Solid
+    }
 }
 
 impl AxisSpecRecord {
@@ -2204,10 +2227,26 @@ mod tests {
             rmp_serde::to_vec_named(&AxisSpecRecord::from(&stokesforge_plot::AxisSpec::default()))
                 .unwrap();
         assert!(!String::from_utf8_lossy(&plain).contains("reference_lines"));
+        // An automatic line writes neither its colour nor its dash (#686).
+        let automatic = AxisSpecRecord::from(&stokesforge_plot::AxisSpec {
+            reference_lines: vec![stokesforge_plot::ReferenceLine::new(1.0)],
+            ..stokesforge_plot::AxisSpec::default()
+        });
+        let bytes = rmp_serde::to_vec_named(&automatic.reference_lines).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains("color") && !text.contains("style"), "{text}");
         let spec = stokesforge_plot::AxisSpec {
             reference_lines: vec![
                 stokesforge_plot::ReferenceLine::new(0.0),
-                stokesforge_plot::ReferenceLine::new(-2.5),
+                stokesforge_plot::ReferenceLine {
+                    color: "#ff0000".to_string(),
+                    style: stokesforge_plot::LineStyle::Dash,
+                    ..stokesforge_plot::ReferenceLine::new(-2.5)
+                },
+                stokesforge_plot::ReferenceLine {
+                    style: stokesforge_plot::LineStyle::Dot,
+                    ..stokesforge_plot::ReferenceLine::new(4.0)
+                },
             ],
             ..stokesforge_plot::AxisSpec::default()
         };

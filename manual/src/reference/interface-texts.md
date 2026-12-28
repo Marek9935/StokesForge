@@ -43,6 +43,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Choose Files to Import | Choisir les fichiers à importer |
 | Chosen automatically | Choisi automatiquement |
 | Clear | Effacer |
+| Color bar | Barre de couleurs |
 | Column in use | Colonne utilisée |
 | Columns | Colonnes |
 | Copy | Copier |
@@ -70,6 +71,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Edit | Édition |
 | Edit Calculation… | Modifier le calcul… |
 | Edit Text | Modifier le texte |
+| Essentials | Essentiels |
 | Export | Exporter |
 | Export Graph | Exporter le graphique |
 | Export Graph… | Exporter le graphique… |
@@ -86,7 +88,6 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Formula Functions | Fonctions de formule |
 | Formulas with Different Values | Formules aux valeurs différentes |
 | Free | Libre |
-| General | Général |
 | Graph | Graphique |
 | Graph Properties… | Propriétés du graphique… |
 | Graph Title | Titre du graphique |
@@ -140,6 +141,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Open… | Ouvrir… |
 | Out-of-date data | Données pas à jour |
 | Outlines | Contours |
+| Page | Page |
 | Page Layout Mode | Mode mise en page |
 | Paste | Coller |
 | Paste in Place | Coller à l'identique |
@@ -167,6 +169,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Reconvolution… | Reconvolution… |
 | Recover Projects | Récupérer des projets |
 | Reference Correction… | Correction par référence… |
+| Reference lines | Lignes de référence |
 | Regular Grid | Grille régulière |
 | Relink transposed sheet | Relier de nouveau la feuille transposée |
 | Remove Formula, Keep Data | Retirer la formule, garder les données |

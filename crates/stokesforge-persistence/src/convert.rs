@@ -24,11 +24,11 @@ use crate::schema::{
     GroupNameRecord, KindRecord, LayerPlacementRecord, LegendOffsetRecord, LegendPositionRecord,
     LegendSpecRecord, LineSpecRecord, LineStyleRecord, NodeRecord, NoteValueRecord,
     OverlaySpecRecord, PanelSpecRecord, PlotSpecRecord, PlotTypeRecord, ReferenceLineRecord,
-    RemoteRefRecord, RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord,
-    SeriesSpecRecord, ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord,
-    TextAlignRecord, TextAnchorRecord, TextFontRecord, TickDirectionRecord, TickNotationRecord,
-    TypeRecord, ValuesRecord, WindowGeometryRecord, WindowModeRecord, WindowViewRecord,
-    MIXED_TAG_EMPTY, MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
+    ReferenceLineStyleRecord, RemoteRefRecord, RoleRecord, SavedColorsRecord, SavedGradientRecord,
+    SeriesAxisRecord, SeriesSpecRecord, ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord,
+    SymbolSpecRecord, TextAlignRecord, TextAnchorRecord, TextFontRecord, TickDirectionRecord,
+    TickNotationRecord, TypeRecord, ValuesRecord, WindowGeometryRecord, WindowModeRecord,
+    WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
 };
 
 /// Upper bound of a panel coordinate (`row`/`column`) read from a file
@@ -545,7 +545,18 @@ impl From<&AxisSpec> for AxisSpecRecord {
                 .reference_lines
                 .iter()
                 .filter(|line| line.value.is_finite())
-                .map(|line| ReferenceLineRecord { value: line.value })
+                .map(|line| ReferenceLineRecord {
+                    value: line.value,
+                    color: line.color.clone(),
+                    style: match line.style {
+                        LineStyle::Dash => ReferenceLineStyleRecord::Dash,
+                        LineStyle::Dot => ReferenceLineStyleRecord::Dot,
+                        // A reference line has no other dash.
+                        LineStyle::None | LineStyle::Solid | LineStyle::DashDot => {
+                            ReferenceLineStyleRecord::Solid
+                        }
+                    },
+                })
                 .collect(),
             tick_direction: match value.tick_direction {
                 TickDirection::Out => TickDirectionRecord::Out,
@@ -602,8 +613,16 @@ impl From<AxisSpecRecord> for AxisSpec {
             tick_label_size: value.tick_label_size,
             reference_lines: value
                 .reference_lines
-                .iter()
-                .map(|line| stokesforge_plot::ReferenceLine::new(line.value))
+                .into_iter()
+                .map(|line| stokesforge_plot::ReferenceLine {
+                    value: line.value,
+                    color: line.color,
+                    style: match line.style {
+                        ReferenceLineStyleRecord::Solid => LineStyle::Solid,
+                        ReferenceLineStyleRecord::Dash => LineStyle::Dash,
+                        ReferenceLineStyleRecord::Dot => LineStyle::Dot,
+                    },
+                })
                 .collect(),
             tick_label_factor: tick_label_factor_from_record(value.tick_label_factor),
             tick_label_digits: tick_label_digits_from_record(value.tick_label_digits),

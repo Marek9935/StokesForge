@@ -233,7 +233,7 @@ typed source, never the value. A field diagnoses `variables::diagnose_text`
 (the text bound to empty values): `#ln` is valid, `#nope` is red. Tests:
 `variables.rs` (binder, `bind_spec` by text kind, broken reference, `col`), `resolve.rs`
 (`text_context`), `frame_sizes` in `shell.rs`, `agreement.rs` (legend template,
-typed name, variable title on screen and in the SVG, `col` in an axis title and a typed name), `graph-properties/plot_settings.rs`
+typed name, variable title on screen and in the SVG, `col` in an axis title and a typed name), `graph-properties/plot_settings/axis_title.rs`
 (`a_variable_is_valid_in_a_text_field_and_an_unknown_name_is_red`).
 
 Legend box (#507): `LegendSpec` carries the frame (shown, colour, thickness in
@@ -498,14 +498,15 @@ Reciprocal (1 to 10 with none, in `x + offset` for the latter).
 
 ### Reference lines (#665)
 
-`AxisSpec::reference_lines` (`Vec<ReferenceLine>`, a struct so a style can be
-added later) holds straight lines at data values, drawn across the plot area
+`AxisSpec::reference_lines` (`Vec<ReferenceLine>`: value, colour, dash) holds straight lines at data values, drawn across the plot area
 **without the grid** (Origin's Reference Lines). `pipeline` draws them in **one**
 place for both backends (invariant 5), after the axes and the grid Plotters
 drew in the same mesh pass and **before the series**, so they are under the
-curves. Look: the scale colour (`AxisSpec::tick_color`, or the graph's axes
-colour) at 50 % opacity (`REFERENCE_LINE_OPACITY`: more than the grid's 20 % and
-10 %, less than the axis line), one pixel, solid. A line is drawn only when the
+curves. Look: one pixel, with the line's dash (`LineStyle`: Solid, Dash, Dot,
+cut by `paint::dashes`, #686). Its colour, when empty or unreadable (Auto), is
+the scale colour (`AxisSpec::tick_color`, or the graph's axes colour) at 50 %
+opacity (`REFERENCE_LINE_OPACITY`: more than the grid's 20 % and 10 %, less than
+the axis line), dashed or not; a picked colour is drawn exactly as picked. A line is drawn only when the
 axis scale accepts the value (`scale::forward` gives an image: `AxisTransform::accepts`,
 so 0 is drawn on Linear and on Offset Reciprocal, not on Log, Ln, Log2,
 Reciprocal, Probability, Probit, Logit) **and** its image lies strictly inside

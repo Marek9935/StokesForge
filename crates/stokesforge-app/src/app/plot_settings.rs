@@ -53,7 +53,7 @@ pub(super) struct WindowOutcome {
     /// The row the Series list chose, once per change, to select on its graph (#510).
     pub(super) list_selection: Option<ListSelection>,
     /// The range written in the Axes page this frame (#583).
-    pub(super) range_write: Option<RangeWrite>,
+    pub(super) range_write: Vec<RangeWrite>,
 }
 
 /// Lets the row chosen in the Series list through once per change, so the
@@ -189,7 +189,11 @@ pub(super) fn plot_settings_window(
     };
     WindowOutcome {
         list_selection,
-        range_write: body.range_write.map(|(layer, field)| (graph, layer, field)),
+        range_write: body
+            .range_write
+            .into_iter()
+            .map(|(layer, field)| (graph, layer, field))
+            .collect(),
     }
 }
 /// The "Note" window of a column (#565, formerly the read-only metadata
@@ -249,6 +253,7 @@ pub(super) fn column_metadata_window(
 #[cfg(test)]
 mod tests {
     use eframe::egui;
+    use stokesforge_app_state::state::AxisSection;
     use stokesforge_core::{Column, ColumnMeta, MetaLine, NodeId, Project};
     use stokesforge_plot::{
         LegendPosition, LineStyle, PanelSpec, PlotSpec, PlotType, RawVariant, SeriesAxis,
@@ -288,7 +293,7 @@ mod tests {
         let outcome = plot_settings_window(ctx, state, drawings, &mut None);
         SEEN.with(|seen| {
             let mut seen = seen.borrow_mut();
-            if let Some(write) = outcome.range_write {
+            for &write in &outcome.range_write {
                 if !seen.range_writes.contains(&write) {
                     seen.range_writes.push(write);
                 }
@@ -353,8 +358,14 @@ mod tests {
                 graph: self.graph,
                 tab,
                 axis,
+                section: None,
             });
             assert_eq!(self.state.plot_settings().map(|s| s.tab), Some(tab));
+        }
+
+        /// The sub-tab of the axis page, like a click on it.
+        fn show(&mut self, section: AxisSection) {
+            self.state.plot_settings_mut().unwrap().section = section;
         }
 
         /// The graph as the model holds it (not the draft).
@@ -397,6 +408,129 @@ mod tests {
         paint_window(context, state, Vec::new())
     }
 
+    /// The page anchors of the window tests: what the layout of the window
+    /// decides is read here only.
+    fn tree_anchor(painted: &[Text]) -> egui::Pos2 {
+        let first = tr!("plot-tab-essentials");
+        if painted.iter().any(|t| t.text == first) {
+            return text_exact(painted, &first).center;
+        }
+        // The tree has scrolled to its selected row (#686): its topmost row
+        // in view stands for the first one.
+        let rows = [
+            tr!("plot-target-axis", side = "bottom"),
+            tr!("plot-target-axis", side = "left"),
+            tr!("plot-target-axis", side = "right"),
+            tr!("plot-target-axis", side = "top"),
+            tr!("plot-tab-reference-lines", "short"),
+        ];
+        painted
+            .iter()
+            .filter(|t| rows.contains(&t.text))
+            .map(|t| t.center)
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("a row of the tree")
+    }
+
+    fn has_tree(painted: &[Text]) -> bool {
+        painted.iter().any(|t| t.text == tr!("plot-tab-essentials"))
+    }
+
+    /// Where the top of the axis page is painted, `NAN` when scrolled away.
+    fn axis_page_top(painted: &[Text]) -> f32 {
+        painted
+            .iter()
+            .find(|t| t.text == tr!("plot-axes-scale"))
+            .map_or(f32::NAN, |t| t.center.y)
+    }
+
+    /// The text of the tree row of an axis.
+    fn axis_row(axis: PlotAxis) -> String {
+        tr!("plot-target-axis", side = axis.key())
+    }
+
+    /// Where the `nth` occurrence, top to bottom, of the text `label` is.
+    fn nth_pos(painted: &[Text], label: &str, nth: usize) -> egui::Pos2 {
+        let mut found: Vec<egui::Pos2> = painted
+            .iter()
+            .filter(|t| t.text == label)
+            .map(|t| t.center)
+            .collect();
+        found.sort_by(|a, b| a.y.total_cmp(&b.y));
+        found[nth]
+    }
+
+    fn click_nth(context: &egui::Context, state: &mut AppState, label: &str, nth: usize) {
+        let pos = nth_pos(&paint_window(context, state, Vec::new()), label, nth);
+        click(context, pos, egui::PointerButton::Primary, |ui| {
+            run_window(ui.ctx(), state, &mut None)
+        });
+        paint_window(context, state, Vec::new());
+    }
+
+    /// [`hover_label`] on the `nth` occurrence of `label`.
+    fn hover_nth(
+        context: &egui::Context,
+        state: &mut AppState,
+        label: &str,
+        nth: usize,
+    ) -> Vec<Text> {
+        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        let pos = nth_pos(&paint_window(context, state, Vec::new()), label, nth);
+        paint_window(context, state, vec![egui::Event::PointerMoved(pos)]);
+        paint_window(context, state, vec![egui::Event::PointerMoved(pos)])
+    }
+
+    /// Where the tree row `label` of `layer` is (the layers follow each other
+    /// and repeat the same labels): the tree is scrolled to the end that shows
+    /// it, the top for the first layer.
+    fn layer_row(
+        context: &egui::Context,
+        state: &mut AppState,
+        layer: usize,
+        label: &str,
+    ) -> egui::Pos2 {
+        let delta = if layer == 0 { 1000.0 } else { -1000.0 };
+        scroll_tree(context, state, delta);
+        let painted = paint_window(context, state, Vec::new());
+        // The rows of the tree are left of its own width.
+        let limit = text_exact(&painted, &tr!("dialog-ok")).center.x.min(
+            painted
+                .iter()
+                .find(|t| t.text == tr!("plot-target-axis", side = "bottom"))
+                .map_or(f32::INFINITY, |t| t.center.x + 100.0),
+        );
+        let mut rows: Vec<egui::Pos2> = painted
+            .iter()
+            .filter(|t| t.text == label && t.center.x < limit)
+            .map(|t| t.center)
+            .collect();
+        rows.sort_by(|a, b| a.y.total_cmp(&b.y));
+        // At the end of the tree, the last of the name is that of the layer.
+        *if layer == 0 {
+            rows.first()
+        } else {
+            rows.last()
+        }
+        .unwrap_or_else(|| panic!("no row {label:?} for layer {layer}"))
+    }
+
+    /// Clicks the tree row `label` of `layer`, then returns the next frame.
+    fn click_node(
+        context: &egui::Context,
+        state: &mut AppState,
+        layer: usize,
+        label: &str,
+    ) -> Vec<Text> {
+        let pos = layer_row(context, state, layer, label);
+        click(context, pos, egui::PointerButton::Primary, |ui| {
+            run_window(ui.ctx(), state, &mut None)
+        });
+        // Back to the top, where the tests read the tree from.
+        scroll_tree(context, state, 1000.0);
+        paint_window(context, state, Vec::new())
+    }
+
     /// Scrolls the axes page to the bottom (the wheel over the text
     /// `hover`, painted before the scroll); the offset is kept by egui
     /// for the next frames.
@@ -405,8 +539,7 @@ mod tests {
         // The text itself when it is in view; a point of the page under the tab
         // strip when the page has grown past the window (it is painted, clipped,
         // out of the scroll area, where the wheel does nothing).
-        let anchor =
-            text_exact(&painted, &tr!("plot-tab-general")).center + egui::vec2(260.0, 160.0);
+        let anchor = tree_anchor(&painted) + egui::vec2(260.0, 160.0);
         let page_bottom = text_exact(&painted, &tr!("dialog-ok")).center.y - 30.0;
         // A row clipped below the window is not painted at all (the page grew,
         // #689): the wheel goes over a point of the page then.
@@ -430,13 +563,14 @@ mod tests {
         paint_window(context, state, Vec::new())
     }
 
-    /// The text `wanted` painted on the same row as `row` (within a few
-    /// points of height): "Auto" appears there several times.
+    /// The text `wanted` painted on the row of `row`, or on the line it wraps
+    /// to just below: "Auto" appears there several times.
     fn in_the_row<'a>(texts: &'a [Text], row: &str, wanted: &str) -> &'a Text {
         let y = text_exact(texts, row).center.y;
         texts
             .iter()
-            .find(|t| t.text == wanted && (t.center.y - y).abs() < 4.0)
+            .filter(|t| t.text == wanted && (-4.0..30.0).contains(&(t.center.y - y)))
+            .min_by(|a, b| a.center.y.total_cmp(&b.center.y))
             .unwrap_or_else(|| panic!("{wanted:?} absent from row {row:?}: {texts:?}"))
     }
 
@@ -451,6 +585,8 @@ mod tests {
         harness.open(PlotSettingsTab::Theme, None);
         let context = stokesforge_ui_testkit::context();
         let before = harness.model();
+        // The picker is short beside the tree: Dark is below its first tiles.
+        scroll_page(&context, &mut harness, -200.0);
         click_label(&context, &mut harness.state, &tr!("plot-theme-dark"));
         assert_eq!(harness.draft().background, "#1e1e1e");
         assert!(harness.draft().theme.is_some(), "the draft follows Dark");
@@ -471,15 +607,21 @@ mod tests {
     /// others. Chosen not to coincide with any other text of the six pages
     /// ("Axes" is both the tab and a theme color, "Line" is both
     /// a section and a plot type).
-    fn own_labels() -> [(PlotSettingsTab, String); 6] {
+    fn own_labels() -> [(PlotSettingsTab, String); 9] {
         [
             (PlotSettingsTab::Graph, tr!("plot-general-dark-note")),
             (
                 PlotSettingsTab::PlotArea,
                 tr!("plot-area-gridlines-vertical"),
             ),
-            (PlotSettingsTab::Axes, tr!("plot-axes-scale-section")),
+            (PlotSettingsTab::Axes, tr!("plot-axes-scale")),
             (PlotSettingsTab::Series, tr!("plot-series-line-width")),
+            (PlotSettingsTab::Size, tr!("plot-size-placement")),
+            (
+                PlotSettingsTab::ReferenceLines,
+                tr!("plot-axes-reference-add"),
+            ),
+            (PlotSettingsTab::ColorBar, tr!("plot-color-bar-show")),
             (PlotSettingsTab::Legend, tr!("plot-legend-show")),
             (PlotSettingsTab::Theme, tr!("themes-manage")),
         ]
@@ -518,22 +660,32 @@ mod tests {
             let context = stokesforge_ui_testkit::context();
             let painted = paint_window(&context, &mut harness.state, Vec::new());
 
-            // The strip scrolls when it does not fit (#19): in English, the
-            // six tabs fit; in the pseudo-locale, 30 % longer, only the
-            // chosen tab is sure to be visible.
-            assert!(
-                is_painted(&painted, &tab.label()),
-                "{tab:?}: the chosen tab is not visible in the strip"
-            );
-            if language == Language::English {
-                for other in PlotSettingsTab::ALL {
-                    assert!(
-                        is_painted(&painted, &other.label()),
-                        "{tab:?}: tab {other:?} missing from the strip"
-                    );
+            // The tree is beside every page, the Series window excepted.
+            if tab != PlotSettingsTab::Series {
+                // Theme, last, is below the fold at the default size: on its
+                // page the tree has scrolled down to it.
+                let rows = if tab == PlotSettingsTab::Theme {
+                    vec![PlotSettingsTab::Legend, PlotSettingsTab::Theme]
+                } else {
+                    vec![
+                        PlotSettingsTab::Essentials,
+                        PlotSettingsTab::Graph,
+                        PlotSettingsTab::Size,
+                        PlotSettingsTab::Legend,
+                    ]
+                };
+                for row in rows.into_iter().map(PlotSettingsTab::label) {
+                    assert!(is_painted(&painted, &row), "{tab:?}: no row {row:?}");
                 }
             }
             for (owner, label) in own_labels() {
+                // Essentials shows rows of these two pages (#686), some below
+                // the fold.
+                if tab == PlotSettingsTab::Essentials
+                    && matches!(owner, PlotSettingsTab::Axes | PlotSettingsTab::Legend)
+                {
+                    continue;
+                }
                 assert_eq!(
                     is_painted(&painted, &label),
                     owner == tab,
@@ -619,85 +771,234 @@ mod tests {
 
     // -- The tab strip and the axes tab -------------------------------------
 
-    /// #19: the properties tabs are the common strip (`tab_strip`);
-    /// a click on one of them changes the page (witness: as long as one does not click,
-    /// the page stays the same, frame after frame).
+    /// #686: every row of the tree opens its page, with its layer and its
+    /// axis, and writes nothing. Witness: `selected_panel` not assigned on the
+    /// pick.
     #[test]
-    fn a_click_on_a_properties_tab_changes_the_page() {
-        let mut harness = harness(|_| {});
+    fn every_tree_row_opens_its_page_layer_and_axis_and_writes_nothing() {
+        let mut harness = harness(|spec| {
+            let mut second = PanelSpec::at(1, 0);
+            second.series = first_panel(spec).series.clone();
+            spec.panels.push(second);
+        });
         harness.open(PlotSettingsTab::Graph, None);
         let context = stokesforge_ui_testkit::context();
-        let axes = tr!("plot-axes-scale-section");
-        let painted = paint_window(&context, &mut harness.state, Vec::new());
-        assert!(!is_painted(&painted, &axes));
-        assert_eq!(
-            harness.state.plot_settings().unwrap().tab,
-            PlotSettingsTab::Graph
-        );
-
-        let painted = click_label(&context, &mut harness.state, &PlotSettingsTab::Axes.label());
-        assert_eq!(
-            harness.state.plot_settings().unwrap().tab,
-            PlotSettingsTab::Axes
-        );
-        assert!(is_painted(&painted, &axes), "the axes page is painted");
-    }
-
-    /// The "Axes" tab offers X, Y and the two mirror axes (#176); an
-    /// overlaid layer has no mirror. A click on an axis chooses it, without
-    /// changing anything.
-    #[test]
-    fn the_axes_tab_chooses_the_axis_and_offers_the_mirrors() {
-        let mut harness = harness(|_| {});
-        harness.open(PlotSettingsTab::Axes, None);
-        let context = stokesforge_ui_testkit::context();
-        let painted = paint_window(&context, &mut harness.state, Vec::new());
-        assert!(is_painted(&painted, &PlotAxis::Bottom.label()));
-        assert!(is_painted(&painted, &PlotAxis::Left.label()));
-        assert!(is_painted(&painted, &PlotAxis::Right.label()));
-        assert!(is_painted(&painted, &PlotAxis::Top.label()));
-        assert_eq!(
-            harness.state.plot_settings().unwrap().axis,
-            PlotAxis::Bottom
-        );
-
         let original = harness.model();
-        click_label(&context, &mut harness.state, &PlotAxis::Left.label());
-        assert_eq!(harness.state.plot_settings().unwrap().axis, PlotAxis::Left);
+        let history = harness.state.undo_label();
+        let at = |harness: &Harness| {
+            let settings = harness.state.plot_settings().unwrap();
+            (
+                settings.tab,
+                harness.state.plot_edit().unwrap().selected_panel,
+                settings.axis,
+            )
+        };
+        for layer in [0, 1] {
+            // The rows of the second layer are below the window: scroll the
+            // tree, where they are then the last of their name.
+            if layer == 1 {
+                scroll_tree(&context, &mut harness.state, -1000.0);
+            }
+            let click_row = |harness: &mut Harness, label: &str| {
+                let painted = paint_window(&context, &mut harness.state, Vec::new());
+                let count = painted.iter().filter(|t| t.text == label).count();
+                let nth = if layer == 0 { 0 } else { count - 1 };
+                click_nth(&context, &mut harness.state, label, nth);
+            };
+            let name = tr!("object-manager-layer", index = (layer + 1));
+            click_label(&context, &mut harness.state, &name);
+            assert_eq!(at(&harness).0, PlotSettingsTab::PlotArea);
+            assert_eq!(at(&harness).1, layer);
+            for axis in [PlotAxis::Bottom, PlotAxis::Left] {
+                click_row(&mut harness, &axis_row(axis));
+                assert_eq!(at(&harness), (PlotSettingsTab::Axes, layer, axis));
+            }
+            for (tab, label) in [
+                (
+                    PlotSettingsTab::ReferenceLines,
+                    tr!("plot-tab-reference-lines", "short"),
+                ),
+                (PlotSettingsTab::Legend, PlotSettingsTab::Legend.label()),
+                (PlotSettingsTab::ColorBar, PlotSettingsTab::ColorBar.label()),
+            ] {
+                click_row(&mut harness, &label);
+                assert_eq!((at(&harness).0, at(&harness).1), (tab, layer));
+            }
+        }
+        for tab in [
+            PlotSettingsTab::Theme,
+            PlotSettingsTab::Size,
+            PlotSettingsTab::Graph,
+        ] {
+            if tab == PlotSettingsTab::Size {
+                scroll_tree(&context, &mut harness.state, 1000.0);
+            }
+            click_label(&context, &mut harness.state, &tab.label());
+            assert_eq!(at(&harness).0, tab);
+        }
         assert_eq!(harness.model(), original);
-
-        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Right));
-        let painted = paint_window(&context, &mut harness.state, Vec::new());
-        assert!(is_painted(&painted, &PlotAxis::Right.label()));
+        assert_eq!(harness.state.undo_label(), history);
     }
 
-    /// S-L9 (#393): the axes are the secondary tabs, a column at the left of
-    /// the page (below the Graph Properties tabs), in the order Bottom, Left,
-    /// Right, Top.
+    /// S-L9: the sub-tabs and the tree stay put while the axis page scrolls,
+    /// on a screen too low for the page. Witness: the strip drawn inside the
+    /// page's scroll area.
     #[test]
-    fn the_axis_tabs_are_a_column_at_the_left_of_the_page() {
+    fn the_sub_tabs_and_the_tree_do_not_scroll_with_the_page() {
         let mut harness = harness(|_| {});
-        harness.open(PlotSettingsTab::Axes, None);
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
         let context = stokesforge_ui_testkit::context();
-        let painted = paint_window(&context, &mut harness.state, Vec::new());
-        let at = |axis: PlotAxis| text_exact(&painted, &axis.label()).center;
-        let (bottom, left, right, top) = (
-            at(PlotAxis::Bottom),
-            at(PlotAxis::Left),
-            at(PlotAxis::Right),
-            at(PlotAxis::Top),
+        let paint = |harness: &mut Harness, events: Vec<egui::Event>| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 320.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            input.time = Some(context.input(|input| input.time) + 0.1);
+            let mut output = context.run_ui(input, |ui| {
+                run_window(ui.ctx(), &mut harness.state, &mut None)
+            });
+            output.textures_delta.clear();
+            texts(&output.shapes)
+        };
+        for _ in 0..3 {
+            paint(&mut harness, Vec::new());
+        }
+        let before = paint(&mut harness, Vec::new());
+        let row = tr!("plot-axes-show-axis");
+        let at = text_exact(&before, &row).center;
+        paint(
+            &mut harness,
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    phase: egui::TouchPhase::Move,
+                    delta: egui::vec2(0.0, -2000.0),
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
         );
-        assert!(left.y > bottom.y + 10.0, "stacked");
-        assert!(right.y > left.y + 10.0, "stacked");
-        assert!(top.y > right.y + 10.0, "stacked");
-        let tabs_right = [bottom, left, right, top]
-            .iter()
-            .map(|c| c.x)
-            .fold(0.0, f32::max);
-        let graph = text_exact(&painted, &PlotSettingsTab::Graph.label()).center;
-        assert!(graph.y < bottom.y, "the axes are under the main tabs");
-        let scale = text_exact(&painted, &tr!("plot-axes-scale-section")).center;
-        assert!(scale.x > tabs_right, "page on the right of the tabs");
+        for _ in 0..3 {
+            paint(&mut harness, Vec::new());
+        }
+        let after = paint(&mut harness, Vec::new());
+        let strip = AxisSection::Scale.label();
+        assert_eq!(
+            nth_pos(&after, &strip, 0),
+            nth_pos(&before, &strip, 0),
+            "the sub-tabs moved"
+        );
+        assert_eq!(tree_anchor(&after), tree_anchor(&before), "the tree moved");
+        assert!(
+            after
+                .iter()
+                .find(|t| t.text == row)
+                .is_none_or(|t| t.center.y < at.y),
+            "the page did not scroll"
+        );
+    }
+
+    /// #686: the fields column stays put from a sub-tab to another and from a
+    /// scale to another. Witness: `form` in place of `form_fixed` on the axis
+    /// pages.
+    #[test]
+    fn the_fields_column_stays_put_across_sub_tabs_and_scales() {
+        let mut found = Vec::new();
+        for scale in [
+            stokesforge_plot::AxisScale::Linear,
+            stokesforge_plot::AxisScale::Log,
+            stokesforge_plot::AxisScale::OffsetReciprocal,
+        ] {
+            let mut harness = harness(|spec| {
+                first_panel(spec).bottom.scale = scale;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            let context = fresh_context();
+            for section in [
+                AxisSection::Title,
+                AxisSection::Scale,
+                AxisSection::Ticks,
+                AxisSection::Labels,
+            ] {
+                harness.show(section);
+                paint_window(&context, &mut harness.state, Vec::new());
+                let left = enabled_text_inputs(&context, &mut harness.state)
+                    .iter()
+                    .map(|(_, rect)| rect.min.x)
+                    .fold(f32::INFINITY, f32::min);
+                // A sub-tab may have no field (Ticks of a log scale).
+                if left.is_finite() {
+                    found.push(left);
+                }
+            }
+        }
+        assert!(
+            found.iter().all(|x| (x - found[0]).abs() < 8.0),
+            "{found:?}"
+        );
+    }
+
+    /// #686: opening the window gives the focus to a field of the page, not to
+    /// the tree, however many layers the tree lists.
+    #[test]
+    fn opening_with_four_layers_focuses_a_field_of_the_page() {
+        let mut harness = harness(|spec| {
+            for column in 1..4 {
+                let mut layer = PanelSpec::at(0, column);
+                layer.series = first_panel(spec).series.clone();
+                spec.panels.push(layer);
+            }
+        });
+        harness.open(PlotSettingsTab::Graph, None);
+        let context = fresh_context();
+        paint_window(&context, &mut harness.state, Vec::new());
+        let focused = context
+            .memory(|memory| memory.focused())
+            .expect("a focused widget");
+        assert!(
+            enabled_text_inputs(&context, &mut harness.state)
+                .iter()
+                .any(|(id, _)| *id == focused.accesskit_id()),
+            "the focus is not in a field"
+        );
+    }
+
+    /// #686: ↓ moves the tree to the next row that can be chosen, skipping a
+    /// greyed side, and Tab leaves the tree in one step. Witness: the rows made
+    /// focusable again.
+    #[test]
+    fn the_arrows_move_through_the_tree_and_tab_leaves_it() {
+        let overlay = stokesforge_plot::OverlaySpec::new(true, true);
+        let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Right), |_| {});
+        let context = stokesforge_ui_testkit::context();
+        click_node(&context, &mut harness.state, 1, &axis_row(PlotAxis::Right));
+        let tree = context.memory(|memory| memory.focused()).expect("the tree");
+        let axis = |harness: &Harness| harness.state.plot_settings().unwrap().axis;
+        one_frame(
+            &context,
+            &mut harness.state,
+            vec![key(egui::Key::ArrowDown)],
+        );
+        paint_window(&context, &mut harness.state, Vec::new());
+        assert_eq!(axis(&harness), PlotAxis::Top);
+        one_frame(&context, &mut harness.state, vec![key(egui::Key::ArrowUp)]);
+        paint_window(&context, &mut harness.state, Vec::new());
+        // Bottom and Left of this layer are greyed: ↑ from Right goes past them.
+        one_frame(&context, &mut harness.state, vec![key(egui::Key::ArrowUp)]);
+        paint_window(&context, &mut harness.state, Vec::new());
+        assert_eq!(
+            harness.state.plot_settings().unwrap().tab,
+            PlotSettingsTab::PlotArea
+        );
+        assert_eq!(context.memory(|memory| memory.focused()), Some(tree));
+        one_frame(&context, &mut harness.state, vec![key(egui::Key::Tab)]);
+        paint_window(&context, &mut harness.state, Vec::new());
+        assert_ne!(context.memory(|memory| memory.focused()), Some(tree));
     }
 
     /// A graph with the ordinary layer 1 and an overlaid layer 2 (#396) whose
@@ -743,7 +1044,7 @@ mod tests {
             PlotAxis::Right,
             PlotAxis::Top,
         ] {
-            assert!(is_painted(&painted, &axis.label()), "{axis:?}");
+            assert!(is_painted(&painted, &axis_row(axis)), "{axis:?}");
         }
         let reason = tr!(
             "disabled-axis-side-base-x",
@@ -751,15 +1052,26 @@ mod tests {
             tab = PlotAxis::Top.label()
         );
         assert!(!is_painted(&painted, &reason), "witness: no bubble yet");
-        let hovered = hover_label(&context, &mut harness.state, &PlotAxis::Bottom.label());
+        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        let pos = layer_row(&context, &mut harness.state, 1, &axis_row(PlotAxis::Bottom));
+        paint_window(
+            &context,
+            &mut harness.state,
+            vec![egui::Event::PointerMoved(pos)],
+        );
+        let hovered = paint_window(
+            &context,
+            &mut harness.state,
+            vec![egui::Event::PointerMoved(pos)],
+        );
         assert!(is_painted(&hovered, &reason), "{reason:?}");
-        click_label(&context, &mut harness.state, &PlotAxis::Bottom.label());
+        click_node(&context, &mut harness.state, 1, &axis_row(PlotAxis::Bottom));
         assert_eq!(
             harness.state.plot_settings().unwrap().axis,
             PlotAxis::Right,
             "a greyed tab does not select"
         );
-        click_label(&context, &mut harness.state, &PlotAxis::Top.label());
+        click_node(&context, &mut harness.state, 1, &axis_row(PlotAxis::Top));
         assert_eq!(harness.state.plot_settings().unwrap().axis, PlotAxis::Top);
     }
 
@@ -784,6 +1096,7 @@ mod tests {
     fn the_top_tab_of_an_overlaid_layer_edits_its_x_axis() {
         let overlay = stokesforge_plot::OverlaySpec::new(true, true);
         let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
+        harness.show(AxisSection::Labels);
         let context = stokesforge_ui_testkit::context();
         let before = harness.draft();
         click_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
@@ -806,6 +1119,7 @@ mod tests {
         let layer = harness.draft().panels.get(1).unwrap().clone();
         assert_eq!(layer.overlay.map(|o| o.x_top), Some(false));
         assert_eq!(harness.model().panels.get(1), Some(&layer), "committed");
+        harness.show(AxisSection::Labels);
         let reason = tr!("disabled-axis-own-scale-off");
         let hovered = hover_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
         assert!(is_painted(&hovered, &reason), "{reason:?}");
@@ -833,7 +1147,7 @@ mod tests {
             layer = 2,
             tab = PlotAxis::Top.label()
         );
-        let hovered = hover_label(&context, &mut harness.state, &PlotAxis::Top.label());
+        let hovered = hover_nth(&context, &mut harness.state, &axis_row(PlotAxis::Top), 0);
         assert!(is_painted(&hovered, &reason), "{reason:?}");
         // The overlay hides its axis: the Top tab is selectable again.
         harness
@@ -846,7 +1160,7 @@ mod tests {
             .unwrap()
             .bottom
             .visible = false;
-        click_label(&context, &mut harness.state, &PlotAxis::Top.label());
+        click_node(&context, &mut harness.state, 0, &axis_row(PlotAxis::Top));
         assert_eq!(harness.state.plot_settings().unwrap().axis, PlotAxis::Top);
     }
 
@@ -855,29 +1169,13 @@ mod tests {
     /// from `axis_editor`.
     #[test]
     fn reference_lines_are_on_the_active_axes_and_never_on_a_mirror() {
-        let section = tr!("plot-axes-reference-section");
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::ReferenceLines, None);
+        let context = stokesforge_ui_testkit::context();
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
         let add = tr!("plot-axes-reference-add");
-        for (axis, listed) in [
-            (PlotAxis::Bottom, true),
-            (PlotAxis::Left, true),
-            (PlotAxis::Top, false),
-            (PlotAxis::Right, false),
-        ] {
-            let mut harness = harness(|_| {});
-            harness.open(PlotSettingsTab::Axes, Some(axis));
-            let context = stokesforge_ui_testkit::context();
-            let painted = scroll_down(
-                &context,
-                &mut harness.state,
-                &if listed {
-                    tr!("plot-axes-show-gridlines")
-                } else {
-                    tr!("plot-axes-show-ticks")
-                },
-            );
-            assert_eq!(is_painted(&painted, &section), listed, "{axis:?}");
-            assert_eq!(is_painted(&painted, &add), listed, "{axis:?}: Add Line");
-        }
+        // Bottom and Left have their own settings; the mirrors have none.
+        assert_eq!(painted.iter().filter(|t| t.text == add).count(), 2);
     }
 
     /// #665: "Add Line" appends a line at 0 and commits it; Remove takes it
@@ -885,17 +1183,13 @@ mod tests {
     #[test]
     fn add_line_appends_zero_and_remove_takes_it_out() {
         let mut harness = harness(|_| {});
-        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
+        harness.open(PlotSettingsTab::ReferenceLines, None);
         let context = stokesforge_ui_testkit::context();
-        scroll_down(
-            &context,
-            &mut harness.state,
-            &tr!("plot-axes-show-gridlines"),
-        );
-        click_label(
+        click_nth(
             &context,
             &mut harness.state,
             &tr!("plot-axes-reference-add"),
+            1,
         );
         let lines = |spec: &PlotSpec| {
             spec.panels
@@ -924,15 +1218,142 @@ mod tests {
         );
         assert!(lines(&harness.draft()).is_empty());
         assert!(lines(&harness.model()).is_empty());
-        click_label(
+        click_nth(
             &context,
             &mut harness.state,
             &tr!("plot-axes-reference-add"),
+            1,
         );
         harness.state.close_plot_settings();
         assert_eq!(lines(&harness.model()), vec![0.0]);
         harness.state.dispatch(Action::Undo);
         assert!(lines(&harness.model()).is_empty(), "Ctrl+Z restores");
+    }
+
+    /// #686: a dash picked on the second line changes that line only, and one
+    /// undo restores it. Witness: the rows sharing one dash.
+    #[test]
+    fn a_dash_belongs_to_one_reference_line() {
+        use stokesforge_plot::LineStyle;
+        let mut harness = harness(|spec| {
+            first_panel(spec).bottom.reference_lines = vec![
+                stokesforge_plot::ReferenceLine::new(10.0),
+                stokesforge_plot::ReferenceLine::new(20.0),
+            ];
+        });
+        harness.open(PlotSettingsTab::ReferenceLines, None);
+        let context = stokesforge_ui_testkit::context();
+        scroll_down(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-show-gridlines"),
+        );
+        click_nth(
+            &context,
+            &mut harness.state,
+            &tr!("plot-line-style-dashed"),
+            1,
+        );
+        let styles = |spec: &PlotSpec| {
+            spec.panels
+                .first()
+                .unwrap()
+                .bottom
+                .reference_lines
+                .iter()
+                .map(|line| line.style)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            styles(&harness.model()),
+            vec![LineStyle::Solid, LineStyle::Dash]
+        );
+        harness.state.close_plot_settings();
+        harness.state.dispatch(Action::Undo);
+        assert_eq!(
+            styles(&harness.model()),
+            vec![LineStyle::Solid, LineStyle::Solid]
+        );
+    }
+
+    /// The centres of the filled squares of `side` and `fill`, top to bottom.
+    fn squares(
+        context: &egui::Context,
+        state: &mut AppState,
+        side: f32,
+        fill: egui::Color32,
+    ) -> Vec<egui::Pos2> {
+        paint_window(context, state, Vec::new());
+        let mut found: Vec<egui::Pos2> = image(context, Vec::new(), |ui| {
+            run_window(ui.ctx(), state, &mut None)
+        })
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(r) if r.rect.size() == egui::Vec2::splat(side) && r.fill == fill => {
+                Some(r.rect.center())
+            }
+            _ => None,
+        })
+        .collect();
+        found.sort_by(|a, b| a.y.total_cmp(&b.y));
+        found
+    }
+
+    /// #686: a colour picked on the second line changes that line only, and
+    /// one undo restores it. Witness: the line index dropped from the salt of
+    /// the colour button.
+    #[test]
+    fn a_colour_belongs_to_one_reference_line() {
+        let mut harness = harness(|spec| {
+            first_panel(spec).bottom.reference_lines = vec![
+                stokesforge_plot::ReferenceLine::new(10.0),
+                stokesforge_plot::ReferenceLine::new(20.0),
+            ];
+        });
+        harness.open(PlotSettingsTab::ReferenceLines, None);
+        let context = stokesforge_ui_testkit::context();
+        scroll_down(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-show-gridlines"),
+        );
+        let click_at = |state: &mut AppState, pos| {
+            click(&context, pos, egui::PointerButton::Primary, |ui| {
+                run_window(ui.ctx(), state, &mut None)
+            });
+        };
+        // The automatic buttons: a white square each.
+        let buttons = squares(&context, &mut harness.state, 12.0, egui::Color32::WHITE);
+        assert_eq!(buttons.len(), 2, "one button per line");
+        click_at(&mut harness.state, buttons[1]);
+        let hex = stokesforge_plot::CURVE_PALETTES[0].colors[3];
+        let [r, g, b, _] = stokesforge_widgets::color_picker::parse_hex(hex).unwrap();
+        let swatch = squares(
+            &context,
+            &mut harness.state,
+            18.0,
+            egui::Color32::from_rgb(r, g, b),
+        );
+        click_at(&mut harness.state, swatch[0]);
+        paint_window(&context, &mut harness.state, Vec::new());
+        let colors = |spec: &PlotSpec| {
+            spec.panels
+                .first()
+                .unwrap()
+                .bottom
+                .reference_lines
+                .iter()
+                .map(|line| line.color.to_lowercase())
+                .collect::<Vec<_>>()
+        };
+        let auto = colors(&harness.model())[0].clone();
+        assert_eq!(
+            colors(&harness.model()),
+            vec![auto.clone(), hex.to_lowercase()]
+        );
+        harness.state.close_plot_settings();
+        harness.state.dispatch(Action::Undo);
+        assert_eq!(colors(&harness.model()), vec![auto.clone(), auto]);
     }
 
     /// #665: a value the scale cannot place stays in the list, greyed, with
@@ -951,7 +1372,7 @@ mod tests {
                 stokesforge_plot::ReferenceLine::new(0.0),
             ];
         });
-        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.open(PlotSettingsTab::ReferenceLines, None);
         let context = stokesforge_ui_testkit::context();
         scroll_down(
             &context,
@@ -981,36 +1402,16 @@ mod tests {
         );
     }
 
-    /// S-L9 (#393): the axis strip stays fixed, only the page scrolls.
-    #[test]
-    fn the_axis_strip_does_not_scroll_with_the_page() {
-        let mut harness = harness(|_| {});
-        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let context = stokesforge_ui_testkit::context();
-        let before = paint_window(&context, &mut harness.state, Vec::new());
-        let tab = text_exact(&before, &PlotAxis::Bottom.label()).center;
-        let first_row = tr!("plot-axes-scale-section");
-        assert!(is_painted(&before, &first_row));
-        let after = scroll_down(
-            &context,
-            &mut harness.state,
-            &tr!("plot-axes-show-gridlines"),
-        );
-        assert_eq!(text_exact(&after, &PlotAxis::Bottom.label()).center, tab);
-        assert!(!is_painted(&after, &first_row), "the page moved");
-    }
-
     /// The axes page fills the height of the window: its scroll area is not
     /// squeezed to one row by the row that holds the strip.
     #[test]
     fn the_axes_page_fills_the_height_of_the_window() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
         let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
-        let scale = text_exact(&painted, &tr!("plot-axes-scale-section"))
-            .center
-            .y;
+        let scale = text_exact(&painted, &tr!("plot-axes-show-axis")).center.y;
         let row = text_exact(&painted, &tr!("plot-axes-label-notation"))
             .center
             .y;
@@ -1061,12 +1462,20 @@ mod tests {
         ];
         for (tab, axis, label, hint) in rows {
             harness.open(tab, axis);
+            if tab == PlotSettingsTab::Axes {
+                harness.show(if label == tr!("plot-axes-title-size") {
+                    AxisSection::Title
+                } else {
+                    AxisSection::Labels
+                });
+            }
             let painted = paint_window(&context, &mut harness.state, Vec::new());
             assert!(is_painted(&painted, &label), "{tab:?}: row {label:?}");
             let field = in_the_row(&painted, &label, hint);
             assert!(!field.text.is_empty());
         }
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+        harness.show(AxisSection::Labels);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(!is_painted(&painted, &tr!("plot-axes-tick-label-size")));
     }
@@ -1077,6 +1486,7 @@ mod tests {
     fn a_typed_axis_title_size_is_kept_under_a_scale_and_shown_as_typed() {
         let mut harness = harness(|spec| spec.text_scale = Some(1.5));
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
+        harness.show(AxisSection::Title);
         let context = stokesforge_ui_testkit::context();
         type_into(&context, &mut harness, "24 (auto)", "10");
         let model = harness.model();
@@ -1102,6 +1512,7 @@ mod tests {
     fn the_tab_of_a_mirror_axis_offers_only_display() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+        harness.show(AxisSection::Labels);
         let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-axes-show-mirror")));
@@ -1110,6 +1521,7 @@ mod tests {
         assert!(!is_painted(&painted, &tr!("plot-axes-color")));
 
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Title);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-axes-title")));
         assert!(!is_painted(&painted, &tr!("plot-axes-show-mirror")));
@@ -1129,6 +1541,7 @@ mod tests {
                 top.derived = derived;
             });
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+            harness.show(AxisSection::Labels);
             let painted = paint_window(&context, &mut harness.state, Vec::new());
             (
                 is_painted(&painted, &tr!("plot-axes-label-notation")),
@@ -1152,12 +1565,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| first_panel(spec).top.mirror = true);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
-        let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
-        assert!(!is_painted(&painted, &tr!("plot-axes-top-unit")), "closed");
-        let pos = text_exact(&painted, &tr!("common-advanced")).center;
-        click(&context, pos, egui::PointerButton::Primary, |ui| {
-            run_window(ui.ctx(), &mut harness.state, &mut None)
-        });
+        harness.show(AxisSection::Title);
         let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
         assert!(is_painted(&painted, &tr!("plot-axes-top-unit")));
         assert!(is_painted(&painted, &tr!("plot-axes-top-title")));
@@ -1210,12 +1618,8 @@ mod tests {
                 top.derived = derived;
             });
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
-            let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
-            let pos = text_exact(&painted, &tr!("common-advanced")).center;
-            click(&context, pos, egui::PointerButton::Primary, |ui| {
-                run_window(ui.ctx(), &mut harness.state, &mut None)
-            });
-            scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
+            harness.show(AxisSection::Title);
+            let _ = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
             type_into(&context, &mut harness, "WN", "X");
             harness.model().panels[0].top.label.clone()
         };
@@ -1231,10 +1635,9 @@ mod tests {
     fn an_axis_page_has_its_ticks_and_a_folded_advanced_block() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Ticks);
         let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
-        assert!(is_painted(&painted, &tr!("plot-axes-from")));
-        assert!(is_painted(&painted, &tr!("plot-axes-from-auto")));
         for removed in ["Reverse axis", "Auto range", "Closed Frame"] {
             assert!(
                 !is_painted(&painted, removed),
@@ -1246,7 +1649,7 @@ mod tests {
             &mut harness.state,
             &tr!("plot-axes-show-gridlines"),
         );
-        assert!(is_painted(&painted, &tr!("plot-axes-ticks-section")));
+        assert!(is_painted(&painted, &tr!("plot-axes-show-ticks")));
         assert!(is_painted(&painted, &tr!("plot-axes-show-minor-ticks")));
         assert!(is_painted(&painted, &tr!("common-advanced")));
         let advanced_labels = [
@@ -1290,6 +1693,7 @@ mod tests {
         for offset in [10.0, 2.0] {
             let mut harness = harness(|_| {});
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            harness.show(AxisSection::Ticks);
             let context = stokesforge_ui_testkit::context();
             let title = text_exact(
                 &scroll_down(
@@ -1424,9 +1828,46 @@ mod tests {
 
     /// The wheel over the page of General (below its tab strip: the bottom
     /// row of the window holds OK and Cancel).
+    fn scroll_tree(context: &egui::Context, state: &mut AppState, delta: f32) {
+        let painted = paint_window(context, state, Vec::new());
+        // The last axis row in view gives the column of the tree.
+        let rows = [
+            PlotAxis::Bottom,
+            PlotAxis::Left,
+            PlotAxis::Right,
+            PlotAxis::Top,
+        ]
+        .map(axis_row);
+        let pos = egui::pos2(
+            painted
+                .iter()
+                .find(|t| rows.contains(&t.text))
+                .unwrap()
+                .center
+                .x,
+            text_exact(&painted, &tr!("dialog-ok")).center.y - 120.0,
+        );
+        paint_window(
+            context,
+            state,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    phase: egui::TouchPhase::Move,
+                    delta: egui::vec2(0.0, delta),
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+        );
+        for _ in 0..3 {
+            paint_window(context, state, Vec::new());
+        }
+    }
+
     fn scroll_page(context: &egui::Context, harness: &mut Harness, delta: f32) {
         let painted = paint_window(context, &mut harness.state, Vec::new());
-        let pos = text_exact(&painted, &tr!("plot-tab-general")).center + egui::vec2(0.0, 80.0);
+        let pos = tree_anchor(&painted) + egui::vec2(260.0, 80.0);
         paint_window(
             context,
             &mut harness.state,
@@ -1452,10 +1893,8 @@ mod tests {
             spec.frame_widths = vec![392.0];
             spec.frame_heights = vec![284.0];
         });
-        harness.open(PlotSettingsTab::Graph, None);
-        // The General page is longer than the window since #545 (Font and Text
-        // scale): scroll to the bottom, where the Size section is.
-        let painted = scroll_down(&context, &mut harness.state, &tr!("plot-size"));
+        harness.open(PlotSettingsTab::Size, None);
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
         let width = tr!("plot-size-width", unit = "cm");
         let height = tr!("plot-size-height", unit = "cm");
         assert!(
@@ -1503,7 +1942,7 @@ mod tests {
             spec.frame_widths = vec![392.0];
             spec.frame_heights = vec![284.0];
         });
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         for label in [
             tr!("plot-size"),
@@ -1545,7 +1984,7 @@ mod tests {
     fn editing_a_size_of_a_legacy_graph_keeps_the_other_axis() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         assert!(harness.model().frame_widths.is_empty());
         open_advanced(&context, &mut harness);
         type_into(&context, &mut harness, "10.0189", "5");
@@ -1720,7 +2159,7 @@ mod tests {
         });
         let lock = super::super::window_chrome::tests::find_icon_centers(&output)
             .into_iter()
-            .rfind(|center| (center.y - row).abs() < 8.0)
+            .rfind(|center| (-8.0..40.0).contains(&(center.y - row)))
             .expect("the lock icon on the Graph size row");
         // The test window is narrow: the icon is half clipped, press its visible part.
         let lock = egui::pos2(lock.x - 4.0, lock.y);
@@ -1738,7 +2177,7 @@ mod tests {
     fn typing_a_graph_width_resizes_the_plot_areas_in_one_undo_step() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         let original = harness.model();
         type_into(&context, &mut harness, &total_text(480.0), "20");
         let model = harness.model();
@@ -1811,7 +2250,7 @@ mod tests {
     fn a_graph_width_below_the_minimum_is_raised_with_its_reason() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         let minimum = minimum_width(&harness.model());
         let unit = stokesforge_app_state::length_unit::LengthUnit::Cm;
         let shown_minimum = format_value(round_up_in_unit(minimum, unit), unit.decimals());
@@ -1837,10 +2276,121 @@ mod tests {
 
         // The minimum as displayed, typed from a wider graph: no bubble.
         let mut again = sized_harness();
-        again.open(PlotSettingsTab::Graph, None);
+        again.open(PlotSettingsTab::Size, None);
         type_into(&context, &mut again, &total_text(480.0), &shown_minimum);
         let hovered = hover_label(&context, &mut again.state, &shown_minimum);
         assert!(!is_painted(&hovered, &reason), "typed back: no bubble");
+    }
+
+    /// The centers of the orange frames ("brought back") of one frame of the
+    /// window.
+    fn orange_frames(context: &egui::Context, state: &mut AppState) -> Vec<egui::Pos2> {
+        // The kit's colour of a brought-back value, which it does not publish.
+        let orange = egui::Color32::from_rgb(220, 120, 0);
+        image(context, Vec::new(), |ui| {
+            run_window(ui.ctx(), state, &mut None)
+        })
+        .iter()
+        .filter_map(|painted| match &painted.shape {
+            egui::Shape::Rect(rect) if rect.stroke.color == orange => Some(rect.rect.center()),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// #407: a width above what the figure allows, though the field accepts it,
+    /// is brought back to that maximum and the field says why. Witness: only
+    /// the minimum flagged in `flag_total`.
+    #[test]
+    fn a_graph_width_above_the_maximum_is_lowered_with_its_reason() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = sized_harness();
+        harness.open(PlotSettingsTab::Size, None);
+        let unit = stokesforge_app_state::length_unit::LengthUnit::Cm;
+        let target = unit.to_points(100.0);
+        assert!(target < stokesforge_plot::MAX_FIGURE_EXTENT);
+        let fit = stokesforge_app_state::frame_sizes::set_total_in_draft(
+            stokesforge_core::Project::new("t").unwrap().tree(),
+            &mut harness.model(),
+            stokesforge_render::pipeline::SizeAxis::Width,
+            target,
+            None,
+        )
+        .expect("a fit");
+        assert!(fit.raised && fit.range.1 < target, "{fit:?}");
+        let scale = 10f64.powi(i32::try_from(unit.decimals()).unwrap_or(0));
+        let shown_maximum = format_value(
+            (unit.from_points(fit.range.1) * scale + 1e-9).floor() / scale,
+            unit.decimals(),
+        );
+        let reason = tr!(
+            "plot-size-total-lowered",
+            maximum = shown_maximum.clone(),
+            unit = "cm"
+        );
+        type_into(&context, &mut harness, &total_text(480.0), "100");
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        assert!(
+            is_painted(&painted, &shown_maximum),
+            "field shows {shown_maximum}: {painted:?}"
+        );
+        let hovered = hover_label(&context, &mut harness.state, &shown_maximum);
+        assert!(
+            is_painted(&hovered, &reason),
+            "{reason:?} not in {hovered:?}"
+        );
+    }
+
+    /// #407: with the lock closed, a width whose ratio asks for a height below
+    /// what the axes need turns the **height** field orange, with its sentence.
+    /// Witness: the other field not flagged in `type_total`.
+    #[test]
+    fn a_height_raised_by_the_lock_is_flagged_on_the_height_field() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = harness(|spec| {
+            spec.frame_widths = vec![392.0];
+            spec.frame_heights = vec![20.0];
+        });
+        harness.open(PlotSettingsTab::Size, None);
+        click_lock(&context, &mut harness);
+        let ratio = harness
+            .state
+            .size_lock(harness.graph)
+            .expect("closed")
+            .ratio;
+        let unit = stokesforge_app_state::length_unit::LengthUnit::Cm;
+        let fit = stokesforge_app_state::frame_sizes::set_total_in_draft(
+            stokesforge_core::Project::new("t").unwrap().tree(),
+            &mut harness.model(),
+            stokesforge_render::pipeline::SizeAxis::Width,
+            unit.to_points(5.0),
+            Some(ratio),
+        )
+        .expect("a fit");
+        let ((low, _), raised) = fit.other.expect("a locked fit");
+        assert!(!fit.raised && raised, "only the height is raised: {fit:?}");
+        let shown_minimum = format_value(round_up_in_unit(low, unit), unit.decimals());
+        let reason = tr!(
+            "plot-size-total-raised",
+            minimum = shown_minimum.clone(),
+            unit = "cm"
+        );
+        type_into(&context, &mut harness, &total_text(480.0), "5");
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        let height = text_exact(&painted, &shown_minimum).center;
+        let frames = orange_frames(&context, &mut harness.state);
+        assert_eq!(frames.len(), 1, "{frames:?}");
+        let off = frames[0] - height;
+        assert!(
+            off.y.abs() < 4.0 && off.x.abs() < 40.0,
+            "frame {:?}, height field {height:?}",
+            frames[0]
+        );
+        let hovered = hover_label(&context, &mut harness.state, &shown_minimum);
+        assert!(
+            is_painted(&hovered, &reason),
+            "{reason:?} not in {hovered:?}"
+        );
     }
 
     /// #407: a size typed and reached reads back as typed (the field shows the
@@ -1852,7 +2402,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         for locked in [false, true] {
             let mut harness = sized_harness();
-            harness.open(PlotSettingsTab::Graph, None);
+            harness.open(PlotSettingsTab::Size, None);
             if locked {
                 click_lock(&context, &mut harness);
             }
@@ -1861,7 +2411,7 @@ mod tests {
             assert!(is_painted(&painted, "10"), "locked={locked}: {painted:?}");
         }
         let mut free = harness(|spec| two_layers(spec, true));
-        free.open(PlotSettingsTab::Graph, None);
+        free.open(PlotSettingsTab::Size, None);
         let (width, _) = image_size(&free.model());
         type_into(&context, &mut free, &total_text(width), "25");
         let painted = paint_window(&context, &mut free.state, Vec::new());
@@ -1878,7 +2428,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
         let graph = harness.graph;
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         let original = harness.model();
         assert!(harness.state.size_lock(graph).is_none());
         click_lock(&context, &mut harness);
@@ -1890,7 +2440,7 @@ mod tests {
         assert_eq!(harness.draft(), original);
         assert_eq!(harness.model(), original);
         harness.state.close_plot_settings();
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(harness.state.size_lock(graph), lock, "the graph keeps it");
         click_lock(&context, &mut harness);
@@ -1905,7 +2455,7 @@ mod tests {
     fn with_the_lock_closed_the_height_follows_the_width() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         click_lock(&context, &mut harness);
         type_into(&context, &mut harness, &total_text(480.0), "20");
         let (width, height) = image_size(&harness.model());
@@ -1920,7 +2470,7 @@ mod tests {
     fn a_frame_field_changed_under_the_lock_takes_the_ratio_again() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         click_lock(&context, &mut harness);
         open_advanced(&context, &mut harness);
         type_into(&context, &mut harness, "10.0189", "5");
@@ -1947,7 +2497,7 @@ mod tests {
     fn a_raise_under_the_lock_does_not_make_the_ratio_drift() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         click_lock(&context, &mut harness);
         type_into(&context, &mut harness, &total_text(480.0), "0.5");
         let (w1, h1) = image_size(&harness.model());
@@ -1976,7 +2526,7 @@ mod tests {
     fn typing_a_graph_width_scales_a_free_graph() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| two_layers(spec, true));
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         let before = harness.model();
         let frame = |spec: &PlotSpec, index: usize| spec.panels[index].free_frame.unwrap();
         let (width, _) = image_size(&before);
@@ -2005,7 +2555,7 @@ mod tests {
     fn the_figure_size_choice_is_in_a_folded_advanced_block_and_commits_the_draft() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         assert!(harness.model().frame_widths.is_empty(), "an old graph");
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("common-advanced")));
@@ -2052,7 +2602,7 @@ mod tests {
             spec.frame_heights = vec![284.0];
             spec.figure_top = Some(200.0);
         });
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         open_advanced(&context, &mut harness);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         for label in [
@@ -2149,12 +2699,9 @@ mod tests {
     fn the_placement_choice_switches_without_moving_anything_and_back_to_the_grid() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| two_layers(spec, false));
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         let grid =
             stokesforge_app_state::frame_sizes::figure_layout(&harness.model()).expect("layout");
-        // The General page opens with the colors rows (#542): the Size section
-        // starts below the first screen.
-        scroll_page(&context, &mut harness, -110.0);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         for label in [
             tr!("plot-size-placement"),
@@ -2182,8 +2729,9 @@ mod tests {
             );
         }
 
-        // The four fields show (in Advanced), the grid ones are gone.
-        open_advanced(&context, &mut harness);
+        // The four fields are on each layer's Plot area page.
+        let layer = tr!("object-manager-layer", index = 1);
+        click_label(&context, &mut harness.state, &layer);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         for label in [
             tr!("plot-size-position-left", unit = "cm"),
@@ -2198,8 +2746,7 @@ mod tests {
             "no grid field in Free"
         );
 
-        scroll_to_top(&context, &mut harness);
-        scroll_page(&context, &mut harness, -110.0);
+        click_label(&context, &mut harness.state, &PlotSettingsTab::Size.label());
         click_label(
             &context,
             &mut harness.state,
@@ -2220,9 +2767,8 @@ mod tests {
     fn the_free_fields_are_those_of_the_selected_layer_in_the_unit_of_the_preferences() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| two_layers(spec, true));
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::PlotArea, None);
         harness.state.plot_edit_mut().unwrap().selected_panel = 1;
-        open_advanced(&context, &mut harness);
         let draft = harness.draft();
         let raw = draft.panels[1].free_frame.unwrap().left;
         assert!(raw > 1000.0, "the layer sits far from the origin");
@@ -2483,6 +3029,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(spec_of);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
         publish_bottom_bounds(&context, &harness, (0.2, 0.8));
         type_into(&context, &mut harness, "100", "10");
         let axis = harness.model().panels[0].bottom.clone();
@@ -2492,6 +3039,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let mut harness = self::harness(spec_of);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
         publish_bottom_bounds(&context, &harness, (0.2, 0.8));
         type_into(&context, &mut harness, "100", "0");
         assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 100.0);
@@ -2510,6 +3058,7 @@ mod tests {
             axis.tick_label_factor = 100.0;
         });
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
         publish_bottom_bounds(&context, &harness, (1.0, 1000.0));
         type_into(&context, &mut harness, "100", "5");
         assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 100.0);
@@ -2519,6 +3068,7 @@ mod tests {
             first_panel(spec).bottom.tick_label_factor = 40.0;
         });
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
         publish_bottom_bounds(&context, &harness, (0.0, 2.0));
         type_into(&context, &mut harness, "40", "5");
         assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 5.0);
@@ -2539,6 +3089,7 @@ mod tests {
                 axis.tick_labels = labels;
             });
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            harness.show(AxisSection::Labels);
             publish_bottom_bounds(&context, &harness, (0.0, 2.0));
             scroll_down(&context, &mut harness.state, &tr!("plot-axes-label-digits"));
             type_into(&context, &mut harness, "5", "7");
@@ -2559,6 +3110,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
         publish_bottom_bounds(&context, &harness, (0.0, 2.0));
         // A list of four: the current option opens it, then the pick.
         let opened = click_label(
@@ -2617,7 +3169,7 @@ mod tests {
             axis.tick_label_factor = 100.0;
             axis.reference_lines = vec![stokesforge_plot::ReferenceLine::new(0.5)];
         });
-        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
+        harness.open(PlotSettingsTab::ReferenceLines, None);
         scroll_down(
             &context,
             &mut harness.state,
@@ -2988,6 +3540,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Labels);
         let before = harness.model();
         click_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
         assert_ne!(harness.model(), before, "witness: the setting committed");
@@ -3018,6 +3571,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Ticks);
         let open = scroll_down(
             &context,
             &mut harness.state,
@@ -3188,16 +3742,10 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
         let painted = paint_window(&context, &mut harness.state, Vec::new());
-        let left = text_exact(&painted, &PlotAxis::Left.label());
+        let left = text_exact(&painted, &axis_row(PlotAxis::Left));
         assert!(left.bold, "the chosen axis is bold");
-        assert_eq!(
-            left.color,
-            stokesforge_widgets::theme::accent(),
-            "and in the accent"
-        );
-        let bottom = text_exact(&painted, &PlotAxis::Bottom.label());
+        let bottom = text_exact(&painted, &axis_row(PlotAxis::Bottom));
         assert!(!bottom.bold, "witness: the unchosen axis");
-        assert_ne!(bottom.color, stokesforge_widgets::theme::accent());
 
         harness.open(PlotSettingsTab::Series, None);
         harness.state.plot_edit_mut().unwrap().selected_series = 1;
@@ -3567,6 +4115,11 @@ mod tests {
     /// selected), then returns the field's center for the rest of the gesture.
     fn focus_field(context: &egui::Context, state: &mut AppState, value: &str) -> egui::Pos2 {
         let painted = paint_window(context, state, Vec::new());
+        // The window may have opened on this field: a click in it would only
+        // place the cursor, not select the value.
+        if let Some(id) = context.memory(|memory| memory.focused()) {
+            context.memory_mut(|memory| memory.surrender_focus(id));
+        }
         let center = text_exact(&painted, value).center;
         click(context, center, egui::PointerButton::Primary, |ui| {
             run_window(ui.ctx(), state, &mut None)
@@ -3710,7 +4263,7 @@ mod tests {
             &mut harness.state,
             vec![egui::Event::Text("550".into())],
         );
-        click_label(&context, &mut harness.state, &PlotAxis::Left.label());
+        click_node(&context, &mut harness.state, 0, &axis_row(PlotAxis::Left));
         let panel = |spec: &PlotSpec| spec.panels[0].clone();
         let after = panel(&harness.model());
         assert_eq!(
@@ -3744,7 +4297,7 @@ mod tests {
             &mut harness.state,
             vec![egui::Event::Text("abc".into())],
         );
-        click_label(&context, &mut harness.state, &PlotAxis::Left.label());
+        click_node(&context, &mut harness.state, 0, &axis_row(PlotAxis::Left));
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(
             harness.state.plot_settings().unwrap().axis,
@@ -4358,7 +4911,7 @@ mod tests {
             spec.frame_widths = vec![392.0];
             spec.frame_heights = vec![284.0];
         });
-        harness.open(PlotSettingsTab::Graph, None);
+        harness.open(PlotSettingsTab::Size, None);
         open_advanced(&context, &mut harness);
         type_into(&context, &mut harness, "13.8289", "10");
         assert!(harness.state.plot_settings().is_some(), "(b) window open");
@@ -4459,7 +5012,7 @@ mod tests {
     fn bar_page(on_bar: &[u32], up: f32) -> (egui::Context, Harness, Vec<Text>) {
         let context = stokesforge_ui_testkit::context();
         let mut harness = with_bar(on_bar);
-        harness.open(PlotSettingsTab::Legend, None);
+        harness.open(PlotSettingsTab::ColorBar, None);
         scroll_page(&context, &mut harness, -1000.0);
         if up > 0.0 {
             scroll_page(&context, &mut harness, up + BAR_TEXT_ROWS);
@@ -4508,9 +5061,7 @@ mod tests {
             graph: harness.graph,
             spec,
         });
-        harness.open(PlotSettingsTab::Legend, None);
-        scroll_page(&context, &mut harness, -1000.0);
-        scroll_page(&context, &mut harness, 100.0 + BAR_TEXT_ROWS);
+        harness.open(PlotSettingsTab::ColorBar, None);
         paint_window(&context, &mut harness.state, Vec::new())
     }
 
@@ -4534,10 +5085,13 @@ mod tests {
         // Preview value labels sit above the group table's first row.
         let groups_title = text_exact(&painted, &tr!("plot-color-bar-groups-section")).center;
         assert!(topmost(&painted, "40").is_some_and(|p| p.y < groups_title.y));
-        let painted = preview_page(false, false, &ranges);
-        assert!(topmost(&painted, "40").is_none());
-        let painted = preview_page(true, false, &[]);
-        assert!(topmost(&painted, "40").is_none());
+        // Without the preview the table starts higher: nothing above it.
+        let above_table = |painted: &[Text]| {
+            let title = text_exact(painted, &tr!("plot-color-bar-groups-section")).center;
+            topmost(painted, "40").is_some_and(|p| p.y < title.y)
+        };
+        assert!(!above_table(&preview_page(false, false, &ranges)));
+        assert!(!above_table(&preview_page(true, false, &[])));
     }
 
     /// #510: two groups on the bar, unchained: two segments, the first three
@@ -4715,7 +5269,7 @@ mod tests {
         type_at(
             &context,
             &mut harness,
-            label + egui::vec2(60.0, 0.0),
+            label + egui::vec2(120.0, 0.0),
             "k",
             Some(away),
         );
@@ -4770,7 +5324,7 @@ mod tests {
                 ..Default::default()
             });
         });
-        harness.open(PlotSettingsTab::Legend, None);
+        harness.open(PlotSettingsTab::ColorBar, None);
         scroll_page(&context, &mut harness, -1000.0);
         type_into(&context, &mut harness, "18 (auto)", "30");
         let model = harness.model();
@@ -4784,7 +5338,7 @@ mod tests {
     fn a_layer_without_groups_says_so_in_the_color_bar_section() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness_without_groups_on_a_bar();
-        harness.open(PlotSettingsTab::Legend, None);
+        harness.open(PlotSettingsTab::ColorBar, None);
         scroll_page(&context, &mut harness, -1000.0);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(
@@ -4804,32 +5358,6 @@ mod tests {
         });
         harness.open(PlotSettingsTab::Legend, None);
         harness
-    }
-
-    /// #499: the section opens by itself when the layer's bar is shown, and
-    /// the bar's double-click opens the Legend tab with it unfolded. Witness:
-    /// a section folded over a shown bar, or a request that opens another tab
-    /// or stays pending, fails.
-    #[test]
-    fn the_color_bar_section_opens_when_the_bar_is_shown() {
-        use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
-        let context = stokesforge_ui_testkit::context();
-        let mut harness = grouped(1);
-        let mut spec = harness.model();
-        first_panel(&mut spec).color_bar = Some(ColorBarSpec {
-            segments: vec![ColorBarSegment::new(1)],
-            ..ColorBarSpec::default()
-        });
-        harness.state.dispatch(Action::SetPlotSpec {
-            graph: harness.graph,
-            spec,
-        });
-        harness.open(PlotSettingsTab::Legend, None);
-        scroll_page(&context, &mut harness, -1000.0);
-        scroll_page(&context, &mut harness, BAR_TEXT_ROWS);
-        let painted = paint_window(&context, &mut harness.state, Vec::new());
-        assert!(is_painted(&painted, &tr!("plot-color-bar-show")));
-        assert_eq!(PlotSettingsTab::ALL.len(), 5);
     }
 
     /// #499: the curves left without a value are reported, in the plural the
@@ -4853,7 +5381,7 @@ mod tests {
                 graph: harness.graph,
                 spec,
             });
-            harness.open(PlotSettingsTab::Legend, None);
+            harness.open(PlotSettingsTab::ColorBar, None);
             scroll_page(&context, &mut harness, -1000.0);
             let painted = paint_window(&context, &mut harness.state, Vec::new());
             assert_eq!(is_painted(&painted, &line), reported, "{line}");
@@ -4888,7 +5416,7 @@ mod tests {
                 graph: harness.graph,
                 spec,
             });
-            harness.open(PlotSettingsTab::Legend, None);
+            harness.open(PlotSettingsTab::ColorBar, None);
             scroll_page(&context, &mut harness, -1000.0);
             click_label(
                 &context,
@@ -4927,7 +5455,7 @@ mod tests {
             graph: harness.graph,
             spec,
         });
-        harness.open(PlotSettingsTab::Legend, None);
+        harness.open(PlotSettingsTab::ColorBar, None);
         let context = stokesforge_ui_testkit::context();
         scroll_page(&context, &mut harness, -1000.0);
         let (painted, _) = open_list(
@@ -5014,7 +5542,7 @@ mod tests {
             graph: harness.graph,
             spec,
         });
-        harness.open(PlotSettingsTab::Legend, None);
+        harness.open(PlotSettingsTab::ColorBar, None);
         let context = stokesforge_ui_testkit::context();
         scroll_page(&context, &mut harness, -1000.0);
         let (painted, _) = open_list(
@@ -5194,6 +5722,7 @@ mod tests {
         context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         let mut h = harness(|_| {});
         h.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        h.show(AxisSection::Title);
         paint_window(&context, &mut h.state, Vec::new());
         assert!(
             memo_on_the_axis_title_row(&mut h, &context),
@@ -5678,6 +6207,8 @@ mod tests {
         /// The nth row of the Series list.
         Series(usize),
         Group(u32),
+        /// A sub-tab of the axis page.
+        Section(AxisSection),
     }
 
     /// What the window shows as its target: tab, axis, series row, group.
@@ -5687,6 +6218,7 @@ mod tests {
         axis: PlotAxis,
         series: usize,
         group: Option<u32>,
+        section: AxisSection,
     }
 
     fn selection(harness: &Harness) -> Selection {
@@ -5697,6 +6229,7 @@ mod tests {
             axis: settings.axis,
             series: edit.selected_series,
             group: edit.selected_group,
+            section: settings.section,
         }
     }
 
@@ -5720,6 +6253,8 @@ mod tests {
                 _ => format!("{:?}", layer.axis(axis.side())),
             },
             Picked::Tab(_) => format!("{:?}", layer.legend),
+            // Nothing of the graph is theirs: they must never apply.
+            Picked::Section(_) => String::new(),
             // The Bar width shown as automatic is stored when the page is
             // drawn: it is not what was typed.
             Picked::Series(index) => format!("{:?}", plain(&layer.series[index])),
@@ -5752,12 +6287,18 @@ mod tests {
         /// Clicks the pick source where the window paints it.
         fn click(self, context: &egui::Context, harness: &mut Harness) {
             let label = match self {
-                Picked::Axis(axis) => axis.label(),
+                Picked::Axis(axis) => axis_row(axis),
                 Picked::Tab(tab) => tab.label(),
                 Picked::Group(group) => tr!("curve-group-name", number = group),
                 Picked::Series(_) => String::new(),
+                Picked::Section(section) => section.label(),
             };
-            let painted = paint_window(context, &mut harness.state, Vec::new());
+            let mut painted = paint_window(context, &mut harness.state, Vec::new());
+            // The first rows of a tree scrolled to the selected one (#686).
+            if matches!(self, Picked::Tab(_)) && !painted.iter().any(|t| t.text == label) {
+                scroll_tree(context, &mut harness.state, 1000.0);
+                painted = paint_window(context, &mut harness.state, Vec::new());
+            }
             // The Series list is the column on the left of the window.
             let at = match self {
                 Picked::Series(nth) => {
@@ -5785,11 +6326,20 @@ mod tests {
                         .unwrap_or_else(|| panic!("no group row {label:?}"))
                         .center
                 }
+                Picked::Axis(_) => {
+                    let layer = harness.state.plot_edit().unwrap().selected_panel;
+                    layer_row(context, &mut harness.state, layer, &label)
+                }
+                // The topmost: the sub-tab strip is above the page.
+                Picked::Section(_) => nth_pos(&painted, &label, 0),
                 _ => text_exact(&painted, &label).center,
             };
             click(context, at, egui::PointerButton::Primary, |ui| {
                 run_window(ui.ctx(), &mut harness.state, &mut None)
             });
+            if let Picked::Axis(_) = self {
+                scroll_tree(context, &mut harness.state, 1000.0);
+            }
             paint_window(context, &mut harness.state, Vec::new());
         }
 
@@ -5798,6 +6348,7 @@ mod tests {
             match self {
                 Picked::Axis(axis) => Selection { axis, ..before },
                 Picked::Tab(tab) => Selection { tab, ..before },
+                Picked::Section(section) => Selection { section, ..before },
                 Picked::Series(series) => Selection {
                     series,
                     group: None,
@@ -5848,7 +6399,7 @@ mod tests {
     /// tabs, above the buttons of the window (one row clear of them).
     fn band_of(painted: &[Text]) -> (f32, f32) {
         let row = stokesforge_widgets::list_row::LIST_ROW_HEIGHT;
-        let tabs = text_exact(painted, &tr!("plot-tab-general")).center.y;
+        let tabs = tree_anchor(painted).y;
         let buttons = text_exact(painted, &tr!("dialog-ok")).center.y;
         (tabs, buttons - row)
     }
@@ -5918,7 +6469,7 @@ mod tests {
         let painted = frame_texts(context, &mut harness.state, Vec::new());
         let buttons = text_exact(&painted, &tr!("dialog-ok")).center.y;
         // A page that does not scroll has no tabs to measure from.
-        let (top, bottom) = if painted.iter().any(|t| t.text == tr!("plot-tab-general")) {
+        let (top, bottom) = if has_tree(&painted) {
             band_of(&painted)
         } else {
             (f32::MIN, buttons)
@@ -5948,10 +6499,7 @@ mod tests {
                 break;
             }
             let painted = frame_texts(context, &mut harness.state, Vec::new());
-            let top = painted
-                .iter()
-                .find(|t| t.text == tr!("plot-axes-scale-section"))
-                .map_or(f32::NAN, |t| t.center.y);
+            let top = axis_page_top(&painted);
             if step > 0 && top == last_top {
                 break;
             }
@@ -6140,23 +6688,35 @@ mod tests {
         context
     }
 
-    fn reopen_axes(harness: &mut Harness, overlaid: bool, axis: PlotAxis) {
+    fn reopen_axes(harness: &mut Harness, overlaid: bool, axis: PlotAxis, section: AxisSection) {
         harness.open(PlotSettingsTab::Axes, Some(axis));
+        harness.show(section);
         if overlaid {
             harness.state.plot_edit_mut().unwrap().selected_panel = 1;
         }
     }
 
-    fn axes_page(
-        name: &str,
+    /// The page of each sub-tab of the axis `axis`; `fields` in the order
+    /// Title, Scale, Ticks, Labels (`None`: the side has no such sub-tab).
+    fn axes_pages(
+        name: &'static str,
         adjust: fn(&mut PlotSpec),
         overlaid: bool,
         axis: PlotAxis,
         pick: PlotAxis,
-        fields: usize,
-    ) -> Page {
-        Page {
-            name: format!("axes {name} {axis:?}"),
+        fields: [Option<usize>; 4],
+    ) -> Vec<Page> {
+        [
+            AxisSection::Title,
+            AxisSection::Scale,
+            AxisSection::Ticks,
+            AxisSection::Labels,
+        ]
+        .into_iter()
+        .zip(fields)
+        .filter_map(|(section, fields)| Some((section, fields?)))
+        .map(|(section, fields)| Page {
+            name: format!("axes {name} {axis:?} {section:?}"),
             build: Box::new(move || {
                 let mut harness = harness(|spec| {
                     adjust(spec);
@@ -6166,16 +6726,17 @@ mod tests {
                         spec.panels.push(PanelSpec::overlay_on(&base, overlay));
                     }
                 });
-                reopen_axes(&mut harness, overlaid, axis);
+                reopen_axes(&mut harness, overlaid, axis, section);
                 harness
             }),
-            reopen: Box::new(move |harness| reopen_axes(harness, overlaid, axis)),
-            advanced: true,
+            reopen: Box::new(move |harness| reopen_axes(harness, overlaid, axis, section)),
+            advanced: section == AxisSection::Ticks,
             scrolls: true,
             panel: usize::from(overlaid),
-            picks: vec![Picked::Axis(pick), Picked::Tab(PlotSettingsTab::Legend)],
+            picks: vec![Picked::Axis(pick), Picked::Tab(PlotSettingsTab::Graph)],
             fields,
-        }
+        })
+        .collect()
     }
 
     fn fixed_ranges(spec: &mut PlotSpec) {
@@ -6234,51 +6795,101 @@ mod tests {
             panel.top.mirror = true;
             panel.right.mirror = true;
         };
-        let pages = [
-            axes_page(
+        let pages: Vec<Page> = [
+            axes_pages(
                 "linear",
                 linear,
                 false,
                 PlotAxis::Bottom,
                 PlotAxis::Left,
-                12,
+                [Some(2), Some(2), Some(4), Some(3)],
             ),
-            axes_page(
+            axes_pages(
                 "linear",
                 linear,
                 false,
                 PlotAxis::Left,
                 PlotAxis::Bottom,
-                11,
+                [Some(2), Some(2), Some(4), Some(3)],
             ),
-            axes_page("log", log, false, PlotAxis::Bottom, PlotAxis::Left, 9),
-            axes_page(
+            axes_pages(
+                "log",
+                log,
+                false,
+                PlotAxis::Bottom,
+                PlotAxis::Left,
+                [Some(2), Some(2), Some(3), Some(2)],
+            ),
+            axes_pages(
                 "reciprocal",
                 reciprocal,
                 false,
                 PlotAxis::Bottom,
                 PlotAxis::Left,
-                11,
+                [Some(2), Some(3), Some(3), Some(3)],
             ),
-            axes_page("mirror", mirrors, false, PlotAxis::Top, PlotAxis::Right, 5),
-            axes_page("mirror", mirrors, false, PlotAxis::Right, PlotAxis::Top, 5),
-            axes_page(
+            axes_pages(
+                "mirror",
+                mirrors,
+                false,
+                PlotAxis::Top,
+                PlotAxis::Right,
+                [None, None, Some(4), Some(1)],
+            ),
+            axes_pages(
+                "mirror",
+                mirrors,
+                false,
+                PlotAxis::Right,
+                PlotAxis::Top,
+                [None, None, Some(4), Some(1)],
+            ),
+            axes_pages(
                 "own scale",
                 fixed_ranges,
                 true,
                 PlotAxis::Top,
                 PlotAxis::Right,
-                11,
+                [Some(2), Some(2), Some(4), Some(3)],
             ),
-            axes_page(
+            axes_pages(
                 "own scale",
                 fixed_ranges,
                 true,
                 PlotAxis::Right,
                 PlotAxis::Top,
-                11,
+                [Some(2), Some(2), Some(4), Some(3)],
             ),
-        ];
+        ]
+        .into_iter()
+        .flatten()
+        .chain([Page {
+            name: "reference lines".into(),
+            build: Box::new(move || {
+                let mut harness = harness(linear);
+                harness.open(PlotSettingsTab::ReferenceLines, None);
+                harness
+            }),
+            reopen: Box::new(|harness| harness.open(PlotSettingsTab::ReferenceLines, None)),
+            advanced: false,
+            scrolls: true,
+            panel: 0,
+            picks: vec![Picked::Tab(PlotSettingsTab::Graph)],
+            fields: 1,
+        }])
+        .collect();
+        let mut pages: Vec<Page> = pages;
+        // The sub-tab strip and the new-layer menu, on a page of numbers:
+        // an unreadable one blocks them.
+        pages.extend(axes_pages(
+            "strip and new layer",
+            linear,
+            false,
+            PlotAxis::Bottom,
+            PlotAxis::Left,
+            [None, Some(2), None, None],
+        ));
+        pages.last_mut().unwrap().picks = vec![Picked::Section(AxisSection::Labels)];
         assert_clean(&pages);
     }
 

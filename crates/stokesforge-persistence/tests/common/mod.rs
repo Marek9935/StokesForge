@@ -283,7 +283,12 @@ pub fn non_trivial_spec(
         left: AxisSpec {
             scale: AxisScale::Ln,
             // #665: a reference line, so the witness pins the additive key.
-            reference_lines: vec![stokesforge_plot::ReferenceLine::new(100.0)],
+            reference_lines: vec![stokesforge_plot::ReferenceLine {
+                // #686: a colour and a dash, so the witness pins both keys.
+                color: "#cc0000".to_string(),
+                style: stokesforge_plot::LineStyle::Dash,
+                ..stokesforge_plot::ReferenceLine::new(100.0)
+            }],
             // #689: digits, so the witness pins the additive key.
             tick_label_digits: 4,
             ..AxisSpec::default()

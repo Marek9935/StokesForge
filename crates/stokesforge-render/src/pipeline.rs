@@ -4527,10 +4527,15 @@ fn draw_panel<DB: DrawingBackend>(
             None => (true, true),
         };
         if do_x {
-            let pixels: Vec<i32> =
+            let pixels: Vec<(i32, &ReferenceLine)> =
                 reference_positions(&spec.bottom.reference_lines, x_scale, x_range)
                     .into_iter()
-                    .map(|t| chart.plotting_area().map_coordinate(&(t, y_range.0)).0)
+                    .map(|(t, line)| {
+                        (
+                            chart.plotting_area().map_coordinate(&(t, y_range.0)).0,
+                            line,
+                        )
+                    })
                     .collect();
             draw_reference_lines(
                 canvas,
@@ -4541,10 +4546,15 @@ fn draw_panel<DB: DrawingBackend>(
             )?;
         }
         if do_y {
-            let pixels: Vec<i32> =
+            let pixels: Vec<(i32, &ReferenceLine)> =
                 reference_positions(&spec.left.reference_lines, y_scale, y_range)
                     .into_iter()
-                    .map(|t| chart.plotting_area().map_coordinate(&(x_range.0, t)).1)
+                    .map(|(t, line)| {
+                        (
+                            chart.plotting_area().map_coordinate(&(x_range.0, t)).1,
+                            line,
+                        )
+                    })
                     .collect();
             draw_reference_lines(
                 canvas,
@@ -4555,14 +4565,14 @@ fn draw_panel<DB: DrawingBackend>(
             )?;
         }
         if let (true, Some(range)) = (right_active, y2_range) {
-            let pixels: Vec<i32> =
+            let pixels: Vec<(i32, &ReferenceLine)> =
                 reference_positions(&spec.right.reference_lines, y2_scale, range)
                     .into_iter()
-                    .map(|t| {
-                        chart
+                    .map(|(t, line)| {
+                        let pixel = chart
                             .secondary_plotting_area()
-                            .map_coordinate(&(x_range.0, t))
-                            .1
+                            .map_coordinate(&(x_range.0, t));
+                        (pixel.1, line)
                     })
                     .collect();
             draw_reference_lines(
@@ -5976,34 +5986,49 @@ fn reference_positions(
     lines: &[ReferenceLine],
     scale: AxisTransform,
     range: (f64, f64),
-) -> Vec<f64> {
+) -> Vec<(f64, &ReferenceLine)> {
     let (low, high) = (range.0.min(range.1), range.0.max(range.1));
     lines
         .iter()
-        .filter_map(|line| scale::forward(scale, line.value))
-        .filter(|t| *t > low && *t < high)
+        .filter_map(|line| Some((scale::forward(scale, line.value)?, line)))
+        .filter(|(t, _)| *t > low && *t < high)
         .collect()
 }
 
-/// Draws reference lines across the plot area: a thin solid line per pixel
-/// position, vertical for the bottom axis, horizontal for the left and right
-/// ones, in the colour of the scale at [`REFERENCE_LINE_OPACITY`].
+/// Draws reference lines across the plot area: a thin line per pixel position,
+/// vertical for the bottom axis, horizontal for the left and right ones, with
+/// the dash of the line. A line with no readable colour takes the colour of the
+/// scale at [`REFERENCE_LINE_OPACITY`]; a picked one is drawn as picked (#686).
 fn draw_reference_lines<DB: DrawingBackend>(
     canvas: &DrawingArea<DB, Shift>,
     side: PlotAxisSide,
-    positions: &[i32],
+    positions: &[(i32, &ReferenceLine)],
     frame: ((i32, i32), (u32, u32)),
     ink: (u8, u8, u8, u8),
 ) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
     let ((x0, y0), size) = frame;
     let (w, h) = (size.0 as i32, size.1 as i32);
-    let style = rgba(ink).mix(REFERENCE_LINE_OPACITY).stroke_width(1);
-    for &position in positions {
+    for &(position, line) in positions {
+        let color = match parse_hex(&line.color) {
+            Some(picked) => rgba(picked),
+            None => rgba(ink).mix(REFERENCE_LINE_OPACITY),
+        };
+        let style = color.stroke_width(1);
         let points = match side {
             PlotAxisSide::Bottom | PlotAxisSide::Top => vec![(position, y0), (position, y0 + h)],
             PlotAxisSide::Left | PlotAxisSide::Right => vec![(x0, position), (x0 + w, position)],
         };
-        canvas.draw(&PathElement::new(points, style))?;
+        match paint::dash_pattern(line.style) {
+            None => canvas.draw(&PathElement::new(points, style))?,
+            // Not `paint::polyline`: its style would lose the faded opacity.
+            Some(pattern) => {
+                for run in paint::dashes(&points, pattern) {
+                    if run.len() >= 2 {
+                        canvas.draw(&PathElement::new(run, style))?;
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }

@@ -319,6 +319,7 @@ mod tests {
             graph: root.graph,
             tab: PlotSettingsTab::Graph,
             axis: None,
+            section: None,
         });
         for _ in 0..4 {
             root.frame(Vec::new());

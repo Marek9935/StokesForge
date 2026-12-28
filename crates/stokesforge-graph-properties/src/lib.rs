@@ -2,13 +2,13 @@
 //! Series, Legend and Theme tabs) and the body of the column note window.
 //!
 //! - `plot_settings`: the entry points [`plot_settings::plot_settings_contents`]
-//!   and [`plot_settings::column_metadata_contents`], the tab strip, the pages
+//!   and [`plot_settings::column_metadata_contents`], the tree of pages, the pages
 //!   and the editors per family, the Typst formula fields; its public types are
 //!   what the shell hands in ([`plot_settings::BodyInputs`],
 //!   [`plot_settings::PanelBounds`]) and what it takes back
 //!   ([`plot_settings::BodyOutcome`]);
 //! - `curve_settings`: the Series page (list and editor side by side);
-//! - `color_bar_settings`: the color bar section of the Legend tab;
+//! - `color_bar_settings`: the Color bar page;
 //! - `theme_manager`: the Theme tab.
 //!
 //! # Boundary

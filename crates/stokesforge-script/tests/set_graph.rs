@@ -326,6 +326,36 @@ fn set_graph_sets_the_reference_lines_of_the_axis_asked_for() {
     assert_eq!(graph_spec(&b), after_clear);
 }
 
+/// #686: an item is a number or a dict with a colour and a dash, mixed in one
+/// list. Witness: the dict's style not written.
+#[test]
+fn set_graph_takes_a_colour_and_a_dash_per_reference_line() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_reference_lines=[1, \
+         {'value': 2, 'color': '#cc0000', 'line_style': 'dash'}, \
+         {'value': 3, 'line_style': 'dot'}])",
+    );
+    let lines: Vec<(f64, String, stokesforge_plot::LineStyle)> = graph_spec(&b).panels[0]
+        .bottom
+        .reference_lines
+        .iter()
+        .map(|line| (line.value, line.color.clone(), line.style))
+        .collect();
+    use stokesforge_plot::LineStyle::{Dash, Dot, Solid};
+    assert_eq!(
+        lines,
+        vec![
+            (1.0, String::new(), Solid),
+            (2.0, "#cc0000".to_string(), Dash),
+            (3.0, String::new(), Dot),
+        ]
+    );
+}
+
 /// #689: `x_tick_label_digits` / `y_tick_label_digits` write the axis field
 /// (Y follows `axis`), in one undoable entry. Witness: Y written on the left
 /// axis whatever `axis`. The bad values are in the refusal test below.
@@ -681,6 +711,11 @@ fn set_graph_refuses_without_writing_anything() {
         "pyst.set_graph(g, y_reference_lines=[True])",
         "pyst.set_graph(g, x_reference_lines=[float('nan')])",
         "pyst.set_graph(g, x_reference_lines=[float('inf')])",
+        "pyst.set_graph(g, x_reference_lines=[{'color': '#000000'}])",
+        "pyst.set_graph(g, x_reference_lines=[{'value': 1, 'color': 'red'}])",
+        "pyst.set_graph(g, x_reference_lines=[{'value': 1, 'line_style': 'none'}])",
+        "pyst.set_graph(g, x_reference_lines=[{'value': 1, 'line_style': 'dash_dot'}])",
+        "pyst.set_graph(g, x_reference_lines=[{'value': 1, 'width': 2}])",
         "pyst.set_graph(g, x_tick_label_notation='sci')",
         "pyst.set_graph(g, y_tick_label_notation='Scientific')",
         "pyst.set_graph(g, y_tick_label_notation=3)",
