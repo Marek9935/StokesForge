@@ -88,7 +88,7 @@ pub(super) enum ObjectManagerRequest {
 /// (#726). The layer and group headers are list rows (`header`).
 fn manager_header_label(
     ui: &mut egui::Ui,
-    text: &str,
+    text: impl Into<egui::WidgetText>,
     target: stokesforge_app_state::object_manager::VisibilityTarget,
     requests: &mut Vec<ObjectManagerRequest>,
 ) -> egui::Response {
@@ -1372,7 +1372,14 @@ impl ObjectManagerPaint<'_> {
                 Shown::from(self.settings),
                 actions,
             );
-            let response = manager_header_label(ui, text, target, requests);
+            // Lit in place of the selected graph title (#737, #738).
+            let background = ListRowBackground::reserve(ui);
+            let response = if lit {
+                manager_header_label(ui, list_row_text(text, true), target, requests)
+            } else {
+                manager_header_label(ui, text, target, requests)
+            };
+            background.paint(ui, response.rect, lit, lit && self.has_focus);
             response.context_menu(|ui| {
                 object_node_menu(
                     ui,
@@ -1448,37 +1455,49 @@ impl ObjectManagerPaint<'_> {
         selected: &mut Option<T>,
     ) {
         let id = ui.make_persistent_id(("object_manager_graph", self.graph));
-        egui::collapsing_header::CollapsingState::load_with_default_open(
+        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             self.settings.group_open(ObjectManagerGroup::Graph),
-        )
-        .show_header(ui, |ui| {
-            let compact = ui.spacing().interact_size.y;
-            self.header(
-                ui,
-                &model.title,
-                T::Graph,
-                compact,
-                false,
-                false,
-                &mut None,
-                actions,
-                requests,
-            );
-        })
-        .body(|ui| {
-            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                if let Some(title) = &model.graph_title {
-                    let title = std::slice::from_ref(title);
-                    self.objects(ui, title, branch, actions, requests, selected);
+        );
+        let lit = match &model.graph_title {
+            Some(title) => self.stand_in(ui.ctx(), &state, title.selected, false, false),
+            None => {
+                let unlisted =
+                    model.linked_selection == Some(T::Text(stokesforge_plot::TextTarget::Title));
+                if unlisted {
+                    self.stand.set(Some((0, false)));
                 }
-                for layer in &model.layers {
-                    let y = self.layer(ui, layer, actions, requests, selected);
-                    branch.mark(y);
-                }
+                unlisted
+            }
+        };
+        state
+            .show_header(ui, |ui| {
+                let compact = ui.spacing().interact_size.y;
+                self.header(
+                    ui,
+                    &model.title,
+                    T::Graph,
+                    compact,
+                    false,
+                    lit,
+                    &mut None,
+                    actions,
+                    requests,
+                );
             })
-        });
+            .body(|ui| {
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                    if let Some(title) = &model.graph_title {
+                        let title = std::slice::from_ref(title);
+                        self.objects(ui, title, branch, actions, requests, selected);
+                    }
+                    for layer in &model.layers {
+                        let y = self.layer(ui, layer, actions, requests, selected);
+                        branch.mark(y);
+                    }
+                })
+            });
     }
 
     fn layer(
@@ -1498,7 +1517,16 @@ impl ObjectManagerPaint<'_> {
             id,
             self.settings.group_open(ObjectManagerGroup::Layers),
         );
-        let lit = self.stand_in(ui.ctx(), &state, layer_holds_selection(layer), true, false);
+        // With the titles not listed, a selected one has no row and no category:
+        // the layer lights up, folded or not (#738).
+        let lit = if layer.title_selected && !self.settings.show_titles {
+            if self.stand.get().is_none() {
+                self.stand.set(Some((self.visible.borrow().len(), true)));
+            }
+            true
+        } else {
+            self.stand_in(ui.ctx(), &state, layer_holds_selection(layer), true, false)
+        };
         let (layer_toggle, _, _) = state
             .show_header(ui, |ui| {
                 self.header(
@@ -6047,6 +6075,45 @@ mod tests {
             &bench.spec,
         );
         assert_eq!(bench.selected(), (0, Vec::new()), "Show Objects off");
+    }
+
+    /// #738: a selected title lights the folded "Titles and Legend" header,
+    /// and the layer or graph row when the titles are not listed. Witness:
+    /// `title_selected` ignored by the layer row.
+    #[test]
+    fn a_hidden_selected_title_lights_its_nearest_row() {
+        use stokesforge_app_state::object_manager::VisibilityTarget as T;
+        use stokesforge_plot::TextTarget;
+        let (mut project, graph, mut spec, _) = layers(1, None);
+        spec.title = "Big".to_string();
+        spec.panels.get_mut(0).unwrap().title = "Top".to_string();
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let mut bench = ViewBench::of(project, graph, spec);
+        let titles = tr!("object-manager-titles");
+        let select = |bench: &ViewBench, text| {
+            select_manager_target(
+                &mut bench.view.borrow_mut(),
+                Some(T::Text(text)),
+                &bench.spec,
+            );
+        };
+
+        select(&bench, TextTarget::PanelTitle { panel: 0 });
+        assert_eq!(bench.selected(), lit(&titles), "category folded");
+        bench.toggle(&titles);
+        assert_eq!(bench.selected(), lit(&tr!("object-manager-layer-title")));
+        bench.settings.show_titles = false;
+        assert_eq!(bench.selected(), lit(&layer_text(1)), "not listed");
+        bench.toggle(&layer_text(1));
+        assert_eq!(bench.selected(), lit(&layer_text(1)), "layer folded");
+
+        select(&bench, TextTarget::Title);
+        let name = bench.project.tree().node(graph).unwrap().name().to_string();
+        assert_eq!(bench.selected(), lit(&name), "graph title not listed");
+        bench.settings.show_titles = true;
+        assert_eq!(bench.selected(), lit(&tr!("object-manager-graph-title")));
+        bench.toggle(&name);
+        assert_eq!(bench.selected(), lit(&name), "graph folded");
     }
 
     /// #737: while a node folds, its rows are still painted, so it does not

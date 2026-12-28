@@ -667,6 +667,9 @@ pub struct LayerRow {
     pub axes: Vec<ObjectRow>,
     /// The "Titles and Legend" category (#738); empty without the toggle.
     pub titles: Vec<ObjectRow>,
+    /// A title, the legend or the colour bar of the layer is selected, listed
+    /// or not: with the category unlisted the layer row lights up (#737).
+    pub title_selected: bool,
     pub objects: Vec<ObjectRow>,
 }
 #[derive(Debug, Clone)]
@@ -693,6 +696,7 @@ impl ObjectTree {
     /// remembers the set and its lead, whatever their kind (#705).
     pub fn mark(&mut self, lead: VisibilityTarget, set: &[VisibilityTarget]) {
         self.lead = Some(lead);
+        self.linked_selection = matches!(lead, VisibilityTarget::Text(_)).then_some(lead);
         if let Some(row) = &mut self.graph_title {
             row.selected |= set.contains(&row.target);
         }
@@ -935,6 +939,8 @@ pub fn object_tree_of_spec(
                     } else {
                         Vec::new()
                     },
+                    title_selected: matches!(selected, Some(VisibilityTarget::Text(text))
+                        if linked_texts(spec, index).contains(&text)),
                     index,
                     selected: selected == Some(VisibilityTarget::Panel(index)),
                     series_selected: selected == Some(VisibilityTarget::Group(index)),
