@@ -22,7 +22,8 @@
 
 use eframe::egui;
 use stokesforge_app_state::i18n::{self, Language, LANGUAGE_VARIABLE};
-use stokesforge_app_state::state::{Action, PlotSettingsTab};
+use stokesforge_app_state::state::{Action, AxisSection, PlotAxis, PlotSettingsTab};
+use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
 
 use super::test_support::bench::{Bench, Pass};
 
@@ -55,6 +56,78 @@ fn dialogs(bench: &Bench) -> Vec<(String, Action)> {
     all.push(("about".into(), Action::OpenAbout));
     all.push(("status history".into(), Action::OpenStatusHistory));
     all
+}
+
+/// #686: every page the tree of Graph Properties leads to, on both layers of
+/// a graph with an overlay and a color bar: name, tab, layer, axis, sub-tab.
+fn tree_pages() -> Vec<(String, PlotSettingsTab, usize, PlotAxis, AxisSection)> {
+    let mut all = Vec::new();
+    for layer in 0..2 {
+        for tab in [
+            PlotSettingsTab::PlotArea,
+            PlotSettingsTab::ReferenceLines,
+            PlotSettingsTab::Legend,
+            PlotSettingsTab::ColorBar,
+        ] {
+            all.push((
+                format!("layer {layer} {tab:?}"),
+                tab,
+                layer,
+                PlotAxis::Bottom,
+                AxisSection::Scale,
+            ));
+        }
+        for axis in [
+            PlotAxis::Bottom,
+            PlotAxis::Left,
+            PlotAxis::Right,
+            PlotAxis::Top,
+        ] {
+            for section in [
+                AxisSection::Title,
+                AxisSection::Scale,
+                AxisSection::Ticks,
+                AxisSection::Labels,
+            ] {
+                all.push((
+                    format!("layer {layer} {axis:?} {section:?}"),
+                    PlotSettingsTab::Axes,
+                    layer,
+                    axis,
+                    section,
+                ));
+            }
+        }
+    }
+    all
+}
+
+/// The bench with an overlaid layer and a color bar on the first one.
+fn bench_with_layers() -> Bench {
+    let mut bench = Bench::new();
+    let graph = bench.graph;
+    bench.app.state.dispatch(Action::AddLayer {
+        graph,
+        panel: 0,
+        x_top: true,
+        y_right: true,
+    });
+    let mut spec = bench.app.state.plot_spec(graph).unwrap();
+    // Two groups of curves on the bar: the table and its breaks show.
+    let panel = spec.panels.get_mut(0).unwrap();
+    let model = panel.series[0].clone();
+    for _ in 0..2 {
+        panel.push_series_batch(vec![model.clone(), model.clone()]);
+    }
+    panel.color_bar = Some(ColorBarSpec {
+        segments: vec![ColorBarSegment::new(1), ColorBarSegment::new(2)],
+        ..ColorBarSpec::default()
+    });
+    bench
+        .app
+        .state
+        .dispatch(Action::SetPlotSpec { graph, spec });
+    bench
 }
 
 /// A painted text with the rectangles that bound it.
@@ -175,6 +248,23 @@ fn the_dialogs_clip_no_text_in_the_process_language() {
             &before,
             window,
         ));
+        bench.finish();
+    }
+    for (name, tab, layer, axis, section) in tree_pages() {
+        let mut bench = bench_with_layers();
+        let before = paints(&settle(&mut bench, size));
+        bench.app.state.dispatch(Action::OpenPlotSettings {
+            graph: bench.graph,
+            tab,
+            axis: Some(axis),
+            section: Some(section),
+        });
+        bench.app.state.plot_edit_mut().unwrap().selected_panel = layer;
+        let output = settle(&mut bench, size);
+        let window = dialog_rect(&bench);
+        let now = paints(&output);
+        checked += now.len();
+        found.extend(problems(&name, &now, &before, window));
         bench.finish();
     }
     for width in [1100.0, 1400.0, 1920.0] {

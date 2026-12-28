@@ -510,10 +510,32 @@ pub fn choice_by<T: Clone>(
                     }
                 });
             };
-            if layout == ChoiceLayout::RadiosRow {
+            // A radio wider than what is left of the row does not wrap in a
+            // wrapping row (#686): the column wraps its text.
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let icon = ui.spacing().icon_width + ui.spacing().icon_spacing;
+            // Within what shows: a page beside a scroll bar clips before
+            // its own edge.
+            let room = ui
+                .available_width()
+                .min(ui.clip_rect().right() - ui.cursor().left());
+            let fits = labels.iter().all(|label| {
+                let text = ui.painter().layout_no_wrap(
+                    (*label).to_owned(),
+                    font.clone(),
+                    egui::Color32::PLACEHOLDER,
+                );
+                icon + text.size().x <= room
+            });
+            if layout == ChoiceLayout::RadiosRow && fits {
                 ui.horizontal_wrapped(radios);
             } else {
-                ui.vertical(radios);
+                ui.vertical(|ui| {
+                    if !fits {
+                        ui.set_max_width(room);
+                    }
+                    radios(ui);
+                });
             }
         }
     }
