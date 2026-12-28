@@ -2630,12 +2630,12 @@ fn row_series_name(row: usize) -> String {
 
 /// Displayed name of a series in the lists (Object Manager, series list of
 /// the properties window): the legend's name ([`series_legend_label`]), except
-/// that a typed name shows the text the legend renders (#766). When the text is empty for the column, a grey fallback names
-/// the column (#499), or the row of a "row" series. The second value is `true`
-/// for that fallback, so the list paints it muted. The decision « empty » of a
-/// « Text from » row stays in
-/// [`stokesforge_core::series_label`] (single source, issue #25); the
-/// legend itself stays empty.
+/// that a typed name shows the text the legend renders (#766). When the text is
+/// empty for the column, a grey fallback names the column (#499), or the row of
+/// a "row" series. The second value is `true` for that fallback, so the list
+/// paints it muted. The decision « empty » of a « Text from » row stays in
+/// [`stokesforge_core::series_label`] (single source, issue #25); the legend
+/// itself stays empty.
 pub fn series_list_entry(
     tree: &Tree,
     series: &stokesforge_plot::SeriesSpec,
