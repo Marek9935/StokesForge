@@ -1,22 +1,31 @@
-//! Dragging a set of free texts and shapes together (#705).
+//! Dragging a set of free texts and shapes (#705), or of titles and legends
+//! (#732), together.
 //!
 //! A primary drag that starts on a **member** of a selection of several texts
-//! and shapes moves the whole set; one that starts elsewhere keeps its single
-//! path (the object alone moves and becomes the selection). While the set
-//! holds several objects no member has a handle of its own: the set has one
-//! box with handles (#731, `set_resize`), which wins over a member under the
-//! pointer; the handles of an object come back with one object.
+//! and shapes, or of several linked texts, moves the whole set; one that
+//! starts elsewhere keeps its single path (the object alone moves and becomes
+//! the selection). While the set holds several objects no member has a handle
+//! of its own: a set of texts and shapes has one box with handles (#731,
+//! `set_resize`), which wins over a member under the pointer, a set of titles
+//! has none; the handles of an object come back with one object.
 //!
 //! Same principle as one text (#35): the previews live in the view
 //! (`set_preview`), set on the clone of the spec when the figure is built, and
-//! **one** [`GraphEvent::FreeObjectsMoved`] is sent on release, so the whole
+//! **one** [`GraphEvent::FreeObjectsMoved`] (or
+//! [`GraphEvent::LinkedTextsMoved`]) is sent on release, so the whole
 //! gesture is one history entry. Each member goes through **its own**
 //! transform (right Y axis, logarithmic axes): the gap is a pixel gap, so
 //! every member shows the same move on screen. A shape on linear axes carries
-//! the gap in data instead, to keep its exact size.
+//! the gap in data instead, to keep its exact size. A title is anchored to
+//! data, a legend hangs on its frame: both are recomputed at each frame from
+//! their position at the start and the panels as drawn now, because moving a
+//! title frees its band and lays the figure out again.
 
 use egui::{PointerButton, Pos2, Response};
-use stokesforge_plot::{AnnotationRef, AnnotationSpec, PlotSpec, SeriesAxis, ShapeRef, ShapeSpec};
+use stokesforge_plot::{
+    AnnotationRef, AnnotationSpec, LegendOffset, PlotSpec, SeriesAxis, ShapeRef, ShapeSpec,
+    TextAnchor, TextTarget,
+};
 use stokesforge_render::PanelTransform;
 
 use crate::set_resize::Resize;
@@ -27,6 +36,10 @@ use crate::{press_point, GraphEvent, GraphView, ObjectRef};
 pub(crate) enum Moved {
     Annotation(AnnotationRef, AnnotationSpec),
     Shape(ShapeRef, ShapeSpec),
+    /// A title, an axis title or a colour bar.
+    Text(TextTarget, TextAnchor),
+    /// The legend of a layer.
+    Legend(usize, LegendOffset),
 }
 
 impl Moved {
@@ -39,6 +52,15 @@ impl Moved {
             Self::Shape(target, shape) => {
                 target.set(spec, shape.clone());
             }
+            Self::Text(target, anchor) => {
+                target.set_anchor(spec, Some(*anchor));
+            }
+            Self::Legend(panel, offset) => {
+                if let Some(panel) = spec.panels.get_mut(*panel) {
+                    panel.legend.offset = Some(*offset);
+                    panel.legend.legacy_anchor = None;
+                }
+            }
         }
     }
 }
@@ -48,12 +70,12 @@ impl Moved {
 pub(crate) struct Member {
     /// Its version at the start of the gesture.
     pub(crate) original: Moved,
-    /// Drawn center of a text, or the two points of a shape, in figure
-    /// coordinates, at the start of the gesture.
+    /// Drawn center of a text or of a linked text, or the two points of a
+    /// shape, in figure coordinates, at the start of the gesture.
     pub(crate) start: (Pos2, Pos2),
 }
 
-/// A drag of a set of texts and shapes, in progress.
+/// A drag of a set, in progress.
 #[derive(Debug, Clone)]
 pub(crate) struct SetDrag {
     /// Press point, in figure coordinates.
@@ -73,9 +95,9 @@ impl GraphView {
         }
     }
 
-    /// Dragging a set of texts and shapes. Returns `true` if the gesture is a
-    /// drag of the set (the single-object paths and the navigation then do
-    /// nothing with it).
+    /// Dragging a set of texts and shapes, or of linked texts. Returns `true`
+    /// if the gesture is a drag of the set (the single-object paths and the
+    /// navigation then do nothing with it).
     pub(crate) fn handle_set_drag(&mut self, response: &Response, spec: &PlotSpec) -> bool {
         if response.drag_stopped_by(PointerButton::Primary) {
             let Some(drag) = self.set_drag.take() else {
@@ -86,21 +108,10 @@ impl GraphView {
                 .iter()
                 .any(|now| !drag.members.iter().any(|member| member.original == *now));
             if changed {
-                let (mut annotations, mut shapes) = (Vec::new(), Vec::new());
-                for item in &moved {
-                    match item {
-                        Moved::Annotation(target, annotation) => {
-                            annotations.push((*target, annotation.clone()));
-                        }
-                        Moved::Shape(target, shape) => shapes.push((*target, shape.clone())),
-                    }
-                }
+                let event = moved_event(&drag.members, &moved);
                 // Put back: `hold_preview` keeps it until the model changes.
                 self.set_preview = moved;
-                self.events.push(GraphEvent::FreeObjectsMoved {
-                    annotations,
-                    shapes,
-                });
+                self.events.push(event);
                 self.hold_preview();
             } else {
                 self.set_preview = moved;
@@ -184,7 +195,8 @@ impl GraphView {
         let hit = self
             .annotation_at(origin)
             .map(ObjectRef::Annotation)
-            .or_else(|| self.shape_at(origin).map(ObjectRef::Shape));
+            .or_else(|| self.shape_at(origin).map(ObjectRef::Shape))
+            .or_else(|| self.text_target_at(origin).map(ObjectRef::Text));
         hit.is_some_and(|hit| self.selected_object_set().contains(&hit))
     }
 
@@ -206,6 +218,25 @@ impl GraphView {
                         Pos2::new(drawn.p1.0 as f32, drawn.p1.1 as f32),
                         Pos2::new(drawn.p2.0 as f32, drawn.p2.1 as f32),
                     ),
+                })
+            }
+            ObjectRef::Text(target) => {
+                let drawn = self.drawn_text(target)?;
+                let center = Pos2::new(drawn.center.0 as f32, drawn.center.1 as f32);
+                let original = match target {
+                    TextTarget::Legend { panel } => {
+                        Moved::Legend(panel, self.legend_offset_at(target, center)?)
+                    }
+                    _ => {
+                        let right = target
+                            .anchor(spec)
+                            .is_some_and(|anchor| anchor.axis == SeriesAxis::Right);
+                        Moved::Text(target, self.text_anchor_at(target, right, center)?)
+                    }
+                };
+                Some(Member {
+                    original,
+                    start: (center, center),
                 })
             }
             _ => None,
@@ -253,6 +284,57 @@ impl GraphView {
                     })?;
                 Some(Moved::Shape(*target, shape))
             }
+            // Kept as it was: no pointer travel, no new position to compute.
+            Moved::Text(..) | Moved::Legend(..) if delta == egui::Vec2::ZERO => {
+                Some(member.original.clone())
+            }
+            Moved::Text(target, anchor) => {
+                let right = anchor.axis == SeriesAxis::Right;
+                let anchor = self.text_anchor_at(*target, right, member.start.0 + delta)?;
+                Some(Moved::Text(*target, anchor))
+            }
+            Moved::Legend(panel, _) => {
+                let target = TextTarget::Legend { panel: *panel };
+                let offset = self.legend_offset_at(target, member.start.0 + delta)?;
+                Some(Moved::Legend(*panel, offset))
+            }
         }
+    }
+}
+
+/// The one event of a released set: a set is of one kind, so it holds either
+/// free objects or linked texts. A linked text that did not move is left out,
+/// so that it keeps its default place.
+fn moved_event(members: &[Member], moved: &[Moved]) -> GraphEvent {
+    if moved
+        .iter()
+        .any(|item| matches!(item, Moved::Text(..) | Moved::Legend(..)))
+    {
+        let (mut anchors, mut offsets) = (Vec::new(), Vec::new());
+        for item in moved
+            .iter()
+            .filter(|now| !members.iter().any(|member| member.original == **now))
+        {
+            match item {
+                Moved::Text(target, anchor) => anchors.push((*target, *anchor)),
+                Moved::Legend(panel, offset) => offsets.push((*panel, *offset)),
+                Moved::Annotation(..) | Moved::Shape(..) => {}
+            }
+        }
+        return GraphEvent::LinkedTextsMoved { anchors, offsets };
+    }
+    let (mut annotations, mut shapes) = (Vec::new(), Vec::new());
+    for item in moved {
+        match item {
+            Moved::Annotation(target, annotation) => {
+                annotations.push((*target, annotation.clone()));
+            }
+            Moved::Shape(target, shape) => shapes.push((*target, shape.clone())),
+            Moved::Text(..) | Moved::Legend(..) => {}
+        }
+    }
+    GraphEvent::FreeObjectsMoved {
+        annotations,
+        shapes,
     }
 }

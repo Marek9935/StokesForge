@@ -1719,6 +1719,9 @@ object-manager-axes = Axes
 object-manager-show-axes = Afficher les axes
     .hint = Liste les axes de chaque calque dans le gestionnaire d'objets. Ne modifie pas leur visibilité sur le graphique. Non listés par défaut.
 
+object-manager-show-titles = Afficher les titres et la légende
+    .hint = Liste le titre du graphique et, sous chaque calque, ses titres, sa légende et sa barre de couleurs dans le gestionnaire d'objets. Ne modifie pas leur visibilité sur le graphique. Listés par défaut.
+
 object-manager-show-objects = Afficher les objets
     .hint = Liste les objets libres de chaque calque (textes libres, formes) dans le gestionnaire d'objets. Ne modifie pas leur visibilité sur le graphique. Listés par défaut.
 
@@ -1825,6 +1828,9 @@ object-manager-default-expansion = Déplier par défaut
     .hint = Définit seulement l'état initial des nouveaux groupes ; les groupes déjà dépliés ou repliés gardent leur état
 object-manager-expand-layers = Calques
 object-manager-expand-plots = Groupes de tracés
+object-manager-titles = Titres et légende
+object-manager-graph-title = Titre du graphique
+object-manager-layer-title = Titre du calque
 object-manager-objects = Objets
 object-manager-reset = Réinitialiser les réglages
     .hint = Rétablit les réglages par défaut du gestionnaire d'objets sans changer le repli courant des groupes
@@ -2679,7 +2685,7 @@ help-clear-cells = Vider les cellules sélectionnées, puis les supprimer
 help-duplicate-sheet = Dupliquer la feuille
 help-copy-graph = Copier le graphique comme image (rien de sélectionné)
 help-copy-graph-with-data = Copier le graphique avec ses données
-help-delete-object = Supprimer l'objet sélectionné
+help-delete-object = Supprimer l'objet sélectionné (un titre, une légende ou une barre de couleurs est masqué)
 help-move-series-up = Monter la série sélectionnée
 help-move-series-down = Descendre la série sélectionnée
 help-zoom = Zoomer

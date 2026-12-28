@@ -23,8 +23,8 @@ use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget};
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::spring_load::{spring_load_remaining, spring_load_step};
 use stokesforge_app_state::state::{
-    drop_payload_action, drop_rows_action, Action, AppState, ColumnDragPayload, PlotAxis,
-    PlotSettingsTab, PlotTarget, RowDragPayload,
+    drop_payload_action, drop_rows_action, Action, AppState, ColumnDragPayload, LinkedTextEdit,
+    PlotAxis, PlotSettingsTab, PlotTarget, RowDragPayload,
 };
 use stokesforge_app_state::tr;
 use stokesforge_widgets::color_picker::{color_field, ColorUsage, PickerEnv};
@@ -38,7 +38,7 @@ use super::graph_text_edit::{
     open_text_editor, text_editor, text_editor_ui, ContextText,
 };
 use super::object_manager_ui::{
-    apply_object_request, group_shortcuts, object_node_menu, reset_position_entry,
+    apply_object_request, delete_action, group_shortcuts, object_node_menu, reset_position_entry,
     select_manager_target, selected_manager_set, series_shortcuts, MenuSurface,
     ObjectManagerRequest,
 };
@@ -1200,7 +1200,13 @@ fn legend_entry_menu(
             ui.close();
         }
         if let Some((legend, spec)) = legend {
-            reset_position_entry(ui, graph_id, legend, legend.is_moved(spec), actions);
+            reset_position_entry(ui, legend.is_moved(spec), actions, || {
+                Action::SetTextAnchor {
+                    graph: graph_id,
+                    target: legend,
+                    anchor: None,
+                }
+            });
         }
     });
     sections.section(ui, legend.is_some(), |ui| {
@@ -1407,6 +1413,27 @@ pub(super) fn graph_properties_menu(ui: &mut egui::Ui, graph: NodeId, actions: &
     }
 }
 
+/// The one history entry of a set of titles and legends moved together on the
+/// figure (`GraphEvent::LinkedTextsMoved`, #732).
+fn moved_linked_texts_action(
+    graph: NodeId,
+    anchors: Vec<(stokesforge_plot::TextTarget, stokesforge_plot::TextAnchor)>,
+    offsets: Vec<(usize, stokesforge_plot::LegendOffset)>,
+) -> Action {
+    Action::SetLinkedTexts {
+        graph,
+        edits: anchors
+            .into_iter()
+            .map(|(target, anchor)| LinkedTextEdit::Anchor(target, anchor))
+            .chain(
+                offsets
+                    .into_iter()
+                    .map(|(panel, offset)| LinkedTextEdit::LegendOffset(panel, offset)),
+            )
+            .collect(),
+    }
+}
+
 /// The one history entry of a set of texts and shapes moved together on the
 /// figure (`GraphEvent::FreeObjectsMoved`, #705).
 fn moved_free_objects_action(
@@ -1462,6 +1489,9 @@ fn annotation_interactions(
                 shapes,
             } => {
                 actions.push(moved_free_objects_action(graph, annotations, shapes));
+            }
+            stokesforge_render_egui::GraphEvent::LinkedTextsMoved { anchors, offsets } => {
+                actions.push(moved_linked_texts_action(graph, anchors, offsets));
             }
             stokesforge_render_egui::GraphEvent::ShapeChanged { target, shape } => {
                 actions.push(Action::SetShape {
@@ -1582,7 +1612,8 @@ fn annotation_interactions(
             annotation_editor_ui(ui.ctx(), view, graph, scale, editor, actions)
         }
         None => {
-            // Delete removes the selected text, when no field has
+            // Delete removes the selected text or object, or hides the
+            // selected title or legend, when no field has
             // focus (otherwise the key belongs to the input), and only in the
             // window in front of its viewport (#727).
             let typing = !front
@@ -1613,6 +1644,19 @@ fn annotation_interactions(
                 {
                     actions.push(Action::RemoveAnnotation { graph, target });
                     view.clear_annotation_selection();
+                }
+            } else if let Some(text) = view.selected_text() {
+                // A title, a legend or a colour bar is hidden, never emptied
+                // (#746).
+                if !typing
+                    && ui.ctx().input_mut(|input| {
+                        input.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
+                    })
+                {
+                    if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph) {
+                        let target = VisibilityTarget::Text(text);
+                        actions.extend(delete_action(graph, target, &set, &spec));
+                    }
                 }
             } else if let Some(target) = view.selected_shape() {
                 // Graphic objects (issue #76): same gesture.
@@ -3905,6 +3949,86 @@ pub(super) mod tests {
         session.shutdown().unwrap();
     }
 
+    /// The same on titles (#732): a right-click on a title of a set keeps the
+    /// set, that title leading; on a title outside it, the title is selected
+    /// alone. Witness: `T::Text` removed from `object_ref_of`: the set is
+    /// replaced by the title clicked.
+    #[test]
+    fn a_right_click_on_a_title_keeps_the_set_inside_and_replaces_it_outside() {
+        use stokesforge_plot::TextTarget;
+        use stokesforge_render_egui::ObjectRef;
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let mut spec = PlotSpec::empty("Figure");
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.title = "Layer".into();
+        panel.left.label = "Signal".into();
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let (title, layer) = (TextTarget::Title, TextTarget::PanelTitle { panel: 0 });
+        let axis = TextTarget::AxisTitle {
+            panel: 0,
+            side: stokesforge_plot::AxisSide::Left,
+        };
+        let context = new_context();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(Vec::new());
+        paint(Vec::new());
+        let right_click = |target: TextTarget| {
+            let pos = view
+                .borrow()
+                .text_screen_box(target)
+                .expect("title drawn")
+                .0;
+            paint(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            paint(Vec::new());
+        };
+        view.borrow_mut().select_object_set(
+            ObjectRef::Text(title),
+            &[ObjectRef::Text(layer)],
+            None,
+            &spec,
+        );
+        right_click(layer);
+        assert_eq!(
+            view.borrow().selected_object_set(),
+            vec![ObjectRef::Text(title), ObjectRef::Text(layer)],
+            "the set is kept"
+        );
+        assert_eq!(view.borrow().selected_text(), Some(layer), "the lead moved");
+        paint(vec![stokesforge_ui_testkit::key(egui::Key::Escape)]);
+        right_click(axis);
+        assert_eq!(
+            view.borrow().selected_object_set(),
+            vec![ObjectRef::Text(axis)]
+        );
+        session.shutdown().unwrap();
+    }
+
     /// #666: outside Page Layout Mode the figure takes the whole contents; in the
     /// mode the inspector strip stays reserved under it.
     #[test]
@@ -4408,6 +4532,96 @@ pub(super) mod tests {
 
         // Witness: without a selection, Delete removes nothing.
         assert!(run(&mut GraphView::new(), false).is_empty());
+    }
+
+    /// #746: Delete on a selected title, axis title, legend or colour bar
+    /// hides it and keeps its content; nothing once hidden, nothing while
+    /// typing. Witnesses: the text arm sending `RemovePlotObject`; `visible`
+    /// toggled instead of false; the `typing` guard removed.
+    #[test]
+    fn delete_hides_a_linked_text_and_keeps_its_content() {
+        use stokesforge_app_state::object_manager::VisibilityTarget as T;
+        use stokesforge_plot::{AxisSide, TextTarget};
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let mut spec = PlotSpec::empty("Objects");
+        spec.title = "Headline".to_string();
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.axis_mut(AxisSide::Left).label = "Intensity".to_string();
+        panel.color_bar = Some(stokesforge_plot::ColorBarSpec::default());
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = |state: &AppState| {
+            stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap()
+        };
+        let delete = egui::Event::Key {
+            key: egui::Key::Delete,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let run = |state: &AppState, view: &mut GraphView, typing: bool| {
+            let context = egui::Context::default();
+            let mut actions = Vec::new();
+            let mut buffer = String::new();
+            for events in [Vec::new(), vec![delete.clone()]] {
+                let first = events.is_empty();
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(400.0, 300.0),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let mut output = context.run_ui(input, |ui| {
+                    let field = ui.text_edit_singleline(&mut buffer);
+                    if typing && first {
+                        field.request_focus();
+                    }
+                    annotation_interactions(ui, view, state.tree(), graph, &mut actions, true);
+                });
+                output.textures_delta.clear();
+            }
+            actions
+        };
+        for text in [
+            TextTarget::Title,
+            TextTarget::AxisTitle {
+                panel: 0,
+                side: AxisSide::Left,
+            },
+            TextTarget::Legend { panel: 0 },
+            TextTarget::ColorBar { panel: 0 },
+        ] {
+            let mut view = GraphView::new();
+            view.select_text(Some(text), &spec(&state));
+            assert!(run(&state, &mut view, true).is_empty(), "{text:?}: typing");
+            let actions = run(&state, &mut view, false);
+            assert_eq!(
+                actions,
+                vec![Action::SetPlotVisibility {
+                    graph,
+                    target: T::Text(text),
+                    visible: false,
+                }],
+                "{text:?}"
+            );
+            for action in actions {
+                state.dispatch(action);
+            }
+            let hidden = spec(&state);
+            assert_eq!(text.visible(&hidden), Some(false), "{text:?}");
+            assert_eq!(hidden.title, "Headline");
+            assert_eq!(hidden.panels[0].axis(AxisSide::Left).label, "Intensity");
+            assert!(
+                run(&state, &mut view, false).is_empty(),
+                "{text:?}: already hidden"
+            );
+        }
+        session.shutdown().unwrap();
     }
 
     /// A set of texts and shapes moved on the figure reaches the history as

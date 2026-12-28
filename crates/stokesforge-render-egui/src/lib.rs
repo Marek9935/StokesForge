@@ -188,6 +188,16 @@ pub enum GraphEvent {
         /// The moved shapes.
         shapes: Vec<(ShapeRef, ShapeSpec)>,
     },
+    /// A selection of several titles and legends was dragged then released
+    /// (#732): the new place of every member that moved, to commit as **one**
+    /// change of the model. The preview stays displayed until the model
+    /// changes ([`GraphView::hold_preview`]).
+    LinkedTextsMoved {
+        /// The new anchors of the titles and colour bars.
+        anchors: Vec<(TextTarget, TextAnchor)>,
+        /// The new offsets of the legends, by layer.
+        offsets: Vec<(usize, stokesforge_plot::LegendOffset)>,
+    },
     /// A graphic object was drawn, moved or resized (issue #76): its new
     /// version, to commit as **one** change of the model (`target.index`
     /// equal to the number of objects of the panel: an addition). The preview
@@ -1352,11 +1362,12 @@ impl GraphView {
             .map(ObjectRef::Series)
             .or(self.selected_annotation.map(ObjectRef::Annotation))
             .or(self.selected_shape.map(ObjectRef::Shape))
+            .or(self.selected_text.map(ObjectRef::Text))
     }
 
     /// Every selected object (#705), the lead included, in reading order: the
-    /// curves for a selection of curves, the texts and shapes or the groups
-    /// otherwise. Empty when nothing of these kinds is selected.
+    /// curves for a selection of curves, the texts and shapes, the groups or
+    /// the linked texts otherwise. Empty when nothing is selected.
     pub fn selected_object_set(&self) -> Vec<ObjectRef> {
         match self.selected_object() {
             None => Vec::new(),
@@ -1383,12 +1394,10 @@ impl GraphView {
         }
     }
 
-    /// Selects several objects of one layer (#705), whatever their kind: `lead`
-    /// is the one the single-target readers see, `others` the rest; `anchor` the
-    /// start of the next Shift range. An object outside the layer of `lead`, one
-    /// that does not exist, a curve with a lead that is not a curve and a group
-    /// with a lead that is not a group are left out. Which kinds the caller puts
-    /// together is its rule ([`same_selection`]).
+    /// Selects several objects (#705), whatever their kind: `lead` is the one
+    /// the single-target readers see, `others` the rest; `anchor` the start of
+    /// the next Shift range. An object that does not exist, or that cannot sit
+    /// in a selection with `lead` ([`same_selection`]), is left out.
     pub fn select_object_set(
         &mut self,
         lead: ObjectRef,
@@ -1405,7 +1414,6 @@ impl GraphView {
             self.select_series_set(lead, &curves, anchor.as_ref().and_then(curve), spec);
             return;
         }
-        let is_group = |object: &ObjectRef| matches!(object, ObjectRef::Group(_));
         // The order of addition survives, as for curves.
         let mut kept = std::mem::take(&mut self.extra_objects);
         kept.extend(
@@ -1418,9 +1426,7 @@ impl GraphView {
         }
         for other in kept.iter().filter(|o| others.contains(o)).chain(others) {
             if *other != lead
-                && other.panel() == lead.panel()
-                && curve(other).is_none()
-                && is_group(other) == is_group(&lead)
+                && same_selection(*other, lead)
                 && other.exists(spec)
                 && !self.extra_objects.contains(other)
             {
@@ -1430,10 +1436,11 @@ impl GraphView {
         self.object_anchor = anchor.or(self.object_anchor);
     }
 
-    /// Ctrl + click on a text or a shape of the figure, or a toggle from a list
-    /// (#705): adds the object to the selection, or removes it if it is in it.
+    /// Ctrl + click on a text, a shape or a linked text of the figure, or a
+    /// toggle from a list (#705): adds the object to the selection, or removes it if it is in it.
     /// The object toggled in becomes the lead; when the lead is toggled out,
-    /// the last object added before it takes over. Another layer, another kind
+    /// the last object added before it takes over. Another layer (except for
+    /// linked texts), another kind
     /// ([`same_selection`]) or a selection of curves is
     /// replaced by the object alone.
     pub fn toggle_object(&mut self, target: ObjectRef, spec: &PlotSpec) {
@@ -1444,11 +1451,9 @@ impl GraphView {
         if !target.exists(spec) {
             return;
         }
-        let lead = self.selected_object().filter(|lead| {
-            !matches!(lead, ObjectRef::Series(_))
-                && self.selected_text.is_none()
-                && same_selection(*lead, target)
-        });
+        let lead = self
+            .selected_object()
+            .filter(|lead| !matches!(lead, ObjectRef::Series(_)) && same_selection(*lead, target));
         let Some(lead) = lead else {
             self.select_lead(target, spec);
             return;
@@ -1480,6 +1485,7 @@ impl GraphView {
                 }
             }
             ObjectRef::Group(group) => self.select_series_group(Some(group), spec),
+            ObjectRef::Text(text) => self.select_text(Some(text), spec),
         }
     }
 
@@ -1502,6 +1508,7 @@ impl GraphView {
                 }
             }
             ObjectRef::Series(series) => self.selected_series = Some(series),
+            ObjectRef::Text(text) => self.selected_text = Some(text),
         }
     }
 
@@ -1511,6 +1518,7 @@ impl GraphView {
         self.selected_shape = None;
         self.selected_group = None;
         self.selected_series = None;
+        self.selected_text = None;
     }
 
     /// The curve a Shift range starts from (#705).
@@ -1645,6 +1653,7 @@ impl GraphView {
         self.selected_shape = None;
         self.selected_annotation = None;
         self.selected_text = target.filter(|t| t.visible(spec).is_some());
+        self.object_anchor = self.selected_text.map(ObjectRef::Text);
         self.tool = GraphTool::Pointer;
     }
 
@@ -1894,7 +1903,7 @@ impl GraphView {
     }
 
     /// The title or legend drawn for `target`, in the last figure.
-    fn drawn_text(&self, target: TextTarget) -> Option<&DrawnText> {
+    pub(crate) fn drawn_text(&self, target: TextTarget) -> Option<&DrawnText> {
         let last = self.last.as_ref()?;
         match target.panel_index_of() {
             None => last.title.as_ref(),
@@ -2055,10 +2064,12 @@ impl GraphView {
     /// The width handles of a selected title or axis title; no width for the
     /// legend (#244).
     fn text_width_handles(&self, target: TextTarget) -> Option<[Pos2; 2]> {
-        if matches!(
-            target,
-            TextTarget::Legend { .. } | TextTarget::ColorBar { .. }
-        ) {
+        if !self.lead_has_handles()
+            || matches!(
+                target,
+                TextTarget::Legend { .. } | TextTarget::ColorBar { .. }
+            )
+        {
             return None;
         }
         let (center, size, rotation) = self.text_screen_box(target)?;
@@ -2076,15 +2087,18 @@ impl GraphView {
         })
     }
 
-    /// False while several free objects are selected: the lead then has no
-    /// resize handle of its own (painted or grabbable). The set has one box
-    /// with handles (#731, `set_resize`); a press on a member away from them
+    /// False while several free objects or linked texts are selected: the lead
+    /// then has no resize handle of its own (painted or grabbable). A set of
+    /// free objects has one box with handles (#731, `set_resize`), a set of
+    /// linked texts none (#732); a press on a member away from the handles
     /// moves the set. The object's handles come back when one object is left.
     pub(crate) fn lead_has_handles(&self) -> bool {
-        !self
-            .extra_objects
-            .iter()
-            .any(|object| matches!(object, ObjectRef::Annotation(_) | ObjectRef::Shape(_)))
+        !self.extra_objects.iter().any(|object| {
+            matches!(
+                object,
+                ObjectRef::Annotation(_) | ObjectRef::Shape(_) | ObjectRef::Text(_)
+            )
+        })
     }
 
     /// True if `pos` (egui points) falls on a width handle.
@@ -2330,9 +2344,9 @@ impl GraphView {
         self.selected_text = self.selected_text.filter(|t| t.visible(&spec).is_some());
         let lead = self
             .selected_object()
-            .filter(|lead| !matches!(lead, ObjectRef::Series(_)) && self.selected_text.is_none());
+            .filter(|lead| !matches!(lead, ObjectRef::Series(_)));
         self.extra_objects.retain(|object| {
-            lead.is_some_and(|lead| lead.panel() == object.panel()) && object.exists(&spec)
+            lead.is_some_and(|lead| same_selection(lead, *object)) && object.exists(&spec)
         });
         self.object_anchor = self.object_anchor.filter(|object| object.exists(&spec));
         self.follow_selection(&spec);
@@ -2767,13 +2781,14 @@ impl GraphView {
                 .and_then(|pos| self.figure_position(pos))
                 .is_some_and(|pos| self.set_box_handle_at(pos, spec).is_some());
         if response.clicked() && !on_set_handle {
-            // Ctrl + click on a curve, a text or a shape toggles it in the
-            // selection (#705).
+            // Ctrl + click on a curve, a text, a shape or a linked text
+            // toggles it in the selection (#705, #732).
             let command = context.input(|i| i.modifiers.command);
             let object_hit = pointer.and_then(|pos| {
                 self.annotation_at(pos)
                     .map(ObjectRef::Annotation)
                     .or_else(|| self.shape_at(pos).map(ObjectRef::Shape))
+                    .or_else(|| self.text_target_at(pos).map(ObjectRef::Text))
             });
             if command && self.tool == GraphTool::Pointer {
                 if let Some(hit) = object_hit {
@@ -2795,6 +2810,7 @@ impl GraphView {
             let objects_before = (
                 self.selected_annotation,
                 self.selected_shape,
+                self.selected_text,
                 std::mem::take(&mut self.extra_objects),
                 self.object_anchor,
             );
@@ -2829,6 +2845,7 @@ impl GraphView {
                     (
                         self.selected_annotation,
                         self.selected_shape,
+                        self.selected_text,
                         self.extra_objects,
                         self.object_anchor,
                     ) = objects_before;
@@ -2840,8 +2857,17 @@ impl GraphView {
         }
         if response.double_clicked() && !on_set_handle {
             let component = pointer.and_then(|pos| self.component_at(pos));
-            if let Some(PlotComponent::Text(target)) = component {
-                self.selected_text = Some(target);
+            // A double-click on a member of a set of titles keeps the set
+            // (#732), as for texts and shapes.
+            let linked = pointer
+                .filter(|&pos| self.annotation_at(pos).is_none() && self.shape_at(pos).is_none())
+                .and_then(|pos| self.text_target_at(pos));
+            if let Some(target) = linked {
+                if !self.restore_object_set_before_click(ObjectRef::Text(target), context, spec)
+                    && matches!(component, Some(PlotComponent::Text(_)))
+                {
+                    self.selected_text = Some(target);
+                }
             }
             match (pointer.and_then(|pos| self.annotation_at(pos)), component) {
                 (Some(target), _) => {
@@ -3251,56 +3277,72 @@ impl GraphView {
             return true;
         }
         let center = drag.start_center + (current - drag.press);
-        // The legend hangs on the plot frame, not on data (#663): its offset
-        // from the nearest corner of its panel's plot area.
         if let TextTarget::Legend { panel } = drag.target {
-            let offset = self
-                .last
-                .as_ref()
-                .and_then(|last| last.panels.iter().find(|p| p.index == panel))
-                .zip(self.drawn_text(drag.target).copied())
-                .map(|(layer, drawn)| {
-                    let (w, h) = (f64::from(drawn.size.0), f64::from(drawn.size.1));
-                    stokesforge_render::legend::offset_for_box(
-                        (f64::from(center.x) - w / 2.0, f64::from(center.y) - h / 2.0),
-                        (w, h),
-                        (
-                            f64::from(layer.pixel_origin.0),
-                            f64::from(layer.pixel_origin.1),
-                        ),
-                        (f64::from(layer.pixel_size.0), f64::from(layer.pixel_size.1)),
-                    )
-                });
-            if let Some(offset) = offset {
+            if let Some(offset) = self.legend_offset_at(drag.target, center) {
                 self.set_legend_preview(Some((panel, offset)));
             }
             return true;
         }
-        // The frame of the anchor: the panel of the text, or the first drawn
-        // panel for the graph title; the right ordinate if the existing
-        // anchor was already on it.
+        // The right ordinate if the existing anchor was already on it.
         let right = drag
             .original
             .is_some_and(|anchor| anchor.axis == SeriesAxis::Right);
-        let panel = self
-            .last
-            .as_ref()
-            .and_then(|last| match drag.target.panel_index_of() {
-                None => last.panels.first(),
-                Some(index) => last.panels.iter().find(|panel| panel.index == index),
-            });
-        let moved = panel
-            .and_then(|panel| PanelTransform::of_axis(panel, right))
-            .and_then(|transform| transform.pixel_to_data(center.x as f64, center.y as f64));
-        if let Some((x, y)) = moved {
-            let axis = if right {
-                SeriesAxis::Right
-            } else {
-                SeriesAxis::Left
-            };
-            self.set_text_preview(Some((drag.target, TextAnchor { x, y, axis })));
+        if let Some(anchor) = self.text_anchor_at(drag.target, right, center) {
+            self.set_text_preview(Some((drag.target, anchor)));
         }
         true
+    }
+
+    /// The offset of the legend `target` when its box is centred on `center`
+    /// (figure pixels): the legend hangs on the plot frame, not on data (#663),
+    /// from the nearest corner of its panel's plot area.
+    pub(crate) fn legend_offset_at(
+        &self,
+        target: TextTarget,
+        center: Pos2,
+    ) -> Option<stokesforge_plot::LegendOffset> {
+        let index = target.panel_index_of()?;
+        let layer = self
+            .last
+            .as_ref()?
+            .panels
+            .iter()
+            .find(|p| p.index == index)?;
+        let drawn = self.drawn_text(target)?;
+        let (w, h) = (f64::from(drawn.size.0), f64::from(drawn.size.1));
+        Some(stokesforge_render::legend::offset_for_box(
+            (f64::from(center.x) - w / 2.0, f64::from(center.y) - h / 2.0),
+            (w, h),
+            (
+                f64::from(layer.pixel_origin.0),
+                f64::from(layer.pixel_origin.1),
+            ),
+            (f64::from(layer.pixel_size.0), f64::from(layer.pixel_size.1)),
+        ))
+    }
+
+    /// The data anchor of the title `target` centred on `center` (figure
+    /// pixels), in the frame of its panel (the first drawn panel for the graph
+    /// title), on the right ordinate if `right`.
+    pub(crate) fn text_anchor_at(
+        &self,
+        target: TextTarget,
+        right: bool,
+        center: Pos2,
+    ) -> Option<TextAnchor> {
+        let last = self.last.as_ref()?;
+        let panel = match target.panel_index_of() {
+            None => last.panels.first(),
+            Some(index) => last.panels.iter().find(|panel| panel.index == index),
+        }?;
+        let (x, y) = PanelTransform::of_axis(panel, right)?
+            .pixel_to_data(center.x as f64, center.y as f64)?;
+        let axis = if right {
+            SeriesAxis::Right
+        } else {
+            SeriesAxis::Left
+        };
+        Some(TextAnchor { x, y, axis })
     }
 
     /// Crosshair, point designation and rubber-band zoom rectangle —
@@ -3364,10 +3406,18 @@ impl GraphView {
             paint_width_handles(painter, handles);
         }
 
-        if let Some((center, size, rotation)) = self
+        // The selected linked texts: one outline per member of a set (#732).
+        let linked = self
             .selected_text
-            .and_then(|target| self.text_screen_box(target))
-        {
+            .into_iter()
+            .chain(self.extra_objects.iter().filter_map(|object| match object {
+                ObjectRef::Text(target) => Some(*target),
+                _ => None,
+            }));
+        for target in linked {
+            let Some((center, size, rotation)) = self.text_screen_box(target) else {
+                continue;
+            };
             let (sin, cos) = rotation.to_radians().sin_cos();
             let half = size / 2.0 + egui::vec2(3.0, 3.0);
             let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(sx, sy)| {

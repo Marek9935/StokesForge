@@ -200,11 +200,21 @@ The Object Manager panel shows the tree of the
 active graph: graph › layers (`PlotSpec::panels`) › plot group ›
 series, as well as the rare objects, free texts and graphic objects
 (rectangle, ellipse, line, arrow), when there are any. The **linked
-texts** (title of the graph and of the layers, axis titles, legend) are
-never listed there (#214): they are edited by double-click on the figure or in the
-properties window, and do not count in the parent checkboxes. The group
-"Objects" lists only free objects, is collapsed by default and disappears
-when it is empty. "Objects" has its toggle "Show Objects" (`show_objects`, listed by default); when unchecked, its objects do not count in the parent checkboxes. The **axes** (#111, #147) follow the same
+texts** are listed apart from them (#738): one "Graph Title" row, first child of
+the graph node, and under each layer a "Titles and Legend" category
+(`VisibilityTarget::Titles`, `LayerRow::titles`), after "Axes" and before
+"Objects", with a checkbox per row and on its header (the header is not
+selectable), collapsed by default. The rows are one selection kind across layers (#732, `ObjectRef::Text`): Ctrl and Shift build a set, Delete and Hide hide it, Reset Position puts back its moved members, each in one history entry. `object_manager::linked_texts` gives the rows
+and their order: layer title, axis titles (the sides of `axis_sides`, named where
+the axis is drawn), legend, colour bar. A title is listed when its text is not
+empty, the legend when the layer has a series, the colour bar when it is set;
+hidden ones are listed, unticked. A row is labelled by its role, its text is the
+tooltip. A click selects the text in the figure, Delete hides it and keeps its
+text, also while its category is collapsed or the titles are not listed. While listed, they count in the
+checkbox of their layer and of the graph, and follow it. It has its toggle "Show Titles and
+Legend" (`show_titles`, `Action::SetObjectManagerShowTitles`, listed by default).
+The group "Objects" lists only free objects, is collapsed by default and
+disappears when it is empty. "Objects" has its toggle "Show Objects" (`show_objects`, listed by default); when unchecked, its objects do not count in the parent checkboxes. The **axes** (#111, #147) follow the same
 pattern with their own toggle, "Show Axes"
 (`Action::SetObjectManagerShowScales`, preference `object_manager_show_scales`,
 same View submenu and in the background menu): not listed by default, they
@@ -251,14 +261,14 @@ visible by default; the chosen opening or closing is remembered in
 
 The view settings (#139) are grouped in **View › Object Manager**,
 also available flat in the right-click menu on the background (#152), even with no
-active graph. The two filters are at the first level; **Expand by
-Default** sets graph, layers, plot groups, axes and objects. Objects
+active graph. The three filters are at the first level; **Expand by
+Default** sets graph, layers, plot groups, axes, titles and legend, and objects. Objects
 are grouped by graph or layer, without changing their visibility.
 The menu is disabled when the panel is closed. **Reset** restores the hidden
 filters, the collapsed axes and the other expanded groups; the collapses already
 chosen stay free and are kept. The initial values apply
 only to groups without egui state, never to a group already painted or manipulated.
-Preferences › Display › Object Manager (#148) shows the same lists, the five
+Preferences › Display › Object Manager (#148) shows the same lists, the six
 defaults and Reset, through the same actions (no second source). The panel is always
 shown: there is no "show at startup" setting, folding it is enough.
 `preferences::ObjectManagerSettings` is the single table of defaults; the
@@ -295,7 +305,7 @@ removes that layer and Enter, F2 and Ctrl+arrows no longer act on the object sel
 selected like a curve row (list-row background, bold, focus outline when the panel has focus): the node chosen last lives in
 `GraphView` (`TreeNode`, `choose_tree_node`, `chosen_tree_node`, hidden while an object or a text is selected, cleared by
 `follow_selection` and `remap_layers`), read by the Object Manager through `selected_tree_target` and never by
-`selected_manager_target` (#737). Every pointer gesture in the figure ends on `GraphView::show_active_layer` (end of `handle_navigation`, layout mode included, and the layer badges): the node is the active layer, or none while an object or a text is selected. A plain Pointer click on an axis chooses its row instead (`clicked_axis`, outside layout mode). A folded node holding a selected row is painted as selected without being the lead (`ObjectManagerPaint::stand_in`, read from the model and the folding at paint time, no state), once its body is no longer painted. The keyboard target is a visible row only: with the lead of a multi-selection folded away it has none. The figure's context menu then chooses an axis row, kept only if nothing is selected (`drop_node_under_selection`). The figure's Delete reads only texts and shapes, never a layer. The colored line and the name of the series offer
+`selected_manager_target` (#737). Every pointer gesture in the figure ends on `GraphView::show_active_layer` (end of `handle_navigation`, layout mode included, and the layer badges): the node is the active layer, or none while an object or a text is selected. A plain Pointer click on an axis chooses its row instead (`clicked_axis`, outside layout mode). A folded node holding a selected row is painted as selected without being the lead (`ObjectManagerPaint::stand_in`, read from the model and the folding at paint time, no state), once its body is no longer painted. A selected title that is not listed (Show Titles and Legend off) lights its layer (`LayerRow::title_selected`), the graph title the graph header (#738); it keeps the Delete key without a row (`ObjectTree::linked_selection`). The keyboard target is a visible row only: with the lead of a multi-selection folded away it has none. The figure's context menu then chooses an axis row, kept only if nothing is selected (`drop_node_under_selection`). The figure's Delete reads only texts and shapes, never a layer. The colored line and the name of the series offer
 the same gestures (selection, right-click, double-click and drag, #151).
 F2 on a group selected in the figure opens the editor of its name in the figure (on the legend), tree hidden or collapsed included (#206).
 Deleting a series deletes no data column and none of the other

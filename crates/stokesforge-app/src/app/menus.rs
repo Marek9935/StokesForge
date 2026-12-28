@@ -3801,6 +3801,13 @@ mod tests {
                 Action::SetObjectManagerShowScales(!app.state.object_manager_show_scales()),
             ),
             (
+                tr!("object-manager-show-titles"),
+                app.state.object_manager_settings().show_titles,
+                Action::SetObjectManagerShowTitles(
+                    !app.state.object_manager_settings().show_titles,
+                ),
+            ),
+            (
                 tr!("object-manager-show-objects"),
                 app.state.object_manager_settings().show_objects,
                 Action::SetObjectManagerShowObjects(
@@ -3830,6 +3837,7 @@ mod tests {
                 tr!("object-manager-expand-plots"),
             ),
             (ObjectManagerGroup::Axes, tr!("object-manager-axes")),
+            (ObjectManagerGroup::Titles, tr!("object-manager-titles")),
             (ObjectManagerGroup::Objects, tr!("object-manager-objects")),
         ] {
             let current = app.state.object_manager_settings().group_open(group);
