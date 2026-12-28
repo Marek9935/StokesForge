@@ -16,7 +16,7 @@ Code documentation: `docs/`. [`docs/README.md`](docs/README.md) is the entry poi
 
 ```sh
 cargo build --workspace
-scripts/test-all.sh                          # the full gate (docs/tests.md); run it as `aidevdesk test <n>`, which stamps the commit
+scripts/test-all.sh                          # full gate (docs/tests.md), once per item, on the final commit: `aidevdesk test <n>`
 cargo test --workspace                       # includes stokesforge-robustness (except #[ignore])
 cargo test -p <crate> <test_name>             # a single test
 cargo test -p stokesforge-robustness -- --ignored  # costly benches

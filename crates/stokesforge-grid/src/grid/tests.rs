@@ -2394,9 +2394,21 @@ fn a_cell_drag_held_at_the_right_end_does_not_jitter() {
         let from = bench.center_of(&cell_text_of(0)).unwrap();
         let to = egui::pos2(viewport_right(&bench) + push, from.y);
         press_and_drag(&mut bench, from, to);
-        hold(&mut bench, (20.0 / step) as usize);
+        // Frame by frame until the last column is wholly shown (#749): a long blind
+        // hold costs minutes. Geometry, not the repaint request: with the #636 bug
+        // the repaint never stops.
+        let end = viewport_right(&bench) + 0.5;
+        let last = columns as usize - 1;
+        let mut frames = 0;
+        while !letter_rect(&bench, last).is_some_and(|r| r.right() <= end) {
+            assert!(frames < 100, "end never reached");
+            frames += 1;
+            bench.image(Vec::new());
+        }
+        // The trailing spacing may still be scrolling.
+        hold(&mut bench, 3);
         let mut trace = Vec::new();
-        for _ in 0..30 {
+        for _ in 0..12 {
             bench.image(Vec::new());
             trace.push((
                 first_painted(&bench),
@@ -2408,6 +2420,8 @@ fn a_cell_drag_held_at_the_right_end_does_not_jitter() {
             trace.windows(2).all(|pair| pair[0] == pair[1]),
             "the view moved while held at the end: {trace:?}"
         );
+        assert_eq!(trace[0].1, last, "the selection is not on the last column");
+        assert!(trace[0].2.is_some(), "the last column is not painted");
     }
 }
 

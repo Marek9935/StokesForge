@@ -86,6 +86,9 @@ Each line is observed by a command or a page; none is declared
 ## Publishing
 
 1. Observe the criteria above; date the `## [1.0.0]` section of the CHANGELOG;
+   regenerate the manual screenshots (`scripts/manual-screenshots.sh`, locally:
+   CI has no GPU), look at the changed images and commit "manual: regenerate
+   screenshots" (#752);
    the token that lets GitHub upload the packages to GitLab and create the
    release there already exists (GitLab project token, Developer role, `api` scope,
    GitHub secret `GITLAB_RELEASE_TOKEN`); it **expires**: check its expiry date
@@ -137,7 +140,8 @@ steps are the same, with what changes:
 
 1. A dedicated version commit: `version = "X.Y.Z"` in all crates,
    `cargo update --workspace`, section `## [X.Y.Z] - date` of the CHANGELOG (the
-   `[Unreleased]` section is renamed and dated there). For `2.0.0`, the planned
+   `[Unreleased]` section is renamed and dated there). Then the screenshots, as
+   in step 1 above, before the gate. For `2.0.0`, the planned
    removals (#688): the PNG reading branch of `graph_payload::extract`, the
    old-PNG notice (`status-figure-old-png`), `embed_png` and the PNG witness
    test; the test `png_reading_is_removed_for_2_0_0` fails until they are gone.
