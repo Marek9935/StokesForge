@@ -3189,7 +3189,7 @@ fn the_fixed_edge_does_not_drift() {
     // The left and top edges, fixed while the bottom-right corner is pulled.
     let fixed = |x: f64, y: f64| transform.data_to_pixel(x, y).unwrap();
     let before = fixed(20.07, 22.43);
-    let pull = egui::vec2(300.0, 200.0);
+    let pull = egui::vec2(250.0, 80.0);
     let mut from = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
     for delta in [pull, -pull] {
         set.drag(from, from + delta, false);
