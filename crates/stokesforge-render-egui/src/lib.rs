@@ -86,6 +86,7 @@ mod layout_mode;
 mod object_ref;
 pub mod scaled;
 mod set_drag;
+mod set_resize;
 mod shape_tools;
 pub mod typst_screen;
 
@@ -3235,6 +3236,7 @@ impl GraphView {
 
         self.paint_bar_handles(painter, spec);
         self.paint_shape_selection(painter);
+        self.paint_set_box(painter);
         self.paint_series_selection(painter, spec);
 
         let pos = response.hover_pos()?;

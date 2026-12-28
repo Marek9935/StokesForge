@@ -78,9 +78,13 @@ pub(crate) fn handles(drawn: &DrawnShape) -> Vec<(Handle, Pos2)> {
             (Handle::Endpoint(2), point(drawn.p2)),
         ];
     }
-    let (p1, p2) = (point(drawn.p1), point(drawn.p2));
-    let (left, right) = (p1.x.min(p2.x), p1.x.max(p2.x));
-    let (top, bottom) = (p1.y.min(p2.y), p1.y.max(p2.y));
+    box_handles(Rect::from_two_pos(point(drawn.p1), point(drawn.p2)))
+}
+
+/// The eight handles of a box: four corners, four side midpoints.
+pub(crate) fn box_handles(rect: Rect) -> Vec<(Handle, Pos2)> {
+    let (left, right) = (rect.left(), rect.right());
+    let (top, bottom) = (rect.top(), rect.bottom());
     let at = |side: i8, low: f32, high: f32| match side {
         -1 => low,
         1 => high,
@@ -112,7 +116,12 @@ fn default_extent(kind: ShapeKind) -> egui::Vec2 {
 /// on logarithmic axes. A side keeps its opposite side and the center of the
 /// other dimension; a corner keeps the opposite corner. A line endpoint
 /// stays on its initial direction (including horizontal or vertical).
-fn resized_points(start: (Pos2, Pos2), handle: Handle, current: Pos2, shift: bool) -> (Pos2, Pos2) {
+pub(crate) fn resized_points(
+    start: (Pos2, Pos2),
+    handle: Handle,
+    current: Pos2,
+    shift: bool,
+) -> (Pos2, Pos2) {
     if let Handle::Endpoint(endpoint) = handle {
         let (fixed, moving) = if endpoint == 1 {
             (start.1, start.0)

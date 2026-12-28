@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- Several selected shapes are resized together by the handles of one box around them; <kbd>Shift</kbd> keeps the proportions, and one undo takes it all back (#731).
 - A Y axis written in Scientific notation with a title gets extra room in its label band, set by its significant digits, so the tick labels no longer touch the axis title; the plot area keeps its size and the image grows (#696).
 
 ### Fixed

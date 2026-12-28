@@ -2369,7 +2369,8 @@ fn white_handles(shapes: &[egui::Shape]) -> usize {
 }
 
 /// Two selected texts have no width handle, painted or grabbable (#705): a
-/// drag from the spot where the lead's handle was sends no width event.
+/// drag from the spot where the lead's handle was sends no width event. The
+/// two white squares are those of the set box (#731), flat in Y here.
 /// Witness: `lead_has_handles` answering true again: handles painted and a
 /// width event from the drag.
 #[test]
@@ -2389,7 +2390,7 @@ fn a_set_of_texts_has_no_width_handle() {
     view.take_events();
     assert_eq!(view.selected_object_set().len(), 2);
     let (set, _) = painted_shapes(&context, &mut view, &snapshot, graph);
-    assert_eq!(white_handles(&set), 0, "no handle on a set");
+    assert_eq!(white_handles(&set), 2, "the two sides of the set box");
     let handle = right_handle(&view, 0);
     drag(
         &context,
@@ -2410,7 +2411,7 @@ fn a_set_of_texts_has_no_width_handle() {
     );
 }
 
-/// A rectangle that leads a set has no corner handle: a drag from its corner
+/// A rectangle that leads a set has no corner handle of its own: a drag from its corner
 /// moves the whole set, in one event, and resizes nothing (#705). Witness:
 /// `starts_set_drag` returning false for a press on a member: no
 /// `FreeObjectsMoved` (the handle gate has its own test below).
@@ -2435,7 +2436,7 @@ fn a_drag_from_the_corner_of_a_rectangle_in_a_set_moves_the_set() {
     assert_eq!(view.selected_shape(), Some(ShapeRef { panel: 0, index: 1 }));
     assert_eq!(view.selected_object_set().len(), 2);
     let (set, _) = painted_shapes(&context, &mut view, &snapshot, graph);
-    assert_eq!(white_handles(&set), 0, "no handle on a set");
+    assert_eq!(white_handles(&set), 8, "the set box only");
     drag(
         &context,
         &mut view,
@@ -2499,8 +2500,9 @@ fn a_press_just_outside_the_corner_of_a_rectangle_in_a_set_grabs_no_handle() {
 }
 
 /// A line that leads a set is marked at both endpoints like the other
-/// members, with no filled handle (#705). Witness: the lead's handle loop
-/// of `paint_shape_selection` left ungated: two white squares.
+/// members, with no filled handle of its own (#705): the eight white squares
+/// are the set box's (#731). Witness: the lead's handle loop of
+/// `paint_shape_selection` left ungated: ten white squares.
 #[test]
 fn a_line_leading_a_set_is_marked_at_its_endpoints_without_handles() {
     use stokesforge_plot::ShapeRef;
@@ -2516,7 +2518,7 @@ fn a_line_leading_a_set_is_marked_at_its_endpoints_without_handles() {
     assert_eq!(view.selected_shape(), Some(ShapeRef { panel: 0, index: 0 }));
     assert_eq!(view.selected_object_set().len(), 2);
     let (shapes, _) = painted_shapes(&context, &mut view, &snapshot, graph);
-    assert_eq!(white_handles(&shapes), 0);
+    assert_eq!(white_handles(&shapes), 8, "the set box only");
     let blue = egui::Color32::from_rgb(90, 150, 255);
     let drawn = view.drawn_shape(ShapeRef { panel: 0, index: 0 }).unwrap();
     let origin = view.display_rect().unwrap().min;
@@ -2655,4 +2657,329 @@ fn a_hidden_member_does_not_break_the_set_drag() {
     };
     assert_eq!(annotations.len(), 1, "the drawn member moves");
     assert_eq!(view.selected_object_set().len(), 2, "the set stays");
+}
+
+// Resizing a set by its box (#731).
+
+/// The figure of [`free_objects`] with `shapes` in place of its line, each
+/// anchored to the right Y axis (0..1000) if its flag says so, and Beta given
+/// a width of 0.2 on the left axis.
+fn resize_figure(log_x: bool, shapes: &[(stokesforge_plot::ShapeSpec, bool)]) -> (Session, NodeId) {
+    let (session, graph) = free_objects_figure(log_x, false, true);
+    let handle = session.handle();
+    let snapshot = handle.snapshot().unwrap();
+    let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    let panel = spec.panels.get_mut(0).unwrap();
+    panel.shapes.clear();
+    for (shape, right) in shapes {
+        let mut shape = shape.clone();
+        if *right {
+            shape.axis = stokesforge_plot::SeriesAxis::Right;
+            shape.y1 *= 10.0;
+            shape.y2 *= 10.0;
+        }
+        panel.shapes.push(shape);
+    }
+    panel.annotations[1].axis = stokesforge_plot::SeriesAxis::Left;
+    panel.annotations[1].y = 85.0;
+    panel.annotations[1].width = Some(0.2);
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    (session, graph)
+}
+
+fn rectangle(x1: f64, y1: f64, x2: f64, y2: f64) -> stokesforge_plot::ShapeSpec {
+    stokesforge_plot::ShapeSpec::new(stokesforge_plot::ShapeKind::Rectangle, x1, y1, x2, y2)
+}
+
+fn line(x1: f64, y1: f64, x2: f64, y2: f64) -> stokesforge_plot::ShapeSpec {
+    stokesforge_plot::ShapeSpec::new(stokesforge_plot::ShapeKind::Line, x1, y1, x2, y2)
+}
+
+fn two_shapes(log_x: bool, right: bool) -> (Session, NodeId) {
+    resize_figure(
+        log_x,
+        &[
+            (rectangle(20.0, 20.0, 30.0, 30.0), false),
+            (line(40.0, 35.0, 50.0, 45.0), right),
+        ],
+    )
+}
+
+/// A figure painted once, with `objects` selected.
+struct Set {
+    _session: Session,
+    graph: NodeId,
+    snapshot: Snapshot,
+    context: egui::Context,
+    view: GraphView,
+}
+
+impl Set {
+    fn new(
+        (session, graph): (Session, NodeId),
+        objects: &[stokesforge_render_egui::ObjectRef],
+    ) -> Self {
+        let snapshot = session.handle().snapshot().unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+        let context = new_context();
+        let mut view = GraphView::new();
+        paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+        view.select_object_set(objects[0], &objects[1..], None, &spec);
+        paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+        view.take_events();
+        Self {
+            _session: session,
+            graph,
+            snapshot,
+            context,
+            view,
+        }
+    }
+
+    fn on_screen(&self, p: (f64, f64)) -> Pos2 {
+        let origin = self.view.display_rect().unwrap().min;
+        origin + egui::vec2(p.0 as f32, p.1 as f32) * self.view.display_scale().unwrap()
+    }
+
+    /// Both ends of every drawn shape of `ranks`, in egui points.
+    fn ends(&self, ranks: &[usize]) -> Vec<Pos2> {
+        ranks
+            .iter()
+            .flat_map(|&index| {
+                let target = stokesforge_plot::ShapeRef { panel: 0, index };
+                let drawn = self.view.drawn_shape(target).unwrap();
+                [drawn.p1, drawn.p2].map(|p| self.on_screen(p))
+            })
+            .collect()
+    }
+
+    /// The box of the shapes `ranks`, without the padding of the handles.
+    fn bounds(&self, ranks: &[usize]) -> Rect {
+        Rect::from_points(&self.ends(ranks))
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2, shift: bool) {
+        self.frame(vec![Event::ModifiersChanged(egui::Modifiers {
+            shift,
+            ..egui::Modifiers::NONE
+        })]);
+        drag(
+            &self.context,
+            &mut self.view,
+            &self.snapshot,
+            self.graph,
+            from,
+            to,
+            PointerButton::Primary,
+            false,
+            false,
+        );
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        paint_frame(
+            &self.context,
+            &mut self.view,
+            &self.snapshot,
+            self.graph,
+            events,
+        );
+    }
+
+    /// The one event of the gesture.
+    #[allow(clippy::type_complexity)]
+    fn moved(
+        &mut self,
+    ) -> (
+        Vec<(
+            stokesforge_plot::AnnotationRef,
+            stokesforge_plot::AnnotationSpec,
+        )>,
+        Vec<(stokesforge_plot::ShapeRef, stokesforge_plot::ShapeSpec)>,
+    ) {
+        let events = self.view.take_events();
+        let [stokesforge_render_egui::GraphEvent::FreeObjectsMoved {
+            annotations,
+            shapes,
+        }] = events.as_slice()
+        else {
+            panic!("one FreeObjectsMoved expected: {events:?}");
+        };
+        (annotations.clone(), shapes.clone())
+    }
+
+    fn spec(&self) -> PlotSpec {
+        stokesforge_core::compose::current_plot_spec(&self.snapshot.tree, self.graph).unwrap()
+    }
+
+    fn original(&self, index: usize) -> stokesforge_plot::ShapeSpec {
+        self.spec().panels[0].shapes[index].clone()
+    }
+
+    fn white(&mut self) -> usize {
+        white_handles(&painted_shapes(&self.context, &mut self.view, &self.snapshot, self.graph).0)
+    }
+}
+
+fn shape_ref(index: usize) -> stokesforge_render_egui::ObjectRef {
+    stokesforge_render_egui::ObjectRef::Shape(stokesforge_plot::ShapeRef { panel: 0, index })
+}
+
+/// The padding of the handles around the members.
+const PAD: f32 = 9.0;
+
+/// Each point of `after` is `before` scaled by `factor` about `anchor`.
+fn assert_scaled(before: &[Pos2], after: &[Pos2], anchor: Pos2, factor: Vec2) {
+    for (before, after) in before.iter().zip(after) {
+        let want = anchor + (*before - anchor) * factor;
+        assert!(
+            (*after - want).length() < 2.5,
+            "{before:?} went to {after:?}, expected {want:?}"
+        );
+    }
+}
+
+/// Pulling the bottom-right corner of the box to twice its size doubles the
+/// sizes and the gap, in one event; the same on a log X axis with a member on
+/// the right Y axis, since the mapping is in pixels, each member through its
+/// own axes. Witnesses: the members scaled about their own corner (gap kept);
+/// the left transform used for every member.
+#[test]
+fn a_corner_of_the_set_box_scales_objects_and_gaps() {
+    for (log_x, right) in [(false, false), (true, true)] {
+        let mut set = Set::new(two_shapes(log_x, right), &[shape_ref(0), shape_ref(1)]);
+        assert_eq!(set.white(), 8);
+        let before = set.ends(&[0, 1]);
+        let bounds = set.bounds(&[0, 1]);
+        let handle = bounds.max + Vec2::splat(PAD);
+        set.drag(handle, handle + bounds.size(), false);
+        let (annotations, shapes) = set.moved();
+        assert!(annotations.is_empty());
+        assert_eq!(shapes.len(), 2);
+        set.frame(vec![]);
+        assert_scaled(&before, &set.ends(&[0, 1]), bounds.min, Vec2::splat(2.0));
+    }
+}
+
+/// Shift keeps the proportions: one factor for both directions. Witness:
+/// Shift not passed on to the mapping.
+#[test]
+fn shift_keeps_the_proportions_of_the_set() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let before = set.ends(&[0, 1]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = bounds.max + Vec2::splat(PAD);
+    set.drag(handle, handle + egui::vec2(bounds.width() * 0.5, 4.0), true);
+    set.moved();
+    set.frame(vec![]);
+    assert_scaled(&before, &set.ends(&[0, 1]), bounds.min, Vec2::splat(1.5));
+}
+
+/// A side handle scales one direction and leaves the other exactly as it
+/// was. Witness: both factors taken from the pointer.
+#[test]
+fn a_side_of_the_set_box_scales_one_direction() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle + egui::vec2(bounds.width(), 30.0), false);
+    let (_, shapes) = set.moved();
+    for (target, shape) in shapes {
+        let original = set.original(target.index);
+        assert_eq!((shape.y1, shape.y2), (original.y1, original.y2));
+        assert!(shape.x2 - shape.x1 > 1.5 * (original.x2 - original.x1));
+    }
+}
+
+/// Two aligned horizontal lines make a flat box: the two side handles only,
+/// and a finite result. Witness: the flat guard removed (eight handles, a
+/// division by zero).
+#[test]
+fn a_flat_set_has_two_handles() {
+    let lines = [
+        (line(20.0, 30.0, 30.0, 30.0), false),
+        (line(40.0, 30.0, 50.0, 30.0), false),
+    ];
+    let mut set = Set::new(resize_figure(false, &lines), &[shape_ref(0), shape_ref(1)]);
+    assert_eq!(set.white(), 2);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle + egui::vec2(bounds.width(), 20.0), true);
+    let (_, shapes) = set.moved();
+    for (target, shape) in shapes {
+        let original = set.original(target.index);
+        assert_eq!((shape.y1, shape.y2), (original.y1, original.y2));
+        assert!(shape.x1.is_finite() && shape.x2.is_finite());
+        assert!(shape.x2 - shape.x1 > 1.5 * (original.x2 - original.x1));
+    }
+}
+
+/// Past the opposite edge the set is mirrored; brought back to the press
+/// point it is the original, with no event. Witness: each frame computed from
+/// the previous preview.
+#[test]
+fn the_set_mirrors_and_comes_back() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let before = set.ends(&[0, 1]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    let past = handle - egui::vec2(2.0 * bounds.width(), 0.0);
+    set.frame(vec![
+        pointer_moved(handle),
+        pointer_button(handle, PointerButton::Primary, true),
+    ]);
+    set.frame(vec![pointer_moved(past)]);
+    set.frame(vec![]);
+    assert_scaled(
+        &before,
+        &set.ends(&[0, 1]),
+        bounds.min,
+        egui::vec2(-1.0, 1.0),
+    );
+    set.frame(vec![pointer_moved(handle)]);
+    set.frame(vec![pointer_button(handle, PointerButton::Primary, false)]);
+    set.frame(vec![]);
+    let events = set.view.take_events();
+    assert!(events.is_empty(), "{events:?}");
+    assert_scaled(&before, &set.ends(&[0, 1]), bounds.min, Vec2::splat(1.0));
+}
+
+/// A release on the opposite edge leaves the members distinct. Witness: the
+/// minimum size removed: every abscissa merges.
+#[test]
+fn the_set_keeps_a_minimum_size() {
+    let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let bounds = set.bounds(&[0, 1]);
+    let handle = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag(handle, handle - egui::vec2(bounds.width(), 0.0), false);
+    let (_, shapes) = set.moved();
+    let [(_, a), (_, b)] = shapes.as_slice() else {
+        panic!("two shapes");
+    };
+    assert!(a.x2 - a.x1 > 0.1 && b.x2 - b.x1 > 0.1 && b.x1 - a.x1 > 0.1);
+}
+
+/// A hidden member is left out of the box and unchanged. Witness: the hidden
+/// shape counted: the box's corner is elsewhere and three shapes move.
+#[test]
+fn a_hidden_member_is_left_out_of_the_box() {
+    let mut hidden = rectangle(70.0, 5.0, 90.0, 15.0);
+    hidden.visible = false;
+    let shapes = [
+        (rectangle(20.0, 20.0, 30.0, 30.0), false),
+        (line(40.0, 35.0, 50.0, 45.0), false),
+        (hidden, false),
+    ];
+    let mut set = Set::new(
+        resize_figure(false, &shapes),
+        &[shape_ref(0), shape_ref(1), shape_ref(2)],
+    );
+    let bounds = set.bounds(&[0, 1]);
+    let handle = bounds.max + Vec2::splat(PAD);
+    set.drag(handle, handle + bounds.size(), false);
+    let (_, moved) = set.moved();
+    let ranks: Vec<_> = moved.iter().map(|(target, _)| target.index).collect();
+    assert_eq!(ranks, [0, 1]);
 }
