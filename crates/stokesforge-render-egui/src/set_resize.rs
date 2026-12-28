@@ -4,7 +4,9 @@
 //! drawn members, a few pixels out so that the handles do not cover them.
 //! Pulling a handle maps every member, in figure pixels, from where it stood
 //! at the press: the objects and the gaps between them scale together (Shift
-//! keeps the proportions, crossing the opposite edge mirrors). A text only
+//! keeps the proportions, crossing the opposite edge mirrors, Ctrl keeps
+//! every member on its own centre, the factors being those of the box about
+//! its centre). A text only
 //! has its centre mapped: its font never changes, it is never mirrored, and
 //! its wrapping width, when it has one, follows. The gesture is
 //! the set drag of [`crate::set_drag`], so it is one
@@ -66,22 +68,21 @@ pub(crate) struct Resize {
 }
 
 /// The mapping of figure pixels of a pulled box: each side scales about
-/// `anchor`; a negative factor mirrors.
+/// `anchor`, or each member about its own centre (`None`, Ctrl); a negative
+/// factor mirrors.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SetMap {
-    anchor: Pos2,
+    anchor: Option<Pos2>,
     factor: Vec2,
 }
 
 impl SetMap {
-    fn apply(&self, (x, y): (f64, f64)) -> (f64, f64) {
-        let side = |at: f64, anchor: f32, factor: f32| {
-            f64::from(anchor) + (at - f64::from(anchor)) * f64::from(factor)
-        };
-        (
-            side(x, self.anchor.x, self.factor.x),
-            side(y, self.anchor.y, self.factor.y),
-        )
+    fn apply(&self, (x, y): (f64, f64), own: (f64, f64)) -> (f64, f64) {
+        let (ax, ay) = self
+            .anchor
+            .map_or(own, |anchor| (f64::from(anchor.x), f64::from(anchor.y)));
+        let side = |at: f64, anchor: f64, factor: f32| anchor + (at - anchor) * f64::from(factor);
+        (side(x, ax, self.factor.x), side(y, ay, self.factor.y))
     }
 
     /// The wrapping width of a text rotated by `rotation` degrees, scaled
@@ -102,13 +103,14 @@ impl SetMap {
         transform: &PanelTransform,
         (x, y): (f64, f64),
         drawn: Pos2,
+        own: Option<(f64, f64)>,
     ) -> Option<(f64, f64)> {
         // From the pixel of the stored value, not of the rounded drawn point,
         // so that repeated gestures do not drift.
         let from = transform
             .data_to_pixel(x, y)
             .unwrap_or((f64::from(drawn.x), f64::from(drawn.y)));
-        let to = self.apply(from);
+        let to = self.apply(from, own.unwrap_or(from));
         let (nx, ny) = transform.pixel_to_data(to.0, to.1)?;
         let kept = |a: f64, b: f64| (a - b).abs() < 1e-6;
         Some((
@@ -211,7 +213,13 @@ impl GraphView {
     }
 
     /// The figure pixel of the stored `data`, `drawn` if it has none.
-    fn stored_point(&self, panel: usize, axis: SeriesAxis, data: (f64, f64), drawn: Pos2) -> Pos2 {
+    pub(crate) fn stored_point(
+        &self,
+        panel: usize,
+        axis: SeriesAxis,
+        data: (f64, f64),
+        drawn: Pos2,
+    ) -> Pos2 {
         self.member_transform(panel, axis)
             .and_then(|transform| transform.data_to_pixel(data.0, data.1))
             .map_or(drawn, |(x, y)| Pos2::new(x as f32, y as f32))
@@ -235,8 +243,15 @@ impl GraphView {
     }
 
     /// The mapping given by the pointer, moved by `delta` figure pixels since
-    /// the press.
-    pub(crate) fn set_map(&self, resize: &Resize, delta: Vec2, shift: bool) -> SetMap {
+    /// the press. `centred` (Ctrl): the factors are those of the box scaled
+    /// about its centre, and each member then scales about its own.
+    pub(crate) fn set_map(
+        &self,
+        resize: &Resize,
+        delta: Vec2,
+        shift: bool,
+        centred: bool,
+    ) -> SetMap {
         let Resize { handle, from } = *resize;
         let rect = from.points;
         let (hx, hy) = match handle {
@@ -256,6 +271,7 @@ impl GraphView {
             handle,
             Pos2::new(pulled_x, pulled_y) + delta,
             shift,
+            centred,
         );
         let smallest = MIN_EXTENT / self.display_scale().unwrap_or(1.0);
         // A box already smaller than the minimum is not blown up.
@@ -278,7 +294,7 @@ impl GraphView {
             }
         };
         SetMap {
-            anchor: Pos2::new(anchor_x, anchor_y),
+            anchor: (!centred).then_some(Pos2::new(anchor_x, anchor_y)),
             factor: egui::vec2(
                 factor(from.flat_x, b.x - a.x, rect.width(), floor.x),
                 factor(from.flat_y, b.y - a.y, rect.height(), floor.y),
@@ -291,7 +307,9 @@ impl GraphView {
         match &member.original {
             Moved::Annotation(target, original) => {
                 let transform = self.member_transform(target.panel, original.axis)?;
-                let (x, y) = map.data(&transform, (original.x, original.y), member.start.0)?;
+                // A text's own centre is its point: Ctrl leaves it there.
+                let (x, y) =
+                    map.data(&transform, (original.x, original.y), member.start.0, None)?;
                 Some(Moved::Annotation(
                     *target,
                     AnnotationSpec {
@@ -306,8 +324,16 @@ impl GraphView {
             }
             Moved::Shape(target, original) => {
                 let transform = self.member_transform(target.panel, original.axis)?;
-                let (x1, y1) = map.data(&transform, (original.x1, original.y1), member.start.0)?;
-                let (x2, y2) = map.data(&transform, (original.x2, original.y2), member.start.1)?;
+                let (first, second) = ((original.x1, original.y1), (original.x2, original.y2));
+                let pixel = |(x, y): (f64, f64), drawn: Pos2| {
+                    transform
+                        .data_to_pixel(x, y)
+                        .unwrap_or((f64::from(drawn.x), f64::from(drawn.y)))
+                };
+                let (a, b) = (pixel(first, member.start.0), pixel(second, member.start.1));
+                let own = Some(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
+                let (x1, y1) = map.data(&transform, first, member.start.0, own)?;
+                let (x2, y2) = map.data(&transform, second, member.start.1, own)?;
                 Some(Moved::Shape(
                     *target,
                     ShapeSpec {

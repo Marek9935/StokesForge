@@ -26,7 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
-- Several selected texts and shapes are resized together by the handles of one box around them; texts keep their font size, <kbd>Shift</kbd> keeps the proportions, and one undo takes it all back (#731).
+- Several selected texts and shapes are resized together by the handles of one box around them; texts keep their font size, <kbd>Shift</kbd> keeps the proportions, and one undo takes it all back; <kbd>Ctrl</kbd> on a resize handle, of a set or of one shape, keeps each object on its own centre, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd> keeps the proportions too (#731).
 - A Y axis written in Scientific notation with a title gets extra room in its label band, set by its significant digits, so the tick labels no longer touch the axis title; the plot area keeps its size and the image grows (#696).
 
 ### Fixed

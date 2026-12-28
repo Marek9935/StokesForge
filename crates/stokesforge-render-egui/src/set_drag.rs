@@ -157,10 +157,13 @@ impl GraphView {
             return true;
         };
         let delta = current - drag.press;
-        let shift = response.ctx.input(|input| input.modifiers.shift);
+        // Read live: pressing or releasing them switches the mode.
+        let (shift, centred) = response
+            .ctx
+            .input(|input| (input.modifiers.shift, input.modifiers.command));
         let map = drag
             .resize
-            .map(|resize| self.set_map(&resize, delta, shift));
+            .map(|resize| self.set_map(&resize, delta, shift, centred));
         let preview: Vec<Moved> = drag
             .members
             .iter()

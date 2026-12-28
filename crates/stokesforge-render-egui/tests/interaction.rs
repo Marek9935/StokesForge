@@ -3284,3 +3284,221 @@ fn a_slow_drag_of_a_set_keeps_the_whole_travel() {
         assert!((travel - 30.0).abs() < 1.5, "resize {resize}: {travel}");
     }
 }
+
+// Ctrl on a resize handle keeps the centres (#731).
+
+fn modifiers(command: bool, shift: bool) -> egui::Modifiers {
+    egui::Modifiers {
+        ctrl: command,
+        command,
+        shift,
+        ..egui::Modifiers::NONE
+    }
+}
+
+impl Set {
+    fn drag_with(&mut self, from: Pos2, to: Pos2, held: egui::Modifiers, button: PointerButton) {
+        self.frame(vec![Event::ModifiersChanged(held)]);
+        drag(
+            &self.context,
+            &mut self.view,
+            &self.snapshot,
+            self.graph,
+            from,
+            to,
+            button,
+            false,
+            false,
+        );
+    }
+
+    /// The one `ShapeChanged` of a single-shape gesture.
+    fn changed(&mut self) -> stokesforge_plot::ShapeSpec {
+        let events = self.view.take_events();
+        let [stokesforge_render_egui::GraphEvent::ShapeChanged { shape, .. }] = events.as_slice()
+        else {
+            panic!("one ShapeChanged expected: {events:?}");
+        };
+        shape.clone()
+    }
+}
+
+/// One selected object: `spec` as the only shape of the figure.
+fn one_shape(spec: stokesforge_plot::ShapeSpec) -> Set {
+    let mut set = Set::new(resize_figure(false, &[(spec, false)]), &[shape_ref(0)]);
+    set.frame(vec![]);
+    set
+}
+
+/// Middle and size on screen of the drawn shapes of `ranks`.
+fn middles(set: &Set, ranks: &[usize]) -> Vec<(Pos2, Vec2)> {
+    set.ends(ranks)
+        .chunks(2)
+        .map(|pair| (pair[0].lerp(pair[1], 0.5), (pair[1] - pair[0]).abs()))
+        .collect()
+}
+
+/// Ctrl on a corner of one rectangle keeps its centre and moves both sides;
+/// Ctrl+Shift also keeps the ratio. Witness: Ctrl ignored.
+#[test]
+fn ctrl_on_a_corner_keeps_the_centre_of_a_shape() {
+    for shift in [false, true] {
+        let mut set = one_shape(rectangle(30.0, 30.0, 50.0, 40.0));
+        let (centre, size) = middles(&set, &[0])[0];
+        let corner = set.bounds(&[0]).max;
+        set.drag_with(
+            corner,
+            corner + egui::vec2(30.0, 5.0),
+            modifiers(true, shift),
+            PointerButton::Primary,
+        );
+        set.changed();
+        set.frame(vec![]);
+        let (now, grown) = middles(&set, &[0])[0];
+        assert!((now - centre).length() < 1.5, "{centre:?} to {now:?}");
+        // The corner is grabbed at its rounded drawn pixel: 1 px a side.
+        assert!((grown.x - size.x - 60.0).abs() < 3.0, "{size:?} {grown:?}");
+        if shift {
+            assert!(
+                (grown.x / grown.y - size.x / size.y).abs() < 0.15,
+                "{grown:?}"
+            );
+        } else {
+            assert!((grown.y - size.y - 10.0).abs() < 2.0, "{size:?} {grown:?}");
+        }
+    }
+}
+
+/// Ctrl on the end of an arrow keeps its middle: the tail mirrors the tip.
+/// Witness: the endpoint arm ignoring Ctrl.
+#[test]
+fn ctrl_on_an_arrow_end_keeps_its_middle() {
+    let mut arrow = line(30.0, 30.0, 50.0, 40.0);
+    arrow.kind = stokesforge_plot::ShapeKind::Arrow;
+    let mut set = one_shape(arrow);
+    let (centre, _) = middles(&set, &[0])[0];
+    let tip = set.ends(&[0])[1];
+    set.drag_with(
+        tip,
+        tip + egui::vec2(40.0, -10.0),
+        modifiers(true, false),
+        PointerButton::Primary,
+    );
+    set.changed();
+    set.frame(vec![]);
+    let (now, _) = middles(&set, &[0])[0];
+    assert!((now - centre).length() < 1.5, "{centre:?} to {now:?}");
+    assert!((set.ends(&[0])[1] - tip - egui::vec2(40.0, -10.0)).length() < 1.5);
+}
+
+/// Ctrl on a set of two rectangles of different sizes: each keeps its own
+/// centre and grows by the same factor, also on a log X axis and the right Y
+/// axis, the centres judged in pixels. Witness: scaled about the set's centre.
+#[test]
+fn ctrl_on_a_set_keeps_each_centre() {
+    for (log_x, right) in [(false, false), (true, true)] {
+        let shapes = [
+            (rectangle(20.0, 20.0, 30.0, 30.0), false),
+            (rectangle(40.0, 35.0, 60.0, 55.0), right),
+        ];
+        let mut set = Set::new(resize_figure(log_x, &shapes), &[shape_ref(0), shape_ref(1)]);
+        let before = middles(&set, &[0, 1]);
+        let corner = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+        set.drag_with(
+            corner,
+            corner + egui::vec2(40.0, 30.0),
+            modifiers(true, false),
+            PointerButton::Primary,
+        );
+        set.moved();
+        set.frame(vec![]);
+        let after = middles(&set, &[0, 1]);
+        let factor = after[0].1 / before[0].1;
+        assert!(factor.x > 1.1 && factor.y > 1.1, "{factor:?}");
+        for (before, after) in before.iter().zip(&after) {
+            assert!((after.0 - before.0).length() < 1.5, "{before:?} {after:?}");
+            assert!((after.1 - before.1 * factor).length() < 3.0, "{factor:?}");
+        }
+    }
+}
+
+/// With Ctrl a text of the set without a width is unchanged, one with a width
+/// only changes its width. Witness: the texts scaled about the set's centre.
+#[test]
+fn ctrl_on_a_set_leaves_the_text_centres() {
+    let mut set = Set::new(resize_figure(false, &[]), &[text_ref(0), text_ref(1)]);
+    let originals = set.spec().panels[0].annotations.clone();
+    let target = |index| stokesforge_plot::AnnotationRef { panel: 0, index };
+    let [a, b] = [0, 1].map(|index| {
+        let (centre, size, _) = set.view.annotation_screen_box(target(index)).unwrap();
+        Rect::from_center_size(centre, size)
+    });
+    let bounds = a.union(b);
+    let side = egui::pos2(bounds.max.x + PAD, bounds.center().y);
+    set.drag_with(
+        side,
+        side + egui::vec2(60.0, 0.0),
+        modifiers(true, false),
+        PointerButton::Primary,
+    );
+    let (annotations, _) = set.moved();
+    assert_eq!(annotations[0].1, originals[0]);
+    let beta = &annotations[1].1;
+    assert_eq!((beta.x, beta.y), (originals[1].x, originals[1].y));
+    assert!(beta.width.unwrap() > 0.2);
+}
+
+/// Ctrl let go during the gesture gives the plain resize.
+#[test]
+fn ctrl_released_during_the_gesture_resizes_plainly() {
+    let run = |held_midway: bool| {
+        let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+        let from = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+        let to = from + egui::vec2(40.0, 30.0);
+        set.frame(vec![Event::ModifiersChanged(modifiers(true, false))]);
+        set.frame(vec![
+            pointer_moved(from),
+            pointer_button(from, PointerButton::Primary, true),
+        ]);
+        set.frame(vec![pointer_moved(from.lerp(to, 0.5))]);
+        set.frame(vec![Event::ModifiersChanged(modifiers(held_midway, false))]);
+        set.frame(vec![pointer_moved(to)]);
+        set.frame(vec![pointer_button(to, PointerButton::Primary, false)]);
+        set.moved().1
+    };
+    let mut plain = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+    let from = plain.bounds(&[0, 1]).max + Vec2::splat(PAD);
+    plain.drag(from, from + egui::vec2(40.0, 30.0), false);
+    let plain = plain.moved().1;
+    assert_eq!(run(false), plain);
+    assert_ne!(run(true), plain);
+}
+
+/// Ctrl + drag beside a handle or on a member still pans, and the middle
+/// button pans from a handle: nothing is resized. Witnesses: the predicate
+/// always true; the middle button left out of the pan.
+#[test]
+fn ctrl_drag_away_from_a_handle_still_pans() {
+    for case in ["beside", "member", "middle"] {
+        let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+        let handle = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+        let (from, held, button) = match case {
+            "beside" => (
+                handle + egui::vec2(30.0, 30.0),
+                modifiers(true, false),
+                PointerButton::Primary,
+            ),
+            "member" => (
+                middles(&set, &[1])[0].0,
+                modifiers(true, false),
+                PointerButton::Primary,
+            ),
+            _ => (handle, modifiers(false, false), PointerButton::Middle),
+        };
+        let before = set.view.view().generation();
+        set.drag_with(from, from + egui::vec2(40.0, 30.0), held, button);
+        assert!(set.view.view().generation() > before, "{case}: no pan");
+        let events = set.view.take_events();
+        assert!(events.is_empty(), "{case}: {events:?}");
+    }
+}

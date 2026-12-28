@@ -1065,6 +1065,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a slow drag keeps the whole pointer travel (press taken as `pos - drag_delta()`);
   click and double-click on a handle keep set and zoom (guard removed);
   a hidden member is left out (fixture `hidden.visible = true`, no code mutation);
+  Ctrl on a handle (#731): one rectangle keeps its centre (Ctrl ignored), Ctrl+Shift its ratio, an arrow end its middle; a set keeps every member's own centre (scaled about the set's centre), on a log X and right Y axis too; a text without width stays; Ctrl released mid-gesture gives the plain result; Ctrl+drag beside a handle or on a member still pans (predicate always true); the middle button pans on a handle;
   a whole-box grab fails the tests of the set move
 - `stokesforge-render-egui/{src/handle_follow.rs,tests/layout_mode.rs}` (#512):
   the four L-shaped page corners were removed on purpose (never to be reimplemented): a press where one used to be starts no drag, the hover cursor there is not a resize cursor and no L is drawn (`a_press_at_the_former_page_corner_starts_no_drag`;

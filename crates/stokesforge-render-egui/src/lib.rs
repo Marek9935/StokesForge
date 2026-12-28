@@ -2516,12 +2516,33 @@ impl GraphView {
             .commit_axis_gesture(&last.panels, panel_index, side, gesture);
     }
 
+    /// True if a press at `origin` (egui points) grabs a resize handle, of the
+    /// set box or of the selected shape, line or arrow, with the Pointer tool:
+    /// there Ctrl keeps the centres while resizing instead of panning (#731).
+    fn on_resize_handle(&self, origin: Pos2, spec: &PlotSpec) -> bool {
+        if self.tool != GraphTool::Pointer {
+            return false;
+        }
+        let Some(press) = self.figure_position(origin) else {
+            return false;
+        };
+        // A text over a shape's handle takes the drag (`handle_annotation_drag`).
+        self.set_box_handle_at(press, spec).is_some()
+            || (self.annotation_at(origin).is_none() && self.shape_handle_at(press).is_some())
+    }
+
     /// Decides, at the press, what the drag in progress will do (#318): a pan
-    /// if Ctrl is held (primary button) or if it is the middle button, on a
+    /// if Ctrl is held (primary button, away from a resize handle) or if it is
+    /// the middle button, on a
     /// single scale when the press starts from an axis; otherwise no pan.
     /// Returns the state of this gesture, including at the release frame (a
     /// Ctrl + click must place nothing). `None` at rest.
-    fn decide_nav(&mut self, response: &Response, context: &egui::Context) -> Option<NavDrag> {
+    fn decide_nav(
+        &mut self,
+        response: &Response,
+        context: &egui::Context,
+        spec: &PlotSpec,
+    ) -> Option<NavDrag> {
         let (primary, middle, command, press) = context.input(|input| {
             (
                 input.pointer.button_down(PointerButton::Primary),
@@ -2545,7 +2566,10 @@ impl GraphView {
                     .interact_pointer_pos()
                     .map(|pos| pos - response.drag_delta())
             });
-            let wants_pan = middle || (primary && command);
+            let wants_pan = middle
+                || (primary
+                    && command
+                    && !origin.is_some_and(|origin| self.on_resize_handle(origin, spec)));
             self.nav_drag = Some(match (wants_pan, origin) {
                 (true, Some(origin)) => match self.axis_at(origin) {
                     Some((panel, side)) => NavDrag::Axis { panel, side },
@@ -2572,7 +2596,7 @@ impl GraphView {
             self.handle_layout_mode(response, context, spec);
             return;
         }
-        let nav = self.decide_nav(response, context);
+        let nav = self.decide_nav(response, context, spec);
         let pan = nav.is_some_and(NavDrag::is_pan);
 
         // Issue #35: a click picks the free text under the pointer (or none),
