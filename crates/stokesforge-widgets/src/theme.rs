@@ -503,6 +503,19 @@ pub fn destructive_button_visuals(visuals: &mut egui::Visuals) {
     }
 }
 
+/// The only small button of the application: `Ui::small_button` with a
+/// transparent outline at rest. A small button has no vertical padding to give
+/// the hover outline its room, so without it the button grows on hover, press
+/// and focus and pushes what follows (#686).
+pub fn small_button(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let rest = ui.visuals().widgets.inactive.bg_stroke;
+    ui.visuals_mut().widgets.inactive.bg_stroke =
+        egui::Stroke::new(1.0, egui::Color32::TRANSPARENT);
+    let response = ui.small_button(text.into());
+    ui.visuals_mut().widgets.inactive.bg_stroke = rest;
+    response
+}
+
 /// Resting background of the grid gutter (column letters, "#", row
 /// numbers, header field labels) — visually distinguishes it
 /// from the data itself. Derived from [`ACCENT`] like the rest of the
@@ -655,6 +668,56 @@ fn visuals() -> egui::Visuals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #686: neither the button nor what follows moves when it is hovered,
+    /// pressed or focused. Witness: `ui.small_button` instead of the kit's.
+    #[test]
+    fn a_small_button_stays_still_when_hovered_pressed_or_focused() {
+        let ctx = egui::Context::default();
+        ctx.set_visuals(visuals());
+        let pass = |events: Vec<egui::Event>, focus: bool| {
+            let mut seen = None;
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let button = small_button(ui, "More");
+                if focus {
+                    button.request_focus();
+                }
+                let next = ui.label("next");
+                seen = Some((button, next.rect));
+            });
+            output.textures_delta.clear();
+            let (button, next) = seen.expect("drawn");
+            let state = (
+                button.hovered(),
+                button.is_pointer_button_down_on(),
+                button.has_focus(),
+            );
+            ((button.rect, next), state)
+        };
+        pass(Vec::new(), false);
+        let rest = pass(Vec::new(), false).0;
+        let pointer = rest.0.center();
+        let press = egui::Event::PointerButton {
+            pos: pointer,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for (events, focus) in [
+            (vec![egui::Event::PointerMoved(pointer)], false),
+            (vec![press], false),
+            (vec![egui::Event::PointerGone], true),
+        ] {
+            pass(events, focus);
+            let (rects, state) = pass(Vec::new(), focus);
+            assert!(state.0 || state.2, "control: hovered or focused");
+            assert_eq!(rects, rest, "{state:?}");
+        }
+    }
 
     /// Guard: if someone one day derives [`visuals`] from
     /// `Visuals::dark()` by mistake (copy-paste, refactor...), this test

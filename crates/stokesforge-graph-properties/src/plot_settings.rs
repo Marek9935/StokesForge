@@ -153,8 +153,7 @@ pub fn column_metadata_contents(
             )))
             .selectable(false),
         );
-        if ui
-            .small_button(tr!("workbook-metadata-copy"))
+        if stokesforge_widgets::theme::small_button(ui, tr!("workbook-metadata-copy"))
             .on_hover_text(tr!("workbook-metadata-copy", "hint"))
             .clicked()
         {
@@ -197,14 +196,12 @@ pub fn column_metadata_contents(
             for line in &lines {
                 if !line.key.is_empty()
                     && matches!(parse_x_prime(&line.value), Ok(Some(_)))
-                    && ui
-                        .small_button(format!(
-                            "{} — {}",
-                            tr!("workbook-metadata-use-as-x-prime"),
-                            line.key
-                        ))
-                        .on_hover_text(tr!("workbook-metadata-use-as-x-prime", "hint"))
-                        .clicked()
+                    && stokesforge_widgets::theme::small_button(
+                        ui,
+                        format!("{} — {}", tr!("workbook-metadata-use-as-x-prime"), line.key),
+                    )
+                    .on_hover_text(tr!("workbook-metadata-use-as-x-prime", "hint"))
+                    .clicked()
                 {
                     actions.push(Action::SetColumnXPrime {
                         column,
@@ -1375,6 +1372,27 @@ mod tests {
 
     fn axis_title(side: &str) -> String {
         tr!("plot-target-axis", side = side)
+    }
+
+    /// #686: hovering or pressing a « More… » moves nothing on the page.
+    /// Witness: `ui.small_button` in the block.
+    #[test]
+    fn essentials_stays_still_under_the_pointer_on_more() {
+        let mut page = Essentials::new();
+        let placed = |page: &mut Essentials| -> Vec<(String, egui::Pos2)> {
+            let texts = page.settled();
+            texts.iter().map(|t| (t.text.clone(), t.center)).collect()
+        };
+        let rest = placed(&mut page);
+        for more in page.on_page(&tr!("plot-essentials-more")) {
+            page.frame(vec![egui::Event::PointerMoved(more)]);
+            assert_eq!(placed(&mut page), rest, "hovered at {more:?}");
+            page.frame(vec![click_event(more, true)]);
+            assert_eq!(placed(&mut page), rest, "pressed at {more:?}");
+            // Released away, so that nothing is clicked.
+            page.frame(vec![egui::Event::PointerMoved(egui::Pos2::ZERO)]);
+            page.frame(vec![click_event(egui::Pos2::ZERO, false)]);
+        }
     }
 
     /// #686: a bound typed in an axis block writes that axis only. Witness:

@@ -368,8 +368,7 @@ fn right(
 ) {
     ui.label(theme::section_heading(tr!("themes-graphs")));
     ui.horizontal(|ui| {
-        if ui
-            .small_button(tr!("themes-tick-none"))
+        if theme::small_button(ui, tr!("themes-tick-none"))
             .on_hover_text(tr!("themes-tick-none-hint"))
             .clicked()
         {

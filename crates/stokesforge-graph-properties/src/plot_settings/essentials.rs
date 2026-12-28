@@ -71,7 +71,7 @@ fn block(
             ui.horizontal(|ui| {
                 ui.label(theme::section_heading(title));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let button = ui.small_button(tr!("plot-essentials-more"));
+                    let button = theme::small_button(ui, tr!("plot-essentials-more"));
                     buttons.push(button.id);
                     if button.clicked() {
                         *asked = Some(more);

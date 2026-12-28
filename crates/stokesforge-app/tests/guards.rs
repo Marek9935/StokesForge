@@ -3811,7 +3811,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 303),
+    ("widgets/", 304),
     ("shared-pieces/", 50),
     ("graph-properties/", 20),
     ("analysis-forms/", 11),
