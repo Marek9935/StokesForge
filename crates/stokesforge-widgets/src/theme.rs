@@ -503,7 +503,8 @@ pub fn destructive_button_visuals(visuals: &mut egui::Visuals) {
     }
 }
 
-/// The only small button of the application: `Ui::small_button` with a
+/// The only small button of the application (`clippy.toml` refuses
+/// `Ui::small_button`): a small `egui::Button` with a
 /// transparent outline at rest. A small button has no vertical padding to give
 /// the hover outline its room, so without it the button grows on hover, press
 /// and focus and pushes what follows (#686).
@@ -511,7 +512,7 @@ pub fn small_button(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egu
     let rest = ui.visuals().widgets.inactive.bg_stroke;
     ui.visuals_mut().widgets.inactive.bg_stroke =
         egui::Stroke::new(1.0, egui::Color32::TRANSPARENT);
-    let response = ui.small_button(text.into());
+    let response = ui.add(egui::Button::new(text.into()).small());
     ui.visuals_mut().widgets.inactive.bg_stroke = rest;
     response
 }

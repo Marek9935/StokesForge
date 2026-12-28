@@ -1799,6 +1799,36 @@ fn an_automatic_reference_line_is_one_faded_stroke() {
     assert_eq!(found[0].1.color, (0x33, 0x66, 0x99, 0.5));
 }
 
+/// #686: a dashed line with no picked colour: several strokes, all in the faded
+/// ink of the axis. Witness: the fade applied in the solid branch only.
+#[test]
+fn an_automatic_dashed_reference_line_is_faded_on_every_dash() {
+    let draw = |style| {
+        with_left_lines(vec![-1.0, 0.0, 1.0], move |axis| {
+            axis.auto_range = false;
+            axis.range_min = Some(-1.0);
+            axis.range_max = Some(1.0);
+            axis.tick_color = "#336699".to_string();
+            axis.reference_lines = lines(&[0.0]);
+            axis.reference_lines[0].style = style;
+        })
+    };
+    let y = reference_strokes(&draw(stokesforge_plot::LineStyle::Solid).1)[0]
+        .1
+        .points[0]
+        .1;
+    let (drawn, strokes) = draw(stokesforge_plot::LineStyle::Dash);
+    let x0 = drawn.panels[0].pixel_origin.0;
+    // Everything in the axis ink along the line, ticks (outside the frame) apart.
+    let dashes: Vec<&Stroke> = strokes
+        .iter()
+        .filter(|s| (s.color.0, s.color.1, s.color.2) == (0x33, 0x66, 0x99))
+        .filter(|s| s.points.iter().all(|p| p.1 == y && p.0 >= x0))
+        .collect();
+    assert!(dashes.len() > 1, "dashes: {strokes:#?}");
+    assert!(dashes.iter().all(|s| s.color.3 == 0.5), "{dashes:#?}");
+}
+
 /// A non-zero value works: 2.5 on 0..10 sits a quarter of the way up.
 /// Witness: the value ignored (always 0).
 #[test]

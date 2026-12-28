@@ -1276,6 +1276,86 @@ mod tests {
         );
     }
 
+    /// The centres of the filled squares of `side` and `fill`, top to bottom.
+    fn squares(
+        context: &egui::Context,
+        state: &mut AppState,
+        side: f32,
+        fill: egui::Color32,
+    ) -> Vec<egui::Pos2> {
+        paint_window(context, state, Vec::new());
+        let mut found: Vec<egui::Pos2> = image(context, Vec::new(), |ui| {
+            run_window(ui.ctx(), state, &mut None)
+        })
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(r) if r.rect.size() == egui::Vec2::splat(side) && r.fill == fill => {
+                Some(r.rect.center())
+            }
+            _ => None,
+        })
+        .collect();
+        found.sort_by(|a, b| a.y.total_cmp(&b.y));
+        found
+    }
+
+    /// #686: a colour picked on the second line changes that line only, and
+    /// one undo restores it. Witness: the line index dropped from the salt of
+    /// the colour button.
+    #[test]
+    fn a_colour_belongs_to_one_reference_line() {
+        let mut harness = harness(|spec| {
+            first_panel(spec).bottom.reference_lines = vec![
+                stokesforge_plot::ReferenceLine::new(10.0),
+                stokesforge_plot::ReferenceLine::new(20.0),
+            ];
+        });
+        harness.open(PlotSettingsTab::ReferenceLines, None);
+        let context = stokesforge_ui_testkit::context();
+        scroll_down(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-show-gridlines"),
+        );
+        let click_at = |state: &mut AppState, pos| {
+            click(&context, pos, egui::PointerButton::Primary, |ui| {
+                run_window(ui.ctx(), state, &mut None)
+            });
+        };
+        // The automatic buttons: a white square each.
+        let buttons = squares(&context, &mut harness.state, 12.0, egui::Color32::WHITE);
+        assert_eq!(buttons.len(), 2, "one button per line");
+        click_at(&mut harness.state, buttons[1]);
+        let hex = stokesforge_plot::CURVE_PALETTES[0].colors[3];
+        let [r, g, b, _] = stokesforge_widgets::color_picker::parse_hex(hex).unwrap();
+        let swatch = squares(
+            &context,
+            &mut harness.state,
+            18.0,
+            egui::Color32::from_rgb(r, g, b),
+        );
+        click_at(&mut harness.state, swatch[0]);
+        paint_window(&context, &mut harness.state, Vec::new());
+        let colors = |spec: &PlotSpec| {
+            spec.panels
+                .first()
+                .unwrap()
+                .bottom
+                .reference_lines
+                .iter()
+                .map(|line| line.color.to_lowercase())
+                .collect::<Vec<_>>()
+        };
+        let auto = colors(&harness.model())[0].clone();
+        assert_eq!(
+            colors(&harness.model()),
+            vec![auto.clone(), hex.to_lowercase()]
+        );
+        harness.state.close_plot_settings();
+        harness.state.dispatch(Action::Undo);
+        assert_eq!(colors(&harness.model()), vec![auto.clone(), auto]);
+    }
+
     /// #665: a value the scale cannot place stays in the list, greyed, with
     /// the reason on hover; a value it holds is not. Witness: the greying
     /// dropped, or the row removed with the scale.
