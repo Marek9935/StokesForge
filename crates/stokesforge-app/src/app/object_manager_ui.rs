@@ -27,7 +27,8 @@ use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_app_state::object_drag::{DragItem, DropOver};
 use stokesforge_app_state::object_manager::{
-    GroupRow, LayerRow, LayerSlot, ObjectRow, ObjectTree, SeriesRow, Shown, VisibilityTarget as T,
+    linked_texts, GroupRow, LayerRow, LayerSlot, ObjectRow, ObjectTree, SeriesRow, Shown,
+    VisibilityTarget as T,
 };
 use stokesforge_app_state::preferences::{ObjectManagerGroup, ObjectManagerSettings};
 use stokesforge_app_state::state::{active_graph, Action};
@@ -206,7 +207,7 @@ pub(super) fn analysis_sources(
 }
 
 /// The object of a multi-selection a target stands for, `None` for what is
-/// never multi-selected (graph, layer, axes, linked texts). Which objects can
+/// never multi-selected (graph, layer, axes). Which objects can
 /// be selected together is the rule of [`stokesforge_render_egui::ObjectRef::kind`].
 pub(super) fn object_ref_of(target: T) -> Option<stokesforge_render_egui::ObjectRef> {
     use stokesforge_render_egui::ObjectRef;
@@ -215,6 +216,7 @@ pub(super) fn object_ref_of(target: T) -> Option<stokesforge_render_egui::Object
         T::Annotation(a) => Some(ObjectRef::Annotation(a)),
         T::Shape(s) => Some(ObjectRef::Shape(s)),
         T::SeriesGroup(g) => Some(ObjectRef::Group(g)),
+        T::Text(t) => Some(ObjectRef::Text(t)),
         _ => None,
     }
 }
@@ -227,10 +229,12 @@ pub(super) fn target_of(object: stokesforge_render_egui::ObjectRef) -> T {
         ObjectRef::Annotation(a) => T::Annotation(a),
         ObjectRef::Shape(s) => T::Shape(s),
         ObjectRef::Group(g) => T::SeriesGroup(g),
+        ObjectRef::Text(t) => T::Text(t),
     }
 }
 
-/// True if `a` and `b` can sit in one selection (same kind, same layer).
+/// True if `a` and `b` can sit in one selection
+/// ([`stokesforge_render_egui::same_selection`]).
 pub(super) fn same_selection(a: T, b: T) -> bool {
     match (object_ref_of(a), object_ref_of(b)) {
         (Some(a), Some(b)) => stokesforge_render_egui::same_selection(a, b),
@@ -2601,18 +2605,26 @@ impl StokesForgeApp {
 }
 
 /// The rows of the kind of `target`, in the order the Object Manager lists
-/// them: curves in slot order, texts then shapes, groups in slot order (the
-/// order a Shift range runs through).
+/// them: curves in slot order, texts then shapes, groups in slot order, or the
+/// linked texts of the whole graph (the order a Shift range runs through).
 fn reading_order(
     spec: &stokesforge_plot::PlotSpec,
     target: stokesforge_render_egui::ObjectRef,
 ) -> Vec<stokesforge_render_egui::ObjectRef> {
     use stokesforge_plot::{AnnotationRef, SeriesGroupRef, ShapeRef};
     use stokesforge_render_egui::{ObjectRef, SelectionKind};
-    let Some(panel) = spec.panels.get(target.panel()) else {
+    if target.kind() == SelectionKind::LinkedText {
+        return std::iter::once(stokesforge_plot::TextTarget::Title)
+            .chain((0..spec.panels.len()).flat_map(|panel| linked_texts(spec, panel)))
+            .map(ObjectRef::Text)
+            .collect();
+    }
+    let Some((at, panel)) = target
+        .panel()
+        .and_then(|at| Some((at, spec.panels.get(at)?)))
+    else {
         return Vec::new();
     };
-    let at = target.panel();
     match target.kind() {
         SelectionKind::Curve => panel
             .slots()
@@ -2634,14 +2646,15 @@ fn reading_order(
             .into_iter()
             .map(|id| ObjectRef::Group(SeriesGroupRef::new(at, id)))
             .collect(),
+        SelectionKind::LinkedText => Vec::new(),
     }
 }
 
 /// A click on a row of a multi-selectable kind with a modifier, or a right click
-/// (#705). The selection changes by the shared click rule over the rows of the
-/// same kind in the layer, in list order; Ctrl toggles as a Ctrl+click on the
-/// figure does. A selection of another kind or layer is replaced by the object
-/// alone (one kind and one layer at a time).
+/// (#705). The selection changes by the shared click rule over the rows that
+/// can sit in it, in list order; Ctrl toggles as a Ctrl+click on the figure
+/// does. A selection that cannot take the object is replaced by the object
+/// alone.
 pub(super) fn select_by_click(
     view: &mut GraphView,
     target: stokesforge_render_egui::ObjectRef,
@@ -2650,10 +2663,9 @@ pub(super) fn select_by_click(
 ) {
     use stokesforge_app_state::click_select::{apply, ClickState};
     let set = view.selected_object_set();
-    let same_kind = view.selected_text().is_none()
-        && set
-            .iter()
-            .all(|o| stokesforge_render_egui::same_selection(*o, target));
+    let same_kind = set
+        .iter()
+        .all(|o| stokesforge_render_egui::same_selection(*o, target));
     if !same_kind || set.is_empty() {
         replace_selection(view, target, spec);
         return;

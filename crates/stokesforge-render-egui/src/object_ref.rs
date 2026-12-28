@@ -4,19 +4,24 @@
 //! here, with the set it serves, not in the graph description: which objects
 //! go together is interface policy.
 
-use stokesforge_plot::{AnnotationRef, PlotSpec, SeriesGroupRef, SeriesRef, ShapeRef};
+use stokesforge_plot::{
+    AnnotationRef, AxisSide, PlotSpec, SeriesGroupRef, SeriesRef, ShapeRef, TextTarget,
+};
 
 /// An object of a graph that can be part of a selection: a curve, a free
-/// text, a shape or a series group.
+/// text, a shape, a series group or a linked text (graph, layer or axis title,
+/// legend, colour bar, #732).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ObjectRef {
     Series(SeriesRef),
     Annotation(AnnotationRef),
     Shape(ShapeRef),
     Group(SeriesGroupRef),
+    Text(TextTarget),
 }
 
-/// The kinds of object a selection can gather (one kind, one layer).
+/// The kinds of object a selection can gather (one kind, one layer, except
+/// the linked texts which gather across layers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionKind {
     Curve,
@@ -24,6 +29,8 @@ pub enum SelectionKind {
     /// selected together.
     FreeObject,
     SeriesGroup,
+    /// Titles, axis titles, legends and colour bars (#732), of any layers.
+    LinkedText,
 }
 
 impl ObjectRef {
@@ -35,27 +42,50 @@ impl ObjectRef {
             Self::Series(_) => SelectionKind::Curve,
             Self::Annotation(_) | Self::Shape(_) => SelectionKind::FreeObject,
             Self::Group(_) => SelectionKind::SeriesGroup,
+            Self::Text(_) => SelectionKind::LinkedText,
         }
     }
 
-    /// The layer (index in [`PlotSpec::panels`]) the object lives in.
-    pub fn panel(self) -> usize {
+    /// The layer (index in [`PlotSpec::panels`]) the object lives in; `None`
+    /// for the graph title.
+    pub fn panel(self) -> Option<usize> {
         match self {
-            Self::Series(s) => s.panel,
-            Self::Annotation(a) => a.panel,
-            Self::Shape(s) => s.panel,
-            Self::Group(g) => g.panel,
+            Self::Series(s) => Some(s.panel),
+            Self::Annotation(a) => Some(a.panel),
+            Self::Shape(s) => Some(s.panel),
+            Self::Group(g) => Some(g.panel),
+            Self::Text(t) => t.panel_index_of(),
         }
     }
 
     /// Reading order of a set: by layer, then curves, texts, shapes, groups,
-    /// then rank.
+    /// then rank. Linked texts: the graph title first, then by layer the layer
+    /// title, the axis titles, the legend and the colour bar.
     pub fn sort_key(self) -> (usize, u8, u64) {
         match self {
             Self::Series(s) => (s.panel, 0, s.index as u64),
             Self::Annotation(a) => (a.panel, 1, a.index as u64),
             Self::Shape(s) => (s.panel, 2, s.index as u64),
             Self::Group(g) => (g.panel, 3, u64::from(g.group)),
+            Self::Text(t) => {
+                let rank = match t {
+                    TextTarget::Title | TextTarget::PanelTitle { .. } => 0,
+                    TextTarget::AxisTitle { side, .. } => {
+                        1 + match side {
+                            AxisSide::Bottom => 0,
+                            AxisSide::Left => 1,
+                            AxisSide::Top => 2,
+                            AxisSide::Right => 3,
+                        }
+                    }
+                    TextTarget::Legend { .. } => 10,
+                    TextTarget::ColorBar { .. } => 11,
+                };
+                match t.panel_index_of() {
+                    None => (0, 0, 0),
+                    Some(panel) => (panel, 4, rank),
+                }
+            }
         }
     }
 
@@ -69,13 +99,16 @@ impl ObjectRef {
                 .panels
                 .get(g.panel)
                 .is_some_and(|panel| !panel.group_members(g.group).is_empty()),
+            // A hidden title stays selectable from the Object Manager.
+            Self::Text(t) => t.visible(spec).is_some(),
         }
     }
 }
 
-/// True if `a` and `b` can sit in one selection: same kind, same layer.
+/// True if `a` and `b` can sit in one selection: same kind, and same layer
+/// except for linked texts, which gather across layers (#732).
 pub fn same_selection(a: ObjectRef, b: ObjectRef) -> bool {
-    a.kind() == b.kind() && a.panel() == b.panel()
+    a.kind() == b.kind() && (a.kind() == SelectionKind::LinkedText || a.panel() == b.panel())
 }
 
 #[cfg(test)]
@@ -96,5 +129,11 @@ mod tests {
         assert!(!same_selection(text, other_layer));
         assert!(!same_selection(text, curve));
         assert!(!same_selection(curve, group));
+        let other_curve = ObjectRef::Series(SeriesRef::new(1, 0));
+        assert!(!same_selection(curve, other_curve));
+        let title = ObjectRef::Text(TextTarget::Title);
+        let legend = ObjectRef::Text(TextTarget::Legend { panel: 1 });
+        assert!(same_selection(title, legend));
+        assert!(!same_selection(title, text));
     }
 }

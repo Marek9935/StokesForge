@@ -80,6 +80,9 @@ impl GraphView {
     /// The resize handles of the selected bar, in egui points: the sides of
     /// its box and their position, `None` without a selected inside bar.
     fn bar_handles(&self, spec: &PlotSpec) -> Option<BarHandles> {
+        if !self.lead_has_handles() {
+            return None;
+        }
         let TextTarget::ColorBar { panel } = self.selected_text? else {
             return None;
         };
