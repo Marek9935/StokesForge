@@ -23,7 +23,7 @@ use stokesforge_plot::{AxisScale, PlotSpec, SeriesAxis, ShapeKind, ShapeRef, Sha
 use stokesforge_render::shapes::DrawnShape;
 use stokesforge_render::{PanelTransform, PlotComponent};
 
-use crate::{GraphEvent, GraphTool, GraphView, ObjectRef};
+use crate::{press_point, GraphEvent, GraphTool, GraphView, ObjectRef};
 
 /// Distance, in screen pixels, below which a drawing gesture is only a hand
 /// tremor and creates nothing.
@@ -460,7 +460,7 @@ impl GraphView {
             return;
         };
         if self.shape_drag.is_none() {
-            let origin = pos - response.drag_delta();
+            let origin = press_point(response, pos);
             let Some((panel_index, _)) = self.panel_at(origin) else {
                 return;
             };
@@ -540,19 +540,12 @@ impl GraphView {
             return self.shape_drag.is_some();
         };
         if self.shape_drag.is_none() {
-            let origin = pos - response.drag_delta();
+            let origin = press_point(response, pos);
             let Some(press) = self.figure_position(origin) else {
                 return false;
             };
-            // The handle is judged where the button went down, as the pan
-            // decision is (`GraphView::on_resize_handle`).
-            let pressed = response
-                .ctx
-                .input(|input| input.pointer.press_origin())
-                .and_then(|at| self.figure_position(at))
-                .unwrap_or(press);
             let grabbed = self
-                .shape_handle_at(pressed)
+                .shape_handle_at(press)
                 .map(|(selected, handle)| (selected, DragMode::Resize(handle)));
             let Some((target, mode)) =
                 grabbed.or_else(|| self.shape_at(origin).map(|t| (t, DragMode::Move)))
