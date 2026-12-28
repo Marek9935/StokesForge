@@ -819,6 +819,71 @@ mod tests {
         }
     }
 
+    /// #686: the fields column stays put from a sub-tab to another and from a
+    /// scale to another. Witness: `form` in place of `form_fixed` on the axis
+    /// pages.
+    #[test]
+    fn the_fields_column_stays_put_across_sub_tabs_and_scales() {
+        let mut found = Vec::new();
+        for scale in [
+            stokesforge_plot::AxisScale::Linear,
+            stokesforge_plot::AxisScale::Log,
+            stokesforge_plot::AxisScale::OffsetReciprocal,
+        ] {
+            let mut harness = harness(|spec| {
+                first_panel(spec).bottom.scale = scale;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            let context = fresh_context();
+            for section in [
+                AxisSection::Title,
+                AxisSection::Scale,
+                AxisSection::Ticks,
+                AxisSection::Labels,
+            ] {
+                harness.show(section);
+                paint_window(&context, &mut harness.state, Vec::new());
+                let left = enabled_text_inputs(&context, &mut harness.state)
+                    .iter()
+                    .map(|(_, rect)| rect.min.x)
+                    .fold(f32::INFINITY, f32::min);
+                // A sub-tab may have no field (Ticks of a log scale).
+                if left.is_finite() {
+                    found.push(left);
+                }
+            }
+        }
+        assert!(
+            found.iter().all(|x| (x - found[0]).abs() < 8.0),
+            "{found:?}"
+        );
+    }
+
+    /// #686: opening the window gives the focus to a field of the page, not to
+    /// the tree, however many layers the tree lists.
+    #[test]
+    fn opening_with_four_layers_focuses_a_field_of_the_page() {
+        let mut harness = harness(|spec| {
+            for column in 1..4 {
+                let mut layer = PanelSpec::at(0, column);
+                layer.series = first_panel(spec).series.clone();
+                spec.panels.push(layer);
+            }
+        });
+        harness.open(PlotSettingsTab::Graph, None);
+        let context = fresh_context();
+        paint_window(&context, &mut harness.state, Vec::new());
+        let focused = context
+            .memory(|memory| memory.focused())
+            .expect("a focused widget");
+        assert!(
+            enabled_text_inputs(&context, &mut harness.state)
+                .iter()
+                .any(|(id, _)| *id == focused.accesskit_id()),
+            "the focus is not in a field"
+        );
+    }
+
     /// #686: ↓ moves the tree to the next row that can be chosen, skipping a
     /// greyed side, and Tab leaves the tree in one step. Witness: the rows made
     /// focusable again.
