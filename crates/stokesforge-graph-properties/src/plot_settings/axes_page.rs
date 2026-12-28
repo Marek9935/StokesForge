@@ -11,7 +11,7 @@ use super::axis_ticks::{
 use super::axis_title::axis_title_rows;
 use super::fields::TextBasis;
 use super::{PanelBounds, LABEL_WIDTH};
-use stokesforge_app_state::cell_sides::{self, PLACES};
+use stokesforge_app_state::cell_sides;
 use stokesforge_app_state::state::{AxisSection, PlotAxis};
 use stokesforge_app_state::tr;
 use stokesforge_core::Tree;
@@ -19,7 +19,7 @@ use stokesforge_plot::{AxisScale, AxisSide, AxisSpec, PlotSpec};
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::color_picker::PickerEnv;
 use stokesforge_widgets::form::{form_fixed, Form};
-use stokesforge_widgets::tab_strip::{tab_strip, tab_strip_left_with_reasons, TabStripSide};
+use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_widgets::target_page::{Pick, TargetPage};
 
 pub(super) struct RangeTouchedKey;
@@ -117,20 +117,16 @@ pub(super) fn write_auto_range(
     *axis != *before
 }
 
-/// Axes page: a vertical strip at the left chooses the side of the cell
-/// (fixed), the shared editor is at its right and alone scrolls (S-L9, #393).
-///
-/// Always the four sides, Bottom, Left, Right, Top, on every layer (#396): an
-/// axis is named where it is drawn, and a side that another layer holds is
-/// greyed out with the reason in its own bubble. What each side edits is the
-/// rule of [`cell_sides`] (the Object Manager asks it too). `chosen_axis` is
-/// moved to a usable side when the chosen one is taken.
+/// Axis page: the sub-tabs (Title, Scale, Ticks, Labels) stay at the top, only
+/// the page of the sub-tab scrolls (S-L9, #686). The side is chosen in the
+/// tree, which greys what another layer holds (#396); `chosen_axis` is moved to
+/// a usable side when the chosen one is taken. What each side edits is the rule
+/// of [`cell_sides`] (the Object Manager asks it too).
 pub(super) fn axes_settings_page(
     ui: &mut egui::Ui,
     spec: &mut PlotSpec,
     panel_index: usize,
-    chosen_axis: &mut PlotAxis,
-    chosen_section: &mut AxisSection,
+    (chosen_axis, chosen_section): (&mut PlotAxis, &mut AxisSection),
     bounds: Option<PanelBounds>,
     env: &mut PickerEnv,
     pick: &Pick,
@@ -141,194 +137,158 @@ pub(super) fn axes_settings_page(
         panel_index,
         chosen_axis.side(),
     ));
-    // #169: the axes are a set of tabs (one page per axis), so the common
-    // strip. #393 (S-L9): they are the secondary level under the Graph
-    // Properties tabs, so a vertical strip at the left of the page; it stays
-    // fixed and only the page of the axis scrolls.
-    let tabs: Vec<(PlotAxis, String)> = PLACES
-        .into_iter()
-        .map(|place| {
-            let axis = PlotAxis::from_side(place);
-            (axis, axis.label())
-        })
-        .collect();
     let side_of = |axis: &PlotAxis| sides.iter().find(|side| side.place == axis.side()).copied();
-    // The row takes the whole height left: `ui.horizontal` would hand the
-    // scroll area about one row.
-    let size = ui.available_size();
     let ui_ctx = &ui.ctx().clone();
-    // A side or sub-tab click is applied after the page it leaves is drawn (#498).
-    let mut picked = None;
+    // A sub-tab click is applied after the page it leaves is drawn (#498).
     let mut picked_section = None;
     let commit = ui
-        .allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Min), |ui| {
-            tab_strip_left_with_reasons(
-                ui,
-                &tabs,
-                *chosen_axis,
-                &|axis| side_of(axis).and_then(|side| side.reason()),
-                |axis| {
-                    if axis != *chosen_axis {
-                        pick.note();
-                        picked = Some(axis);
-                    }
-                },
-            );
+        .vertical(|ui| {
             let Some(side) = side_of(chosen_axis).filter(|side| side.available()) else {
                 return false;
             };
             let Some(field) = side.field else {
                 return false;
             };
-            ui.vertical(|ui| {
-                let computed = bounds.and_then(|bounds| match field {
-                    AxisSide::Bottom => bounds.bottom,
-                    AxisSide::Left => bounds.left,
-                    _ => bounds.right,
-                });
-                // The points this axis' scale hides, as the last draw counted
-                // them (#684).
-                let hidden = bounds.map_or((0, 0), |bounds| {
-                    let h = bounds.hidden;
-                    match (side.own_scale, field) {
-                        // An overlaid layer's own axes are drawn at the top and
-                        // on the right.
-                        (true, AxisSide::Bottom) => (h.top, h.of_top),
-                        (true, _) => (h.right, h.of_right),
-                        (false, AxisSide::Bottom) => (h.bottom, h.of_bottom),
-                        (false, AxisSide::Left) => (h.left, h.of_left),
-                        (false, AxisSide::Top) => (h.top, h.of_top),
-                        (false, AxisSide::Right) => (h.right, h.of_right),
+            let computed = bounds.and_then(|bounds| match field {
+                AxisSide::Bottom => bounds.bottom,
+                AxisSide::Left => bounds.left,
+                _ => bounds.right,
+            });
+            // The points this axis' scale hides, as the last draw counted
+            // them (#684).
+            let hidden = bounds.map_or((0, 0), |bounds| {
+                let h = bounds.hidden;
+                match (side.own_scale, field) {
+                    // An overlaid layer's own axes are drawn at the top and
+                    // on the right.
+                    (true, AxisSide::Bottom) => (h.top, h.of_top),
+                    (true, _) => (h.right, h.of_right),
+                    (false, AxisSide::Bottom) => (h.bottom, h.of_bottom),
+                    (false, AxisSide::Left) => (h.left, h.of_left),
+                    (false, AxisSide::Top) => (h.top, h.of_top),
+                    (false, AxisSide::Right) => (h.right, h.of_right),
+                }
+            });
+            let scale = TextBasis::of(spec);
+            let at = (panel_index, *chosen_axis);
+            // The sub-tabs that have something for this side: a mirror
+            // side has no scale of its own, and only the top has a title
+            // (of its unit). The chosen one is kept, shown otherwise (#686).
+            let sections: Vec<(AxisSection, String)> = [
+                AxisSection::Title,
+                AxisSection::Scale,
+                AxisSection::Ticks,
+                AxisSection::Labels,
+            ]
+            .into_iter()
+            .filter(|section| match section {
+                AxisSection::Title => !side.mirror || field == AxisSide::Top,
+                AxisSection::Scale => !side.mirror,
+                AxisSection::Ticks | AxisSection::Labels => true,
+            })
+            .map(|section| (section, section.label()))
+            .collect();
+            let section = if sections.iter().any(|(s, _)| s == chosen_section) {
+                *chosen_section
+            } else {
+                AxisSection::Ticks
+            };
+            tab_strip(
+                ui,
+                TabStripSide::Top,
+                &sections,
+                section,
+                |tab| {
+                    if tab != section {
+                        pick.note();
+                        picked_section = Some(tab);
                     }
-                });
-                let scale = TextBasis::of(spec);
-                let at = (panel_index, *chosen_axis);
-                // The sub-tabs that have something for this side: a mirror
-                // side has no scale of its own, and only the top has a title
-                // (of its unit). The chosen one is kept, shown otherwise (#686).
-                let sections: Vec<(AxisSection, String)> = [
-                    AxisSection::Title,
-                    AxisSection::Scale,
-                    AxisSection::Ticks,
-                    AxisSection::Labels,
-                ]
-                .into_iter()
-                .filter(|section| match section {
-                    AxisSection::Title => !side.mirror || field == AxisSide::Top,
-                    AxisSection::Scale => !side.mirror,
-                    AxisSection::Ticks | AxisSection::Labels => true,
-                })
-                .map(|section| (section, section.label()))
-                .collect();
-                let section = if sections.iter().any(|(s, _)| s == chosen_section) {
-                    *chosen_section
-                } else {
-                    AxisSection::Ticks
-                };
-                tab_strip(
-                    ui,
-                    TabStripSide::Top,
-                    &sections,
-                    section,
-                    |tab| {
-                        if tab != section {
-                            pick.note();
-                            picked_section = Some(tab);
-                        }
-                    },
-                    None,
-                    || {},
-                );
-                ui.add_space(ui.spacing().item_spacing.y);
-                let Some(panel) = spec.panels.get_mut(panel_index) else {
-                    return false;
-                };
-                // The unit of the top axis reads the bottom scale (#657).
-                let bottom_scale = panel.bottom.scale;
-                let decimal_comma = &mut spec.decimal_comma;
-                stokesforge_widgets::theme::page_scroll_area()
-                    .id_salt(("plot_axis_page", at, section))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let page = TargetPage::new((panel_index, field), pick);
-                        form_fixed(ui, LABEL_WIDTH, |form| {
-                            let mut commit = if side.mirror {
-                                let unit = panel.top.derived;
-                                let commit = mirror_axis_editor(
-                                    form,
-                                    &page,
-                                    panel.axis_mut(field),
-                                    env,
-                                    (field == AxisSide::Top).then_some(bottom_scale),
-                                    section,
-                                );
-                                // The unit goes through the one rule of
-                                // the panel (#657), as in pyst.
-                                if field == AxisSide::Top && panel.top.derived != unit {
-                                    let chosen = std::mem::replace(&mut panel.top.derived, unit);
-                                    panel.set_top_unit(chosen);
-                                }
-                                commit
-                            } else if side.own_scale {
-                                // An overlaid layer's top / right: the axis
-                                // fields plus the "Own scale" of the layer.
-                                let own = panel.overlay.as_mut().map(|overlay| {
-                                    if field == AxisSide::Bottom {
-                                        &mut overlay.x_top
-                                    } else {
-                                        &mut overlay.y_right
-                                    }
-                                });
-                                let axis = if field == AxisSide::Bottom {
-                                    &mut panel.bottom
-                                } else {
-                                    &mut panel.left
-                                };
-                                axis_editor(
-                                    form,
-                                    &page,
-                                    axis,
-                                    (computed, hidden),
-                                    own,
-                                    scale,
-                                    env,
-                                    (section, at),
-                                )
-                            } else {
-                                axis_editor(
-                                    form,
-                                    &page,
-                                    panel.axis_mut(field),
-                                    (computed, hidden),
-                                    None,
-                                    scale,
-                                    env,
-                                    (section, at),
-                                )
-                            };
-                            // Setting of the whole graph (#223), put under the
-                            // axes display.
-                            if section == AxisSection::Labels {
-                                commit |= form.checkbox(
-                                    decimal_comma,
-                                    tr!("plot-axes-decimal-comma"),
-                                    Some(tr!("plot-axes-decimal-comma", "hint")),
-                                );
+                },
+                None,
+                || {},
+            );
+            ui.add_space(ui.spacing().item_spacing.y);
+            let Some(panel) = spec.panels.get_mut(panel_index) else {
+                return false;
+            };
+            // The unit of the top axis reads the bottom scale (#657).
+            let bottom_scale = panel.bottom.scale;
+            let decimal_comma = &mut spec.decimal_comma;
+            stokesforge_widgets::theme::page_scroll_area()
+                .id_salt(("plot_axis_page", at, section))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let page = TargetPage::new((panel_index, field), pick);
+                    form_fixed(ui, LABEL_WIDTH, |form| {
+                        let mut commit = if side.mirror {
+                            let unit = panel.top.derived;
+                            let commit = mirror_axis_editor(
+                                form,
+                                &page,
+                                panel.axis_mut(field),
+                                env,
+                                (field == AxisSide::Top).then_some(bottom_scale),
+                                section,
+                            );
+                            // The unit goes through the one rule of
+                            // the panel (#657), as in pyst.
+                            if field == AxisSide::Top && panel.top.derived != unit {
+                                let chosen = std::mem::replace(&mut panel.top.derived, unit);
+                                panel.set_top_unit(chosen);
                             }
                             commit
-                        })
+                        } else if side.own_scale {
+                            // An overlaid layer's top / right: the axis
+                            // fields plus the "Own scale" of the layer.
+                            let own = panel.overlay.as_mut().map(|overlay| {
+                                if field == AxisSide::Bottom {
+                                    &mut overlay.x_top
+                                } else {
+                                    &mut overlay.y_right
+                                }
+                            });
+                            let axis = if field == AxisSide::Bottom {
+                                &mut panel.bottom
+                            } else {
+                                &mut panel.left
+                            };
+                            axis_editor(
+                                form,
+                                &page,
+                                axis,
+                                (computed, hidden),
+                                own,
+                                scale,
+                                env,
+                                (section, at),
+                            )
+                        } else {
+                            axis_editor(
+                                form,
+                                &page,
+                                panel.axis_mut(field),
+                                (computed, hidden),
+                                None,
+                                scale,
+                                env,
+                                (section, at),
+                            )
+                        };
+                        // Setting of the whole graph (#223), put under the
+                        // axes display.
+                        if section == AxisSection::Labels {
+                            commit |= form.checkbox(
+                                decimal_comma,
+                                tr!("plot-axes-decimal-comma"),
+                                Some(tr!("plot-axes-decimal-comma", "hint")),
+                            );
+                        }
+                        commit
                     })
-                    .inner
-            })
-            .inner
+                })
+                .inner
         })
         .inner;
-    if let Some(axis) = picked {
-        if !pick.refused() {
-            *chosen_axis = axis;
-            ui_ctx.request_repaint();
-        }
-    }
     if let Some(section) = picked_section {
         if !pick.refused() {
             *chosen_section = section;
@@ -598,8 +558,7 @@ mod tests {
                     ui,
                     &mut spec,
                     0,
-                    &mut axis,
-                    &mut AxisSection::Scale,
+                    (&mut axis, &mut AxisSection::Scale),
                     Some(bounds),
                     &mut env,
                     &Pick::default(),

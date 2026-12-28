@@ -1,5 +1,5 @@
 //! Graph properties, the body of its window and of the column note window
-//! (#670): the tab strip, the page of the chosen tab, the editors per family,
+//! (#670): the tree of pages (#686), the page of the chosen tab, the editors per family,
 //! the Typst formula fields and the labels of the choices.
 //!
 //! The window around it (the modal dialog, its footer, the memory of the Series
@@ -28,8 +28,9 @@ use legend_page::{legend_editor, legend_row_columns};
 use plot_area_page::plot_area_settings_page;
 use reference_lines::reference_lines_page;
 use size_page::{dialog_layout, size_page};
+use stokesforge_app_state::cell_sides;
 use stokesforge_app_state::state::{
-    parse_x_prime, Action, AppState, PlotSettings, PlotSettingsTab, SaveTarget,
+    parse_x_prime, Action, AppState, PlotAxis, PlotSettings, PlotSettingsTab, SaveTarget,
 };
 use stokesforge_app_state::tr;
 use stokesforge_core::{NodeId, Tree};
@@ -39,8 +40,8 @@ use stokesforge_shared_pieces::object_dnd::Live;
 use stokesforge_shared_pieces::theme_picker::Drawings;
 use stokesforge_ui_memory::Slot;
 use stokesforge_widgets::color_picker::{PickerEnv, SavedColorEdit};
-use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_widgets::target_page::Pick;
+use tree::{settings_tree, tree_focus_id, SettingsNode, TreeRequest, TREE_WIDTH};
 
 mod axes_page;
 mod axis_labels;
@@ -54,6 +55,7 @@ mod legend_page;
 mod plot_area_page;
 mod reference_lines;
 mod size_page;
+mod tree;
 
 pub(crate) use curve_fields::{series_curve_editor, series_group_editor, series_style_editor};
 pub(crate) use fields::{font_row, formula_field, TextBasis};
@@ -310,8 +312,8 @@ fn metadata_text(lines: &[stokesforge_core::MetaLine]) -> String {
         .join("\n")
 }
 
-/// Body of `plot_settings_window`: the tab strip, then the page of the
-/// chosen tab. What the graph published (layout, `bounds` of its layers), the
+/// Body of `plot_settings_window`: the tree at the left, the page of the
+/// chosen node beside it. What the graph published (layout, `bounds` of its layers), the
 /// formula help preference and the shell's slots come in as one
 /// [`BodyInputs`]; the Series list row and the written range go out in the
 /// returned [`BodyOutcome`].
@@ -343,36 +345,9 @@ pub fn plot_settings_contents(
     // reported, a field of a target page that refuses its draft on leaving
     // marks it, and the pick is applied only if none did (#498).
     let pick = Pick::default();
-    // A tab click is applied after the page it leaves is drawn (#498): the
-    // draft in progress is validated on its own page first.
-    let mut picked_tab = None;
-    // Same strip as the sheet tabs (`tab_strip`, issue #19): it
-    // scrolls instead of shrinking when the window is narrow.
-    if settings.tab != PlotSettingsTab::Series {
-        let tabs: Vec<(PlotSettingsTab, String)> = PlotSettingsTab::ALL
-            .iter()
-            .map(|tab| (*tab, tab.label()))
-            .collect();
-        // The strip draws its own rule under the tabs (#169): no
-        // separator in addition, only the space it used to leave.
-        tab_strip(
-            ui,
-            TabStripSide::Top,
-            &tabs,
-            settings.tab,
-            |tab| {
-                if tab != settings.tab {
-                    pick.note();
-                    picked_tab = Some(tab);
-                }
-            },
-            None,
-            || {},
-        );
-        ui.add_space(ui.spacing().item_spacing.y);
-    }
-
     let mut commit = false;
+    // A layer asked for in the tree: added after the draft is committed.
+    let mut new_layer = None;
     let unit = state.length_unit();
     let margins = state.auto_margins();
     // The ratio lock is session state of the graph, shared with the strip of
@@ -402,30 +377,50 @@ pub fn plot_settings_contents(
     {
         let spec = &mut edit.spec;
         edit.selected_panel = edit.selected_panel.min(spec.panels.len() - 1);
-        if spec.panels.len() > 1 {
-            // The pages of the whole graph keep the layer list, greyed (#180).
-            let per_layer = !matches!(
-                chosen_tab,
-                PlotSettingsTab::Graph | PlotSettingsTab::Size | PlotSettingsTab::Theme
-            );
-            let layer_choice = ui.add_enabled_ui(per_layer, |ui| {
-                egui::ComboBox::from_id_salt("plot_settings_layer")
-                    .selected_text(tr!(
-                        "object-manager-layer",
-                        index = (edit.selected_panel + 1)
+        // The tree at the left chooses the page; the Series window has none.
+        // What it asks for is applied after the page it leaves is drawn (#498).
+        let mut picked = None;
+        let mut page_ui;
+        let ui: &mut egui::Ui = if chosen_tab == PlotSettingsTab::Series {
+            ui
+        } else {
+            let area = ui.available_rect_before_wrap();
+            ui.allocate_rect(area, egui::Sense::hover());
+            let split = area.left() + TREE_WIDTH;
+            let gap = ui.spacing().item_spacing.x;
+            let mut tree_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("plot_settings_tree_column")
+                    .max_rect(egui::Rect::from_min_max(
+                        area.min,
+                        egui::pos2(split, area.bottom()),
                     ))
-                    .show_ui(ui, |ui| {
-                        for index in 0..spec.panels.len() {
-                            ui.selectable_value(
-                                &mut edit.selected_panel,
-                                index,
-                                tr!("object-manager-layer", index = (index + 1)),
-                            );
-                        }
-                    });
-            });
-            let _ = layer_choice;
-        }
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            tree_ui.shrink_clip_rect(tree_ui.max_rect());
+            let current = SettingsNode {
+                tab: chosen_tab,
+                layer: edit.selected_panel,
+                axis: PlotAxis::from_side(cell_sides::usable_place(
+                    spec,
+                    edit.selected_panel,
+                    chosen_axis.side(),
+                )),
+            };
+            picked = settings_tree(&mut tree_ui, settings.graph, spec, current, &pick);
+            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+            ui.painter().vline(split + gap, area.y_range(), stroke);
+            page_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("plot_settings_page_column")
+                    .max_rect(egui::Rect::from_min_max(
+                        egui::pos2(split + 2.0 * gap, area.top()),
+                        area.max,
+                    ))
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            &mut page_ui
+        };
         // The page takes the whole height of the window, even when its
         // content is shorter: without `auto_shrink(false)`, a resizable
         // `egui::Window` snaps to the height of its
@@ -532,8 +527,7 @@ pub fn plot_settings_contents(
                 ui,
                 spec,
                 edit.selected_panel,
-                &mut chosen_axis,
-                &mut chosen_section,
+                (&mut chosen_axis, &mut chosen_section),
                 bounds
                     .iter()
                     .find(|bounds| bounds.index == edit.selected_panel)
@@ -562,7 +556,7 @@ pub fn plot_settings_contents(
                 .id_salt(("plot_page", chosen_tab, edit.selected_panel))
                 .show(ui, |ui| {
                     // The size of the draft as drawn, for the pages that show it.
-                    let mut layout = || {
+                    let layout = || {
                         dialog_layout(
                             ui.ctx(),
                             settings.graph,
@@ -581,9 +575,7 @@ pub fn plot_settings_contents(
                                 ui,
                                 (&bind_tree, layout.as_ref()),
                                 spec,
-                                edit.selected_panel,
                                 &mut size_lock,
-                                &mut env,
                                 unit,
                             );
                         }
@@ -632,15 +624,52 @@ pub fn plot_settings_contents(
                     }
                 });
         }
+        match picked {
+            Some(TreeRequest::Page(node)) if !pick.refused() => {
+                chosen_tab = node.tab;
+                edit.selected_panel = node.layer;
+                chosen_axis = node.axis;
+                // Only now: a field that refused its draft keeps the focus.
+                ui.memory_mut(|memory| memory.request_focus(tree_focus_id()));
+                ui.ctx().request_repaint();
+            }
+            Some(TreeRequest::NewLayer {
+                panel,
+                x_top,
+                y_right,
+            }) if !pick.refused() => {
+                commit = true;
+                new_layer = Some((panel, x_top, y_right));
+            }
+            _ => {}
+        }
     }
     if commit {
         state.commit_plot_edit();
     }
-    if let Some(tab) = picked_tab {
-        if !pick.refused() {
-            chosen_tab = tab;
-            ui.ctx().request_repaint();
+    if let Some((panel, x_top, y_right)) = new_layer {
+        state.dispatch(Action::AddLayer {
+            graph: settings.graph,
+            panel,
+            x_top,
+            y_right,
+        });
+        // The draft takes the new layer, then the window shows its new axis.
+        state.begin_plot_edit(settings.graph);
+        if let Some(edit) = state.plot_edit_mut() {
+            let last = edit.spec.panels.len().saturating_sub(1);
+            if last > panel {
+                edit.selected_panel = last;
+                chosen_tab = PlotSettingsTab::Axes;
+                chosen_axis = if x_top {
+                    PlotAxis::Top
+                } else {
+                    PlotAxis::Right
+                };
+                chosen_section = Default::default();
+            }
         }
+        ui.ctx().request_repaint();
     }
     for action in gradient_actions {
         state.dispatch(action);
@@ -680,7 +709,6 @@ mod tests {
     use super::curve_fields::{
         legend_position_label, line_style_label, plot_type_label, symbol_shape_label,
     };
-    use super::fields::TextBasis;
     use super::{plot_settings_contents, BodyInputs, BodyOutcome, PanelBounds};
     use stokesforge_app_state::state::{Action, AppState, AxisSection, PlotSettingsTab};
     use stokesforge_app_state::tr;

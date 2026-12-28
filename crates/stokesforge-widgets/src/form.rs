@@ -132,7 +132,8 @@ impl Form<'_> {
                             ui.add(egui::Label::new(label).wrap());
                         },
                     );
-                    field(ui)
+                    // The fields wrap in what is left of the page.
+                    ui.horizontal_wrapped(field).inner
                 })
                 .inner;
         }
@@ -201,7 +202,7 @@ impl Form<'_> {
     /// which wraps within its column.
     pub fn note(&mut self, text: impl Into<String>) {
         let text = text.into();
-        let indent = self.indent();
+        let indent = self.note_indent();
         self.ui.horizontal_top(|ui| {
             ui.add_space(indent);
             ui.vertical(|ui| {
@@ -214,7 +215,7 @@ impl Form<'_> {
     /// empty state or a warning in the fields column rather than a help.
     pub fn note_dimmed(&mut self, text: impl Into<String>) {
         let text = text.into();
-        let indent = self.indent();
+        let indent = self.note_indent();
         self.ui.horizontal_top(|ui| {
             ui.add_space(indent);
             ui.vertical(|ui| {
@@ -335,6 +336,16 @@ impl Form<'_> {
         let open = state.is_open();
         state.store(self.ui.ctx());
         open.then(|| add(self))
+    }
+
+    /// Notes take the whole width of a fixed form: in what is left beside
+    /// its labels column they would run to a dozen lines.
+    fn note_indent(&self) -> f32 {
+        if self.fixed {
+            0.0
+        } else {
+            self.indent()
+        }
     }
 
     /// The indent of the fields column: the labels column and

@@ -131,13 +131,11 @@ pub(super) fn size_page(
     ui: &mut egui::Ui,
     (tree, layout): (&Tree, Option<&FigureLayout>),
     spec: &mut PlotSpec,
-    panel: usize,
     size_lock: &mut Option<SizeLock>,
-    env: &mut PickerEnv,
     unit: LengthUnit,
 ) -> bool {
     form_fixed(ui, LABEL_WIDTH, |form| {
-        let mut commit = size_section(form, (tree, layout), spec, panel, size_lock, unit, env);
+        let mut commit = size_section(form, (tree, layout), spec, size_lock, unit);
         // S-L8 (#405, #426): "When axes are added" has an Auto default ("Grows
         // with the axes"), almost never changed; the plot area rows are the
         // written exception of S-L8 (they have no Auto) and sit here too, so the
@@ -167,10 +165,8 @@ pub(super) fn size_section(
     form: &mut Form<'_>,
     (tree, layout): (&Tree, Option<&FigureLayout>),
     spec: &mut PlotSpec,
-    panel: usize,
     size_lock: &mut Option<SizeLock>,
     unit: LengthUnit,
-    env: &mut PickerEnv,
 ) -> bool {
     if spec.layer_placement == LayerPlacement::Free {
         return free_size_section(form, (tree, layout), spec, size_lock, unit);
