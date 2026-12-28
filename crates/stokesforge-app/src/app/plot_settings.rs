@@ -397,6 +397,36 @@ mod tests {
         paint_window(context, state, Vec::new())
     }
 
+    /// The page anchors of the window tests: what the layout of the window
+    /// decides is read here only.
+    fn tab_strip_anchor(painted: &[Text]) -> egui::Pos2 {
+        text_exact(painted, &tr!("plot-tab-general")).center
+    }
+
+    fn has_tab_strip(painted: &[Text]) -> bool {
+        painted.iter().any(|t| t.text == tr!("plot-tab-general"))
+    }
+
+    /// Where the top of the axis page is painted, `NAN` when scrolled away.
+    fn axis_page_top(painted: &[Text]) -> f32 {
+        painted
+            .iter()
+            .find(|t| t.text == tr!("plot-axes-scale-section"))
+            .map_or(f32::NAN, |t| t.center.y)
+    }
+
+    /// Clicks the entry `label` of `layer`. Only the selected layer has its
+    /// entries on screen.
+    fn click_node(
+        context: &egui::Context,
+        state: &mut AppState,
+        layer: usize,
+        label: &str,
+    ) -> Vec<Text> {
+        assert_eq!(state.plot_edit().unwrap().selected_panel, layer);
+        click_label(context, state, label)
+    }
+
     /// Scrolls the axes page to the bottom (the wheel over the text
     /// `hover`, painted before the scroll); the offset is kept by egui
     /// for the next frames.
@@ -405,8 +435,7 @@ mod tests {
         // The text itself when it is in view; a point of the page under the tab
         // strip when the page has grown past the window (it is painted, clipped,
         // out of the scroll area, where the wheel does nothing).
-        let anchor =
-            text_exact(&painted, &tr!("plot-tab-general")).center + egui::vec2(260.0, 160.0);
+        let anchor = tab_strip_anchor(&painted) + egui::vec2(260.0, 160.0);
         let page_bottom = text_exact(&painted, &tr!("dialog-ok")).center.y - 30.0;
         // A row clipped below the window is not painted at all (the page grew,
         // #689): the wheel goes over a point of the page then.
@@ -662,7 +691,7 @@ mod tests {
         );
 
         let original = harness.model();
-        click_label(&context, &mut harness.state, &PlotAxis::Left.label());
+        click_node(&context, &mut harness.state, 0, &PlotAxis::Left.label());
         assert_eq!(harness.state.plot_settings().unwrap().axis, PlotAxis::Left);
         assert_eq!(harness.model(), original);
 
@@ -753,13 +782,13 @@ mod tests {
         assert!(!is_painted(&painted, &reason), "witness: no bubble yet");
         let hovered = hover_label(&context, &mut harness.state, &PlotAxis::Bottom.label());
         assert!(is_painted(&hovered, &reason), "{reason:?}");
-        click_label(&context, &mut harness.state, &PlotAxis::Bottom.label());
+        click_node(&context, &mut harness.state, 1, &PlotAxis::Bottom.label());
         assert_eq!(
             harness.state.plot_settings().unwrap().axis,
             PlotAxis::Right,
             "a greyed tab does not select"
         );
-        click_label(&context, &mut harness.state, &PlotAxis::Top.label());
+        click_node(&context, &mut harness.state, 1, &PlotAxis::Top.label());
         assert_eq!(harness.state.plot_settings().unwrap().axis, PlotAxis::Top);
     }
 
@@ -846,7 +875,7 @@ mod tests {
             .unwrap()
             .bottom
             .visible = false;
-        click_label(&context, &mut harness.state, &PlotAxis::Top.label());
+        click_node(&context, &mut harness.state, 0, &PlotAxis::Top.label());
         assert_eq!(harness.state.plot_settings().unwrap().axis, PlotAxis::Top);
     }
 
@@ -1426,7 +1455,7 @@ mod tests {
     /// row of the window holds OK and Cancel).
     fn scroll_page(context: &egui::Context, harness: &mut Harness, delta: f32) {
         let painted = paint_window(context, &mut harness.state, Vec::new());
-        let pos = text_exact(&painted, &tr!("plot-tab-general")).center + egui::vec2(0.0, 80.0);
+        let pos = tab_strip_anchor(&painted) + egui::vec2(0.0, 80.0);
         paint_window(
             context,
             &mut harness.state,
@@ -3821,7 +3850,7 @@ mod tests {
             &mut harness.state,
             vec![egui::Event::Text("550".into())],
         );
-        click_label(&context, &mut harness.state, &PlotAxis::Left.label());
+        click_node(&context, &mut harness.state, 0, &PlotAxis::Left.label());
         let panel = |spec: &PlotSpec| spec.panels[0].clone();
         let after = panel(&harness.model());
         assert_eq!(
@@ -3855,7 +3884,7 @@ mod tests {
             &mut harness.state,
             vec![egui::Event::Text("abc".into())],
         );
-        click_label(&context, &mut harness.state, &PlotAxis::Left.label());
+        click_node(&context, &mut harness.state, 0, &PlotAxis::Left.label());
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(
             harness.state.plot_settings().unwrap().axis,
@@ -4239,7 +4268,7 @@ mod tests {
         let original = harness.model();
         assert!(!right_visible(&original));
         assert_eq!(original.panels[0].series[0].axis, SeriesAxis::Left);
-        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
+        click_node(&context, &mut harness.state, 0, &tr!("plot-axis-right"));
         let after = harness.model();
         assert_eq!(after.panels[0].series[0].axis, SeriesAxis::Right);
         assert!(right_visible(&after), "the right axis is shown");
@@ -4258,7 +4287,7 @@ mod tests {
         });
         harness.open(PlotSettingsTab::Series, None);
         let context = stokesforge_ui_testkit::context();
-        click_label(&context, &mut harness.state, &tr!("plot-axis-left"));
+        click_node(&context, &mut harness.state, 0, &tr!("plot-axis-left"));
         let after = harness.model();
         assert_eq!(after.panels[0].series[0].axis, SeriesAxis::Left);
         assert!(right_visible(&after));
@@ -4297,7 +4326,7 @@ mod tests {
             ));
         }
         assert!(is_painted(&seen, &reason), "hovering says why");
-        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
+        click_node(&context, &mut harness.state, 1, &tr!("plot-axis-right"));
         assert_eq!(harness.model(), original, "nothing changes");
     }
 
@@ -4320,7 +4349,7 @@ mod tests {
             edit.selected_group = Some(1);
         }
         let context = stokesforge_ui_testkit::context();
-        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
+        click_node(&context, &mut harness.state, 0, &tr!("plot-axis-right"));
         let after = harness.model();
         assert!(after.panels[0]
             .series
@@ -5959,7 +5988,7 @@ mod tests {
     /// tabs, above the buttons of the window (one row clear of them).
     fn band_of(painted: &[Text]) -> (f32, f32) {
         let row = stokesforge_widgets::list_row::LIST_ROW_HEIGHT;
-        let tabs = text_exact(painted, &tr!("plot-tab-general")).center.y;
+        let tabs = tab_strip_anchor(painted).y;
         let buttons = text_exact(painted, &tr!("dialog-ok")).center.y;
         (tabs, buttons - row)
     }
@@ -6029,7 +6058,7 @@ mod tests {
         let painted = frame_texts(context, &mut harness.state, Vec::new());
         let buttons = text_exact(&painted, &tr!("dialog-ok")).center.y;
         // A page that does not scroll has no tabs to measure from.
-        let (top, bottom) = if painted.iter().any(|t| t.text == tr!("plot-tab-general")) {
+        let (top, bottom) = if has_tab_strip(&painted) {
             band_of(&painted)
         } else {
             (f32::MIN, buttons)
@@ -6059,10 +6088,7 @@ mod tests {
                 break;
             }
             let painted = frame_texts(context, &mut harness.state, Vec::new());
-            let top = painted
-                .iter()
-                .find(|t| t.text == tr!("plot-axes-scale-section"))
-                .map_or(f32::NAN, |t| t.center.y);
+            let top = axis_page_top(&painted);
             if step > 0 && top == last_top {
                 break;
             }
