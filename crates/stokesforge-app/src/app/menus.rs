@@ -559,50 +559,8 @@ impl StokesForgeApp {
                     }
                     ui.close();
                 }
-                // Overlaid layer (#167), in the manner of Origin's "New Layer (Axes)",
-                // on the active layer.
-                ui.menu_button(tr!("menu-new-layer"), |ui| {
-                    let panel = published_active_panel(ctx, graph);
-                    for (label, hint, x_top, y_right) in [
-                        (
-                            tr!("action-new-layer-top-x"),
-                            tr!("action-new-layer-top-x", "hint"),
-                            true,
-                            false,
-                        ),
-                        (
-                            tr!("action-new-layer-right-y"),
-                            tr!("action-new-layer-right-y", "hint"),
-                            false,
-                            true,
-                        ),
-                        (
-                            tr!("action-new-layer-top-x-right-y"),
-                            tr!("action-new-layer-top-x-right-y", "hint"),
-                            true,
-                            true,
-                        ),
-                    ] {
-                        // At most three overlaid layers per box (#168).
-                        let full = spec.as_ref().is_some_and(|spec| overlays_full(spec, panel));
-                        if ui
-                            .add_enabled(!full, egui::Button::new(label))
-                            .on_hover_text(hint)
-                            .on_disabled_hover_text(tr!("menu-new-layer", "disabled"))
-                            .clicked()
-                        {
-                            actions.push(Action::AddLayer {
-                                graph,
-                                panel,
-                                x_top,
-                                y_right,
-                            });
-                            ui.close();
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(tr!("menu-new-layer", "hint"));
+                let panel = published_active_panel(ctx, graph);
+                new_axis_layer_menu(ui, graph, spec.as_ref(), panel, actions);
             });
             // The menu of the selected object is that of the right-click and of
             // the Object Manager; with no selection, the entry is greyed out.
@@ -1217,6 +1175,59 @@ fn help_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>) -> egui::Response {
         });
     })
     .response
+}
+
+/// `New Axis Layer ▸` (#167, #662), painted by the Graph menu and by the
+/// right-click of the figure: an overlaid layer, in the manner of Origin's
+/// "New Layer (Axes)", on `panel`.
+pub(super) fn new_axis_layer_menu(
+    ui: &mut egui::Ui,
+    graph: NodeId,
+    spec: Option<&stokesforge_plot::PlotSpec>,
+    panel: usize,
+    actions: &mut Vec<Action>,
+) {
+    ui.menu_button(tr!("menu-new-layer"), |ui| {
+        for (label, hint, x_top, y_right) in [
+            (
+                tr!("action-new-layer-top-x"),
+                tr!("action-new-layer-top-x", "hint"),
+                true,
+                false,
+            ),
+            (
+                tr!("action-new-layer-right-y"),
+                tr!("action-new-layer-right-y", "hint"),
+                false,
+                true,
+            ),
+            (
+                tr!("action-new-layer-top-x-right-y"),
+                tr!("action-new-layer-top-x-right-y", "hint"),
+                true,
+                true,
+            ),
+        ] {
+            // At most three overlaid layers per box (#168).
+            let full = spec.is_some_and(|spec| overlays_full(spec, panel));
+            if ui
+                .add_enabled(!full, egui::Button::new(label))
+                .on_hover_text(hint)
+                .on_disabled_hover_text(tr!("menu-new-layer", "disabled"))
+                .clicked()
+            {
+                actions.push(Action::AddLayer {
+                    graph,
+                    panel,
+                    x_top,
+                    y_right,
+                });
+                ui.close();
+            }
+        }
+    })
+    .response
+    .on_hover_text(tr!("menu-new-layer", "hint"));
 }
 
 /// The content of the Layout menu (#398), painted by the menu bar and, under
@@ -3282,7 +3293,7 @@ mod tests {
         }
         assert!(
             find_entry(&graph_menu, &tr!("menu-new-layer")).is_some(),
-            "New Layer stays"
+            "New Axis Layer stays"
         );
         session.shutdown().unwrap();
     }

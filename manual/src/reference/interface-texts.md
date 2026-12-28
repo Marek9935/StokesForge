@@ -124,7 +124,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Move to Last | Déplacer à la fin |
 | Move Up | Déplacer vers le haut |
 | New | Nouveau |
-| New Layer | Nouveau calque |
+| New Axis Layer | Nouveau calque d'axes |
 | New Layer Beside | Calque à côté |
 | New Project | Nouveau projet |
 | No x' Values | Pas de valeurs x' |

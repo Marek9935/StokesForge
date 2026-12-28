@@ -3384,6 +3384,9 @@ struct FormulaRewrite {
     column: NodeId,
     formula: stokesforge_core::ColumnFormula,
     pending: Option<String>,
+    /// The notice on screen: the holder that took the sentence, the sentence
+    /// and its deadline, in that holder's clock.
+    shown: Option<(u64, String, f64)>,
 }
 
 /// What [`AppState::write_formula_text`] did with a text.
@@ -6411,6 +6414,38 @@ impl AppState {
             .and_then(|r| r.pending.take())
     }
 
+    /// The orange notice of a rewritten formula of `column` (#433), for the
+    /// field `holder` painted at time `now`: the sentence and the seconds left
+    /// of the `seconds` it lasts, or nothing. The first holder that asks takes
+    /// the sentence ([`AppState::take_formula_warning`]) and keeps it until the
+    /// deadline, counted in its own clock (each window has its own); any other
+    /// holder gets nothing.
+    pub fn formula_rewrite_notice(
+        &mut self,
+        column: NodeId,
+        holder: u64,
+        now: f64,
+        seconds: f64,
+    ) -> Option<(String, f64)> {
+        let taken = self.take_formula_warning(column);
+        let rewrite = self
+            .formula_rewrites
+            .iter_mut()
+            .find(|r| r.column == column)?;
+        if let Some(sentence) = taken {
+            rewrite.shown = Some((holder, sentence, now + seconds));
+        }
+        let (owner, sentence, until) = rewrite.shown.as_ref()?;
+        if *owner != holder {
+            return None;
+        }
+        if now >= *until {
+            rewrite.shown = None;
+            return None;
+        }
+        Some((sentence.clone(), until - now))
+    }
+
     /// **The** write of a text into a Formula field, for typing and for every
     /// paste (#433): one reading ([`crate::formula_entry::read`]), one store,
     /// one memory of the rewrite. The callers only decide when the status bar
@@ -6433,6 +6468,7 @@ impl AppState {
                         column,
                         formula: stored,
                         pending: Some(sentence.clone()),
+                        shown: None,
                     });
                 }
                 FormulaWrite::Warned(sentence)
