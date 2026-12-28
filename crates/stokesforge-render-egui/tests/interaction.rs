@@ -3249,3 +3249,38 @@ fn a_corner_pulls_a_text_by_the_pointer_travel() {
     assert!(moved(0).length() < 0.8, "{:?}", moved(0));
     assert!((moved(1) - travel).length() < 1.2, "{:?}", moved(1));
 }
+
+/// A drag that starts slowly (2 px a frame) travels from the press point, for
+/// the move of a set as for its resize. Witness: the press taken as
+/// `pos - drag_delta()`.
+#[test]
+fn a_slow_drag_of_a_set_keeps_the_whole_travel() {
+    for resize in [false, true] {
+        let mut set = Set::new(two_shapes(false, false), &[shape_ref(0), shape_ref(1)]);
+        let before = set.ends(&[0, 1]);
+        let bounds = set.bounds(&[0, 1]);
+        let from = if resize {
+            egui::pos2(bounds.max.x + PAD, bounds.center().y)
+        } else {
+            set.ends(&[1])[0].lerp(set.ends(&[1])[1], 0.5)
+        };
+        set.frame(vec![
+            pointer_moved(from),
+            pointer_button(from, PointerButton::Primary, true),
+        ]);
+        for step in 1..=15 {
+            set.frame(vec![pointer_moved(
+                from + egui::vec2(2.0 * step as f32, 0.0),
+            )]);
+        }
+        let to = from + egui::vec2(30.0, 0.0);
+        set.frame(vec![pointer_button(to, PointerButton::Primary, false)]);
+        set.moved();
+        set.frame(vec![]);
+        let after = set.ends(&[0, 1]);
+        // The right end of the line: the pulled edge, or a moved point.
+        let right = |ends: &[Pos2]| ends.iter().map(|p| p.x).fold(f32::MIN, f32::max);
+        let travel = right(&after) - right(&before);
+        assert!((travel - 30.0).abs() < 1.5, "resize {resize}: {travel}");
+    }
+}

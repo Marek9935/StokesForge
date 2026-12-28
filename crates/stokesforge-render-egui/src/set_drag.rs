@@ -120,7 +120,12 @@ impl GraphView {
             if !response.drag_started_by(PointerButton::Primary) {
                 return false;
             }
-            let origin = pos - response.drag_delta();
+            // egui's drag starts some pixels after the press: `drag_delta`
+            // only holds the last frame's travel.
+            let origin = response
+                .ctx
+                .input(|input| input.pointer.press_origin())
+                .unwrap_or(pos - response.drag_delta());
             let Some(press) = self.figure_position(origin) else {
                 return false;
             };

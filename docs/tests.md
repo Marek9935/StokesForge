@@ -1062,6 +1062,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a text is moved, its width scaled only if it has one (text arm `None`; width always written);
   a rotated text bounds the box and keeps its width across (cos and sin swapped; rotation ignored in `set_box`);
   a corner wins over a nearer side (side comparison removed);
+  a slow drag keeps the whole pointer travel (press taken as `pos - drag_delta()`);
   click and double-click on a handle keep set and zoom (guard removed);
   a hidden member is left out (fixture `hidden.visible = true`, no code mutation);
   a whole-box grab fails the tests of the set move
