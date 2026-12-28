@@ -2365,6 +2365,9 @@ Gestures go through egui events, never through a direct call of the
 | `.stf`: `#[serde(default)]` removed from `group_names` (old file unreadable) | `a_layer_without_group_names_reads_back_with_its_groups` |
 | the `many` gate of the Group entry removed: the entry shows with a single curve | `the_group_entry_needs_two_selected_curves` (`app/object_manager_ui.rs`) |
 | the `surface` gate of the Group entry removed: it shows on the figure's right-click and under Graph › Selection | `the_group_entry_is_offered_in_the_object_manager_only` (`app/object_manager_ui.rs`) |
+| an empty title listed, linked texts listed without the toggle, or a hidden one not listed (#738) | `linked_texts_are_listed_in_order_only_with_their_toggle` (`app-state/src/object_manager.rs`) |
+| a title row not marked, or the Delete key lost with "Titles and Legend" collapsed (#738) | `a_selected_linked_text_marks_its_row`, `delete_with_the_titles_category_collapsed_hides_the_title_not_the_layer` (`app/object_manager_ui.rs`) |
+| the category box ignoring its rows (#738) | `object_manager_titles_header_box_shows_every_title_in_one_step` (`app-state/tests/shell.rs`) |
 | the Delete key sending `RemovePlotObject` for a linked text, toggling its visibility, or ignoring the `typing` guard (#738) | `delete_hides_a_linked_text_and_keeps_its_content` (`app/graph_window.rs`), `delete_in_the_object_manager_hides_a_title` (`app/object_manager_ui.rs`) |
 | Hide of a set limited to groups (#738) | `hide_on_a_text_of_a_set_hides_the_set_in_one_step` (`app/object_manager_ui.rs`) |
 | the `grouped_selection` arm of `dispatch_action` removed: the grouped curves stay selected instead of the new group row | `grouping_selected_series_selects_the_new_group` (`app/object_manager_ui.rs`) |

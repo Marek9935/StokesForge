@@ -1338,6 +1338,8 @@ pub enum Action {
     SetObjectManagerShowScales(bool),
     /// Lists or hides the "Objects" group (free objects) in the Object Manager.
     SetObjectManagerShowObjects(bool),
+    /// The "Show Titles and Legend" toggle of the Object Manager (#738).
+    SetObjectManagerShowTitles(bool),
     /// Initial fold state of a family, outside project and history (#139).
     SetObjectManagerGroupOpen {
         group: ObjectManagerGroup,
@@ -7960,6 +7962,11 @@ impl AppState {
                 settings.show_objects = show;
                 self.save_object_manager_settings(settings);
             }
+            Action::SetObjectManagerShowTitles(show) => {
+                let mut settings = self.object_manager_settings();
+                settings.show_titles = show;
+                self.save_object_manager_settings(settings);
+            }
             Action::SetObjectManagerShowScales(show) => {
                 let mut settings = self.object_manager_settings();
                 settings.show_scales = show;
@@ -8260,7 +8267,7 @@ impl AppState {
                         })
                     }
                     T::Panel(panel) => self.remove_layer(graph, panel),
-                    T::Graph | T::Group(_) | T::Axis(_) | T::Axes(_) => {}
+                    T::Graph | T::Group(_) | T::Axis(_) | T::Axes(_) | T::Titles(_) => {}
                 }
             }
             Action::OpenObjectProperties { graph, target } => {
@@ -8282,7 +8289,7 @@ impl AppState {
                             .get(g.panel)
                             .and_then(|panel| panel.group_members(g.group).first().copied()),
                     ),
-                    T::Panel(i) => (PlotSettingsTab::PlotArea, None, i, None),
+                    T::Panel(i) | T::Titles(i) => (PlotSettingsTab::PlotArea, None, i, None),
                     T::Group(i) => (PlotSettingsTab::Series, None, i, None),
                     T::Axes(i) => (PlotSettingsTab::Axes, None, i, None),
                     T::Text(TextTarget::Legend { panel }) => {

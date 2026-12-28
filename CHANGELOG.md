@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- The Object Manager lists the graph title and, under each layer, a **Titles and Legend** category (layer title, axis titles, legend, color bar), collapsed by default, with a check box per row and on the category; **Show Titles and Legend** turns it off. **Objects** still holds the free texts and shapes only (#738).
 - Free texts and shapes have **Hide** in their right-click menu (all the selected ones at once), and the **Delete** key on a selected title, axis title, legend or color bar hides it and keeps its text; with the Object Manager focused it used to empty a title (#738).
 - The right-click menu of a legend entry has **Reset Position** and **Hide**, for the whole legend (#746).
 - Several selected texts and shapes are resized together by the handles of one box around them; texts keep their font size, <kbd>Shift</kbd> keeps the proportions, and one undo takes it all back; <kbd>Ctrl</kbd> on a resize handle, of a set or of one shape, keeps each object on its own centre, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd> keeps the proportions too (#731).

@@ -424,6 +424,14 @@ fn object_manager_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Act
         ) {
             actions.push(Action::SetObjectManagerShowScales(show));
         }
+        let mut show = settings.show_titles;
+        if rows.checkbox(
+            &mut show,
+            tr!("object-manager-show-titles"),
+            Some(tr!("object-manager-show-titles", "hint")),
+        ) {
+            actions.push(Action::SetObjectManagerShowTitles(show));
+        }
         let mut show = settings.show_objects;
         if rows.checkbox(
             &mut show,
@@ -1576,6 +1584,12 @@ mod tests {
         go_to_display(&mut harness, &tr!("preferences-display-object-manager"));
         let initial = harness.state().state.object_manager_settings();
         assert!(!initial.show_scales);
+        assert!(initial.show_titles);
+        harness
+            .get_by_label(&tr!("object-manager-show-titles"))
+            .click();
+        harness.run();
+        assert!(!harness.state().state.object_manager_settings().show_titles);
         harness
             .get_by_label(&tr!("object-manager-show-axes"))
             .click();

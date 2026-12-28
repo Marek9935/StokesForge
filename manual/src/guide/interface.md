@@ -144,15 +144,16 @@ See [Projects and workbooks](projects-and-workbooks.md) for how to create, renam
 
 ### Object Manager
 
-The **Object Manager** lists what the active graph contains: layers, series, axes and free objects. It follows the graph in the foreground. When no graph is active it says so. See [Graphs](graphs.md) for what you can do there.
+The **Object Manager** lists what the active graph contains: layers, series, axes, titles, legends and free objects. It follows the graph in the foreground. When no graph is active it says so. See [Graphs](graphs.md) for what you can do there.
 
 <img src="../images/interface-object-manager.png" alt="The Object Manager for Graph1: its layer, series and curve with their check boxes." width="300">
 
 Its display can be adjusted in **View ▸ Object Manager**:
 
 - **Show Axes** lists the axes of each layer. They are not listed by default.
+- **Show Titles and Legend** lists the graph title as **Graph Title** and, in a **Titles and Legend** category under each layer, its title, axis titles, legend and color bar. Each has a check box to show or hide it, and so does the category. Hover a row to read its text. They are listed by default, and the category starts closed.
 - **Show Objects** lists the free texts and shapes. They are listed by default.
-- **Expand by Default** sets whether new groups start open. It has one check box per kind of group: **Graph**, **Layers**, **Plot groups**, **Axes** and **Objects**. Groups you have already opened or closed keep their state.
+- **Expand by Default** sets whether new groups start open. It has one check box per kind of group: **Graph**, **Layers**, **Plot groups**, **Axes**, **Titles and Legend** and **Objects**. Groups you have already opened or closed keep their state.
 - **Reset Settings** restores the defaults.
 
 You can also right-click the empty background of the Object Manager to reach the same settings.
@@ -281,7 +282,7 @@ The rubrics (**General**, **Display**, **Export** and **Folders**) are listed ac
   - **Analysis**: **Warn when R² is low** opens a dialog after a calculation when R² is below 0.6.
 - **Display** has four tabs listed at the left of its page:
   - **Interface**: **Show help icons** turns both help icons below off at once. While it is unchecked, the two boxes under it are greyed out and keep their tick, so checking it again brings each icon back as you had set it. **Show formula syntax help** shows or hides the small help icon next to the text fields that accept a formula. It is shown by default. If the field has its own hint, a plain **?** icon stays. **Show F(x)= help** shows or hides the **?** icon that appears at the right of an **F(x)=** cell while you type a column formula (see [Columns computed by a formula](projects-and-workbooks.md#columns-computed-by-a-formula)). It is shown by default and does not change the other icon.
-  - **Object Manager**: the same settings as **View ▸ Object Manager** (see [Object Manager](#object-manager)): **Show Axes**, **Show Objects**, the groups to expand by default and **Reset Settings**.
+  - **Object Manager**: the same settings as **View ▸ Object Manager** (see [Object Manager](#object-manager)): **Show Axes**, **Show Titles and Legend**, **Show Objects**, the groups to expand by default and **Reset Settings**.
   - **New**: what a **new** workbook or graph starts with. **Show Metadata Row**, **Show Results Row** and **Show x' Row** set the header rows of new workbooks (see [Header rows](projects-and-workbooks.md#header-rows)). **Decimal comma on tick labels** makes new graphs write 1,5 instead of 1.5. **Default theme** is the theme new graphs start with (**None**, one of the built-in themes, or one of your own); it is the same setting as **Use for new graphs** in the **Theme** tab of Graph Properties (see [Manage your themes](graphs.md#manage-your-themes)). **Legend text from** sets the header row new graphs read for their legend entries. With **Custom…**, a **Template** field appears, filled with the Typst equivalent of the previous choice and saved when you leave it; it is the same field as in the Legend tab of Graph Properties (see [Legend](graphs.md#legend)), and it turns red when the template cannot be read or is empty (an empty template is kept: the entries then have no text). Another choice keeps the template for later. Each graph can then change its own settings, and graphs that already exist, graphs made by scripts and new layers do not change.
   - **Graphs**: the **Automatic axis range** group sets the empty space left around the data when an axis is automatic, in percent of the data extent: **Left**, **Right**, **Bottom** and **Top** (0 to 100; 0, 0, 1 and 5 by default). **Bottom** and **Top** name the edges of the frame, even on a reversed axis. These are your own preferences, not saved in the project: a new graph computes its ranges once with them and does not follow them afterwards.
 - **Export**

@@ -947,6 +947,7 @@ pub(super) fn object_manager_group_label(group: ObjectManagerGroup) -> String {
         ObjectManagerGroup::Layers => tr!("object-manager-expand-layers"),
         ObjectManagerGroup::Plots => tr!("object-manager-expand-plots"),
         ObjectManagerGroup::Axes => tr!("object-manager-axes"),
+        ObjectManagerGroup::Titles => tr!("object-manager-titles"),
         ObjectManagerGroup::Objects => tr!("object-manager-objects"),
     }
 }
@@ -971,6 +972,14 @@ pub(super) fn object_manager_settings_contents(
             .changed()
         {
             actions.push(Action::SetObjectManagerShowScales(show));
+        }
+        let mut show = settings.show_titles;
+        if ui
+            .checkbox(&mut show, tr!("object-manager-show-titles"))
+            .on_hover_text(tr!("object-manager-show-titles", "hint"))
+            .changed()
+        {
+            actions.push(Action::SetObjectManagerShowTitles(show));
         }
         let mut show = settings.show_objects;
         if ui
@@ -1054,8 +1063,7 @@ pub(super) fn object_manager_contents(
                 &model.title,
                 preview,
                 item.map(DragItem::target),
-                settings.show_scales,
-                settings.show_objects,
+                Shown::from(settings),
             );
             // The block dragged along stays selected where the preview puts it.
             if let (Some(item), Some(live)) = (item, live.as_ref().filter(|l| !l.block.is_empty()))
@@ -1193,6 +1201,8 @@ pub(super) fn object_manager_contents(
         let chosen_now = requests
             .iter()
             .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(_))));
+        // A selected title keeps the keys when its category is collapsed (#738).
+        let selected = selected.or_else(|| model.selected_linked_text());
         if selected.is_some() && !chosen_now {
             Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag);
         } else if let Some(layer) = Slot::<LayerChosenKey>::get(ui.ctx(), layer_flag) {
@@ -1336,6 +1346,10 @@ impl ObjectManagerPaint<'_> {
         })
         .body(|ui| {
             stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                if let Some(title) = &model.graph_title {
+                    let title = std::slice::from_ref(title);
+                    self.objects(ui, title, branch, actions, requests, selected);
+                }
                 for layer in &model.layers {
                     let y = self.layer(ui, layer, actions, requests, selected);
                     branch.mark(y);
@@ -1374,6 +1388,10 @@ impl ObjectManagerPaint<'_> {
                     branch.mark(y);
                     if !layer.axes.is_empty() {
                         let y = self.axes(ui, layer, actions, requests, selected);
+                        branch.mark(y);
+                    }
+                    if !layer.titles.is_empty() {
+                        let y = self.titles(ui, layer, actions, requests, selected);
                         branch.mark(y);
                     }
                     self.object_group(
@@ -1651,6 +1669,41 @@ impl ObjectManagerPaint<'_> {
         });
 
         axes_toggle.rect.center().y
+    }
+
+    /// The "Titles and Legend" category (#738). Its header has a checkbox for
+    /// the whole category and, like "Objects", is not selectable.
+    fn titles(
+        &self,
+        ui: &mut egui::Ui,
+        layer: &LayerRow,
+        actions: &mut Vec<Action>,
+        requests: &mut Vec<ObjectManagerRequest>,
+        selected: &mut Option<T>,
+    ) -> f32 {
+        let id = ui.make_persistent_id((self.graph, layer.index, "titles"));
+        let (toggle, _, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            self.settings.group_open(ObjectManagerGroup::Titles),
+        )
+        .show_header(ui, |ui| {
+            object_visibility(
+                ui,
+                self.graph,
+                T::Titles(layer.index),
+                self.spec,
+                Shown::from(self.settings),
+                actions,
+            );
+            ui.label(tr!("object-manager-titles"));
+        })
+        .body(|ui| {
+            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
+                self.objects(ui, &layer.titles, branch, actions, requests, selected);
+            });
+        });
+        toggle.rect.center().y
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2068,7 +2121,10 @@ fn object_manager_object_row(
                 let mut body = |ui: &mut egui::Ui| {
                     object_visibility(ui, graph, object.target, spec, Shown::BASE, actions);
                     let icon = match object.kind {
-                        stokesforge_app_state::object_manager::ObjectKind::Text => Icon::TextTool,
+                        stokesforge_app_state::object_manager::ObjectKind::Text
+                        | stokesforge_app_state::object_manager::ObjectKind::Linked => {
+                            Icon::TextTool
+                        }
                         stokesforge_app_state::object_manager::ObjectKind::Axis => Icon::Axis,
                         stokesforge_app_state::object_manager::ObjectKind::Shape(kind) => {
                             match kind {
@@ -2079,15 +2135,25 @@ fn object_manager_object_row(
                             }
                         }
                     };
+                    // A linked text is labelled by its role: the tooltip gives
+                    // the text itself, the legend and the colour bar have none.
+                    let hint = match object.target {
+                        T::Text(t) => t.text(spec).unwrap_or_else(|| object.label.clone()),
+                        _ => object.label.clone(),
+                    };
                     let icon = ui
                         .add(
                             icon_image(icon, IconRole::Neutral)
                                 .sense(egui::Sense::click_and_drag()),
                         )
-                        .on_hover_text(&object.label);
+                        .on_hover_text(&hint);
                     let text = list_row_text(&object.label, object.selected)
                         .color(list_row_text_color(ui, object.selected, false));
-                    let response = list_row_grip(ui, text, object.selected).union(icon);
+                    let mut grip = list_row_grip(ui, text, object.selected);
+                    if matches!(object.target, T::Text(_)) {
+                        grip = grip.on_hover_text(&hint);
+                    }
+                    let response = grip.union(icon);
                     if response.clicked() || response.secondary_clicked() {
                         requests.push(click_request(
                             &dnd.set,
@@ -2235,8 +2301,7 @@ impl StokesForgeApp {
                 &tree,
                 graph,
                 selection,
-                settings.show_scales,
-                settings.show_objects,
+                Shown::from(settings),
             )
         });
         // Several objects selected (#705): their rows are marked, the lead is the
@@ -2795,10 +2860,10 @@ mod tests {
         }
     }
 
-    /// The background settings stay available without a graph; the five
+    /// The background settings stay available without a graph; the six
     /// toggles keep their chain open, while Reset closes it.
     #[test]
-    fn right_click_without_a_graph_sets_the_five_defaults_then_resets() {
+    fn right_click_without_a_graph_sets_the_six_defaults_then_resets() {
         use stokesforge_ui_testkit::painted;
         let project = Project::new("Settings").unwrap();
         let settings = ObjectManagerSettings::default();
@@ -2830,6 +2895,7 @@ mod tests {
                 tr!("object-manager-expand-plots"),
             ),
             (ObjectManagerGroup::Axes, tr!("object-manager-axes")),
+            (ObjectManagerGroup::Titles, tr!("object-manager-titles")),
             (ObjectManagerGroup::Objects, tr!("object-manager-objects")),
         ] {
             let output = paint(Vec::new()).0;
@@ -2983,8 +3049,10 @@ mod tests {
             project.tree(),
             graph,
             None,
-            true,
-            true,
+            stokesforge_app_state::object_manager::Shown {
+                scales: true,
+                ..stokesforge_app_state::object_manager::Shown::BASE
+            },
         )
         .unwrap();
         let ctx = egui::Context::default();
@@ -3102,6 +3170,7 @@ mod tests {
         let panel = spec.panels.get_mut(0).unwrap();
         let mut series = SeriesSpec::new(NodeId::from_raw(900));
         series.name = "Witness curve".into();
+        panel.title = "Local title".into();
         panel.series.push(series);
         panel
             .annotations
@@ -3117,8 +3186,11 @@ mod tests {
             project.tree(),
             graph,
             None,
-            true,
-            true,
+            stokesforge_app_state::object_manager::Shown {
+                scales: true,
+                titles: true,
+                objects: true,
+            },
         )
         .unwrap();
         let paint = |ctx: &egui::Context, settings| {
@@ -3152,17 +3224,19 @@ mod tests {
                 ObjectManagerGroup::Axes,
                 model.layers[0].axes[0].label.clone(),
             ),
+            (
+                ObjectManagerGroup::Titles,
+                tr!("object-manager-layer-title"),
+            ),
             (ObjectManagerGroup::Objects, "Local text".into()),
         ] {
             let ctx = stokesforge_ui_testkit::context();
             ctx.all_styles_mut(|style| style.animation_time = 0.0);
             paint(&ctx, settings);
             let baseline = paint(&ctx, settings);
-            if group == ObjectManagerGroup::Objects {
-                assert!(
-                    !painted(&baseline, "Global text"),
-                    "the graph title is never listed"
-                );
+            if group == ObjectManagerGroup::Titles {
+                assert!(painted(&baseline, &tr!("object-manager-graph-title")));
+                assert!(painted(&baseline, &tr!("object-manager-titles")));
             }
             let expected = settings.group_open(group);
             assert_eq!(
@@ -3187,12 +3261,6 @@ mod tests {
                 !expected,
                 "the new group reads the setting {group:?}"
             );
-            if group == ObjectManagerGroup::Objects {
-                assert!(
-                    !painted(&output, "Global text"),
-                    "the global group follows the same setting but owns its own ID"
-                );
-            }
             // Reset gives back the defaults without changing the groups seen.
             paint(&fresh, ObjectManagerSettings::default());
             assert_eq!(
@@ -4496,8 +4564,7 @@ mod tests {
             project.tree(),
             graph,
             None,
-            false,
-            true,
+            stokesforge_app_state::object_manager::Shown::BASE,
         )
         .unwrap();
         let settings = ObjectManagerSettings {
@@ -4825,6 +4892,54 @@ mod tests {
         );
     }
 
+    /// #738: a title selected while its category is collapsed keeps the Delete
+    /// key: it hides the title, the layer chosen earlier stays. Witness: the
+    /// fallback on `selected_linked_text` removed removes the layer.
+    #[test]
+    fn delete_with_the_titles_category_collapsed_hides_the_title_not_the_layer() {
+        let (mut project, _, mut spec, _) = two_layers(None);
+        spec.panels.get_mut(1).unwrap().title = "Headline".to_string();
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        let title = T::Text(stokesforge_plot::TextTarget::PanelTitle { panel: 1 });
+        let shown = Shown::from(ObjectManagerSettings::default());
+        let tree_of = |selected| {
+            stokesforge_app_state::object_manager::object_tree_with_selection(
+                project.tree(),
+                graph,
+                selected,
+                shown,
+            )
+            .unwrap()
+        };
+        let model = tree_of(None);
+        let ctx = stokesforge_ui_testkit::context();
+        let layer = tr!("object-manager-layer", index = 2);
+        {
+            let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+            paint(Vec::new());
+            let (output, _, _) = paint(Vec::new());
+            click_menu(
+                &paint,
+                text_center(&output, &layer),
+                egui::PointerButton::Primary,
+            );
+        }
+        // The title is selected in the figure; its category is collapsed.
+        let model = tree_of(Some(title));
+        let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
+        assert_eq!(
+            actions,
+            vec![Action::SetPlotVisibility {
+                graph,
+                target: title,
+                visible: false,
+            }]
+        );
+    }
+
     /// Group is the Object Manager's own entry (#720): the same two selected
     /// curves give it in the Object Manager and not on the figure's right
     /// click or under Graph > Selection. Witness: the `surface` gate removed.
@@ -5069,8 +5184,7 @@ mod tests {
                 project.tree(),
                 graph,
                 Some(target),
-                false,
-                true,
+                stokesforge_app_state::object_manager::Shown::BASE,
             )
             .unwrap();
             let ctx = stokesforge_ui_testkit::context();
@@ -5353,8 +5467,10 @@ mod tests {
                 project.tree(),
                 graph,
                 selected.map(T::Series),
-                true,
-                true,
+                stokesforge_app_state::object_manager::Shown {
+                    scales: true,
+                    ..stokesforge_app_state::object_manager::Shown::BASE
+                },
             )
             .unwrap()
         };
@@ -5492,8 +5608,7 @@ mod tests {
                 project.tree(),
                 graph,
                 selected_manager_target(&view.borrow()),
-                false,
-                true,
+                stokesforge_app_state::object_manager::Shown::BASE,
             )
             .unwrap();
             let mut actions = Vec::new();
@@ -6254,8 +6369,7 @@ mod tests {
             "Objects",
             &spec,
             Some(T::Annotation(AnnotationRef { panel: 0, index: 0 })),
-            false,
-            true,
+            stokesforge_app_state::object_manager::Shown::BASE,
         );
         (project, graph, spec, model)
     }
@@ -6955,8 +7069,7 @@ mod tests {
             "Objects",
             &spec,
             None,
-            false,
-            true,
+            stokesforge_app_state::object_manager::Shown::BASE,
         );
         let shape = |index| T::Shape(ShapeRef { panel: 0, index });
         model.mark(shape(0), &[shape(0), shape(1)]);

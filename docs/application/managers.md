@@ -200,11 +200,20 @@ The Object Manager panel shows the tree of the
 active graph: graph › layers (`PlotSpec::panels`) › plot group ›
 series, as well as the rare objects, free texts and graphic objects
 (rectangle, ellipse, line, arrow), when there are any. The **linked
-texts** (title of the graph and of the layers, axis titles, legend) are
-never listed there (#214): they are edited by double-click on the figure or in the
-properties window, and do not count in the parent checkboxes. The group
-"Objects" lists only free objects, is collapsed by default and disappears
-when it is empty. "Objects" has its toggle "Show Objects" (`show_objects`, listed by default); when unchecked, its objects do not count in the parent checkboxes. The **axes** (#111, #147) follow the same
+texts** are listed apart from them (#738): one "Graph Title" row, first child of
+the graph node, and under each layer a "Titles and Legend" category
+(`VisibilityTarget::Titles`, `LayerRow::titles`), after "Axes" and before
+"Objects", with a checkbox per row and on its header (the header is not
+selectable), collapsed by default. `object_manager::linked_texts` gives the rows
+and their order: layer title, axis titles (the sides of `axis_sides`, named where
+the axis is drawn), legend, colour bar. A title is listed when its text is not
+empty, the legend when the layer has a series, the colour bar when it is set;
+hidden ones are listed, unticked. A row is labelled by its role, its text is the
+tooltip. A click selects the text in the figure, Delete hides it and keeps its
+text, also while its category is collapsed. It has its toggle "Show Titles and
+Legend" (`show_titles`, `Action::SetObjectManagerShowTitles`, listed by default).
+The group "Objects" lists only free objects, is collapsed by default and
+disappears when it is empty. "Objects" has its toggle "Show Objects" (`show_objects`, listed by default); when unchecked, its objects do not count in the parent checkboxes. The **axes** (#111, #147) follow the same
 pattern with their own toggle, "Show Axes"
 (`Action::SetObjectManagerShowScales`, preference `object_manager_show_scales`,
 same View submenu and in the background menu): not listed by default, they
@@ -251,14 +260,14 @@ visible by default; the chosen opening or closing is remembered in
 
 The view settings (#139) are grouped in **View › Object Manager**,
 also available flat in the right-click menu on the background (#152), even with no
-active graph. The two filters are at the first level; **Expand by
-Default** sets graph, layers, plot groups, axes and objects. Objects
+active graph. The three filters are at the first level; **Expand by
+Default** sets graph, layers, plot groups, axes, titles and legend, and objects. Objects
 are grouped by graph or layer, without changing their visibility.
 The menu is disabled when the panel is closed. **Reset** restores the hidden
 filters, the collapsed axes and the other expanded groups; the collapses already
 chosen stay free and are kept. The initial values apply
 only to groups without egui state, never to a group already painted or manipulated.
-Preferences › Display › Object Manager (#148) shows the same lists, the five
+Preferences › Display › Object Manager (#148) shows the same lists, the six
 defaults and Reset, through the same actions (no second source). The panel is always
 shown: there is no "show at startup" setting, folding it is enough.
 `preferences::ObjectManagerSettings` is the single table of defaults; the
