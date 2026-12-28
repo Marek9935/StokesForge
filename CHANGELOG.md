@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- The right-click menu of a legend entry has **Reset Position** and **Hide**, for the whole legend (#746).
 - The right-click of a graph offers **New Axis Layer** below **Layout**: a layer with its own top X axis, right Y axis or both, on the layer under the click. The same submenu of the **Graph** menu, until now **New Layer**, takes this name (#662).
 - A Y axis written in Scientific notation with a title gets extra room in its label band, set by its significant digits, so the tick labels no longer touch the axis title; the plot area keeps its size and the image grows (#696).
 

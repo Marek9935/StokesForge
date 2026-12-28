@@ -510,19 +510,7 @@ pub(super) fn object_node_menu(
                 ui.close();
             }
             if let (T::Text(text), Some(moved)) = (target, text_moved) {
-                if ui
-                    .add_enabled(moved, egui::Button::new(tr!("action-reset-text-position")))
-                    .on_hover_text(tr!("action-reset-text-position", "hint"))
-                    .on_disabled_hover_text(tr!("disabled-text-not-moved"))
-                    .clicked()
-                {
-                    actions.push(Action::SetTextAnchor {
-                        graph,
-                        target: text,
-                        anchor: None,
-                    });
-                    ui.close();
-                }
+                reset_position_entry(ui, graph, text, moved, actions);
             }
         },
     );
@@ -833,6 +821,29 @@ pub(super) fn layer_stacking_items(
         .clicked()
     {
         actions.push(Action::SendLayerToBack { graph, panel });
+        ui.close();
+    }
+}
+
+/// Reset Position of a title or a legend, greyed while it has not moved.
+pub(super) fn reset_position_entry(
+    ui: &mut egui::Ui,
+    graph: NodeId,
+    text: stokesforge_plot::TextTarget,
+    moved: bool,
+    actions: &mut Vec<Action>,
+) {
+    if ui
+        .add_enabled(moved, egui::Button::new(tr!("action-reset-text-position")))
+        .on_hover_text(tr!("action-reset-text-position", "hint"))
+        .on_disabled_hover_text(tr!("disabled-text-not-moved"))
+        .clicked()
+    {
+        actions.push(Action::SetTextAnchor {
+            graph,
+            target: text,
+            anchor: None,
+        });
         ui.close();
     }
 }
