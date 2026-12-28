@@ -784,7 +784,27 @@ pub struct GraphView {
     /// change of selection, not the selection itself (a click on a layer
     /// marker therefore stays valid as long as nothing else is selected).
     seen_selection: SelectionKey,
+    /// The Object Manager node last chosen when it is not an object (#737): a
+    /// layer, "Series" or "Axes" header, or an axis row. Interface state like
+    /// the selection; read through [`Self::chosen_tree_node`], which hides it
+    /// while an object or a text is selected.
+    tree_node: Option<TreeNode>,
     events: Vec<GraphEvent>,
+}
+
+/// A node of the Object Manager tree that is not an object (#737): chosen by a
+/// click, kept in the view next to the selection of objects, and never at the
+/// same time as one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreeNode {
+    /// The header of a layer.
+    Layer(usize),
+    /// The "Series" header of a layer.
+    Series(usize),
+    /// The "Axes" header of a layer.
+    Axes(usize),
+    /// An axis row: the layer and the side.
+    Axis(usize, stokesforge_plot::AxisSide),
 }
 
 /// What the drag in progress does, decided at the press (like `DragMode` of
@@ -902,6 +922,7 @@ impl GraphView {
             active_panel: 0,
             extra_layers: Vec::new(),
             seen_selection: (None, None, None, None),
+            tree_node: None,
             events: Vec::new(),
         }
     }
@@ -1004,6 +1025,7 @@ impl GraphView {
         self.selected_group = None;
         self.selected_text = None;
         self.seen_selection = (None, None, None, None);
+        self.tree_node = None;
         self.nav_drag = None;
         self.drag_box = None;
         self.hover = None;
@@ -1048,7 +1070,45 @@ impl GraphView {
             if let Some(panel) = self.selection_panel(spec) {
                 self.active_panel = panel;
             }
+            // An object or a text now selected takes the place of the chosen
+            // node (#737); a selection that only became empty leaves it.
+            if key != (None, None, None, None) {
+                self.tree_node = None;
+            }
         }
+    }
+
+    /// The Object Manager node last chosen (#737), `None` while an object or a
+    /// text is selected: the two never show together.
+    pub fn chosen_tree_node(&self) -> Option<TreeNode> {
+        if self.holds_object_or_text() {
+            return None;
+        }
+        self.tree_node
+    }
+
+    /// An object (curve, free text, shape) or a linked text is selected.
+    fn holds_object_or_text(&self) -> bool {
+        self.selected_series.is_some()
+            || self.selected_annotation.is_some()
+            || self.selected_shape.is_some()
+            || self.selected_text.is_some()
+    }
+
+    /// The node is set only when a gesture selects no object: a selection that
+    /// does not change (a click on the curve already selected) would never
+    /// clear it in `follow_selection`, and it would show once the curve is
+    /// deselected (#737).
+    fn drop_node_under_selection(&mut self) {
+        if self.holds_object_or_text() {
+            self.tree_node = None;
+        }
+    }
+
+    /// Chooses (or, with `None`, forgets) the node of the Object Manager tree
+    /// that is not an object (#737). Does not touch the selection of objects.
+    pub fn choose_tree_node(&mut self, node: Option<TreeNode>) {
+        self.tree_node = node;
     }
 
     fn paint_series_selection(&self, painter: &egui::Painter, spec: &PlotSpec) {
@@ -2580,6 +2640,10 @@ impl GraphView {
         // start of a tool drag) activates it (#161), even with no object
         // targeted.
         if response.clicked() || response.secondary_clicked() || response.drag_started() {
+            // A gesture in the figure is a new selection: the node the Object
+            // Manager had chosen is forgotten; a layer it activates becomes the
+            // node chosen (#737).
+            self.tree_node = None;
             let hit = pointer
                 .and_then(|pos| self.panel_at(pos))
                 .and_then(|(i, _)| Some(self.last.as_ref()?.panels.get(i)?.index));
@@ -2609,6 +2673,13 @@ impl GraphView {
                     }
                 }
             }
+            // The highlight shows the layer the figure holds active, also after
+            // a click in a cell margin (no plot area hit); a click then picks
+            // its object below, a drag start keeps the selection it found.
+            self.tree_node = Some(TreeNode::Layer(self.active_panel(spec)));
+            if !response.clicked() {
+                self.drop_node_under_selection();
+            }
         }
         if response.clicked() {
             // Ctrl + click on a curve, a text or a shape toggles it in the
@@ -2622,6 +2693,7 @@ impl GraphView {
             if command && self.tool == GraphTool::Pointer {
                 if let Some(hit) = object_hit {
                     self.toggle_object(hit, spec);
+                    self.drop_node_under_selection();
                     return;
                 }
             }
@@ -2681,6 +2753,7 @@ impl GraphView {
                     self.selected_series = hit;
                 }
             }
+            self.drop_node_under_selection();
         }
         if response.double_clicked() {
             let component = pointer.and_then(|pos| self.component_at(pos));
@@ -3535,5 +3608,87 @@ mod tests {
             spec.panels[0].bottom.auto_range,
             "the original spec changed"
         );
+    }
+    /// A spec of two layers, the first holding one series.
+    fn two_layer_spec() -> PlotSpec {
+        let mut first = PanelSpec::at(0, 0);
+        first
+            .series
+            .push(stokesforge_plot::SeriesSpec::new(NodeId::from_raw(900)));
+        PlotSpec {
+            panels: Panels::new(vec![first, PanelSpec::at(0, 1)]),
+            ..PlotSpec::default()
+        }
+    }
+
+    /// #737: the chosen tree node is hidden while an object is selected, and a
+    /// selection that appears in the figure clears it for good. Witness: drop
+    /// the clearing of `follow_selection`: once the curve is deselected the node
+    /// comes back.
+    #[test]
+    fn an_object_selected_in_the_figure_clears_the_chosen_tree_node() {
+        let spec = two_layer_spec();
+        let mut view = GraphView::new();
+        view.choose_tree_node(Some(TreeNode::Layer(1)));
+        assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(1)));
+        view.follow_selection(&spec);
+        assert_eq!(
+            view.chosen_tree_node(),
+            Some(TreeNode::Layer(1)),
+            "empty frame"
+        );
+
+        view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+        assert_eq!(
+            view.chosen_tree_node(),
+            None,
+            "hidden while a curve is selected"
+        );
+        view.follow_selection(&spec);
+        view.select_series(None, &spec);
+        view.follow_selection(&spec);
+        assert_eq!(view.chosen_tree_node(), None, "forgotten, not just hidden");
+    }
+
+    /// #737: a selection that only becomes empty, and frames with no selection,
+    /// leave the node: the click on a header clears the objects after it chose
+    /// the node. Witness: clearing on every change of the key drops the node.
+    #[test]
+    fn the_chosen_tree_node_survives_a_selection_that_empties_and_empty_frames() {
+        let spec = two_layer_spec();
+        let mut view = GraphView::new();
+        view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec);
+        view.follow_selection(&spec);
+        view.choose_tree_node(Some(TreeNode::Axes(0)));
+        view.select_series(None, &spec);
+        for _ in 0..3 {
+            view.follow_selection(&spec);
+        }
+        assert_eq!(view.chosen_tree_node(), Some(TreeNode::Axes(0)));
+    }
+
+    /// #737: a text selected in the figure also takes the node's place. Witness:
+    /// leaving `selected_text` out of the getter shows the node under a text.
+    #[test]
+    fn a_selected_text_hides_and_clears_the_chosen_tree_node() {
+        let spec = two_layer_spec();
+        let mut view = GraphView::new();
+        view.choose_tree_node(Some(TreeNode::Series(0)));
+        view.select_text(Some(TextTarget::Title), &spec);
+        assert_eq!(view.chosen_tree_node(), None);
+        view.follow_selection(&spec);
+        view.select_text(None, &spec);
+        view.follow_selection(&spec);
+        assert_eq!(view.chosen_tree_node(), None);
+    }
+
+    /// #737: deleting or moving layers renumbers them, the node is dropped.
+    /// Witness: drop the clearing of `remap_layers`.
+    #[test]
+    fn remapping_layers_forgets_the_chosen_tree_node() {
+        let mut view = GraphView::new();
+        view.choose_tree_node(Some(TreeNode::Layer(1)));
+        view.remap_layers(&[Some(0), None]);
+        assert_eq!(view.chosen_tree_node(), None);
     }
 }

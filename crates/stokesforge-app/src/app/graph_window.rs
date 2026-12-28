@@ -964,6 +964,9 @@ fn layer_badges(
                 Slot::<LayerSelectionKey>::set(ui.ctx(), layer_selection_id(graph), extra);
             } else {
                 view.set_active_panel(index, spec);
+                // The badge is a click in the figure: the layer it activates
+                // becomes the node chosen in the Object Manager (#737).
+                view.choose_tree_node(Some(stokesforge_render_egui::TreeNode::Layer(index)));
                 view.clear_extra_layers();
                 Slot::<ActivePanelKey>::set(ui.ctx(), active_panel_id(graph), index);
                 Slot::<LayerSelectionKey>::set(
@@ -2538,6 +2541,91 @@ pub(super) mod tests {
             }
         }
         (view, bounds)
+    }
+
+    /// #737: a click on the badge of another layer activates it and makes it the
+    /// node chosen in the Object Manager; Delete typed in the figure afterwards
+    /// removes no layer. Witness: drop the assignment in the badge branch of
+    /// `layer_badges` (the node stays on layer 1).
+    #[test]
+    fn a_click_on_a_layer_badge_chooses_that_layer_in_the_object_manager() {
+        use stokesforge_plot::Panels;
+        use stokesforge_render_egui::TreeNode;
+        let spec = PlotSpec::empty("Figure")
+            .with_panels(Panels::new(vec![PanelSpec::at(0, 0), PanelSpec::at(0, 1)]));
+        let mut project = Project::new("Badges").unwrap();
+        let root = project.root();
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let snapshot = session.handle().snapshot().unwrap();
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        context.set_fonts(stokesforge_render_egui::font_definitions());
+        let mut view = GraphView::new();
+        let frame = |view: &mut GraphView, events: Vec<egui::Event>, actions: &mut Vec<Action>| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 700.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| graph_view_contents(ui, view, &snapshot, graph, actions),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let mut actions = Vec::new();
+        frame(&mut view, Vec::new(), &mut actions);
+        let output = frame(&mut view, Vec::new(), &mut actions);
+        let badge = output
+            .platform_output
+            .accesskit_update
+            .expect("accessibility tree")
+            .nodes
+            .into_iter()
+            .find(|(_, node)| {
+                node.label() == Some(tr!("plot-layer-badge-accessible", n = "2").as_str())
+            })
+            .and_then(|(_, node)| node.bounds())
+            .expect("the badge of layer 2");
+        let at = egui::pos2(
+            ((badge.x0 + badge.x1) / 2.0) as f32,
+            ((badge.y0 + badge.y1) / 2.0) as f32,
+        );
+        view.choose_tree_node(Some(TreeNode::Layer(0)));
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut view, vec![egui::Event::PointerMoved(at)], &mut actions);
+        frame(&mut view, vec![button(true)], &mut actions);
+        frame(&mut view, vec![button(false)], &mut actions);
+        assert_eq!(view.active_panel(&spec), 1, "the badge activates layer 2");
+        assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(1)));
+        // Delete typed with the figure in front reads only texts and shapes.
+        frame(&mut view, Vec::new(), &mut actions);
+        frame(
+            &mut view,
+            vec![egui::Event::Key {
+                key: egui::Key::Delete,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            &mut actions,
+        );
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, Action::RemovePlotObject { .. })),
+            "{actions:?}"
+        );
     }
 
     /// #395: with two cells side by side, each badge sits in its own cell, at

@@ -65,7 +65,7 @@ use stokesforge_render::{
 
 use crate::handle_follow::{follow_step, glide_step, AxisFollow};
 
-use crate::{FramePreview, GraphEvent, GraphView};
+use crate::{FramePreview, GraphEvent, GraphView, TreeNode};
 
 /// Room the host must leave around the figure, and let its clip rectangle
 /// reach: the interaction area grows by that much in the mode. It also sizes
@@ -1157,10 +1157,17 @@ impl GraphView {
         }
         let pointer = response.interact_pointer_pos();
         if response.clicked() || response.secondary_clicked() {
+            // A click in the figure forgets the node chosen in the Object
+            // Manager; a layer it activates becomes the node (#737).
+            self.tree_node = None;
             let shift = context.input(|input| input.modifiers.shift);
             let target = pointer.and_then(|pos| self.click_target(pos, &view, spec));
+            let toggled = target.is_some()
+                && response.clicked()
+                && shift
+                && view.placement == LayerPlacement::Free;
             if let Some(base) = target {
-                if response.clicked() && shift && view.placement == LayerPlacement::Free {
+                if toggled {
                     self.toggle_extra_layer(base, spec);
                 } else if response.clicked() {
                     self.set_active_panel(base, spec);
@@ -1170,6 +1177,11 @@ impl GraphView {
                     self.set_active_panel(base, spec);
                     self.clear_extra_layers();
                 }
+            }
+            // The highlight shows the layer held active, also after a click on
+            // no cell (#737).
+            if !toggled {
+                self.tree_node = Some(TreeNode::Layer(self.active_panel(spec)));
             }
         }
         if response.dragged_by(PointerButton::Primary) {
@@ -1508,6 +1520,9 @@ impl GraphView {
         view: &LayoutView,
         pos: Pos2,
     ) -> bool {
+        // A drag in the figure forgets the node chosen in the Object Manager; a
+        // layer it activates becomes the node (#737).
+        self.tree_node = None;
         let origin = context
             .input(|input| input.pointer.press_origin())
             .unwrap_or(pos - response.drag_delta());
@@ -1523,6 +1538,7 @@ impl GraphView {
                     };
                     if !self.layer_in_selection(cell.base, spec) {
                         self.set_active_panel(cell.base, spec);
+                        self.tree_node = Some(TreeNode::Layer(self.active_panel(spec)));
                         self.clear_extra_layers();
                     }
                     self.commit_nudge();
@@ -1602,6 +1618,7 @@ impl GraphView {
                     };
                     if !selected {
                         self.set_active_panel(base, spec);
+                        self.tree_node = Some(TreeNode::Layer(self.active_panel(spec)));
                         self.clear_extra_layers();
                     }
                 }

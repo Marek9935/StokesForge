@@ -567,6 +567,12 @@ pub enum LayerSlot {
 #[derive(Debug, Clone)]
 pub struct LayerRow {
     pub index: usize,
+    /// The layer header is the chosen node (#737).
+    pub selected: bool,
+    /// The "Series" header is the chosen node (#737).
+    pub series_selected: bool,
+    /// The "Axes" header is the chosen node (#737).
+    pub axes_selected: bool,
     pub series: Vec<SeriesRow>,
     /// The series arranged in slots: a lone series or a group and all its
     /// members (`PanelSpec::slots`).
@@ -830,6 +836,9 @@ pub fn object_tree_of_spec(
                 }));
                 LayerRow {
                     index,
+                    selected: selected == Some(VisibilityTarget::Panel(index)),
+                    series_selected: selected == Some(VisibilityTarget::Group(index)),
+                    axes_selected: selected == Some(VisibilityTarget::Axes(index)),
                     axes,
                     objects,
                     slots: panel

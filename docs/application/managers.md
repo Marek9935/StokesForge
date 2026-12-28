@@ -289,9 +289,13 @@ the same menu (`object_node_menu`, #152): Show Data (curve),
 Rename (F2), Move Up/Down (Ctrl+Up/Down), Show/Hide,
 Delete (Delete) and Properties… last, depending on the target. A single click on a row, or on a layer, group or axes header, gives
 keyboard focus to the panel (left or right click, never the graph title header): F2, Ctrl+arrows and Delete act from this click,
-without a prior drag (#126, #726). A click on a layer, group or axes header also clears
+without a prior drag (#126, #726). A click on a layer, group or axes header, or on an axis row, also clears
 the selection in the figure (the layer becomes active, nothing else is selected), so Delete
-removes that layer and Enter, F2 and Ctrl+arrows no longer act on the object selected before. The colored line and the name of the series offer
+removes that layer and Enter, F2 and Ctrl+arrows no longer act on the object selected before. The header is then shown
+selected like a curve row (list-row background, bold, focus outline when the panel has focus): the node chosen last lives in
+`GraphView` (`TreeNode`, `choose_tree_node`, `chosen_tree_node`, hidden while an object or a text is selected, cleared by
+`follow_selection` and `remap_layers`), read by the Object Manager through `selected_tree_target` and never by
+`selected_manager_target` (#737). A gesture in the figure that activates a layer without selecting an object (a layer badge, the empty area of a cell, a layout-mode click or drag) sets the node to that layer, so the highlight follows; one that selects an object hides it. The figure's Delete reads only texts and shapes, never a layer. The colored line and the name of the series offer
 the same gestures (selection, right-click, double-click and drag, #151).
 F2 on a group selected in the figure opens the editor of its name in the figure (on the legend), tree hidden or collapsed included (#206).
 Deleting a series deletes no data column and none of the other

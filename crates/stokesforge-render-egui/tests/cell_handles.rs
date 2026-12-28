@@ -390,6 +390,141 @@ fn a_click_activates_the_layer_drawn_under_the_cursor_in_free_placement() {
     assert_eq!(view.active_panel(&spec), 0);
 }
 
+/// #737: a click on the empty area of a cell activates its layer and makes it
+/// the node chosen in the Object Manager, on another layer as on the same one.
+/// Witness: drop the assignment of the node in the click branch: the node is
+/// forgotten (None) instead.
+#[test]
+fn a_click_in_the_figure_chooses_the_layer_it_activates_in_the_object_manager() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = {
+        let snapshot = fixture.snapshot();
+        let node = snapshot.tree.node(fixture.graph).expect("graph");
+        let stokesforge_core::node::NodeKind::Graph { spec, .. } = node.kind() else {
+            panic!("a graph");
+        };
+        spec.clone()
+    };
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    // A corner of the plot area: no curve there, so only the node can answer.
+    let centre = |index: usize| {
+        let panel = drawn
+            .iter()
+            .find(|p| p.index == index)
+            .expect("drawn layer");
+        Pos2::new(
+            panel.pixel_origin.0 as f32 + 8.0,
+            panel.pixel_origin.1 as f32 + 8.0,
+        )
+    };
+    let mut time = 1.0;
+    let mut click = |view: &mut GraphView, at: Pos2| {
+        for events in [
+            vec![egui::Event::PointerMoved(at), button_event(at, true)],
+            vec![button_event(at, false)],
+        ] {
+            frame(&context, view, &fixture, events, time);
+            time += 0.05;
+        }
+        time += 1.0;
+    };
+    // The header of layer 1 is chosen (it is the active layer); a click on
+    // layer 0 activates it and the node follows.
+    view.set_active_panel(1, &spec);
+    view.choose_tree_node(Some(TreeNode::Layer(1)));
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(1)));
+    click(&mut view, centre(0));
+    assert_eq!(view.active_panel(&spec), 0);
+    assert_eq!(view.selected_series(), None, "no object under the click");
+    assert_eq!(
+        view.chosen_tree_node(),
+        Some(TreeNode::Layer(0)),
+        "another layer"
+    );
+    // The same layer: the node becomes the layer, whatever it was.
+    view.choose_tree_node(Some(TreeNode::Series(0)));
+    click(&mut view, centre(0));
+    assert_eq!(view.active_panel(&spec), 0);
+    assert_eq!(view.selected_series(), None, "no object under the click");
+    assert_eq!(
+        view.chosen_tree_node(),
+        Some(TreeNode::Layer(0)),
+        "the same layer"
+    );
+}
+
+/// #737: a click on the curve already selected leaves the selection as it was,
+/// so nothing clears the chosen node in `follow_selection`; the node must not
+/// survive it, or the layer header shows selected once the curve is cleared.
+/// Witness: drop `drop_node_under_selection` after the click block.
+#[test]
+fn a_click_on_the_selected_curve_leaves_no_node_behind() {
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    let panel = drawn.iter().find(|p| p.index == 0).expect("layer");
+    let centre = Pos2::new(
+        panel.pixel_origin.0 as f32 + panel.pixel_size.0 as f32 / 2.0,
+        panel.pixel_origin.1 as f32 + panel.pixel_size.1 as f32 / 2.0,
+    );
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        centre,
+        egui::Modifiers::NONE,
+        1.0,
+    );
+    assert!(view.selected_series().is_some(), "the curve is selected");
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        centre,
+        egui::Modifiers::NONE,
+        3.0,
+    );
+    assert!(view.selected_series().is_some(), "still selected");
+    view.select_series(None, &spec);
+    frame(&context, &mut view, &fixture, vec![], 9.0);
+    assert_eq!(view.chosen_tree_node(), None, "no header highlighted");
+}
+
+/// #737: a click in a cell margin (outside the plot area, inside the cell)
+/// selects no object and leaves the node on the layer the figure holds active.
+/// Witness: do not set the node after the gesture block: the node is None.
+#[test]
+fn a_click_in_a_cell_margin_chooses_the_active_layer() {
+    use stokesforge_render_egui::TreeNode;
+    let fixture = Fixture::free_two_layers();
+    let (context, mut view) = ready(&fixture);
+    let spec = spec_of(&fixture);
+    let drawn = view.last_drawn().expect("drawn").panels.clone();
+    let panel = drawn.iter().find(|p| p.index == 1).expect("layer");
+    // Left of the plot area, inside the cell, at mid height.
+    let at = Pos2::new(
+        panel.cell_origin.0 as f32 + 2.0,
+        panel.pixel_origin.1 as f32 + panel.pixel_size.1 as f32 / 2.0,
+    );
+    assert!(at.x < panel.pixel_origin.0 as f32, "left of the plot area");
+    view.set_active_panel(1, &spec);
+    view.choose_tree_node(Some(TreeNode::Series(1)));
+    click_with(
+        &context,
+        &mut view,
+        &fixture,
+        at,
+        egui::Modifiers::NONE,
+        1.0,
+    );
+    assert_eq!(view.selected_series(), None, "no object in the margin");
+    assert_eq!(view.active_panel(&spec), 1, "layer 1 stays active");
+    assert_eq!(view.chosen_tree_node(), Some(TreeNode::Layer(1)));
+}
+
 /// #398: on the area two overlapping layers share, a click activates the cell
 /// in front, whichever has the lower index. Witness: a forward scan activates
 /// layer 0 in both cases.
