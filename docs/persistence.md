@@ -1214,7 +1214,7 @@ opening for an old file (the load normaliser, `frame_sizes::freeze_loaded_graphs
 which marks the project modified like the ranges of #529): `pipeline::freeze_base`.
 Three levels decide what is drawn: a value set by hand, then the graph-level
 setting (`text_font`, `text_scale`, `text_color`, `axes_color`), then the base,
-then (no base) the constant. A text on Auto keeps following the graph scale;
+then (no base) the constant. A base family equal to the embedded default (`GraphBase::DEFAULT_FAMILY`, exact match after trim) reads as no family, so a base of `GraphBase::current()` draws exactly like no base (#740). A text on Auto keeps following the graph scale;
 only the size it started from is read from the base. The stored ink applies
 only while the graph's background is the one it was computed for; when the user
 changes the background, the live rule applies and the next command rewrites the

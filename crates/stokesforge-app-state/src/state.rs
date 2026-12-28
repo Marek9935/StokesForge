@@ -1474,6 +1474,14 @@ pub enum Action {
         group: stokesforge_plot::SeriesGroupRef,
         name: String,
     },
+    /// Gathers several single series of a layer into one new series group
+    /// (#720): one history entry. `sources` are ranks in the layer, in any
+    /// order (sorted here); a series already in a group is taken out of it.
+    GroupSeries {
+        graph: NodeId,
+        panel: usize,
+        sources: Vec<usize>,
+    },
     /// Dissolves a series group: its series stay, plain, with their
     /// style (#197). Deleting the group and its series goes through
     /// [`Action::RemovePlotObject`].
@@ -1840,6 +1848,9 @@ pub enum Action {
     ExtensionRestart(crate::extensions::ExtensionId),
     /// The answer to the question about a result column edited by hand.
     ExtensionAnswer(crate::extensions::OverwriteAnswer),
+    /// Ticks or unticks the general box of the help icons (#697): unticked,
+    /// both formula help icons are hidden, their own box kept.
+    SetShowHelpIcons(bool),
     /// Shows or hides the formula syntax help icon (#148).
     SetShowFormulaHelp(bool),
     /// The "?" icon of the `F(x)=` cell while it is edited (#404).
@@ -8166,6 +8177,19 @@ impl AppState {
                         .is_some_and(|panel| panel.rename_group(group.group, &name))
                 })
             }
+            Action::GroupSeries {
+                graph,
+                panel,
+                mut sources,
+            } => {
+                sources.sort_unstable();
+                sources.dedup();
+                self.edit_plot_object(graph, PlotEditKind::GroupSeries, |spec| {
+                    spec.panels
+                        .get_mut(panel)
+                        .is_some_and(|panel| panel.group_series(&sources).is_some())
+                })
+            }
             Action::UngroupSeries { graph, group } => {
                 self.edit_plot_object(graph, PlotEditKind::DissolveGroup, |spec| {
                     spec.panels
@@ -8627,6 +8651,14 @@ impl AppState {
             | Action::ExtensionStop(_)
             | Action::ExtensionRestart(_)
             | Action::ExtensionAnswer(_) => self.extension_action(action),
+            Action::SetShowHelpIcons(show) => {
+                if let Err(error) = self.object_manager_preferences.save_show_help_icons(show) {
+                    self.fail(tr!(
+                        "error-preferences-not-saved",
+                        cause = errors::io::error_message(&error)
+                    ));
+                }
+            }
             Action::SetShowFormulaHelp(show) => {
                 if let Err(error) = self.object_manager_preferences.save_show_formula_help(show) {
                     self.fail(tr!(
@@ -10745,13 +10777,31 @@ impl AppState {
         self.object_manager_preferences.panel_layout()
     }
 
+    /// Is the general box of the help icons ticked (#697)?
+    pub fn show_help_icons(&self) -> bool {
+        self.object_manager_preferences.show_help_icons()
+    }
+
     /// Is the formula syntax help icon shown next to the formula fields (#148)?
+    /// Its own box and the general box (#697) must both be ticked.
     pub fn show_formula_help(&self) -> bool {
-        self.object_manager_preferences.show_formula_help()
+        self.show_help_icons() && self.formula_help_ticked()
     }
 
     /// Is the "?" icon of the `F(x)=` cell shown while it is edited (#404)?
+    /// Its own box and the general box (#697) must both be ticked.
     pub fn show_column_formula_help(&self) -> bool {
+        self.show_help_icons() && self.column_formula_help_ticked()
+    }
+
+    /// The box of the formula syntax help, whatever the general box: what
+    /// Preferences shows, greyed while the general box is unticked (#697).
+    pub fn formula_help_ticked(&self) -> bool {
+        self.object_manager_preferences.show_formula_help()
+    }
+
+    /// The box of the `F(x)=` help, whatever the general box (#697).
+    pub fn column_formula_help_ticked(&self) -> bool {
         self.object_manager_preferences.show_column_formula_help()
     }
 

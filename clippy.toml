@@ -5,6 +5,12 @@
 # `Context::memory` / `memory_mut` are not listed: they also give access to focus,
 # areas and popups, which are not the map; its `.data` field is reached through
 # the methods below.
+# #725: egui plugins (`Context::add_plugin` and the other entry points) and
+# `CacheStorage::cache` are fenced too; the two shell functions that register a
+# plugin carry an item allow listed in `PLUGIN_SITES` of `stokesforge-arch-guard`.
+# The tag values a `Ui` hands to its children (`UiStackInfo::with_tag_value`,
+# `UiTags`) are fenced with no allow: nothing uses them (#725, card A2). The
+# public field `UiTags.0` is out of clippy's reach.
 disallowed-methods = [
     { path = "egui::Context::data", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
     { path = "egui::Context::data_mut", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
@@ -25,4 +31,16 @@ disallowed-methods = [
     { path = "egui::util::IdTypeMap::remove_temp_raw", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
     { path = "egui::util::IdTypeMap::remove_by_type", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
     { path = "egui::util::IdTypeMap::clear", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
+    { path = "egui::Context::add_plugin", reason = "egui plugins and caches are fenced (#725)" },
+    { path = "egui::Context::with_plugin", reason = "egui plugins and caches are fenced (#725)" },
+    { path = "egui::Context::plugin", reason = "egui plugins and caches are fenced (#725)" },
+    { path = "egui::Context::plugin_opt", reason = "egui plugins and caches are fenced (#725)" },
+    { path = "egui::Context::plugin_or_default", reason = "egui plugins and caches are fenced (#725)" },
+    { path = "egui::Context::on_begin_pass", reason = "egui plugins and caches are fenced (#725)" },
+    { path = "egui::Context::on_end_pass", reason = "egui plugins and caches are fenced (#725)" },
+    { path = "egui::cache::CacheStorage::cache", reason = "egui plugins and caches are fenced (#725)" },
+    { path = "egui::UiStackInfo::with_tag_value", reason = "egui Ui tag values are fenced (#725)" },
+    { path = "egui::UiTags::insert", reason = "egui Ui tag values are fenced (#725)" },
+    { path = "egui::UiTags::get_downcast", reason = "egui Ui tag values are fenced (#725)" },
+    { path = "egui::UiTags::get_any", reason = "egui Ui tag values are fenced (#725)" },
 ]

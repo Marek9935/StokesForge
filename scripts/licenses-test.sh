@@ -124,6 +124,7 @@ if "$PROBE_DIR/repo/scripts/licenses-rust.sh" "$PROBE_DIR/notices.txt" > "$PROBE
     exit 1
 fi
 grep -Fq 'update the supplementary notices to match Cargo.lock' "$PROBE_DIR/lock.log"
+grep -Fq 'sha256sum Cargo.lock vendor/crate-license-notices/NOTICE.txt vendor/crate-license-notices/provenance.json > vendor/crate-license-notices/checksums.sha256' "$PROBE_DIR/lock.log"
 
 # The notices file is readable by everyone (#486): mktemp makes it 600 and the
 # mv used to keep it. A fake cargo-about stands in for the real generator.

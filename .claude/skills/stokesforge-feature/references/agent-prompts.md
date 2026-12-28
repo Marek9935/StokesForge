@@ -19,7 +19,7 @@ A subagent may spawn one more level of subagents, not two.
 
 ## Steps
 
-1. **Scoping**: read the issue, all its comments and siblings; run `perimetre`; save the scope comment; pose the start form; read the answers.
+1. **Scoping**: read the issue, all its comments and siblings; run `perimetre`; save the scope comment; pose the start form; read the answers. Its `outside the scope` lines follow `stokesforge-bug-report` step 7 (#745).
 2. **Code**: one implementer per lot, briefed from the scope and the answers (template Implementer); it reports "tests green".
 3. **Review loop**: resume `perimetre` on the diff (template `perimetre` review); its remarks go to the resumed implementer (template Implementer resumed); repeat until "no remark". Skipped when the orchestrator edited itself (live touch-up) or the diff is under about 30 lines.
 4. **Pre-trial loop**, only when a gesture or a drawing changes: a fresh tester plays every route and the detailed checks and **fixes nothing** (template Pre-trial tester). Its defects go to the resumed implementer, then the resumed tester re-checks only what was fixed (template Tester resumed); repeat until everything passes. Then the trial entries (`.claude/skills/stokesforge-verification/references/trials.md` § Trial entries).

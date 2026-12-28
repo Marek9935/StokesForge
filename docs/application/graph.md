@@ -1142,12 +1142,13 @@ in `stokesforge-plot` (read before writing, as requested):
   selected; the handles of all its curves are painted), double-click
   = series window opened on its first series, right-click
   (`object_node_menu`: Select Members, Rename, Move Up / Down, Ungroup, Hide,
-  Delete, Properties…). In the series window, the group header follows the
+  Delete, Properties…; on a curve, Group gathers the selected curves of the
+  layer into one new group, Object Manager only, #720). In the series window, the group header follows the
   same rule (#208): highlighted when its group page is shown, a click
   chooses that page (#510); the double-click of a group in the Object Manager
   opens it. Del deletes the group **and its series** (the
   gesture distinct from dissolving it); Ctrl+↑/↓ moves it as a block. Actions:
-  `RenameSeriesGroup`, `UngroupSeries`, `MoveSeriesGroup`, `MoveSeries`,
+  `RenameSeriesGroup`, `GroupSeries`, `UngroupSeries`, `MoveSeriesGroup`, `MoveSeries`,
   `RemovePlotObject`.
   Former description of the list: (`egui::ScrollArea` bounded in height,
   `selectable_label` per series, label `state::series_list_label`: the name
@@ -1331,7 +1332,9 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
   first edit, whatever it is (a field, a title, an axis, a layer, a curve), fixes
   the frames it was drawn with in the very command of the edit
   (`AppState::with_fixed_frames`, `frame_sizes::fix_from`); where the cells of a
-  column or row had different frames, the largest is kept. Add Layer and Delete
+  column or row had different frames, the largest is kept, so the figure (and
+  its window) grows by the difference, at that first edit only (#742: chosen
+  over shrinking a plot area). Add Layer and Delete
   fix them before they edit the grid.
 - A new graph is created legacy and fixed at once (`frame_sizes::fix_new`), so
   its figure is exactly 480 × 360 pt, explicit; a title added later grows the

@@ -104,6 +104,7 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | In this file / User / Default (theme groups) | Dans ce fichier / Utilisateur / Par défaut | The three groups of the theme lists (#635, keys `themes-group-*`): the project's own copies, the user's themes, then the software themes as shipped, which never change: Work, Light, Dark, Article, Slides, Slides Dark (#649). The group names also say the origin of a theme when two copies of one name meet (« Light · User », key `themes-name-origin`) | Project, Mine, More themes, edited, Restore original | #635, #649 |
 | Work | Travail | The Default theme made to work on data (open frame, large texts, 18 x 12 cm, no grid) and the theme new graphs start with until the user chooses another (key `plot-theme-work`) | Working, Default theme | #649 |
 | Shortcut | Raccourci | Keys that run a command | Raccourci clavier | G |
+| Help icon | Icône d'aide | The "?" beside a field: its bubble explains the field, or lists the formula syntax (#148) or the functions of the `F(x)=` cell (#404). **Show help icons** (« Afficher les icônes d'aide », Display ▸ Interface) hides the two formula ones at once; their boxes under it are greyed, tick kept (#697) | Info, Tooltip | #697 |
 
 ### 2.3 Workbook and grid
 
@@ -242,6 +243,7 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Position | Position | Corner of the legend: Top left…; Reset Position / «Réinitialiser la position»: puts a title or the legend back at its default place | Emplacement | G |
 | Series | Série | Plotted data of a Y column | Courbe, Trace, Plot, Jeu de données | G (Q3) |
 | Series Group | Groupe de séries | Series added together (or gathered by hand) that are set together; collapsible node of the Object Manager and of the series list, named "Group n" until it is renamed (#177, #197) | Groupe de courbes | G |
+| Group | Grouper | Right-click entry of a series in the Object Manager only (not on the figure): gathers the selected single series of one layer into one new series group, in one history entry (#720; key `action-group-series`, history `history-plot-group-series`). Absent with one series selected; a series already in a group is taken out of it. Opposite of « Ungroup » | Regrouper, Fusionner | G |
 | Ungroup | Dissoudre le groupe | Each series of the group becomes a single series, style kept; deletes nothing (#197). Not to be confused with « Delete Group » / « Supprimer le groupe », which also removes the series | Dégrouper, Éclater | G |
 | Delete Group | Supprimer le groupe | Removes the group and all its series from the graph (#197); in menus, it is « Delete » / « Supprimer » applied to the group | Effacer le groupe | G |
 | Select Members | Sélectionner les membres | Selects the group: the handles of all its series are shown (#197) | Sélectionner le groupe | G |

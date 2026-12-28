@@ -1727,6 +1727,9 @@ menu-selected-content = Selection
     .disabled = Select a curve, a text or an object first
 action-rename-series = Rename
 action-rename-group = Rename
+action-group-series =
+    Group
+    .hint = Gathers the selected series into one series group
 action-ungroup-series =
     Ungroup
     .hint = Turns every series of this group into a single series; each keeps its style
@@ -1749,6 +1752,7 @@ history-plot-remove-object = Delete Object
 history-plot-reorder-object = Reorder Object
 history-plot-rename-group = Rename Group
 history-plot-dissolve-group = Ungroup Series
+history-plot-group-series = Group Series
 history-plot-remove-group = Delete Group
 history-plot-reorder-group = Reorder Group
 history-plot-closed-frame = Change Closed Frame
@@ -2507,6 +2511,9 @@ preferences-graphs-margin-bottom = Bottom (%)
     .hint = Empty space at the bottom edge of the plot area, in % of the data extent, even on a reversed axis. A new graph writes its ranges once. Default 1.
 preferences-graphs-margin-top = Top (%)
     .hint = Empty space at the top edge of the plot area, in % of the data extent, even on a reversed axis. A new graph writes its ranges once. Default 5.
+preferences-show-help-icons = Show help icons
+    .hint = Shows the "?" icons of the formulas: the formula syntax help and the F(x)= help. Unchecked, both are hidden whatever their own box says.
+disabled-help-icons-off = Check Show help icons first
 preferences-show-formula-help = Show formula syntax help
     .hint = Shows the "?" icon next to the text fields that accept a formula (titles, labels, units). Hidden, the fields keep their own reminder.
 preferences-show-column-formula-help = Show F(x)= help

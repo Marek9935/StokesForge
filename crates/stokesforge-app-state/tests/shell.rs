@@ -13028,6 +13028,154 @@ fn the_gestures_of_a_series_group_are_undoable_and_persistent() {
     );
 }
 
+/// Project with one layer of single series A..D, each on its own column
+/// (#720: `object_manager_project` gives every series column 900).
+fn four_singles_project() -> (Project, NodeId, stokesforge_plot::PlotSpec) {
+    use stokesforge_plot::{PanelSpec, PlotSpec, SeriesSpec};
+    let mut project = Project::new("Group").unwrap();
+    let mut panel = PanelSpec::at(0, 0);
+    for (rank, name) in ["A", "B", "C", "D"].into_iter().enumerate() {
+        let mut series = SeriesSpec::new(NodeId::from_raw(901 + rank as u64));
+        series.name = name.into();
+        panel.series.push(series);
+    }
+    let spec = PlotSpec::empty("Titre").with_panels(vec![panel]);
+    let root = project.root();
+    let graph = project.add_graph(root, None, spec.clone()).unwrap();
+    (project, graph, spec)
+}
+
+/// Gathering the selected series is one undoable edit (#720): sources in any
+/// order land in panel order, the new group takes the place of the first,
+/// a stale call changes nothing. Witness: drop the sort in the handler (C
+/// would come before A).
+#[test]
+fn grouping_selected_series_is_one_undoable_edit() {
+    use stokesforge_commands::PlotEditKind as K;
+    let dir = tempfile::tempdir().unwrap();
+    let (project, graph, _) = four_singles_project();
+    let (_session, mut state) = start(project, &dir.path().join("group.stf"));
+    let before = graph_spec(&state, graph);
+    let names = |state: &AppState| {
+        graph_spec(state, graph).panels[0]
+            .series
+            .iter()
+            .map(|s| s.name.clone())
+            .collect::<Vec<_>>()
+    };
+
+    state.dispatch(Action::GroupSeries {
+        graph,
+        panel: 0,
+        sources: vec![2, 0],
+    });
+    assert_eq!(names(&state), ["A", "C", "B", "D"]);
+    let grouped = graph_spec(&state, graph);
+    let groups: Vec<Option<u32>> = grouped.panels[0].series.iter().map(|s| s.group).collect();
+    assert!(groups[0].is_some() && groups[0] == groups[1]);
+    assert_eq!((groups[2], groups[3]), (None, None));
+    assert_eq!(
+        state.snapshot().history.undo_label,
+        Some(HistoryLabel::EditPlotSpec(K::GroupSeries))
+    );
+    state.dispatch(Action::Undo);
+    assert_eq!(
+        graph_spec(&state, graph),
+        before,
+        "one Undo gives back the spec"
+    );
+    assert_eq!(state.snapshot().history.undo_label, None);
+    state.dispatch(Action::Redo);
+    assert_eq!(graph_spec(&state, graph), grouped);
+    state.dispatch(Action::Undo);
+
+    // Unknown graph, no source, a source outside the layer: nothing.
+    let revision = state.revision();
+    state.dispatch(Action::GroupSeries {
+        graph: NodeId::from_raw(12345),
+        panel: 0,
+        sources: vec![0, 1],
+    });
+    state.dispatch(Action::GroupSeries {
+        graph,
+        panel: 0,
+        sources: Vec::new(),
+    });
+    state.dispatch(Action::GroupSeries {
+        graph,
+        panel: 0,
+        sources: vec![0, 9],
+    });
+    assert_eq!(state.revision(), revision);
+}
+
+/// Series already in a group are taken out of it (#720): the old group keeps
+/// its other members; when every member leaves, it vanishes with its name,
+/// gradient and colour-bar segment. Witness: remove the prune of
+/// `reorder_by_slots` (the segment stays).
+#[test]
+fn grouping_members_of_a_group_takes_them_out_of_it() {
+    use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, graph, mut spec) = four_singles_project();
+    // A, [B C] (group 1, named, gradient, on a colour bar), D.
+    {
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.series[1].group = Some(1);
+        panel.series[2].group = Some(1);
+        assert!(panel.rename_group(1, "Batches"));
+        assert!(panel.set_group_gradient(1, &["#ff0000", "#0000ff"]));
+        panel.color_bar = Some(ColorBarSpec {
+            segments: vec![ColorBarSegment::new(1)],
+            ..ColorBarSpec::default()
+        });
+    }
+    project.set_plot_spec(graph, spec).unwrap();
+    let (_session, mut state) = start(project, &dir.path().join("regroup.stf"));
+    let before = graph_spec(&state, graph);
+
+    // B joins A: the old group keeps C, its name, gradient and segment.
+    state.dispatch(Action::GroupSeries {
+        graph,
+        panel: 0,
+        sources: vec![0, 1],
+    });
+    let panel = &graph_spec(&state, graph).panels[0];
+    assert_eq!(
+        panel
+            .series
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "B", "C", "D"]
+    );
+    assert_eq!(panel.series[0].group, panel.series[1].group);
+    assert_ne!(panel.series[1].group, Some(1));
+    assert_eq!(panel.series[2].group, Some(1));
+    assert_eq!(panel.group_label(1), Some("Batches"));
+    assert!(panel.group_gradient(1).is_some());
+    assert_eq!(panel.color_bar.as_ref().unwrap().segments.len(), 1);
+    state.dispatch(Action::Undo);
+    assert_eq!(graph_spec(&state, graph), before);
+
+    // B and C both taken: group 1 vanishes with everything it held.
+    state.dispatch(Action::GroupSeries {
+        graph,
+        panel: 0,
+        sources: vec![1, 2],
+    });
+    let panel = &graph_spec(&state, graph).panels[0];
+    assert!(panel.series.iter().all(|s| s.group != Some(1)));
+    assert_eq!(panel.series[1].group, panel.series[2].group);
+    assert!(panel.series[1].group.is_some());
+    // The stored maps themselves: the getters filter on group existence.
+    assert!(!panel.group_names.contains_key(&1));
+    assert!(!panel.group_gradients.contains_key(&1));
+    assert!(panel.color_bar.as_ref().unwrap().segments.is_empty());
+    state.dispatch(Action::Undo);
+    assert_eq!(graph_spec(&state, graph), before);
+}
+
 #[test]
 fn object_manager_series_rename_order_delete_undo_redo() {
     use stokesforge_app_state::object_manager::VisibilityTarget as T;
@@ -16340,6 +16488,31 @@ fn the_formula_help_is_remembered() {
     let second = state_on_preferences(&session, dir.path(), &file);
     assert!(!second.show_formula_help());
     assert!(!second.show_column_formula_help());
+}
+
+/// #697: the general box of the help icons hides both icons while unticked and
+/// keeps their own boxes, which come back when it is ticked again; it is
+/// remembered. Witness: a general box that writes `false` into both boxes
+/// loses them once ticked again.
+#[test]
+fn the_general_help_box_hides_both_icons_and_keeps_their_boxes() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (session, _state, _sheet, _columns) = kinetics(dir.path());
+    let file = dir.path().join("preferences.json");
+    let mut first = state_on_preferences(&session, dir.path(), &file);
+    assert!(first.show_help_icons(), "ticked by default");
+    first.dispatch(Action::SetShowColumnFormulaHelp(false));
+    first.dispatch(Action::SetShowHelpIcons(false));
+    assert!(!first.show_formula_help(), "general box off: hidden");
+    assert!(!first.show_column_formula_help());
+    assert!(first.formula_help_ticked(), "its own box is kept");
+    assert!(!first.column_formula_help_ticked());
+    let mut second = state_on_preferences(&session, dir.path(), &file);
+    assert!(!second.show_help_icons(), "remembered");
+    assert!(!second.show_formula_help());
+    second.dispatch(Action::SetShowHelpIcons(true));
+    assert!(second.show_formula_help(), "back as it was set");
+    assert!(!second.show_column_formula_help(), "back as it was set");
 }
 
 // -- Layout of the fixed panels (#148, lot B) --

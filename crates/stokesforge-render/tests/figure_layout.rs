@@ -1733,6 +1733,40 @@ fn a_colour_bar_below_a_legacy_graph_reserves_its_band_inside_the_figure() {
     assert!(text.center.1 + text.size.1 as f64 / 2.0 <= layout.size.1 as f64);
 }
 
+/// #743: a legacy graph with a colour bar is given, at its first edit, the
+/// plot area it is drawn with, so fixing its frames moves nothing and the
+/// figure keeps its size. Below and on the right, with the x axis titled (the
+/// bar goes past the title) and untitled (the bar climbs into its zone).
+/// Witness: frames measured without the bar band are larger than the drawn
+/// plot area, and the explicit grid then adds the band around them (the
+/// figure grew from 480 x 360 to 480 x 388 pt).
+#[test]
+fn fixing_a_legacy_graph_with_a_colour_bar_keeps_its_figure() {
+    let (project, ids) = bar_project();
+    for position in [ColorBarPosition::Below, ColorBarPosition::Right] {
+        for spec in [
+            with_bar(grid("", 1, 1), &ids, Some(bar(position.clone()))),
+            with_untitled_bar(grid("Title", 1, 1), &ids, Some(bar(position.clone()))),
+        ] {
+            let legacy_layout = layout_of(&spec);
+            let legacy = draw_in(&project, &spec, legacy_layout.size);
+            let (widths, heights) = legacy_frames_of(&spec).expect("legacy");
+            assert_eq!(
+                (widths[0] as u32, heights[0] as u32),
+                legacy.panels[0].pixel_size,
+                "{position:?}: the frames are the drawn plot area"
+            );
+            let mut fixed = spec.clone();
+            fixed.frame_widths = widths;
+            fixed.frame_heights = heights;
+            let layout = layout_of(&fixed);
+            assert_eq!(layout.size, legacy_layout.size, "{position:?}: same figure");
+            let plot = draw_in(&project, &fixed, layout.size);
+            assert_eq!(frames(&plot), frames(&legacy), "{position:?}: same frame");
+        }
+    }
+}
+
 /// #505: the slack is empty space outside the outer cells. A row shrunk by 50
 /// with 50 of slack below has the size of the figure before, the same frame
 /// position, and the grid outline stops 50 above the image bottom. Witness:

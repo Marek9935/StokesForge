@@ -2662,8 +2662,10 @@ pub type FrameSizes = (Vec<f64>, Vec<f64>);
 /// The frame sizes a **legacy** graph (nothing stored) is drawn with, in
 /// points: `(widths, heights)`, one per grid column and row, the largest of the
 /// frames of the cells when they differ (#394, G7). What the application stores
-/// before it replaces a legacy spec, so that the plot areas stay exactly what
-/// they were and only what is edited moves. Measured on `probe` like the
+/// before it replaces a legacy spec, so that no plot area shrinks and only what
+/// is edited moves; a cell whose bands are larger than its neighbours' gets the
+/// larger plot area too, so the figure grows by the difference (#742, chosen
+/// over keeping the figure size). Measured on `probe` like the
 /// figure. `None` if the graph already stores frames, or its grid is the
 /// compact fallback (too many cells to be an editable grid).
 pub fn legacy_frames<DB: DrawingBackend>(
@@ -2705,16 +2707,27 @@ fn drawn_legacy_frames<DB: DrawingBackend>(
             continue;
         }
         // The cell as `draw_panel` carves it: the title band first, then the
-        // label areas capped at a third, then the margins.
+        // label areas capped at a third, then the margins and the band of the
+        // colour bars less what tucks into an untitled axis area (#743: without
+        // it the frame was measured larger than drawn, and the explicit grid
+        // added the band around it, growing the figure at the first edit).
+        // The one-unit hairline of a mirror is paid back by the margin, so it
+        // does not count.
         let inner_height = outer
             .1
             .saturating_sub(bands.get(&cell).copied().unwrap_or(0));
+        let right_area = label_area(plan.right, plan.right_wanted(), outer.0);
+        let bottom_area = label_area(plan.bottom, plan.bottom_area(), inner_height);
         let lost_x = 2 * MARGIN
             + label_area(plan.left, plan.left_area(), outer.0)
-            + label_area(plan.right, plan.right_wanted(), outer.0);
+            + right_area
+            + plan.bar_right
+            - plan.tuck_right(right_area);
         let lost_y = 2 * MARGIN
-            + label_area(plan.bottom, plan.bottom_area(), inner_height)
-            + label_area(plan.top, plan.top_wanted(), inner_height);
+            + bottom_area
+            + label_area(plan.top, plan.top_wanted(), inner_height)
+            + plan.bar_bottom
+            - plan.tuck_bottom(bottom_area);
         widths[column] = widths[column].max(f64::from(outer.0.saturating_sub(lost_x)));
         heights[row] = heights[row].max(f64::from(inner_height.saturating_sub(lost_y)));
     }

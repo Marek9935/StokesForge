@@ -2167,6 +2167,20 @@ impl StokesForgeApp {
         // A drop, or a step move, selects the element it moved at its exact new
         // place (#705): replayed on the previous spec, not found by content.
         let moved_selection = self.moved_selection(&action);
+        // Grouping selects the group it makes (#720). Its number is the one
+        // `group_series` will take, known only before the dispatch.
+        let grouped_selection = match &action {
+            Action::GroupSeries { graph, panel, .. } => {
+                stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)
+                    .and_then(|spec| {
+                        spec.panels.get(*panel).map(|p| {
+                            stokesforge_plot::SeriesGroupRef::new(*panel, p.next_group_id())
+                        })
+                    })
+                    .map(|group| (*graph, group))
+            }
+            _ => None,
+        };
         let mut history_selections: Vec<_> = if matches!(
             action,
             Action::Undo
@@ -2180,6 +2194,7 @@ impl StokesForgeApp {
                 | Action::PlaceSeriesGroup { .. }
                 | Action::ReorderObject { .. }
                 | Action::UngroupSeries { .. }
+                | Action::GroupSeries { .. }
                 | Action::RemovePlotObject {
                     target: stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(_),
                     ..
@@ -2404,6 +2419,25 @@ impl StokesForgeApp {
                     if let Some(lead) = lead.and_then(object_manager_ui::object_ref_of) {
                         view.select_object_set(lead, &others, Some(lead), &next);
                     }
+                });
+            }
+        }
+        if let Some((graph, group)) = grouped_selection.filter(|_| changed) {
+            if let Some(next) =
+                stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+            {
+                let object = stokesforge_render_egui::ObjectRef::Group(group);
+                self.with_graph_view(graph, |view| {
+                    object_manager_ui::select_manager_target(
+                        view,
+                        Some(
+                            stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(
+                                group,
+                            ),
+                        ),
+                        &next,
+                    );
+                    view.select_object_set(object, &[], Some(object), &next);
                 });
             }
         }
