@@ -35,15 +35,17 @@ pub enum ObjectManagerGroup {
     Layers,
     Plots,
     Axes,
+    Titles,
     Objects,
 }
 
 impl ObjectManagerGroup {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Graph,
         Self::Layers,
         Self::Plots,
         Self::Axes,
+        Self::Titles,
         Self::Objects,
     ];
 }
@@ -54,11 +56,13 @@ impl ObjectManagerGroup {
 #[serde(default)]
 pub struct ObjectManagerSettings {
     pub show_scales: bool,
+    pub show_titles: bool,
     pub show_objects: bool,
     pub graph_open: bool,
     pub layers_open: bool,
     pub plots_open: bool,
     pub axes_open: bool,
+    pub titles_open: bool,
     pub objects_open: bool,
 }
 
@@ -66,11 +70,13 @@ impl Default for ObjectManagerSettings {
     fn default() -> Self {
         Self {
             show_scales: false,
+            show_titles: true,
             show_objects: true,
             graph_open: true,
             layers_open: true,
             plots_open: true,
             axes_open: false,
+            titles_open: false,
             objects_open: false,
         }
     }
@@ -83,6 +89,7 @@ impl ObjectManagerSettings {
             ObjectManagerGroup::Layers => self.layers_open,
             ObjectManagerGroup::Plots => self.plots_open,
             ObjectManagerGroup::Axes => self.axes_open,
+            ObjectManagerGroup::Titles => self.titles_open,
             ObjectManagerGroup::Objects => self.objects_open,
         }
     }
@@ -93,6 +100,7 @@ impl ObjectManagerSettings {
             ObjectManagerGroup::Layers => &mut self.layers_open,
             ObjectManagerGroup::Plots => &mut self.plots_open,
             ObjectManagerGroup::Axes => &mut self.axes_open,
+            ObjectManagerGroup::Titles => &mut self.titles_open,
             ObjectManagerGroup::Objects => &mut self.objects_open,
         } = open;
     }
@@ -1959,7 +1967,7 @@ mod object_manager_tests {
                 defaults
             );
         }
-        std::fs::write(&path, r#"{"object_manager_settings":{"axes_open":true},"object_manager_show_texts":true,"object_manager_show_scales":true}"#).unwrap();
+        std::fs::write(&path, r#"{"object_manager_settings":{"axes_open":true},"object_manager_show_texts":false,"object_manager_show_scales":true}"#).unwrap();
         let settings = Preferences::load_from(Some(path)).object_manager_settings();
         assert_eq!(
             settings,
@@ -1984,11 +1992,13 @@ mod object_manager_tests {
         let defaults = ObjectManagerSettings::default();
         let settings = ObjectManagerSettings {
             show_scales: true,
+            show_titles: false,
             show_objects: false,
             graph_open: false,
             layers_open: false,
             plots_open: false,
             axes_open: true,
+            titles_open: true,
             objects_open: false,
         };
         for expected in [settings, defaults] {

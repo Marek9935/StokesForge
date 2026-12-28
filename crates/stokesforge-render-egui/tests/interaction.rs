@@ -2109,7 +2109,11 @@ fn every_selection_call_clears_the_extra_objects() {
     assert_eq!(view.selected_object_set(), vec![text(1)]);
     view.select_object_set(text(0), &[text(1)], None, &spec);
     view.select_text(Some(stokesforge_plot::TextTarget::Title), &spec);
-    assert!(view.selected_object_set().is_empty());
+    assert_eq!(
+        view.selected_object_set(),
+        vec![ObjectRef::Text(stokesforge_plot::TextTarget::Title)],
+        "the extras are gone"
+    );
 }
 
 /// Dragging a text of a set of texts moves the whole set (#705): ONE event
@@ -3700,4 +3704,384 @@ fn a_slow_start_grabs_the_width_handle_pressed() {
         }
     }
     assert!(lost.is_empty(), "{lost:?}");
+}
+
+/// Two layers side by side, each with a curve, a title, axis titles and a
+/// legend, under a graph title. Layer 0 also has a right Y axis (with its
+/// title); layer 1 a colour bar.
+fn titled_figure() -> (Session, NodeId) {
+    titled_figure_with(|_| {})
+}
+
+/// [`titled_figure`] after `edit`.
+fn titled_figure_with(edit: impl FnOnce(&mut PlotSpec)) -> (Session, NodeId) {
+    use stokesforge_plot::{ColorBarSegment, ColorBarSpec, Panels, SeriesAxis};
+    let mut project = Project::new("Titles").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("sheet");
+    let xs: Vec<f64> = (0..=100).map(f64::from).collect();
+    let x = project
+        .add_column(sheet, None, Some("X"), numeric(&xs))
+        .expect("X");
+    let y = project
+        .add_column(sheet, None, Some("Y"), numeric(&xs))
+        .expect("Y");
+    let panels: Vec<PanelSpec> = (0..2)
+        .map(|column| {
+            let mut panel = PanelSpec::at(0, column);
+            panel.title = format!("Layer {column}");
+            panel.bottom.label = "Time".into();
+            panel.left.label = "Signal".into();
+            let mut series = SeriesSpec::new_xy(x, y);
+            if column == 1 {
+                series.group = Some(1);
+                panel.color_bar = Some(ColorBarSpec {
+                    segments: vec![ColorBarSegment {
+                        from: Some(0.0),
+                        to: Some(100.0),
+                        ..ColorBarSegment::new(1)
+                    }],
+                    title: "Bar".into(),
+                    ..ColorBarSpec::default()
+                });
+            }
+            panel.series.push(series);
+            if column == 0 {
+                let mut right = SeriesSpec::new_xy(x, y);
+                right.axis = SeriesAxis::Right;
+                panel.series.push(right);
+                panel.right.visible = true;
+                panel.right.label = "Right".into();
+            }
+            panel
+        })
+        .collect();
+    let mut spec = PlotSpec::empty("Graph title").with_panels(Panels::new(panels));
+    edit(&mut spec);
+    let graph = project.add_graph(root, None, spec).expect("graph");
+    (Session::spawn(project, None).expect("session"), graph)
+}
+
+fn title_centre(view: &GraphView, target: stokesforge_plot::TextTarget) -> Pos2 {
+    view.text_screen_box(target)
+        .unwrap_or_else(|| panic!("{target:?} drawn"))
+        .0
+}
+
+fn linked(target: stokesforge_plot::TextTarget) -> stokesforge_render_egui::ObjectRef {
+    stokesforge_render_egui::ObjectRef::Text(target)
+}
+
+/// Ctrl + click builds a set of titles and legends across layers (#732), the
+/// one toggled in leading; Ctrl + click on a member takes it out; a curve
+/// replaces the set, so does a free text. Witnesses: `same_selection` always
+/// true (the free text joins the set); the panel compared for linked texts in
+/// `same_selection`: the second click leaves [legend] alone.
+#[test]
+fn ctrl_click_gathers_titles_and_legends_across_layers() {
+    use stokesforge_plot::{AxisSide, TextTarget};
+    let (session, graph) = titled_figure_with(|spec| {
+        spec.panels
+            .get_mut(0)
+            .unwrap()
+            .annotations
+            .push(stokesforge_plot::AnnotationSpec::new("Note", 70.0, 30.0));
+    });
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let title = TextTarget::Title;
+    let legend = TextTarget::Legend { panel: 1 };
+    let right = TextTarget::AxisTitle {
+        panel: 0,
+        side: AxisSide::Right,
+    };
+    let (at_title, at_legend, at_right) = (
+        title_centre(&view, title),
+        title_centre(&view, legend),
+        title_centre(&view, right),
+    );
+    click(&context, &mut view, &snapshot, graph, at_title, false);
+    click(&context, &mut view, &snapshot, graph, at_legend, true);
+    assert_eq!(
+        view.selected_object_set(),
+        vec![linked(title), linked(legend)]
+    );
+    assert_eq!(view.selected_text(), Some(legend), "the toggled one leads");
+    click(&context, &mut view, &snapshot, graph, at_right, true);
+    click(&context, &mut view, &snapshot, graph, at_right, true);
+    assert_eq!(
+        view.selected_object_set(),
+        vec![linked(title), linked(legend)]
+    );
+    assert_eq!(view.selected_text(), Some(legend));
+    let note = stokesforge_plot::AnnotationRef { panel: 0, index: 0 };
+    let at_note = view.annotation_screen_box(note).expect("text drawn").0;
+    click(&context, &mut view, &snapshot, graph, at_note, true);
+    assert_eq!(
+        view.selected_object_set(),
+        vec![stokesforge_render_egui::ObjectRef::Annotation(note)],
+        "a free text replaces a set of titles"
+    );
+    click(&context, &mut view, &snapshot, graph, at_title, false);
+    let curve = curve_point(&view, 0);
+    click(&context, &mut view, &snapshot, graph, curve, true);
+    assert_eq!(
+        view.selected_object_set(),
+        vec![stokesforge_render_egui::ObjectRef::Series(
+            stokesforge_plot::SeriesRef::new(0, 0)
+        )],
+        "a curve replaces a set of titles"
+    );
+}
+
+/// Ctrl + click on empty space keeps a set of legends, and Ctrl + drag from
+/// one of them (in its plot area) pans without touching it (#732). Witnesses: `selected_text` not
+/// restored in the Ctrl branch (the set is emptied); the toggle done when the
+/// drag starts (the legend leaves the set).
+#[test]
+fn ctrl_on_empty_space_or_drag_keeps_a_set_of_titles() {
+    use stokesforge_plot::TextTarget;
+    let (session, graph) = titled_figure();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (a, b) = (
+        TextTarget::Legend { panel: 0 },
+        TextTarget::Legend { panel: 1 },
+    );
+    let (at_a, at_b) = (title_centre(&view, a), title_centre(&view, b));
+    click(&context, &mut view, &snapshot, graph, at_a, false);
+    click(&context, &mut view, &snapshot, graph, at_b, true);
+    let panel = view.last_drawn().unwrap().panels[0].clone();
+    let empty = Pos2::new(
+        panel.pixel_origin.0 as f32 + panel.pixel_size.0 as f32 * 0.9,
+        panel.pixel_origin.1 as f32 + panel.pixel_size.1 as f32 * 0.9,
+    );
+    click(&context, &mut view, &snapshot, graph, empty, true);
+    assert_eq!(view.selected_object_set(), vec![linked(a), linked(b)]);
+    let before = view.last_drawn().unwrap().x_range();
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        at_a,
+        at_a + Vec2::new(150.0, 0.0),
+        PointerButton::Primary,
+        true,
+        true,
+    );
+    assert_ne!(view.last_drawn().unwrap().x_range(), before, "it panned");
+    assert_eq!(view.selected_object_set(), vec![linked(a), linked(b)]);
+}
+
+/// A double-click on a title of a set of two keeps the set, the title
+/// double-clicked leading, and asks to edit it (#732). Witness: the restore
+/// removed for linked texts: the set is [B] alone.
+#[test]
+fn a_double_click_on_a_title_of_the_set_keeps_the_set() {
+    use stokesforge_plot::TextTarget;
+    let (session, graph) = titled_figure();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (a, b) = (
+        TextTarget::PanelTitle { panel: 0 },
+        TextTarget::PanelTitle { panel: 1 },
+    );
+    let (at_a, at_b) = (title_centre(&view, a), title_centre(&view, b));
+    click(&context, &mut view, &snapshot, graph, at_b, false);
+    click(&context, &mut view, &snapshot, graph, at_a, true);
+    view.take_events();
+    settle(&context, &mut view, &snapshot, graph);
+    double_click(&context, &mut view, &snapshot, graph, at_b);
+    assert_eq!(view.selected_object_set(), vec![linked(a), linked(b)]);
+    assert_eq!(
+        view.selected_text(),
+        Some(b),
+        "the double-clicked one leads"
+    );
+    assert!(view
+        .take_events()
+        .iter()
+        .any(|e| matches!(e, stokesforge_render_egui::GraphEvent::EditText(t) if *t == b)));
+}
+
+/// White squares painted over the figure: the width handles of a text and the
+/// resize handles of a colour bar.
+fn white_squares(shapes: &[egui::Shape]) -> usize {
+    shapes
+        .iter()
+        .filter(|shape| {
+            matches!(shape, egui::Shape::Rect(rect)
+                if rect.fill == egui::Color32::WHITE
+                    && rect.rect.width() <= 9.0
+                    && (rect.rect.width() - rect.rect.height()).abs() < 1e-3)
+        })
+        .count()
+}
+
+/// A title or a colour bar has its handles when selected alone, none while
+/// several linked texts are selected, and a press where a handle would be
+/// resizes nothing (#732). Witness: the handle test on the lead alone
+/// (`lead_has_handles` ignoring linked texts).
+#[test]
+fn a_set_of_titles_has_no_resize_handle() {
+    use stokesforge_plot::TextTarget;
+    let (session, graph) = titled_figure();
+    let snapshot = session.handle().snapshot().unwrap();
+    let spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let title = TextTarget::PanelTitle { panel: 0 };
+    let bar = TextTarget::ColorBar { panel: 1 };
+    for alone in [title, bar] {
+        view.select_text(Some(alone), &spec);
+        let (shapes, _) = painted_shapes(&context, &mut view, &snapshot, graph);
+        assert!(white_squares(&shapes) >= 1, "handles of {alone:?} alone");
+    }
+    for (lead, other) in [(title, bar), (bar, title)] {
+        view.select_object_set(linked(lead), &[linked(other)], None, &spec);
+        let (shapes, _) = painted_shapes(&context, &mut view, &snapshot, graph);
+        assert_eq!(white_squares(&shapes), 0, "no handle, {lead:?} leading");
+    }
+    // Where the right width handle of the title would be.
+    view.select_object_set(linked(title), &[linked(bar)], None, &spec);
+    let (centre, size, _) = view.text_screen_box(title).unwrap();
+    let handle = centre + Vec2::new(size.x / 2.0 + 3.0, 0.0);
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        handle,
+        handle + Vec2::new(40.0, 0.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, stokesforge_render_egui::GraphEvent::TextResized { .. })),
+        "{events:?}"
+    );
+}
+
+/// Dragging a member of a set of titles and legends moves them all by the same
+/// pixel gap, in ONE event (#732). The graph title, the right axis title of
+/// layer 0, the title and the legend of layer 1 keep their spacing although
+/// each has its own frame. Witnesses: one transform shared by every member
+/// (the title of layer 1 moves elsewhere); `pos - drag_delta()` as the press
+/// point (the gap loses the first pixels).
+#[test]
+fn dragging_a_set_of_titles_moves_each_by_the_same_pixels() {
+    use stokesforge_plot::{AxisSide, TextTarget};
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = titled_figure();
+    let snapshot = session.handle().snapshot().unwrap();
+    let spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let title = TextTarget::Title;
+    let right = TextTarget::AxisTitle {
+        panel: 0,
+        side: AxisSide::Right,
+    };
+    let (other, legend) = (
+        TextTarget::PanelTitle { panel: 1 },
+        TextTarget::Legend { panel: 1 },
+    );
+    let members = [title, right, other, legend];
+    view.select_object_set(
+        linked(title),
+        &[linked(right), linked(other), linked(legend)],
+        None,
+        &spec,
+    );
+    let before = members.map(|member| title_centre(&view, member));
+    let gap = Vec2::new(-30.0, 25.0);
+    let start = before[0];
+    // The pointer creeps a few pixels before egui calls it a drag: the gap is
+    // counted from the press, not from the frame the drag starts in.
+    for events in [
+        vec![
+            pointer_moved(start),
+            pointer_button(start, PointerButton::Primary, true),
+        ],
+        vec![pointer_moved(start + Vec2::new(-4.0, 3.0))],
+        vec![pointer_moved(start + gap)],
+        vec![pointer_button(start + gap, PointerButton::Primary, false)],
+    ] {
+        paint_frame(&context, &mut view, &snapshot, graph, events);
+    }
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    for (member, was) in members.into_iter().zip(before) {
+        let moved = title_centre(&view, member) - was;
+        assert!(
+            (moved - gap).length() < 2.0,
+            "{member:?} moved by {moved:?}, not {gap:?}"
+        );
+    }
+    assert_eq!(view.selected_object_set().len(), 4, "the set stays");
+    let events = view.take_events();
+    let [GraphEvent::LinkedTextsMoved { anchors, offsets }] = events.as_slice() else {
+        panic!("one LinkedTextsMoved expected: {events:?}");
+    };
+    assert_eq!(anchors.len(), 3, "{anchors:?}");
+    assert_eq!(offsets.len(), 1, "{offsets:?}");
+    assert_eq!(offsets[0].0, 1);
+}
+
+/// A member that is not drawn (a hidden title) does not stop the drag of the
+/// others (#732). Witness: the drag refused when a member has no drawn box:
+/// no event.
+#[test]
+fn a_hidden_title_does_not_break_the_set_drag() {
+    use stokesforge_plot::TextTarget;
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = titled_figure_with(|spec| spec.title_visible = false);
+    let snapshot = session.handle().snapshot().unwrap();
+    let spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (a, b) = (
+        TextTarget::PanelTitle { panel: 0 },
+        TextTarget::PanelTitle { panel: 1 },
+    );
+    view.select_object_set(
+        linked(a),
+        &[linked(TextTarget::Title), linked(b)],
+        None,
+        &spec,
+    );
+    assert_eq!(view.selected_object_set().len(), 3);
+    let start = title_centre(&view, a);
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        start,
+        start + Vec2::new(20.0, 10.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    let [GraphEvent::LinkedTextsMoved { anchors, .. }] = events.as_slice() else {
+        panic!("one LinkedTextsMoved expected: {events:?}");
+    };
+    let moved: Vec<_> = anchors.iter().map(|(target, _)| *target).collect();
+    assert_eq!(moved, vec![a, b]);
+    assert_eq!(view.selected_object_set().len(), 3, "the set stays");
 }

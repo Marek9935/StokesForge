@@ -1723,6 +1723,9 @@ object-manager-axes = Axes
 object-manager-show-axes = Show Axes
     .hint = Lists the axes of each layer in the Object Manager. Does not change their visibility on the graph. Not listed by default.
 
+object-manager-show-titles = Show Titles and Legend
+    .hint = Lists the graph title and, under each layer, its titles, legend and color bar in the Object Manager. Does not change their visibility on the graph. Listed by default.
+
 object-manager-show-objects = Show Objects
     .hint = Lists the free objects of each layer (free texts, shapes) in the Object Manager. Does not change their visibility on the graph. Listed by default.
 
@@ -1829,6 +1832,9 @@ object-manager-default-expansion = Expand by Default
     .hint = Only sets the initial state of new groups; groups already expanded or collapsed keep their state
 object-manager-expand-layers = Layers
 object-manager-expand-plots = Plot groups
+object-manager-titles = Titles and Legend
+object-manager-graph-title = Graph Title
+object-manager-layer-title = Layer Title
 object-manager-objects = Objects
 object-manager-reset = Reset Settings
     .hint = Restores the Object Manager settings to their defaults without changing the current state of groups
@@ -2683,7 +2689,7 @@ help-clear-cells = Clear the selected cells, then delete them
 help-duplicate-sheet = Duplicate the sheet
 help-copy-graph = Copy the graph as an image (nothing selected)
 help-copy-graph-with-data = Copy the graph with its data
-help-delete-object = Delete the selected object
+help-delete-object = Delete the selected object (a title, legend or color bar is hidden)
 help-move-series-up = Move the selected series up
 help-move-series-down = Move the selected series down
 help-zoom = Zoom

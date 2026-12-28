@@ -89,6 +89,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Free | Libre |
 | Graph | Graphique |
 | Graph Properties… | Propriétés du graphique… |
+| Graph Title | Titre du graphique |
 | Group | Grouper |
 | Help | Aide |
 | Hide | Masquer |
@@ -108,6 +109,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Keyboard Shortcuts… | Raccourcis clavier… |
 | Language | Langue |
 | Layer Placement | Placement des calques |
+| Layer Title | Titre du calque |
 | Layout | Disposition |
 | Left | Gauche |
 | Left | À gauche |
