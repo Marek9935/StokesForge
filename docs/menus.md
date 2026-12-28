@@ -59,6 +59,7 @@ An empty section disappears with its separators.
   as the bar's Layout menu, so `Layout ▸ Align ▸ Left` and `Layout ▸ New Layer
   Beside ▸ Right` are three levels (flattening them would have split a family of
   entries between the bar and the right-click; one more exception was chosen).
+  `New Axis Layer ▸` (#662), next to it, is two levels: no exception.
 - **Absent or disabled**: not applicable to this target → **absent** (Show Data
   outside a curve); relevant but temporarily
   impossible → **disabled with a `.disabled` tooltip** that says why.
@@ -117,7 +118,7 @@ While the window edits an object of another program's document, **Save** reads �
 | Target | Menu |
 |---|---|
 | Background, plot area | Add Text · Insert Object ▸ (Rectangle, Ellipse, Line, Arrow, placed at the clicked point at the default size) ─ **Copy Theme · Paste Theme · Apply Theme…** (#541, one section; Paste greyed « Copy a theme first » while nothing is copied) ─ Export ▸ (Export Graph…, Copy Graph, Copy Graph with Data (#576, greyed when only PDF is copied)) ─ Properties… |
-| Layer (#398), blank of the figure or plot area | `Layout ▸` (below), after the theme section and before Export ▸ |
+| Layer (#398), blank of the figure or plot area | `Layout ▸` (below) · **New Axis Layer ▸** (#662: Top X (Linked Y), Right Y (Linked X), Top X, Right Y; on the layer under the click, greyed at three overlays), one section, after the theme section and before Export ▸ |
 | Layer node of the Object Manager (#398) | its own Bring to Front · Send to Back (Free only, grayed out with a reason when already in front / at the back) and Delete |
 | Curve | Show Data (the workbook of **this** curve) ─ Rename · Move Up · Move Down · Hide ─ Delete ─ Properties… |
 | Title, axis title | Edit Text · Reset Position ─ Hide ─ Properties… |
@@ -218,7 +219,8 @@ Properties, icon `Icon::PageLayout`, does the same) ─ **Fit Page to Layout** (
 when the page already fits; the same button is in the Page Layout Mode strip), then **Fit Layout to Page** (K1, `Action::FitLayoutToPage`, one undo step; the inverse, the graphs scale to fill the page; greyed out when the graphs already fill it; same button in the strip) ─
 **Layer Placement ▸**
 (Regular Grid / Free, one check mark through `menu_choice`) ─ **New Layer Beside ▸**
-(Left / Right / Above / Below, moved here from Graph; New Layer, the overlays, stays in Graph) ─
+(Left / Right / Above / Below, moved here from Graph; New Axis Layer, the overlays, is in Graph and, below
+`Layout ▸`, in the figure's right-click) ─
 **Align ▸** (Bottom, Top, Vertical Center, Left, Right, Horizontal Center) · Same
 Width · Same Height · Distribute Horizontally · Distribute Vertically ─ Bring to
 Front · Send to Back ─ **Delete Layer** (the active layer; disabled with the

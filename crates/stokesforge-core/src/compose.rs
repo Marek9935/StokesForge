@@ -306,7 +306,7 @@ pub fn role_layer_of(spec: &PlotSpec, base: usize, layer: u8) -> Option<usize> {
     })
 }
 
-/// Maximum number of overlay layers of a cell that "New Layer" allows
+/// Maximum number of overlay layers of a cell that "New Axis Layer" allows
 /// adding: as many as there are Xn/Yn roles (#168), "row" layers included.
 pub const MAX_OVERLAYS: usize = OVERLAY_ROLES;
 
@@ -322,7 +322,7 @@ fn overlays_in_cell(spec: &PlotSpec, panel: usize) -> impl Iterator<Item = &Pane
 }
 
 /// Does the cell of layer `panel` already hold [`MAX_OVERLAYS`] overlay
-/// layers? Then "New Layer" is greyed out.
+/// layers? Then "New Axis Layer" is greyed out.
 pub fn overlays_full(spec: &PlotSpec, panel: usize) -> bool {
     overlays_in_cell(spec, panel).count() >= MAX_OVERLAYS
 }
