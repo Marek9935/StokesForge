@@ -125,7 +125,7 @@ impl GraphView {
                 return false;
             };
             // A handle of the set box wins over a member under it (#731).
-            let resize = self.set_box_handle_at(press);
+            let resize = self.set_box_handle_at(press, spec);
             if resize.is_none() && !self.starts_set_drag(origin) {
                 return false;
             }

@@ -3162,3 +3162,55 @@ fn shift_on_a_side_of_the_set_box_scales_both_directions() {
     let anchor = egui::pos2(bounds.min.x, bounds.center().y);
     assert_scaled(&before, &set.ends(&[0, 1]), anchor, Vec2::splat(2.0));
 }
+
+/// The fixed edge of a set stays put under a strong factor, there and back:
+/// the anchor comes from the stored values, not from the rounded drawn
+/// points. Witness: the drawn points put back in `set_box`.
+#[test]
+fn the_fixed_edge_does_not_drift() {
+    let shapes = [
+        (rectangle(20.07, 20.07, 21.0, 21.0), false),
+        (
+            stokesforge_plot::ShapeSpec::new(
+                stokesforge_plot::ShapeKind::Ellipse,
+                21.5,
+                21.5,
+                22.43,
+                22.43,
+            ),
+            false,
+        ),
+    ];
+    let mut set = Set::new(resize_figure(false, &shapes), &[shape_ref(0), shape_ref(1)]);
+    let drawn = set.view.last_drawn().unwrap();
+    let transform = stokesforge_render::PanelTransform::of_axis(&drawn.panels[0], false).unwrap();
+    // The left and top edges, fixed while the bottom-right corner is pulled.
+    let fixed = |x: f64, y: f64| transform.data_to_pixel(x, y).unwrap();
+    let before = fixed(20.07, 22.43);
+    let pull = egui::vec2(300.0, 200.0);
+    let mut from = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+    for delta in [pull, -pull] {
+        set.drag(from, from + delta, false);
+        let (_, moved) = set.moved();
+        let (rect, ellipse) = (&moved[0].1, &moved[1].1);
+        let after = fixed(rect.x1, ellipse.y2);
+        assert!(
+            (after.0 - before.0).abs() < 0.1 && (after.1 - before.1).abs() < 0.1,
+            "{before:?} went to {after:?}"
+        );
+        let graph = set.graph;
+        let mut spec = set.spec();
+        let panel = spec.panels.get_mut(0).unwrap();
+        for (target, shape) in moved {
+            panel.shapes[target.index] = shape;
+        }
+        set._session
+            .handle()
+            .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+            .unwrap();
+        set.snapshot = set._session.handle().snapshot().unwrap();
+        settle(&set.context, &mut set.view, &set.snapshot, graph);
+        set.view.take_events();
+        from = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
+    }
+}

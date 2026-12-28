@@ -15,7 +15,7 @@
 //! 1, so that nothing is divided by zero.
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use stokesforge_plot::{AnnotationSpec, SeriesAxis, ShapeSpec};
+use stokesforge_plot::{AnnotationSpec, PlotSpec, SeriesAxis, ShapeSpec};
 use stokesforge_render::PanelTransform;
 
 use crate::set_drag::{Member, Moved};
@@ -116,8 +116,11 @@ impl SetMap {
 
 impl GraphView {
     /// The box of the selected set, from the last drawn figure: `None` unless
-    /// several texts and shapes are selected and one of them is drawn.
-    fn set_box(&self) -> Option<SetBox> {
+    /// several texts and shapes are selected and one of them is drawn. The
+    /// points come from the stored values (`spec`, or the preview), through
+    /// each member's own transform as in [`SetMap::data`]: a rounded drawn
+    /// point as anchor would drift by the rounding times the factor.
+    fn set_box(&self, spec: &PlotSpec) -> Option<SetBox> {
         let set = self.selected_object_set();
         if set.len() < 2
             || set
@@ -137,20 +140,47 @@ impl GraphView {
                     let center = Pos2::new(drawn.center.0 as f32, drawn.center.1 as f32);
                     let half = egui::vec2(drawn.size.0 as f32, drawn.size.1 as f32) / 2.0;
                     let (sin, cos) = (drawn.rotation as f32).to_radians().sin_cos();
+                    let stored = self
+                        .set_preview
+                        .iter()
+                        .find_map(|moved| match moved {
+                            Moved::Annotation(at, annotation) if *at == target => Some(annotation),
+                            _ => None,
+                        })
+                        .or_else(|| target.get(spec));
+                    let point = stored.map_or(center, |stored| {
+                        self.stored_point(target.panel, stored.axis, (stored.x, stored.y), center)
+                    });
                     for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                         let (u, v) = (sx * half.x, sy * half.y);
                         outline.extend_with(
                             center + egui::vec2(u * cos + v * sin, -u * sin + v * cos),
                         );
                     }
-                    points.extend_with(center);
+                    points.extend_with(point);
                 }
                 ObjectRef::Shape(target) => {
                     let Some(drawn) = self.drawn_shape(target) else {
                         continue;
                     };
-                    for end in [drawn.p1, drawn.p2] {
-                        let end = Pos2::new(end.0 as f32, end.1 as f32);
+                    let stored = self
+                        .set_preview
+                        .iter()
+                        .find_map(|moved| match moved {
+                            Moved::Shape(at, shape) if *at == target => Some(shape),
+                            _ => None,
+                        })
+                        .or_else(|| target.get(spec));
+                    let ends = [drawn.p1, drawn.p2].map(|p| Pos2::new(p.0 as f32, p.1 as f32));
+                    let ends = stored.map_or(ends, |stored| {
+                        let at =
+                            |data, drawn| self.stored_point(target.panel, stored.axis, data, drawn);
+                        [
+                            at((stored.x1, stored.y1), ends[0]),
+                            at((stored.x2, stored.y2), ends[1]),
+                        ]
+                    });
+                    for end in ends {
                         outline.extend_with(end);
                         points.extend_with(end);
                     }
@@ -165,11 +195,29 @@ impl GraphView {
         })
     }
 
+    /// The transform of layer `panel` on `axis`, as last drawn.
+    fn member_transform(&self, panel: usize, axis: SeriesAxis) -> Option<PanelTransform> {
+        let drawn = self
+            .last
+            .as_ref()?
+            .panels
+            .iter()
+            .find(|drawn| drawn.index == panel)?;
+        PanelTransform::of_axis(drawn, axis == SeriesAxis::Right)
+    }
+
+    /// The figure pixel of the stored `data`, `drawn` if it has none.
+    fn stored_point(&self, panel: usize, axis: SeriesAxis, data: (f64, f64), drawn: Pos2) -> Pos2 {
+        self.member_transform(panel, axis)
+            .and_then(|transform| transform.data_to_pixel(data.0, data.1))
+            .map_or(drawn, |(x, y)| Pos2::new(x as f32, y as f32))
+    }
+
     /// The handle of the set box under the figure point `press`, a corner
     /// before a side.
-    pub(crate) fn set_box_handle_at(&self, press: Pos2) -> Option<Resize> {
+    pub(crate) fn set_box_handle_at(&self, press: Pos2, spec: &PlotSpec) -> Option<Resize> {
         let scale = self.display_scale()?;
-        let from = self.set_box()?;
+        let from = self.set_box(spec)?;
         from.handles(BOX_PAD / scale)
             .into_iter()
             .map(|(handle, at)| (handle, (at - press).length() * scale))
@@ -236,18 +284,9 @@ impl GraphView {
 
     /// `member` through `map`, on its own axes.
     pub(crate) fn resized_member(&self, member: &Member, map: &SetMap) -> Option<Moved> {
-        let transform = |panel: usize, axis: SeriesAxis| {
-            let drawn = self
-                .last
-                .as_ref()?
-                .panels
-                .iter()
-                .find(|drawn| drawn.index == panel)?;
-            PanelTransform::of_axis(drawn, axis == SeriesAxis::Right)
-        };
         match &member.original {
             Moved::Annotation(target, original) => {
-                let transform = transform(target.panel, original.axis)?;
+                let transform = self.member_transform(target.panel, original.axis)?;
                 let (x, y) = map.data(&transform, (original.x, original.y), member.start.0)?;
                 Some(Moved::Annotation(
                     *target,
@@ -262,7 +301,7 @@ impl GraphView {
                 ))
             }
             Moved::Shape(target, original) => {
-                let transform = transform(target.panel, original.axis)?;
+                let transform = self.member_transform(target.panel, original.axis)?;
                 let (x1, y1) = map.data(&transform, (original.x1, original.y1), member.start.0)?;
                 let (x2, y2) = map.data(&transform, (original.x2, original.y2), member.start.1)?;
                 Some(Moved::Shape(
@@ -280,9 +319,9 @@ impl GraphView {
     }
 
     /// The box of the set and its handles, over the figure.
-    pub(crate) fn paint_set_box(&self, painter: &Painter) {
+    pub(crate) fn paint_set_box(&self, painter: &Painter, spec: &PlotSpec) {
         let (Some(display), Some(scale), Some(set)) =
-            (self.display_rect, self.display_scale(), self.set_box())
+            (self.display_rect, self.display_scale(), self.set_box(spec))
         else {
             return;
         };

@@ -2618,7 +2618,7 @@ impl GraphView {
             && !context.input(|i| i.modifiers.command)
             && pointer
                 .and_then(|pos| self.figure_position(pos))
-                .is_some_and(|pos| self.set_box_handle_at(pos).is_some());
+                .is_some_and(|pos| self.set_box_handle_at(pos, spec).is_some());
         if response.clicked() && !on_set_handle {
             // Ctrl + click on a curve, a text or a shape toggles it in the
             // selection (#705).
@@ -3244,7 +3244,7 @@ impl GraphView {
 
         self.paint_bar_handles(painter, spec);
         self.paint_shape_selection(painter);
-        self.paint_set_box(painter);
+        self.paint_set_box(painter, spec);
         self.paint_series_selection(painter, spec);
 
         let pos = response.hover_pos()?;
