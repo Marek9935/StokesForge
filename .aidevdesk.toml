@@ -32,6 +32,24 @@ heavy = [
   "scripts/release-linux-packages.sh",
   "scripts/icons-build.sh",
 ]
+# Gate steps whose measured time sits on the 120 s edge between the two classes (#750).
+small = ["cargo clippy*--target x86_64-pc-windows-gnu*", "cargo test -p stokesforge-app --test guards*"]
+
+# Paths whose move on the target does not ask for a second test run before a merge: the documentation
+# of `is_doc_path` in scripts/test-all.sh (#619), keep both lists in sync (#750). fnmatch patterns,
+# `*` matches `/` too: the root pages are named, since "*.md" would match crates/x/README.md.
+[merge]
+no_retest = [
+  "docs/*.md",
+  ".claude/*.md",
+  ".claude/skills/*/.aidevdesk-stamp",
+  ".codex/*.md",
+  "manual/src/*.md",
+  "CHANGELOG.md",
+  "CLAUDE.md",
+  "CONTRIBUTING.md",
+  "README.md",
+]
 
 [policy]
 max_open_trials = 5
