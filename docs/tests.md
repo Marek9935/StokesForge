@@ -1021,6 +1021,10 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   witness: a `CursorGrab` send added to the drag fails it)
 - `stokesforge-render-egui/tests/feathering.rs`:
   feathering does not enter the cache key (invariant 6)
+- `stokesforge-render-egui/tests/interaction.rs`, a slow-start drag counts from the press point (#758, `press_point`), each with its witness:
+  a free text, a shape, an axis title and the legend dragged alone move by the whole pointer travel; the zoom rectangle frames what the same rectangle made in one move frames;
+  a width handle pressed near the edge of its reach is still grabbed, for a text and a title (press taken as `pos - drag_delta()`);
+  a shape drawn begins at the press point, the first move arriving in the frame of the press (same).
 - `stokesforge-render-egui/tests/interaction.rs`, the box of a set of texts and shapes (#731, `src/set_resize.rs`), each with its witness:
   a corner scales objects and gaps, also on a log X axis and the right Y axis (scale about each member; left transform for all);
   Shift on a corner and on a side (Shift not passed on);
