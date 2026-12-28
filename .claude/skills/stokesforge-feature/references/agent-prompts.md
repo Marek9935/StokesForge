@@ -31,7 +31,7 @@ A subagent may spawn one more level of subagents, not two.
 ## Bans (put this block in every prompt)
 
 - Work only in the worktree `<path>`; never in the main checkout or another worktree. Never `git stash` (the stack is shared by every worktree): set work aside with a commit or `git diff > file`.
-- Never merge, push, tag, or run an `aidevdesk` command that changes the item (`git`, `item`, `trial`, `form`, `merge`): the orchestrator owns them. Never `AIDEVDESK_BUILDQ=off`, never a job count (`-j`, `CARGO_BUILD_JOBS`).
+- Never merge, push, tag, or run an `aidevdesk` command that changes the item (`git`, `item`, `trial`, `form`, `merge`), nor `aidevdesk test` or `scripts/test-all.sh`: the orchestrator owns them. Never `AIDEVDESK_BUILDQ=off`, never a job count (`-j`, `CARGO_BUILD_JOBS`).
 - Run `type -a cargo` first: the first line must be `~/.local/share/aidevdesk/shims/cargo` (AIDevDesk's build-queue shim), else put that directory at the head of `PATH` (a terminal opened before the install silently bypasses the queue).
 - Never `sleep`, never an `until` or `while` polling loop, never `pgrep -f` (it matches its own command line and blocks for hours, #471), never `pkill -f`. Run a long command (`cargo test`, `clippy`, `build`) in the background with its log in a file and wait for its notification. To wait for a marker in a log, use `scripts/wait-for.sh [--pid PID] <log> '<regex>' [timeout_s]` with a Bash timeout of 600000 ms (exit 0 match, 1 timeout, 3 the process ended).
 - Never close an application launched for the user.
