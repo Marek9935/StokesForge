@@ -17,9 +17,9 @@
 //!    response of a field that is **already placed**. No memory: this is the
 //!    level of a field whose error comes from elsewhere (Typst message of a
 //!    title, S-T3).
-//! 2. [`flag`] / [`active`] / [`clear`] — egui's memory (per field
-//!    identifier) of a state that must outlive the input: the 2 s orange
-//!    frame, the red frame of an abandoned input.
+//! 2. [`flag`] — egui's memory (per field identifier) of a state that must
+//!    outlive the input: the 2 s orange frame, the red frame of an abandoned
+//!    input. Only the kit reads and clears it.
 //! 3. [`edit_text`] — the full cycle of a validated text field (draft,
 //!    Enter, focus loss, Escape) around a reading function
 //!    ([`Verdict`]). The "number" (#220) and "text" (#224) building blocks
@@ -168,7 +168,7 @@ pub fn flag(ctx: &egui::Context, id: egui::Id, issue: FieldIssue, now: f64, seco
 /// The state still to show for field `id` at time `now`. An expired state
 /// is forgotten; otherwise the interface is woken at its deadline, without which the
 /// frame would stay painted until the next event.
-pub fn active(ctx: &egui::Context, id: egui::Id, now: f64) -> Option<FieldIssue> {
+pub(crate) fn active(ctx: &egui::Context, id: egui::Id, now: f64) -> Option<FieldIssue> {
     let flag = Slot::<FlagKey>::get(ctx, id)?;
     if now >= flag.until {
         clear(ctx, id);
@@ -179,7 +179,7 @@ pub fn active(ctx: &egui::Context, id: egui::Id, now: f64) -> Option<FieldIssue>
 }
 
 /// Forgets the remembered state of field `id`.
-pub fn clear(ctx: &egui::Context, id: egui::Id) {
+pub(crate) fn clear(ctx: &egui::Context, id: egui::Id) {
     Slot::<FlagKey>::remove(ctx, id);
 }
 

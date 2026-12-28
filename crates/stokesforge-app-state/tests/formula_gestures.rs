@@ -1375,6 +1375,74 @@ fn a_comma_range_is_rewritten_and_warned_not_framed() {
     assert!(w.state.take_formula_warning(target).is_some());
 }
 
+/// #711: the notice lasts its seconds for the holder that took it. Witness:
+/// without the `now >= until` test in `formula_rewrite_notice`.
+#[test]
+fn the_rewrite_notice_ends_at_its_deadline() {
+    let mut w = world();
+    let target = new_target(&mut w);
+    w.type_formula(target, "max(B,1,5)");
+    let sentence = w.status();
+    let mut left_at = |now: f64| w.state.formula_rewrite_notice(target, 7, now, 10.0);
+    let (message, left) = left_at(100.0).expect("shown");
+    assert!(sentence.contains(&message), "{sentence} / {message}");
+    assert!((left - 10.0).abs() < 1e-9, "{left}");
+    let (_, left) = left_at(109.9).expect("still shown");
+    assert!((left - 0.1).abs() < 1e-9, "{left}");
+    assert_eq!(left_at(110.0), None);
+    assert_eq!(left_at(110.1), None);
+}
+
+/// #711: another field gets nothing and does not take the notice away.
+/// Witness: without the holder comparison in `formula_rewrite_notice`.
+#[test]
+fn the_rewrite_notice_belongs_to_the_holder_that_took_it() {
+    let mut w = world();
+    let target = new_target(&mut w);
+    w.type_formula(target, "max(B,1,5)");
+    assert!(w
+        .state
+        .formula_rewrite_notice(target, 7, 100.0, 10.0)
+        .is_some());
+    assert_eq!(w.state.formula_rewrite_notice(target, 8, 100.5, 10.0), None);
+    assert!(w
+        .state
+        .formula_rewrite_notice(target, 7, 100.5, 10.0)
+        .is_some());
+}
+
+/// #711, #433: a shown notice goes as soon as the column no longer holds a
+/// formula that computes. Undo also forgets it
+/// (`clear_formula_rewrite`); a formula turned red is caught by
+/// `formula_rewrite_holds` alone. Witness: without that check in
+/// `take_formula_warning`.
+#[test]
+fn the_rewrite_notice_goes_with_its_formula() {
+    let mut w = world();
+    let target = new_target(&mut w);
+    let sheet = w.sheet1;
+    for end_by_undo in [true, false] {
+        w.type_formula(target, "max(B,1,5)");
+        assert!(w
+            .state
+            .formula_rewrite_notice(target, 7, 100.0, 10.0)
+            .is_some());
+        if end_by_undo {
+            w.state.dispatch(Action::Undo);
+        } else {
+            let b = w.columns(sheet)[1];
+            w.state.select_column(sheet, b);
+            w.state.dispatch(Action::DeleteSelectedCells { sheet });
+            assert!(w.state.formula_issue(target).is_some(), "red");
+        }
+        assert_eq!(
+            w.state.formula_rewrite_notice(target, 7, 100.5, 10.0),
+            None,
+            "undo: {end_by_undo}"
+        );
+    }
+}
+
 #[test]
 fn the_comma_rewrite_leaves_other_calls_as_typed_and_red() {
     let mut w = world();
