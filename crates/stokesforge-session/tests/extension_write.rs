@@ -7,12 +7,13 @@ use std::collections::BTreeMap;
 
 use stokesforge_commands::{HistoryLabel, MacroKind};
 use stokesforge_core::{
-    Column, ColumnMeta, ColumnType, ColumnValues, MixedCell, NodeId, NoteValue, Project,
+    read_row, Column, ColumnMeta, ColumnType, ColumnValues, MixedCell, NodeId, NoteValue, Project,
     RawSheetMark,
 };
 use stokesforge_session::{
-    ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError, FollowUp,
-    NewExtensionColumn, NotWritableReason, NoteEntry, Session, SessionHandle, Snapshot,
+    ExtensionNotesWrite, ExtensionOverwrite, ExtensionRow, ExtensionWrite, ExtensionWriteError,
+    FollowUp, NewColumnSheet, NewExtensionColumn, NotWritableReason, NoteEntry, Session,
+    SessionHandle, Snapshot,
 };
 
 const EXT: &str = "Baseline";
@@ -141,6 +142,7 @@ fn write_at(snapshot: &Snapshot, reads: &[NodeId]) -> ExtensionWrite {
             .iter()
             .map(|id| (*id, version(snapshot, *id)))
             .collect(),
+        rows: Vec::new(),
         new_columns: Vec::new(),
         overwrites: Vec::new(),
         notes: Vec::new(),
@@ -169,7 +171,7 @@ fn a_new_column_with_notes_is_one_entry_named_after_the_extension() {
     let before = snap(&handle);
     let mut write = write_at(&before, &[f.a]);
     write.new_columns.push(NewExtensionColumn {
-        sheet: f.sheet,
+        sheet: NewColumnSheet::Sheet(f.sheet),
         name: "Smoothed".into(),
         values: vec![1.5, 2.5, 3.5],
         notes: Some(entry(&[("window", NoteValue::Number(5.0))])),
@@ -389,7 +391,7 @@ fn mixed_and_analysis_output_columns_are_refused() {
     // Not a column, and not a sheet.
     let mut write = write_at(&seen, &[numeric]);
     write.new_columns.push(NewExtensionColumn {
-        sheet: numeric,
+        sheet: NewColumnSheet::Sheet(numeric),
         name: "X".into(),
         values: vec![1.0],
         notes: None,
@@ -596,7 +598,7 @@ fn a_new_column_binds_a_kept_formula_in_the_same_entry() {
     let seen = snap(&handle);
     let mut write = write_at(&seen, &[a]);
     write.new_columns.push(NewExtensionColumn {
-        sheet,
+        sheet: NewColumnSheet::Sheet(sheet),
         name: "Third".into(),
         values: vec![10.0, 20.0, 30.0],
         notes: None,
@@ -648,7 +650,7 @@ fn write_with_new_column(
 ) -> ExtensionWrite {
     let mut write = write_at(snapshot, &[f.a]);
     write.new_columns.push(NewExtensionColumn {
-        sheet: f.sheet,
+        sheet: NewColumnSheet::Sheet(f.sheet),
         name: "Out".into(),
         values: vec![1.0, 2.0, 3.0],
         notes: None,
@@ -811,4 +813,165 @@ fn two_follow_ups_are_equal_only_when_they_are_the_same_closure() {
     let one = freeze_left(NodeId::from_raw(1));
     assert_eq!(one, one.clone());
     assert_ne!(one, freeze_left(NodeId::from_raw(1)));
+}
+
+/// An x' on each column of the sheet, so that its rows can be transposed.
+fn set_x_primes(handle: &SessionHandle, f: &Fixture) {
+    for (column, x_prime) in [(f.a, 10.0), (f.b, 20.0), (f.c, 30.0)] {
+        let mut new = meta(&snap(handle), column);
+        new.x_prime = Some(x_prime);
+        handle
+            .execute(stokesforge_commands::Command::SetColumnMeta { column, meta: new })
+            .expect("x'");
+    }
+    settle(handle);
+}
+
+/// A write on row 3, read at `snapshot`: notes on the row, a result in the
+/// sheet of the rows, the left axis of the graph frozen.
+fn write_on_row_3(snapshot: &Snapshot, f: &Fixture) -> ExtensionWrite {
+    let read = read_row(&snapshot.tree, f.sheet, 2).expect("row 3");
+    let mut write = write_at(snapshot, &[]);
+    write.rows.push(ExtensionRow {
+        sheet: f.sheet,
+        row: 2,
+        values: read.y.clone(),
+        notes: Some(entry(&[("gain", NoteValue::Number(2.0))])),
+    });
+    write.new_columns.push(NewExtensionColumn {
+        sheet: NewColumnSheet::RowsOf(f.sheet),
+        name: "Out".into(),
+        values: read.y.iter().map(|v| v * 2.0).collect(),
+        notes: None,
+    });
+    write.follow_up = Some(freeze_left(f.graph));
+    write
+}
+
+/// The columns of the transposed sheet of the fixture, by name.
+fn transposed(snapshot: &Snapshot, f: &Fixture) -> Vec<(String, NodeId)> {
+    let (sheet, _) = snapshot
+        .tree
+        .transposed_from(f.sheet)
+        .expect("linked sheet");
+    snapshot
+        .tree
+        .children(sheet)
+        .expect("columns")
+        .iter()
+        .map(|id| {
+            let node = snapshot.tree.node(*id).expect("column");
+            (node.name().to_string(), *id)
+        })
+        .collect()
+}
+
+fn names(columns: &[(String, NodeId)]) -> Vec<&str> {
+    columns.iter().map(|(name, _)| name.as_str()).collect()
+}
+
+/// #767: the first write on a row creates the sheet, the result, the notes and
+/// the graph edit in one entry; one undo takes them all back, one redo brings
+/// them back. Witness: run `TransposeRows` outside the macro.
+#[test]
+fn a_first_write_on_a_row_is_one_entry_with_its_sheet() {
+    let (_s, handle, f) = fixture();
+    set_x_primes(&handle, &f);
+    let before = snap(&handle);
+    let outcome = handle
+        .apply_extension_write(write_on_row_3(&before, &f))
+        .expect("written");
+    settle(&handle);
+    let after = snap(&handle);
+    let columns = transposed(&after, &f);
+    assert_eq!(names(&columns), ["x'", "Row 3", "C"]);
+    assert_eq!(outcome.created, [columns[2].1]);
+    assert_eq!(floats(&after, columns[1].1), [3.0, 30.0, 33.0]);
+    assert_eq!(floats(&after, columns[2].1), [6.0, 60.0, 66.0]);
+    assert_eq!(
+        meta(&after, columns[1].1).extension_notes[EXT]["gain"],
+        NoteValue::Number(2.0)
+    );
+    assert_eq!(left_range(&after, f.graph), (false, Some(4.0)));
+
+    handle.undo().expect("undo").expect("one entry");
+    let undone = snap(&handle);
+    assert_eq!(undone.history.undo_label, before.history.undo_label);
+    assert!(undone.tree.transposes().is_empty());
+    assert!(columns
+        .iter()
+        .all(|(_, id)| undone.tree.node(*id).is_none()));
+    assert_eq!(left_range(&undone, f.graph), (true, None));
+
+    handle.redo().expect("redo").expect("one entry");
+    let redone = snap(&handle);
+    assert_eq!(transposed(&redone, &f), columns);
+    assert_eq!(floats(&redone, columns[2].1), [6.0, 60.0, 66.0]);
+    assert_eq!(left_range(&redone, f.graph), (false, Some(4.0)));
+}
+
+/// #767: the row is checked by its values: another row may change, the row read
+/// may not, and then nothing is written. Witness: drop the check of the rows.
+#[test]
+fn a_row_changed_since_it_was_read_is_refused_and_nothing_moves() {
+    let (_s, handle, f) = fixture();
+    set_x_primes(&handle, &f);
+    let seen = snap(&handle);
+    let edit = |row: usize, value: f64| {
+        handle
+            .execute(stokesforge_commands::Command::SetCells {
+                column: f.b,
+                start: row,
+                values: stokesforge_core::ValueBlock::Float(vec![value]),
+                expected_version: None,
+            })
+            .expect("edit");
+        settle(&handle);
+    };
+    edit(2, 99.0);
+    let changed = snap(&handle);
+    assert_eq!(
+        handle.apply_extension_write(write_on_row_3(&seen, &f)),
+        Err(ExtensionWriteError::StaleRead { column: f.sheet })
+    );
+    let after = snap(&handle);
+    assert!(after.tree.transposes().is_empty());
+    assert_eq!(after.history.undo_label, changed.history.undo_label);
+    assert_eq!(left_range(&after, f.graph), (true, None));
+
+    let read = snap(&handle);
+    edit(0, 7.0);
+    handle
+        .apply_extension_write(write_on_row_3(&read, &f))
+        .expect("row 1 changed, not row 3");
+}
+
+/// #767: the sheet and the "Row 3" column an analysis already made are reused.
+/// Witness: a new sheet, or a second column, per write.
+#[test]
+fn a_write_on_a_row_reuses_its_linked_sheet_and_column() {
+    let (_s, handle, f) = fixture();
+    set_x_primes(&handle, &f);
+    handle
+        .execute(stokesforge_commands::Command::TransposeRows {
+            source: f.sheet,
+            rows: vec![2],
+        })
+        .expect("analysis");
+    settle(&handle);
+    let before = snap(&handle);
+    let existing = transposed(&before, &f);
+    handle
+        .apply_extension_write(write_on_row_3(&before, &f))
+        .expect("written");
+    settle(&handle);
+    let after = snap(&handle);
+    let columns = transposed(&after, &f);
+    assert_eq!(after.tree.transposes().len(), 1);
+    assert_eq!(columns[..2], existing[..]);
+    assert_eq!(names(&columns), ["x'", "Row 3", "C"]);
+    assert_eq!(
+        meta(&after, columns[1].1).extension_notes[EXT]["gain"],
+        NoteValue::Number(2.0)
+    );
 }

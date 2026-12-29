@@ -371,6 +371,9 @@ rollback, `.stf`). It is not a node.
   gives the x' and the numbers the columns "x'" and "Row N" would hold, or the
   refusal above, and writes nothing. It is what an extension computes on before
   its first write creates the sheet; the transposition uses the same read.
+  That write transposes the row by `TransposeRows` (`docs/session.md` § An
+  extension's write), so an extension's result and notes live in the linked
+  sheet like an analysis.
 - Life of the link: source deleted or transposed sheet deleted, the link
   disappears (`Project::prune_transposes`) and the sheet that remains is
   ordinary, without loss; source renamed, the transposed sheet follows ("Newᵀ"),

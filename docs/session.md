@@ -301,15 +301,24 @@ model. The extension read columns at the start of its gesture; what it assumed
 travels in the request and is checked by the actor at the moment of applying,
 **before any write**, so a refusal changes neither the model, nor the history,
 nor a version. In this order: `Busy` (any macro open, whoever owns it), `StaleEpoch`
-(the project was replaced), `StaleRead` (a column read changed, or is gone),
+(the project was replaced), `StaleRead` (a column read changed, or is gone; then
+a row read no longer holds the values it held, `column` naming its worksheet),
 `Unseen` (a written or annotated column was not among the reads), `NotASheet`
 (a target that is not a sheet, or a sheet of the hidden workbook of analysis
 copies), `NotWritable` (formula, analysis output, mixed column, not a column),
 `Shortening` (fewer rows than the column has; longer extends it), `NonFinite`
 (a NaN or infinite note number). The first one met is the one returned.
 
+**Rows (#767).** `ExtensionWrite::rows` (`ExtensionRow`: worksheet, row,
+values read, optional notes) are checked by **value** (`read_row`), so an edit of
+another row refuses nothing. The macro starts with one `TransposeRows` per
+worksheet (the linked sheet is created or reused, and refreshed when stale and
+unedited); a new column targets that sheet with `NewColumnSheet::RowsOf`, and a
+row's notes go on its "Row N" column. Its refusals (text, missing x', a loop with
+a followed sheet) abort the macro. One undo takes the sheet with the result.
+
 The write itself is one macro labelled `HistoryLabel::Extension { name }` made of
-existing commands only (invariant 1): `AddColumn` (the declared name goes to the
+existing commands only (invariant 1): `TransposeRows`, `AddColumn` (the declared name goes to the
 long name, the short name is the automatic letter, role Y, the notes ride inside
 its `Column`), `SetCells` with `expected_version`, `SetColumnMeta` for the notes
 of an existing column. The renaming of an untouched import sheet and the binding

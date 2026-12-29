@@ -67,7 +67,8 @@ recalculation).
 A third follow-up inside the rule (#616): the write of an extension's result is
 **one request** (`SessionHandle::apply_extension_write`) that the actor turns
 into one macro labelled `HistoryLabel::Extension` made of existing commands
-(`AddColumn`, `SetCells`, `SetColumnMeta`), checked before the first write. The
+(`TransposeRows` for the rows it read, `AddColumn`, `SetCells`,
+`SetColumnMeta`), checked before the first write. The
 notes of an extension about a column go through `SetColumnMeta` too: no
 direct primitive. The plot, hide and rescale steps that go with a result (#617)
 ride in the same entry as a `FollowUp` closure whose commands are restricted to

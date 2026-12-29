@@ -10893,6 +10893,7 @@ fn a_foreign_recalculation_does_not_freeze_the_interface() {
             extension: "Heavy".into(),
             epoch: seen.epoch,
             reads: vec![(column_a, version)],
+            rows: Vec::new(),
             new_columns: Vec::new(),
             overwrites: vec![stokesforge_session::ExtensionOverwrite {
                 column: column_a,

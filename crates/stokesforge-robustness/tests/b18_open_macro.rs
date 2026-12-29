@@ -87,6 +87,7 @@ fn b18_an_extension_write_is_refused_during_a_macro() {
         extension: "Ext".into(),
         epoch: seen.epoch,
         reads: vec![(column, version)],
+        rows: Vec::new(),
         new_columns: Vec::new(),
         overwrites: vec![stokesforge_session::ExtensionOverwrite {
             column,

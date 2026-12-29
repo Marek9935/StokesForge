@@ -1823,7 +1823,7 @@ impl ExtensionsState {
                 for (name, print, target) in &submitted.outputs {
                     instance.fingerprints.insert(*print);
                     match target {
-                        OutputTarget::NewColumn { .. } => {
+                        OutputTarget::NewColumn { .. } | OutputTarget::NewColumnOfRows { .. } => {
                             if let Some(column) = created.next() {
                                 instance.result.insert(name.clone(), *column);
                             }
@@ -1983,7 +1983,10 @@ impl ExtensionsState {
                 let instance = &mut self.instances[at];
                 if mode == Some(Mode::NewColumn) {
                     for (name, _, target) in &planned.submitted.outputs {
-                        if matches!(target, OutputTarget::NewColumn { .. }) {
+                        if matches!(
+                            target,
+                            OutputTarget::NewColumn { .. } | OutputTarget::NewColumnOfRows { .. }
+                        ) {
                             instance.result.remove(name);
                         }
                     }
@@ -2115,6 +2118,7 @@ impl ExtensionsState {
             extension: instance.name.clone(),
             epoch: prepared.ctx.epoch,
             reads,
+            rows: Vec::new(),
             targets: targets.clone(),
             follow_up,
         };
