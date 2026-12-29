@@ -2938,6 +2938,35 @@ fn a_picked_curve_brings_its_settings_while_another_one_is_computed() {
     assert_eq!(job.settings["offset"], json!(5.0));
 }
 
+/// #767: a curve picked again while its last release is not written yet starts
+/// from that release, not from its older notes. Witness: read the notes only.
+#[test]
+fn a_curve_picked_again_starts_from_its_commit_still_on_the_way() {
+    for stage in ["posted", "writing", "asked"] {
+        let (mut fx, id) = two_curves(true);
+        fx.commit(id, 2.0);
+        if stage == "asked" {
+            let result = fx.result();
+            fx.edit_cells(result, &[9.0; 4]);
+        }
+        fx.state.dispatch(Action::ExtensionSetValue {
+            id,
+            widget: "gain".into(),
+            value: ExtensionValue::Number(3.0),
+        });
+        if stage != "posted" {
+            fx.process().run_pending();
+            fx.state.poll_extensions();
+        }
+        let (x, y) = (fx.x, fx.y);
+        choose(&mut fx, id, x);
+        choose(&mut fx, id, y);
+        assert_eq!(fx.slider(id), 3.0, "{stage}");
+        fx.settle();
+        assert_eq!(fx.slider(id), 3.0, "{stage}");
+    }
+}
+
 /// #767: an unnamed row curve keeps the name the legend showed when it becomes
 /// the curve of the new column. Witness: leave its name empty.
 #[test]

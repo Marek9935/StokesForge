@@ -987,6 +987,27 @@ impl Instance {
         self.data.iter().flatten().copied().eq(columns)
     }
 
+    /// The settings of the newest commit of the Data shown that is not written
+    /// yet: posted, queued, waiting for the question, or being written.
+    fn pending_values(&self) -> Option<&Map<String, Value>> {
+        let of_shown = |ctx: &&CommitCtx| self.shows(ctx.data.iter().copied());
+        self.commits
+            .values()
+            .rev()
+            .find(of_shown)
+            .or_else(|| self.queued.iter().rev().map(|p| &p.ctx).find(of_shown))
+            .or_else(|| self.parked.iter().map(|p| &p.ctx).find(of_shown))
+            .map(|ctx| &ctx.values)
+            .or_else(|| match &self.pipeline {
+                Pipeline::Writing(submitted)
+                    if self.shows(submitted.data_reads.iter().map(|(column, _)| *column)) =>
+                {
+                    Some(&submitted.values)
+                }
+                _ => None,
+            })
+    }
+
     fn data_versions(&self, tree: &Tree) -> Vec<(NodeId, u64)> {
         self.data
             .iter()
@@ -1384,6 +1405,10 @@ impl ExtensionsState {
         // widget moved before the instance is idle again starts from them.
         instance.last_notes = None;
         Self::sync_notes(instance, ctx);
+        // The notes of this curve are older than a commit still on its way.
+        if let Some(values) = instance.pending_values().cloned() {
+            instance.values = values;
+        }
     }
 
     pub(crate) fn attach(&mut self, id: ExtensionId, graph: NodeId, ctx: &Ctx<'_>) {
