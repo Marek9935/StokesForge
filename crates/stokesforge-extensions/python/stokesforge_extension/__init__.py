@@ -55,6 +55,15 @@ Data field per curve, declare the panel once, anywhere in the file, with
 * ``Result(..., replaces={output: input id})`` says which curve an output
   stands for: StokesForge draws it in place of that curve. ``rescale=True``
   asks to rescale the axes (honoured for a button).
+* ``keep_results`` of :func:`ui` (``True`` by default): each curve the user
+  works on keeps its own result, and stays in the Data list. With ``False``
+  the panel has one result, which the next curve replaces.
+* A curve can be plotted from a row of a worksheet; to compute on it, it is
+  transposed first. ``transpose_rows`` of :func:`ui` (``False`` by default):
+  with ``True``, StokesForge transposes the row the user picks (the sheet
+  "Sourceᵀ") and the extension works on the new column, like any other. With
+  ``False`` it is sent nothing, and the panel asks the user to transpose the
+  row by hand.
 * A mistake in the description (an empty label, ``min >= max``, a duplicate
   id, a newer ``version``) is reported in the extension's window; the process
   keeps running.
@@ -130,7 +139,8 @@ def text(text):
     return {"type": "text", "text": text}
 
 
-def ui(title="", inputs=(), widgets=()):
+def ui(title="", inputs=(), widgets=(), keep_results=True,
+       transpose_rows=False):
     """Declares the panel of the extension (see the module documentation).
 
     Call it once; a second call replaces the first. Only the shape is built
@@ -146,7 +156,8 @@ def ui(title="", inputs=(), widgets=()):
             id, label = item
             rows.append({"id": id, "label": label})
     _UI = {"version": UI_VERSION, "title": title, "inputs": rows,
-           "widgets": list(widgets)}
+           "widgets": list(widgets), "keep_results": keep_results,
+           "transpose_rows": transpose_rows}
     return _UI
 
 

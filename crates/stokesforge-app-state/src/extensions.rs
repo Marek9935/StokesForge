@@ -31,6 +31,14 @@
 //!   on screen, which is the source, or the latest earlier result of this
 //!   extension on a reopened project (the commit takes its place); after it,
 //!   on the result column.
+//! - **Rows** (#767): an extension never works on a row. Picking a row curve
+//!   transposes the row first (`Command::TransposeRows`, the state does it, see
+//!   [`Transposition`]) when the panel says `transpose_rows=True`, and the Data
+//!   is then the new column, like any column. Otherwise nothing is sent and the
+//!   panel says to transpose the row by hand.
+//! - **Another curve**: unless the panel says `keep_results=False` (#767), a
+//!   result belongs to the curve it was computed from: the next curve gets its
+//!   own, and the curves already worked on stay in the list.
 //! - **Ctrl+Z** changes the notes the extension keeps on its Data column; the
 //!   sliders follow them (U9). Editing the Data column marks the panel *Data
 //!   changed* and enables Update (U10).
@@ -42,8 +50,8 @@
 //! A write is submitted only when the one before it has been **seen by the
 //! snapshot** (`snapshot.revision >= outcome.revision`): the result column's
 //! version is read from the snapshot at submission, so a stale one would be
-//! refused. The newest queued result replaces an older queued one (the last
-//! gesture wins).
+//! refused. The newest queued result replaces an older queued one of the same
+//! curves (the last gesture wins); those of other curves are written in turn.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -64,6 +72,7 @@ use stokesforge_extensions::launch::LaunchError;
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::process::{ExtensionProcess, ProcessStarter, UvStarter};
 use stokesforge_extensions::ui::{Control, DescribeError, InputDecl, UiDescription};
+use stokesforge_plot::{PanelSpec, SeriesSpec};
 use stokesforge_session::{ExtensionWrite, FollowUp, SessionHandle};
 
 use crate::errors::extension as sentences;
@@ -213,11 +222,37 @@ pub enum WidgetView {
     },
 }
 
+/// A curve of the attached graph the Data list offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurveRef {
+    /// A curve plotted from a column.
+    Column(NodeId),
+    /// A curve plotted from a row of a worksheet. It is never the Data:
+    /// choosing it asks for the row to be transposed (#767).
+    Row {
+        /// The worksheet.
+        sheet: NodeId,
+        /// The row, 0 = the first.
+        row: usize,
+    },
+}
+
+/// Rows an extension asked to have transposed (#767).
+#[derive(Debug)]
+pub(crate) struct Transposition {
+    pub id: ExtensionId,
+    /// (worksheet, row), in the order of the Data rows.
+    pub rows: Vec<(NodeId, usize)>,
+    /// The graph whose row curve was picked: its curves of these rows become
+    /// the curves of the new columns.
+    pub graph: Option<NodeId>,
+}
+
 /// A curve of the attached graph the Data can be switched to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurveView {
-    /// The curve's Y column: what `Action::ExtensionChooseCurve` takes.
-    pub column: NodeId,
+    /// What `Action::ExtensionChooseCurve` takes.
+    pub curve: CurveRef,
     /// Its name.
     pub label: String,
     /// Is it the current Data?
@@ -510,6 +545,20 @@ pub struct Replacement {
     /// again still knows them). Where the source's curve is already hidden and
     /// one of these is shown, the new result takes its place (#618).
     pub earlier: Vec<NodeId>,
+    /// The one result of a panel that keeps none per curve
+    /// (`keep_results=False`), if it was written before.
+    pub previous: Option<SingleResult>,
+}
+
+/// The single result of a panel, as the write before this one left it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SingleResult {
+    /// The extension, whose notes say which curve the column stands for.
+    pub extension: String,
+    /// Its column.
+    pub column: NodeId,
+    /// The curve it was computed from.
+    pub source: NodeId,
 }
 
 /// The commands of the follow-up of a write (#617), built from the tree as the
@@ -524,6 +573,14 @@ pub struct Replacement {
 /// - with `rescale`: the axes of the layers that plot a result are put back on
 ///   Auto and frozen again (`frame_sizes::freeze_ranges`, with the user's
 ///   margins). Without it the ranges are never touched.
+///
+/// A single result that moves to another curve ([`Replacement::previous`])
+/// gives up its place first: where it stands for another curve, that curve is
+/// shown again and the result's series removed, and the new source is then
+/// replaced as for a column the write creates, whichever column takes it.
+///
+/// A "row" series is never hidden nor copied: it draws a row, whatever column
+/// anchors it ([`column_of`]).
 ///
 /// `copy_hidden` lets a hidden series of the source serve as the template when
 /// no visible one exists (New Column after the source was already hidden). One
@@ -548,6 +605,30 @@ pub fn follow_up_commands(
         let mut changed = false;
         let mut layers_with_result = BTreeSet::new();
         for (layer, panel) in edited.panels.iter_mut().enumerate() {
+            // Which replacements put a curve of the result in this layer: the
+            // new columns, and a single result that moves here.
+            let inserts: Vec<bool> = replacements
+                .iter()
+                .map(|r| {
+                    let restored = r.previous.as_ref().is_some_and(|previous| {
+                        let gave_up = give_up_place(tree, panel, previous, r.source);
+                        changed |= gave_up;
+                        gave_up
+                    });
+                    let moved = r
+                        .previous
+                        .as_ref()
+                        .is_some_and(|previous| previous.source != r.source);
+                    matches!(r.result, ResultRef::Created(_))
+                        || ((restored || moved)
+                            && resolve(r.result).is_some_and(|result| {
+                                !panel
+                                    .series
+                                    .iter()
+                                    .any(|series| column_of(series) == Some(result))
+                            }))
+                })
+                .collect();
             // Decided before the loop edits the series: does this layer still
             // show the source itself?
             let source_shown: Vec<bool> = replacements
@@ -556,21 +637,24 @@ pub fn follow_up_commands(
                     panel
                         .series
                         .iter()
-                        .any(|series| series.visible && series.y == r.source)
+                        .any(|series| series.visible && column_of(series) == Some(r.source))
                 })
                 .collect();
             let mut at = 0;
             while at < panel.series.len() {
                 for (n, replacement) in replacements.iter().enumerate() {
-                    let ResultRef::Created(_) = replacement.result else {
+                    if !inserts[n] {
                         continue;
-                    };
+                    }
                     let Some(result) = resolve(replacement.result) else {
                         continue;
                     };
                     let series = &panel.series[at];
-                    let from_source = series.y == replacement.source;
-                    let from_earlier = !source_shown[n] && replacement.earlier.contains(&series.y);
+                    let Some(column) = column_of(series) else {
+                        continue;
+                    };
+                    let from_source = column == replacement.source;
+                    let from_earlier = !source_shown[n] && replacement.earlier.contains(&column);
                     if !(from_source || from_earlier) || !(series.visible || copy_hidden) {
                         continue;
                     }
@@ -589,7 +673,7 @@ pub fn follow_up_commands(
                 replacements
                     .iter()
                     .filter_map(|r| resolve(r.result))
-                    .any(|result| series.visible && series.y == result)
+                    .any(|result| series.visible && column_of(series) == Some(result))
             });
             if plots_result {
                 layers_with_result.insert(layer);
@@ -624,12 +708,38 @@ pub fn follow_up_commands(
     commands
 }
 
+/// Takes the single result's series out of `panel` where it stands for a curve
+/// other than `source`, and shows that curve again.
+fn give_up_place(
+    tree: &Tree,
+    panel: &mut PanelSpec,
+    previous: &SingleResult,
+    source: NodeId,
+) -> bool {
+    let found = (0..panel.series.len()).find_map(|at| {
+        if column_of(&panel.series[at]) != Some(previous.column) {
+            return None;
+        }
+        let (source_at, stood) = stood_for(tree, &previous.extension, panel, at)?;
+        (stood != source).then_some((source_at, at))
+    });
+    let Some((source_at, at)) = found else {
+        return false;
+    };
+    panel.series[source_at].visible = true;
+    panel.remove_series(at)
+}
+
 // ---------------------------------------------------------------------------
 // Instances
 // ---------------------------------------------------------------------------
 
 /// A Data column as a run reads it: identity, version, values.
 type DataColumn = (NodeId, u64, Arc<Vec<f64>>);
+
+/// Which result column: the curve it belongs to (`None` when the panel keeps
+/// one result for all curves, #767) and the output name.
+type ResultKey = (Option<NodeId>, String);
 
 /// What the process has told about its panel.
 #[derive(Debug, Clone)]
@@ -703,8 +813,9 @@ enum Pipeline {
 struct Submitted {
     stamp: u64,
     data_reads: Vec<(NodeId, u64)>,
-    /// Name, fingerprint of what was written, and where.
-    outputs: Vec<(String, u64, OutputTarget)>,
+    /// Which result, fingerprint of what was written, from which curve, and
+    /// where.
+    outputs: Vec<(ResultKey, u64, NodeId, OutputTarget)>,
     /// The notes written (the extension's entry), to know when the sync is
     /// pointless; `None` when the write carried no notes.
     entry: Option<ExtensionNoteEntry>,
@@ -736,23 +847,31 @@ struct Instance {
     /// The columns the extension was opened on, kept until its panel is known:
     /// before the hello there is one Data row, so the others would be lost (#618).
     opened_on: Vec<NodeId>,
+    /// The rows it was opened on, kept until the panel says whether it asks for
+    /// them to be transposed (#767).
+    opened_on_rows: Vec<(NodeId, usize)>,
     /// Versions of the Data columns at the last read (U10).
     seen: Vec<(NodeId, u64)>,
     stale: bool,
-    /// Output name to the result column it wrote.
-    result: BTreeMap<String, NodeId>,
+    /// The result columns it wrote, with the curve each was computed from.
+    result: BTreeMap<ResultKey, (NodeId, NodeId)>,
     /// Every content this instance wrote to its result columns (T6b).
     fingerprints: HashSet<u64>,
     epoch: u64,
     gesture: Option<Gesture>,
     previews: BTreeMap<u64, PreviewCtx>,
     commits: BTreeMap<u64, CommitCtx>,
-    queued: Option<Prepared>,
+    /// The finished commits that wait for the pipeline, at most one per set
+    /// of curves read, in the order they will be written.
+    queued: VecDeque<Prepared>,
     parked: Option<Prepared>,
     pipeline: Pipeline,
     live_stamps: BTreeSet<u64>,
     last_notes: Option<ExtensionNoteEntry>,
     error: Option<String>,
+    /// Why the rows picked were not taken: it stays until the next pick or
+    /// gesture, whatever a write or a preview on its way says.
+    refusal: Option<String>,
     ended_handled: bool,
 }
 
@@ -791,6 +910,20 @@ impl Instance {
         }
     }
 
+    fn keeps_results(&self) -> bool {
+        self.description().is_none_or(|d| d.keep_results)
+    }
+
+    /// Is `column` a result column this instance wrote?
+    fn is_own(&self, column: NodeId) -> bool {
+        self.result.values().any(|(result, _)| *result == column)
+    }
+
+    /// The result of `output` computed from the column `source`.
+    fn result_key(&self, source: NodeId, output: &str) -> ResultKey {
+        (self.keeps_results().then_some(source), output.to_string())
+    }
+
     fn running(&self) -> bool {
         !self.process.status().is_over()
     }
@@ -823,11 +956,11 @@ impl Instance {
         if let Panel::Broken(error) = &self.panel {
             return Err(sentences::describe_message(error));
         }
-        if matches!(self.panel, Panel::Pending) {
-            return Err(tr!("extension-reason-starting"));
-        }
         if !self.running() {
             return Err(tr!("extension-reason-not-running"));
+        }
+        if matches!(self.panel, Panel::Pending) {
+            return Err(tr!("extension-reason-starting"));
         }
         if self.tool().is_none() {
             return Err(tr!("error-extension-no-tool"));
@@ -848,6 +981,33 @@ impl Instance {
         }
     }
 
+    /// Are these columns the Data shown? What comes back for another curve says
+    /// nothing of its sliders nor its status.
+    fn shows(&self, columns: impl IntoIterator<Item = NodeId>) -> bool {
+        self.data.iter().flatten().copied().eq(columns)
+    }
+
+    /// The settings of the newest commit of the Data shown that is not written
+    /// yet: posted, queued, waiting for the question, or being written.
+    fn pending_values(&self) -> Option<&Map<String, Value>> {
+        let of_shown = |ctx: &&CommitCtx| self.shows(ctx.data.iter().copied());
+        self.commits
+            .values()
+            .rev()
+            .find(of_shown)
+            .or_else(|| self.queued.iter().rev().map(|p| &p.ctx).find(of_shown))
+            .or_else(|| self.parked.iter().map(|p| &p.ctx).find(of_shown))
+            .map(|ctx| &ctx.values)
+            .or_else(|| match &self.pipeline {
+                Pipeline::Writing(submitted)
+                    if self.shows(submitted.data_reads.iter().map(|(column, _)| *column)) =>
+                {
+                    Some(&submitted.values)
+                }
+                _ => None,
+            })
+    }
+
     fn data_versions(&self, tree: &Tree) -> Vec<(NodeId, u64)> {
         self.data
             .iter()
@@ -858,16 +1018,37 @@ impl Instance {
             .collect()
     }
 
+    /// The results of this extension plotted on `graph`, as (result, curve it
+    /// stands for, is it visible). Read from the notes and from the graph, so a
+    /// reopened panel knows them too (#767).
+    fn replaced_on(&self, tree: &Tree, graph: NodeId) -> Vec<(NodeId, NodeId, bool)> {
+        let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
+            return Vec::new();
+        };
+        let mut replaced = Vec::new();
+        for panel in spec.panels.iter() {
+            for (at, series) in panel.series.iter().enumerate() {
+                let Some((_, source)) = stood_for(tree, &self.name, panel, at) else {
+                    continue;
+                };
+                if let Some(result) = column_of(series) {
+                    replaced.push((result, source, series.visible));
+                }
+            }
+        }
+        replaced
+    }
+
     /// The notes entry of this extension on the first Data column that has one.
     fn notes_on_data(&self, tree: &Tree) -> Option<ExtensionNoteEntry> {
-        self.data.iter().flatten().find_map(|id| {
-            tree.node(*id)?
-                .as_column()?
-                .meta()
-                .extension_notes
-                .get(&self.name)
-                .cloned()
-        })
+        self.data
+            .iter()
+            .flatten()
+            .find_map(|column| notes_about(tree, &self.name, *column).cloned())
+            .map(|mut entry| {
+                entry.remove(ONLY_READ);
+                entry
+            })
     }
 }
 
@@ -888,6 +1069,8 @@ pub(crate) struct Effects {
     pub notice: Vec<String>,
     /// The snapshot should be read again (a write was applied).
     pub refresh: bool,
+    /// Rows to transpose, which the state does with a command (#767).
+    pub transpose: Vec<Transposition>,
 }
 
 impl Effects {
@@ -896,6 +1079,7 @@ impl Effects {
         self.warn.extend(other.warn);
         self.notice.extend(other.notice);
         self.refresh |= other.refresh;
+        self.transpose.extend(other.transpose);
     }
 }
 
@@ -962,7 +1146,7 @@ impl ExtensionsState {
                 inst.process.status(),
                 Status::Busy { .. } | Status::Preparing | Status::Starting
             ) || !matches!(inst.pipeline, Pipeline::Idle | Pipeline::Parked)
-                || inst.queued.is_some()
+                || !inst.queued.is_empty()
                 || !inst.commits.is_empty()
         })
     }
@@ -1045,6 +1229,7 @@ impl ExtensionsState {
             place: Place::Free,
             data: Vec::new(),
             opened_on: columns.to_vec(),
+            opened_on_rows: Vec::new(),
             seen: Vec::new(),
             stale: false,
             result: BTreeMap::new(),
@@ -1053,12 +1238,13 @@ impl ExtensionsState {
             gesture: None,
             previews: BTreeMap::new(),
             commits: BTreeMap::new(),
-            queued: None,
+            queued: VecDeque::new(),
             parked: None,
             pipeline: Pipeline::Idle,
             live_stamps: BTreeSet::new(),
             last_notes: None,
             error: None,
+            refusal: None,
             ended_handled: false,
         };
         instance.data = vec![None; instance.inputs().len()];
@@ -1077,7 +1263,7 @@ impl ExtensionsState {
         };
         let mut instance = self.instances.remove(at);
         let mid_commit = !instance.commits.is_empty()
-            || instance.queued.is_some()
+            || !instance.queued.is_empty()
             || instance.parked.is_some()
             || matches!(instance.pipeline, Pipeline::Writing(_));
         if mid_commit {
@@ -1104,20 +1290,99 @@ impl ExtensionsState {
         for (row, column) in columns.iter().enumerate().take(instance.data.len()) {
             instance.data[row] = Some(*column);
         }
+        // A newer choice than the rows still waiting for the hello.
+        instance.opened_on_rows.clear();
         Self::after_data_change(instance, ctx, &mut previews);
         self.previews = previews;
         self.bump_previews();
     }
 
-    /// Switches the first Data row to the curve `column` of the attached graph.
-    pub(crate) fn choose_curve(&mut self, id: ExtensionId, column: NodeId, ctx: &Ctx<'_>) {
-        let Some(at) = self.index(id) else { return };
-        if !Self::curve_columns(&self.instances[at], ctx.tree)
-            .iter()
-            .any(|(c, _)| *c == column)
-        {
-            return;
+    /// Rows the user selected for the Data rows (#767): see
+    /// [`Self::take_rows`]. Before the hello they wait for the panel.
+    pub(crate) fn set_rows(&mut self, id: ExtensionId, rows: Vec<(NodeId, usize)>) -> Effects {
+        let mut effects = Effects::default();
+        let Some(at) = self.index(id) else {
+            return effects;
+        };
+        let instance = &mut self.instances[at];
+        if matches!(instance.panel, Panel::Pending) {
+            instance.opened_on_rows = rows;
+        } else {
+            Self::take_rows(instance, &rows, None, &mut effects);
+            self.touch();
         }
+        effects
+    }
+
+    /// Switches the first Data row to the curve `curve` of the attached graph.
+    /// A row curve is not a Data: see [`Self::take_rows`].
+    pub(crate) fn choose_curve(
+        &mut self,
+        id: ExtensionId,
+        curve: CurveRef,
+        ctx: &Ctx<'_>,
+    ) -> Effects {
+        let mut effects = Effects::default();
+        let Some(at) = self.index(id) else {
+            return effects;
+        };
+        if !Self::curves(&self.instances[at], ctx.tree)
+            .iter()
+            .any(|(c, _)| *c == curve)
+        {
+            return effects;
+        }
+        self.instances[at].refusal = None;
+        match curve {
+            CurveRef::Column(column) => self.choose_column(at, column, ctx),
+            CurveRef::Row { sheet, row } => {
+                let graph = Self::attached_graph(&self.instances[at]);
+                Self::take_rows(
+                    &mut self.instances[at],
+                    &[(sheet, row)],
+                    graph,
+                    &mut effects,
+                );
+                self.touch();
+            }
+        }
+        effects
+    }
+
+    /// Rows never go into the Data (#767): a panel that says `transpose_rows`
+    /// asks for them to be transposed, one column per Data row; another one is
+    /// sent nothing and says what to do.
+    fn take_rows(
+        instance: &mut Instance,
+        rows: &[(NodeId, usize)],
+        graph: Option<NodeId>,
+        effects: &mut Effects,
+    ) {
+        let Some((_, first)) = rows.first() else {
+            return;
+        };
+        if instance.description().is_some_and(|d| d.transpose_rows) {
+            effects.transpose.push(Transposition {
+                id: instance.id,
+                rows: rows.iter().take(instance.data.len()).copied().collect(),
+                graph,
+            });
+        } else {
+            let text = tr!("extension-row-not-taken", number = (first + 1));
+            instance.refusal = Some(text.clone());
+            effects.fail.push(text);
+        }
+    }
+
+    /// Why the rows asked for could not be transposed.
+    pub(crate) fn refuse(&mut self, id: ExtensionId, reason: String) {
+        if let Some(at) = self.index(id) {
+            self.instances[at].refusal = Some(reason);
+            self.touch();
+        }
+    }
+
+    fn choose_column(&mut self, at: usize, column: NodeId, ctx: &Ctx<'_>) {
         let mut previews = std::mem::take(&mut self.previews);
         let instance = &mut self.instances[at];
         if let Some(first) = instance.data.first_mut() {
@@ -1133,10 +1398,17 @@ impl ExtensionsState {
         instance.gesture = None;
         instance.previews.clear();
         instance.error = None;
+        instance.refusal = None;
         instance.stale = false;
         instance.seen = instance.data_versions(ctx.tree);
-        // The settings come back from the notes of the new Data (U9).
+        // The settings come back from the notes of the new Data (U9), now: a
+        // widget moved before the instance is idle again starts from them.
         instance.last_notes = None;
+        Self::sync_notes(instance, ctx);
+        // The notes of this curve are older than a commit still on its way.
+        if let Some(values) = instance.pending_values().cloned() {
+            instance.values = values;
+        }
     }
 
     pub(crate) fn attach(&mut self, id: ExtensionId, graph: NodeId, ctx: &Ctx<'_>) {
@@ -1151,15 +1423,29 @@ impl ExtensionsState {
         self.instances[at].place = Place::Attached { graph };
         // The first row is the chosen curve; the other rows stay as they are.
         // Attaching keeps the current curve when the graph plots it, else takes
-        // the graph's first one.
-        let keep = current.is_some_and(|c| Self::plotted_columns(ctx.tree, graph).contains(&c));
-        if !keep {
-            let first = Self::curve_columns(&self.instances[at], ctx.tree)
-                .first()
-                .map(|(column, _)| *column);
-            if let Some(first) = first {
-                self.choose_curve(id, first, ctx);
-            }
+        // the first one the graph shows. A result of this extension is never
+        // taken: the curve it stands for is, even hidden. Nothing is written.
+        let instance = &self.instances[at];
+        let shown = Self::plotted_columns(ctx.tree, graph);
+        let replaced = instance.replaced_on(ctx.tree, graph);
+        let source_of = |column: NodeId| {
+            replaced
+                .iter()
+                .find(|(result, ..)| *result == column)
+                .map_or(column, |(_, source, _)| *source)
+        };
+        let chosen = current
+            .map(source_of)
+            .filter(|c| shown.iter().any(|(column, _)| column == c))
+            .or_else(|| {
+                shown
+                    .iter()
+                    .filter(|(_, visible)| *visible)
+                    .map(|(column, _)| source_of(*column))
+                    .find(|column| !instance.is_own(*column))
+            });
+        if let Some(chosen) = chosen.filter(|c| Some(*c) != current) {
+            self.choose_column(at, chosen, ctx);
         }
         self.touch();
     }
@@ -1178,24 +1464,25 @@ impl ExtensionsState {
         }
     }
 
-    /// The Y columns the series of `graph` plot, each once, in order.
-    fn plotted_columns(tree: &Tree, graph: NodeId) -> Vec<NodeId> {
+    /// The column of each series of `graph` that draws one, in order, with the
+    /// series' visibility.
+    fn plotted_columns(tree: &Tree, graph: NodeId) -> Vec<(NodeId, bool)> {
         let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
             return Vec::new();
         };
-        let mut seen = Vec::new();
-        for series in spec.panels.iter().flat_map(|panel| panel.series.iter()) {
-            if !seen.contains(&series.y) {
-                seen.push(series.y);
-            }
-        }
-        seen
+        spec.panels
+            .iter()
+            .flat_map(|panel| panel.series.iter())
+            .filter_map(|series| Some((column_of(series)?, series.visible)))
+            .collect()
     }
 
-    /// The curves the attached graph offers: the Y columns of its series, but
-    /// not this instance's own results, and the current Data even when its
-    /// series is hidden (the result stands in for it).
-    fn curve_columns(instance: &Instance, tree: &Tree) -> Vec<(NodeId, String)> {
+    /// The curves the attached graph offers: first the rows it shows, then the
+    /// Y columns of its other series, but not the results of this extension,
+    /// and, even when its series is hidden, the current Data, a curve a shown
+    /// result stands for and, unless the panel keeps a single result, a curve
+    /// this extension already worked on.
+    fn curves(instance: &Instance, tree: &Tree) -> Vec<(CurveRef, String)> {
         let Some(graph) = Self::attached_graph(instance) else {
             return Vec::new();
         };
@@ -1203,28 +1490,40 @@ impl ExtensionsState {
         let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
             return Vec::new();
         };
-        let mut curves: Vec<(NodeId, String)> = Vec::new();
+        let replaced = instance.replaced_on(tree, graph);
+        let mut curves: Vec<(CurveRef, String)> = Vec::new();
         for (panel, series) in spec
             .panels
             .iter()
             .flat_map(|panel| panel.series.iter().map(move |series| (panel, series)))
         {
-            if curves.iter().any(|(c, _)| *c == series.y) {
-                continue;
-            }
-            let own = instance.result.values().any(|r| *r == series.y);
-            if own || !(series.visible || Some(series.y) == current) {
-                continue;
-            }
-            // The picker hands over the whole column: a "row" series with no
-            // typed name must not give it the name of its row.
-            let label = if series.row.is_some() && series.name.is_empty() {
-                column_label(tree, series.y)
-            } else {
-                crate::state::series_list_label(tree, series, &panel.legend.text)
+            let curve = match column_of(series) {
+                Some(column) => {
+                    let offered = !instance.is_own(column)
+                        && !replaced.iter().any(|(result, ..)| *result == column)
+                        && (series.visible
+                            || Some(column) == current
+                            || replaced
+                                .iter()
+                                .any(|(_, source, visible)| *visible && *source == column)
+                            || (instance.keeps_results()
+                                && notes_about(tree, &instance.name, column).is_some()));
+                    offered.then_some(CurveRef::Column(column))
+                }
+                None => series
+                    .row
+                    .filter(|_| series.visible)
+                    .zip(tree.parent(series.y).ok().flatten())
+                    .map(|(row, sheet)| CurveRef::Row { sheet, row }),
             };
-            curves.push((series.y, label));
+            let Some(curve) = curve else { continue };
+            if curves.iter().any(|(c, _)| *c == curve) {
+                continue;
+            }
+            let label = crate::state::series_list_label(tree, series, &panel.legend.text);
+            curves.push((curve, label));
         }
+        curves.sort_by_key(|(curve, _)| matches!(curve, CurveRef::Column(_)));
         curves
     }
 
@@ -1258,6 +1557,7 @@ impl ExtensionsState {
         if !self.set_value(at, widget, value) {
             return;
         }
+        self.instances[at].refusal = None;
         self.ensure_gesture(at, ctx);
         self.post_preview(at, ctx, event);
         self.touch();
@@ -1294,7 +1594,7 @@ impl ExtensionsState {
         let instance = &self.instances[at];
         let mut versions: HashMap<NodeId, u64> =
             instance.data_versions(ctx.tree).into_iter().collect();
-        for column in instance.result.values() {
+        for (column, _) in instance.result.values() {
             if let Some(node) = ctx.tree.node(*column).and_then(|n| n.as_column()) {
                 versions.insert(*column, node.version());
             }
@@ -1309,8 +1609,9 @@ impl ExtensionsState {
             .data_columns(ctx.tree)?
             .into_iter()
             .enumerate()
-            .map(|(slot, (_, version, values))| ColumnData {
+            .map(|(slot, (source, version, values))| ColumnData {
                 slot: u32::try_from(slot).unwrap_or(u32::MAX),
+                source,
                 epoch: ctx.epoch,
                 version,
                 values,
@@ -1366,6 +1667,11 @@ impl ExtensionsState {
             }
         }
         if self.instances[at].can_run(ctx.tree).is_err() {
+            // Nothing will be written: a gesture left open would hold back
+            // Ctrl+Z on the sliders and "Data changed".
+            if self.instances[at].gesture.is_some() {
+                self.cancel_drag(id);
+            }
             return;
         }
         let (widget_rescale, is_button) = match button {
@@ -1383,10 +1689,13 @@ impl ExtensionsState {
             }
             None => (false, false),
         };
+        self.instances[at].refusal = None;
         let stamp = self.ensure_gesture(at, ctx);
         let gesture = self.instances[at].gesture.take();
         let reads = match gesture {
-            Some(g) if g.epoch == ctx.epoch => g.reads,
+            Some(g) if g.epoch == ctx.epoch && g.reads.len() == self.instances[at].data.len() => {
+                g.reads
+            }
             _ => self.instances[at].data_versions(ctx.tree),
         };
         let mut settings = self.instances[at].values.clone();
@@ -1435,7 +1744,7 @@ impl ExtensionsState {
         instance.gesture = None;
         instance.previews.clear();
         instance.commits.clear();
-        instance.queued = None;
+        instance.queued.clear();
         instance.parked = None;
         if matches!(
             instance.pipeline,
@@ -1493,6 +1802,7 @@ impl ExtensionsState {
                 instance.process = process;
                 instance.panel = Panel::Pending;
                 instance.error = None;
+                instance.refusal = None;
                 instance.ended_handled = false;
                 self.previews = previews;
             }
@@ -1522,7 +1832,9 @@ impl ExtensionsState {
                 let instance = &mut self.instances[at];
                 instance.live_stamps.remove(&prepared.ctx.stamp);
                 previews.remove_stamp(prepared.ctx.stamp);
-                instance.values = instance.written.clone();
+                if instance.shows(prepared.ctx.data.iter().copied()) {
+                    instance.values = instance.written.clone();
+                }
                 self.previews = previews;
             }
             OverwriteAnswer::Overwrite => {
@@ -1575,6 +1887,8 @@ impl ExtensionsState {
             Self::clear_work(instance, &mut previews);
             instance.pipeline = Pipeline::Idle;
             instance.data = vec![None; instance.inputs().len()];
+            instance.opened_on.clear();
+            instance.opened_on_rows.clear();
             instance.seen.clear();
             instance.stale = false;
             instance.result.clear();
@@ -1582,17 +1896,20 @@ impl ExtensionsState {
             instance.last_notes = None;
             instance.place = Place::Free;
             instance.error = None;
+            instance.refusal = None;
             let gone = instance.id;
             self.questions.retain(|q| q.id != gone);
             changed = true;
         }
 
-        // The hello: the panel it declared.
+        // The hello: the panel it declared. A process that ended without one
+        // declared nothing: what it was opened on waits for Restart.
         if matches!(instance.panel, Panel::Pending)
             && !matches!(
                 instance.process.status(),
                 Status::Preparing | Status::Starting
             )
+            && (instance.running() || instance.process.ui().is_some())
         {
             instance.panel = match instance.process.ui() {
                 None => Panel::Plain,
@@ -1617,8 +1934,11 @@ impl ExtensionsState {
                 }
                 Self::after_data_change(instance, ctx, &mut previews);
             }
+            let rows = std::mem::take(&mut instance.opened_on_rows);
             if let Panel::Broken(error) = &instance.panel {
                 effects.fail.push(sentences::describe_message(error));
+            } else {
+                Self::take_rows(instance, &rows, None, effects);
             }
             changed = true;
         }
@@ -1693,11 +2013,18 @@ impl ExtensionsState {
                     previews.remove_stamp(commit.stamp);
                     return;
                 }
-                if let Some(older) = instance.queued.take() {
+                // The last gesture on a curve wins; a result of another one
+                // still has to be written.
+                let (replaced, kept): (VecDeque<_>, VecDeque<_>) =
+                    std::mem::take(&mut instance.queued)
+                        .into_iter()
+                        .partition(|older| older.ctx.data == commit.data);
+                instance.queued = kept;
+                for older in replaced {
                     instance.live_stamps.remove(&older.ctx.stamp);
                     previews.remove_stamp(older.ctx.stamp);
                 }
-                instance.queued = Some(Prepared {
+                instance.queued.push_back(Prepared {
                     ctx: commit,
                     outputs,
                     notes,
@@ -1710,14 +2037,18 @@ impl ExtensionsState {
                 kind,
                 ..
             } => {
+                let mut of_shown = true;
                 match (purpose, request_id) {
                     (Some(Purpose::Commit), Some(request)) => {
                         if let Some(commit) = instance.commits.remove(&request) {
                             instance.live_stamps.remove(&commit.stamp);
                             previews.remove_stamp(commit.stamp);
+                            of_shown = instance.shows(commit.data);
                         }
                     }
                     (Some(Purpose::Preview), Some(request)) => {
+                        // Gone from the list: posted for a Data switched since.
+                        of_shown = instance.previews.contains_key(&request);
                         let ids: Vec<u64> = instance
                             .previews
                             .range(..=request)
@@ -1730,7 +2061,9 @@ impl ExtensionsState {
                     _ => {}
                 }
                 let text = sentences::tool_message(&sentences::ToolFailureKind::parse(&kind));
-                instance.error = Some(text.clone());
+                if of_shown {
+                    instance.error = Some(text.clone());
+                }
                 effects.fail.push(text);
             }
         }
@@ -1751,23 +2084,36 @@ impl ExtensionsState {
             let Some(row) = inputs.iter().position(|input| input.id == replaces) else {
                 continue;
             };
+            let Some(source) = instance.data.get(row).copied().flatten() else {
+                continue;
+            };
+            // A single result computed from another curve is not this one's, and
+            // after an undo `from` may name a curve it no longer stands for.
             let linked = instance
                 .result
-                .get(&output.name)
-                .copied()
-                .filter(|column| ctx.tree.node(*column).and_then(|n| n.as_column()).is_some());
-            let source = instance.data.get(row).copied().flatten();
+                .get(&instance.result_key(source, &output.name))
+                .filter(|(_, from)| *from == source)
+                .map(|(column, _)| *column)
+                .filter(|column| ctx.tree.node(*column).and_then(|n| n.as_column()).is_some())
+                // A shown source leaves the result standing for no curve: the
+                // release still overwrites it. Only another curve drops it,
+                // as `give_up_place` does.
+                .filter(|column| {
+                    instance.keeps_results()
+                        || !stands_for_a_curve(ctx.tree, &instance.name, *column, |curve| {
+                            curve != source
+                        })
+                });
             // Before this instance's first commit, the curve on screen is the
             // source, or, on a project that already holds a result of this
             // extension (a reopened one), that result: the commit takes its
             // place, so the preview does too (#618).
             let earlier = || {
-                earlier_results(ctx.tree, &instance.name, source?, &output.name)
+                earlier_results(ctx.tree, &instance.name, source, &output.name)
                     .last()
                     .copied()
             };
-            let target = linked.or_else(earlier).or(source);
-            let Some(target) = target else { continue };
+            let target = linked.or_else(earlier).unwrap_or(source);
             let base_version = match preview.versions.get(&target).copied() {
                 Some(version) => version,
                 // A result this job did not read: the version it has now.
@@ -1800,27 +2146,32 @@ impl ExtensionsState {
         else {
             return;
         };
+        // The Data was switched while the write was on its way: the report
+        // says nothing of the curve now shown (its stamps, values and status).
+        let same_data = instance.shows(submitted.data_reads.iter().map(|(column, _)| *column));
         match report {
             WriteReport::Applied(outcome) => {
                 let mut created = outcome.created.iter();
-                for (name, print, target) in &submitted.outputs {
+                for (key, print, from, target) in &submitted.outputs {
                     instance.fingerprints.insert(*print);
                     match target {
                         OutputTarget::NewColumn { .. } => {
                             if let Some(column) = created.next() {
-                                instance.result.insert(name.clone(), *column);
+                                instance.result.insert(key.clone(), (*column, *from));
                             }
                         }
                         OutputTarget::Overwrite { column } => {
-                            instance.result.insert(name.clone(), *column);
+                            instance.result.insert(key.clone(), (*column, *from));
                         }
                     }
                 }
-                instance.written = submitted.values.clone();
-                instance.last_notes = submitted.entry.clone();
-                instance.seen = submitted.data_reads.clone();
-                instance.stale = false;
-                instance.error = None;
+                if same_data {
+                    instance.written = submitted.values.clone();
+                    instance.last_notes = submitted.entry.clone();
+                    instance.seen = submitted.data_reads.clone();
+                    instance.stale = false;
+                    instance.error = None;
+                }
                 instance.pipeline = Pipeline::Catching {
                     revision: outcome.revision,
                     stamp: submitted.stamp,
@@ -1838,15 +2189,20 @@ impl ExtensionsState {
             WriteReport::Failed(error) => {
                 instance.live_stamps.remove(&submitted.stamp);
                 previews.remove_stamp(submitted.stamp);
-                instance.values = instance.written.clone();
                 if matches!(
                     error,
                     stokesforge_session::ExtensionWriteError::StaleRead { .. }
                 ) {
-                    instance.stale = true;
+                    if same_data {
+                        instance.values = instance.written.clone();
+                        instance.stale = true;
+                    }
                 } else {
                     let text = sentences::error_message(&error);
-                    instance.error = Some(text.clone());
+                    if same_data {
+                        instance.values = instance.written.clone();
+                        instance.error = Some(text.clone());
+                    }
                     effects.fail.push(text);
                 }
             }
@@ -1881,7 +2237,7 @@ impl ExtensionsState {
             }
             // The next write.
             if matches!(self.instances[at].pipeline, Pipeline::Idle) {
-                if let Some(prepared) = self.instances[at].queued.take() {
+                if let Some(prepared) = self.instances[at].queued.pop_front() {
                     effects.merge(self.submit(at, prepared, None, ctx));
                     changed = true;
                 }
@@ -1889,7 +2245,7 @@ impl ExtensionsState {
             let idle = matches!(self.instances[at].pipeline, Pipeline::Idle)
                 && self.instances[at].gesture.is_none()
                 && self.instances[at].commits.is_empty()
-                && self.instances[at].queued.is_none();
+                && self.instances[at].queued.is_empty();
             if idle {
                 changed |= Self::sync_notes(&mut self.instances[at], ctx);
                 changed |= Self::check_stale(&mut self.instances[at], ctx);
@@ -1920,8 +2276,19 @@ impl ExtensionsState {
         true
     }
 
-    /// U10: a Data column written by someone else.
+    /// U10: a Data column written by someone else. One that is gone (an undo
+    /// took the transposition back) is no data, not a change: a redo brings it
+    /// back as it was.
     fn check_stale(instance: &mut Instance, ctx: &Ctx<'_>) -> bool {
+        let gone = instance.data.iter().flatten().any(|id| {
+            ctx.tree
+                .node(*id)
+                .and_then(|node| node.as_column())
+                .is_none()
+        });
+        if gone {
+            return std::mem::take(&mut instance.stale);
+        }
         if instance.stale || instance.seen.is_empty() {
             return false;
         }
@@ -1959,15 +2326,17 @@ impl ExtensionsState {
                 self.previews.remove_stamp(prepared.ctx.stamp);
                 let instance = &mut self.instances[at];
                 instance.live_stamps.remove(&prepared.ctx.stamp);
-                instance.error = Some(text.clone());
+                if instance.shows(prepared.ctx.data.iter().copied()) {
+                    instance.error = Some(text.clone());
+                }
                 effects.fail.push(text);
             }
             Ok(planned) => {
                 let instance = &mut self.instances[at];
                 if mode == Some(Mode::NewColumn) {
-                    for (name, _, target) in &planned.submitted.outputs {
+                    for (key, _, _, target) in &planned.submitted.outputs {
                         if matches!(target, OutputTarget::NewColumn { .. }) {
-                            instance.result.remove(name);
+                            instance.result.remove(key);
                         }
                     }
                 }
@@ -1991,7 +2360,7 @@ impl ExtensionsState {
         let tree = ctx.tree;
         let mut targets: Vec<(String, OutputTarget)> = Vec::new();
         let mut replacements: Vec<Replacement> = Vec::new();
-        let mut fingerprints: Vec<(String, u64)> = Vec::new();
+        let mut fingerprints: Vec<(ResultKey, u64, NodeId)> = Vec::new();
         let mut reads = prepared.ctx.reads.clone();
         let mut created = 0usize;
         let mut creates_any = false;
@@ -2009,14 +2378,27 @@ impl ExtensionsState {
                 .and_then(|row| prepared.ctx.data.get(row).copied())
                 .or_else(|| prepared.ctx.data.first().copied())
                 .ok_or_else(|| Refusal::Failed(tr!("extension-reason-no-data")))?;
-            let existing = instance
+            let key = instance.result_key(source, &output.name);
+            let written = instance
                 .result
-                .get(&output.name)
+                .get(&key)
                 .copied()
-                .filter(|column| tree.node(*column).and_then(|n| n.as_column()).is_some())
+                .filter(|(column, _)| tree.node(*column).and_then(|n| n.as_column()).is_some());
+            // A column serves the curves of its own sheet: in another one it
+            // would be shorter or longer, and drawn against the wrong x (#767).
+            let existing = written
+                .map(|(column, _)| column)
+                .filter(|column| tree.parent(*column).ok() == tree.parent(source).ok())
                 .filter(|_| mode != Some(Mode::NewColumn));
+            let previous = written
+                .filter(|_| !instance.keeps_results())
+                .map(|(column, from)| SingleResult {
+                    extension: instance.name.clone(),
+                    column,
+                    source: from,
+                });
             let print = fingerprint(&output.values);
-            fingerprints.push((output.name.clone(), print));
+            fingerprints.push((key, print, source));
             match existing {
                 Some(column) => {
                     let node = tree
@@ -2041,6 +2423,7 @@ impl ExtensionsState {
                             source,
                             result: ResultRef::Existing(column),
                             earlier: Vec::new(),
+                            previous,
                         });
                     }
                 }
@@ -2062,6 +2445,7 @@ impl ExtensionsState {
                             source,
                             result: ResultRef::Created(created),
                             earlier,
+                            previous,
                         });
                     }
                     created += 1;
@@ -2078,7 +2462,10 @@ impl ExtensionsState {
             .clone()
             .filter(|notes| !notes.is_empty())
             .unwrap_or_else(|| prepared.ctx.values.clone());
-        let follow_up = if replacements.is_empty() || !(creates_any || rescale) {
+        // A single result may have to move, which only the tree as the write
+        // leaves it says (an undo takes the plots back, not what was written).
+        let may_move = replacements.iter().any(|r| r.previous.is_some());
+        let follow_up = if replacements.is_empty() || !(creates_any || rescale || may_move) {
             None
         } else {
             let margins = ctx.margins;
@@ -2101,7 +2488,7 @@ impl ExtensionsState {
             targets: targets.clone(),
             follow_up,
         };
-        let write: ExtensionWrite =
+        let mut write: ExtensionWrite =
             build_write(&declaration, prepared.outputs.clone(), Some(&notes))
                 .map_err(|error| Refusal::Failed(sentences::declare_message(&error)))?;
         let entry = write
@@ -2109,10 +2496,11 @@ impl ExtensionsState {
             .iter()
             .find_map(|c| c.notes.clone())
             .or_else(|| write.notes.first().map(|n| n.entry.clone()));
+        mark_only_read(&mut write, tree);
         let outputs = targets
             .into_iter()
             .zip(fingerprints)
-            .map(|((name, target), (_, print))| (name, print, target))
+            .map(|((_, target), (key, print, from))| (key, print, from, target))
             .collect();
         Ok(Planned {
             write,
@@ -2185,11 +2573,17 @@ impl ExtensionsState {
             place: instance.place,
             data_label: tr!("extension-data-label"),
             inputs,
-            curves: Self::curve_columns(instance, ctx.tree)
+            curves: Self::curves(instance, ctx.tree)
                 .into_iter()
-                .map(|(column, label)| CurveView {
-                    selected: instance.data.first().copied().flatten() == Some(column),
-                    column,
+                .map(|(curve, label)| CurveView {
+                    selected: instance
+                        .data
+                        .first()
+                        .copied()
+                        .flatten()
+                        .map(CurveRef::Column)
+                        == Some(curve),
+                    curve,
                     label,
                 })
                 .collect(),
@@ -2227,6 +2621,10 @@ impl ExtensionsState {
             .iter()
             .map(|inst| inst.file.clone())
             .collect()
+    }
+
+    pub(crate) fn place_of(&self, id: ExtensionId) -> Option<Place> {
+        self.index(id).map(|at| self.instances[at].place)
     }
 
     pub(crate) fn file_of(&self, id: ExtensionId) -> Option<PathBuf> {
@@ -2304,9 +2702,78 @@ struct Planned {
     submitted: Submitted,
 }
 
-/// The columns of `source`'s sheet that a run of the extension `name` wrote
-/// for the output `output` before: long name, carrying the extension's notes
-/// (a column it only read carries them too, but has another name).
+/// The column a series draws. The `y` of a "row" series only anchors it to
+/// its sheet: it never draws that column (#767).
+fn column_of(series: &SeriesSpec) -> Option<NodeId> {
+    series.row.is_none().then_some(series.y)
+}
+
+/// The notes of the extension `name` about `column`.
+fn notes_about<'a>(tree: &'a Tree, name: &str, column: NodeId) -> Option<&'a ExtensionNoteEntry> {
+    tree.node(column)?
+        .as_column()?
+        .meta()
+        .extension_notes
+        .get(name)
+}
+
+/// The key, in the notes of a column, that says the extension only read it and
+/// never wrote it: notes go on both, and only a result may stand for a curve. It
+/// is not a setting.
+const ONLY_READ: &str = "stokesforge:only-read";
+
+/// Is `column` named `output` and does it carry the notes of a result of
+/// `name`? A column the extension only read has notes too, marked [`ONLY_READ`].
+fn is_named_result(tree: &Tree, name: &str, output: &str, column: NodeId) -> bool {
+    notes_about(tree, name, column).is_some_and(|notes| !notes.contains_key(ONLY_READ))
+        && tree
+            .node(column)
+            .and_then(|node| node.as_column())
+            .is_some_and(|c| c.meta().long_name == output)
+}
+
+/// Marks the notes of `write` that go on columns the run only read. A column
+/// that already has unmarked notes of the extension (a result it reads again,
+/// or a project saved before the mark) stays as it is.
+fn mark_only_read(write: &mut ExtensionWrite, tree: &Tree) {
+    let name = write.extension.clone();
+    for note in &mut write.notes {
+        let written = write.overwrites.iter().any(|o| o.column == note.column);
+        let new_to_it = notes_about(tree, &name, note.column)
+            .is_none_or(|before| before.contains_key(ONLY_READ));
+        if !written && new_to_it {
+            note.entry
+                .insert(ONLY_READ.to_string(), NoteValue::Number(1.0));
+        }
+    }
+}
+
+/// The curve that the series `at` of `panel`, a result of the extension
+/// `name`, is plotted in the place of, and where its series is: before it in
+/// the layer, hidden, with nothing but older hidden results between them (that
+/// is what a replacement leaves), with the notes of a curve the extension read
+/// and in the sheet its results go to.
+fn stood_for(tree: &Tree, name: &str, panel: &PanelSpec, at: usize) -> Option<(usize, NodeId)> {
+    let result = column_of(panel.series.get(at)?)?;
+    let output = &tree.node(result)?.as_column()?.meta().long_name;
+    if !is_named_result(tree, name, output, result) {
+        return None;
+    }
+    let (source_at, source) = panel.series[..at]
+        .iter()
+        .enumerate()
+        .rev()
+        .take_while(|(_, before)| !before.visible)
+        .filter_map(|(at, before)| Some((at, column_of(before)?)))
+        .find(|(_, column)| !is_named_result(tree, name, output, *column))?;
+    (notes_about(tree, name, source).is_some()
+        && tree.parent(source).ok() == tree.parent(result).ok())
+    .then_some((source_at, source))
+}
+
+/// The results a run of the extension `name` wrote from `source` for the output
+/// `output` before: named so, and plotted somewhere in the place of `source`
+/// (the name alone would take the result of another curve, #767).
 fn earlier_results(tree: &Tree, name: &str, source: NodeId, output: &str) -> Vec<NodeId> {
     let Some(sheet) = tree.parent(source).ok().flatten() else {
         return Vec::new();
@@ -2316,14 +2783,34 @@ fn earlier_results(tree: &Tree, name: &str, source: NodeId, output: &str) -> Vec
         .iter()
         .copied()
         .filter(|id| *id != source)
-        .filter(|id| {
-            tree.node(*id)
-                .and_then(|node| node.as_column())
-                .is_some_and(|c| {
-                    c.meta().long_name == output && c.meta().extension_notes.contains_key(name)
-                })
-        })
+        .filter(|id| is_named_result(tree, name, output, *id))
+        .filter(|result| stands_for(tree, name, source, *result))
         .collect()
+}
+
+/// Is a curve of `result` plotted in the place of a curve of `source`?
+fn stands_for(tree: &Tree, name: &str, source: NodeId, result: NodeId) -> bool {
+    stands_for_a_curve(tree, name, result, |curve| curve == source)
+}
+
+/// Is a curve of `result` plotted in the place of a curve `wanted` accepts?
+fn stands_for_a_curve(
+    tree: &Tree,
+    name: &str,
+    result: NodeId,
+    wanted: impl Fn(NodeId) -> bool,
+) -> bool {
+    tree.walk_all().into_iter().any(|graph| {
+        let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
+            return false;
+        };
+        spec.panels.iter().any(|panel| {
+            panel.series.iter().enumerate().any(|(at, series)| {
+                column_of(series) == Some(result)
+                    && stood_for(tree, name, panel, at).is_some_and(|(_, column)| wanted(column))
+            })
+        })
+    })
 }
 
 fn column_label(tree: &Tree, column: NodeId) -> String {
@@ -2336,7 +2823,7 @@ fn column_label(tree: &Tree, column: NodeId) -> String {
     }
 }
 
-/// `Book1 › Real, Imaginary`.
+/// `Book1 › Real`.
 fn data_text(tree: &Tree, column: NodeId) -> String {
     let book = tree
         .parent(column)
@@ -2441,7 +2928,7 @@ fn status_view(instance: &Instance, can_run: &Result<(), String>) -> StatusView 
     if matches!(instance.panel, Panel::Pending) {
         return plain(tr!("extension-status-starting"));
     }
-    if let Some(text) = &instance.error {
+    if let Some(text) = instance.refusal.as_ref().or(instance.error.as_ref()) {
         return error(text.clone());
     }
     if instance.stale {
@@ -2453,7 +2940,7 @@ fn status_view(instance: &Instance, can_run: &Result<(), String>) -> StatusView 
     let busy = matches!(instance.process.status(), Status::Busy { .. })
         || instance.process.pending() > 0
         || !instance.commits.is_empty()
-        || instance.queued.is_some()
+        || !instance.queued.is_empty()
         || matches!(instance.pipeline, Pipeline::Writing(_) | Pipeline::Parked);
     if busy {
         return plain(tr!("extension-status-computing"));

@@ -46,6 +46,10 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
+- An extension panel no longer reads the whole column when a curve plotted from a row is chosen (the list said « Row 3 »), and writing a result no longer hides or copies row curves. An extension that declares `transpose_rows=True` gets the row transposed as soon as you pick it (or select whole rows), in one step of **Undo**, and works on the new column; any other says to transpose the row first (#767).
+- Picking another curve in an extension panel no longer writes its result over the previous curve's: each curve keeps its own result, unless the extension declares `keep_results=False` (#767).
+- The application no longer closes when you drag something (a scroll bar, for example) over a worksheet that has just lost a column it was showing, after an undo for example (#778).
+- An extension no longer computes on the previously picked curve when both columns were created from values (results, transposed sheets, some imports) (#767).
 - A plot area whose curves all went to the right Y axis no longer shows "(broken reference)" as the title of its empty axis: a title you did not type draws nothing and comes back with a curve (#769).
 - With a color bar, the axes of an axis layer (**Right Y**, **Top X**) keep to the plot area: their line and numbers no longer run into the room of the bar, so the numbers match the curves (#769).
 - A color bar no longer covers the title of a right Y axis layer, and the X title of a top axis layer no longer pushes a bar below the graph down (#769).

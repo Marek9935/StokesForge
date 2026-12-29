@@ -2761,6 +2761,21 @@ fn the_column_window_of_the_previous_frame_is_kept_while_a_handle_is_dragged() {
     });
 }
 
+/// #778: a column of the last window is gone (an undo while another window was in
+/// front) and something is being dragged: the grid paints the columns left.
+/// Witness: read the previous window before checking that its columns exist.
+#[test]
+fn a_drag_after_a_painted_column_is_gone_paints_the_columns_left() {
+    let ids: Vec<NodeId> = (1..=4).map(NodeId::from_raw).collect();
+    let widths = [62.0; 4];
+    egui::__run_test_ui(|ui| {
+        visible_column_window(ui, &ids, &widths, 8.0, 90.0, (0.0, 600.0));
+        ui.ctx().set_dragged_id(egui::Id::new("a scroll bar"));
+        let left = visible_column_window(ui, &ids[..3], &widths[..3], 8.0, 90.0, (0.0, 600.0));
+        assert_eq!((left.start, left.end, left.total), (0, 3, 3));
+    });
+}
+
 /// #764: a header-row checkbox of the "#" menu toggles and leaves it open.
 /// Witness: `CloseOnClick` in `menu_sections::context_menu`.
 #[test]

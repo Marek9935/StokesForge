@@ -15,6 +15,7 @@ use serde_json::json;
 use stokesforge_extensions::host::{ColumnData, Event, Job, SetupFailure, Status};
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::process::{ExtensionProcess, ProcessStarter, UvStarter};
+use stokesforge_id::NodeId;
 
 fn uv() -> Option<PathBuf> {
     let found = std::env::var_os("STOKESFORGE_UV")
@@ -87,6 +88,7 @@ fn run_twice(process: &dyn ExtensionProcess) -> Vec<f64> {
             settings: json!({}),
             columns: vec![ColumnData {
                 slot: 0,
+                source: NodeId::from_raw(0),
                 epoch: 1,
                 version: 1,
                 values: Arc::new(vec![1.0, 2.0, 3.0]),

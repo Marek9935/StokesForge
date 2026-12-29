@@ -17,6 +17,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
+use stokesforge_core::NodeId;
 use stokesforge_extensions::host::{ColumnData, Event, Host, Job, Status};
 use stokesforge_extensions::launch::{log_path, Launcher};
 use stokesforge_extensions::message::Purpose;
@@ -108,6 +109,7 @@ fn a_phase_like_tool_answers_a_64k_point_run_within_the_stop_threshold() {
 
     let column = |slot: u32, phase: f64| ColumnData {
         slot,
+        source: NodeId::from_raw(u64::from(slot)),
         epoch: 1,
         version: 1,
         values: Arc::new(

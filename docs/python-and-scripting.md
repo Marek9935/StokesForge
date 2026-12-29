@@ -1822,7 +1822,8 @@ Protocol summary (the detail is the `//!` of `message.rs` and `frame.rs`): each
 side sends `hello` with `protocol` first (a mismatch ends the session); a frame
 is a capped length prefix, a JSON header (no non-finite number) and a raw
 little-endian `f64` block; the host sends a column block once per
-(slot, epoch, version), then `run` (tool, settings, slots, purpose) one at a
+(slot, epoch, version) and per source column (known to the host alone),
+then `run` (tool, settings, slots, purpose) one at a
 time, and the child answers `result` (named outputs, optional notes) or `error`
 (kind, message, optional request). Slots are opaque numbers chosen by the host.
 
@@ -1846,7 +1847,10 @@ Settings on the wire are one object `{widget id: value}` (the `settings` of a
 texts carry none). The notes of a result are the same map; `build_write` writes
 them on the new and overwritten columns **and on every column the run read**
 (the Data columns): they are the source of truth for the values a panel shows
-when it is opened again. A result also carries, per output, `replaces` (the
+when it is opened again. On a column the run only read, the application adds
+`stokesforge:only-read` (the number 1, #767), so that column is never taken for
+a result. It is not a setting. Files without it open normally, and a source
+annotated before the mark existed is never marked later. A result also carries, per output, `replaces` (the
 `inputs` id whose curve it stands for) and, at the top, `rescale` (honoured by the
 host for a button only). In Python:
 `Result(outputs, notes=settings, replaces={"y2": "y"}, rescale=True)`.
@@ -1866,11 +1870,47 @@ of the source and plots a copy of each right after it; later ones overwrite it,
 after a question when its content is not one this instance wrote (T6b,
 fingerprint of the bits and the length). Several extensions can be open at once
 (one instance each, one history): when two results wait for the question, they
-are asked one at a time, first come first asked (#618). A first commit after a
+are asked one at a time, first come first asked (#618). A finished commit that
+waits for the write in flight is replaced only by a newer one of the same
+curves; the report of a write whose Data was switched meanwhile records the
+result and says nothing of the new Data. A first commit after a
 project was saved and opened again finds no result linked in the instance: where
 the source's curve is already hidden and a result this extension wrote earlier
 (same output name, carrying its notes) is shown, the new result takes that
 curve's place and the old one is hidden in the same entry (`Replacement::earlier`).
+**One result per curve (#767).** A result belongs to the curve it was computed
+from: the next curve gets its own result column, and a curve already worked on
+(its notes say so) stays in the list even when its series is hidden. A panel
+declared with `keep_results=False` (`ui(…)`, a boolean, `true` when the key is
+absent) has one result, which the next curve replaces: in the same entry the
+curve it stood for is shown again (`SingleResult`, `give_up_place`) and, when
+the next curve's results go to another sheet, the result is a new column there.
+A result of the extension found on the attached graph (its notes, after the
+hidden curve it stands for, `stood_for`) is never a Data there: Attach takes that
+curve, the list shows it once. An earlier result of a
+reopened project is taken over only when a curve of it follows a hidden curve of
+the **same** source in its layer.
+
+**Rows (#767).** A row can be plotted; to compute on it, it is transposed
+first. An extension never works on a row, and neither the actor, the model nor
+the write of a result knows of rows. The curve list (`CurveRef`) shows the rows
+of the graph before its columns, but the Data is always a column. Picking a row,
+or selecting whole rows (opening, Use Selection), goes one of two ways:
+- `ui(…, transpose_rows=True)` (a boolean, `false` when the key is absent):
+  `Command::TransposeRows`, the command of Analysis, creates or completes the
+  linked sheet "Sourceᵀ"; in the graph whose row curve was picked, that curve
+  becomes the ordinary curve of the new column (x = the x' column, y = "Row N",
+  no row, no error column, same style, name, group, layer and place). One
+  history entry (`MacroKind::TransposeRows`), then the column is the Data as any
+  other. The ExtensionsState asks (`Effects::transpose`), the AppState runs the
+  commands. Only as many rows as there are Data rows are transposed; a refusal
+  (text, partial x', an x' on a column without the role Y, which a row curve
+  draws and the transposition skips, another group open) leaves nothing and
+  shows in the panel.
+- without it: nothing is transposed nor sent, and the panel asks the user to
+  transpose the row by hand.
+Attach to Graph never chooses nor transposes a row. A write-back never hides nor
+copies a row curve (`column_of`): its `y` only anchors it to its sheet.
 The columns an extension is opened on are kept until its panel is known, so a
 panel with two Data rows gets both. Two example extensions, not shipped
 (`stokesforge-app/tests/fixtures/extensions/{phase,normalize}.py`), are run end to

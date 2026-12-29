@@ -30,6 +30,12 @@
 //!   the columns) are one object `{widget id: value}`: a number for a slider
 //!   or a number, the chosen option for a list. Buttons and texts carry no
 //!   value.
+//! - `keep_results` (a boolean, `true` when absent, #767): each curve worked
+//!   on keeps its own result columns; `false`: one result, which the next
+//!   curve replaces.
+//! - `transpose_rows` (a boolean, `false` when absent, #767): StokesForge
+//!   transposes a row curve the user picks, and the extension works on the new
+//!   column; `false`: the extension is sent nothing for a row.
 //! - A `type` this version does not know refuses the **whole** description
 //!   ([`DescribeError::UnknownWidget`]); so does a `version` above
 //!   [`UI_VERSION`] ([`DescribeError::NewerVersion`]).
@@ -253,6 +259,16 @@ pub struct UiDescription {
     /// The controls, in display order.
     #[serde(default)]
     pub widgets: Vec<Widget>,
+    /// Does each curve keep its own result (#767)?
+    #[serde(default = "keep_by_default")]
+    pub keep_results: bool,
+    /// Is a row picked by the user transposed for this extension (#767)?
+    #[serde(default)]
+    pub transpose_rows: bool,
+}
+
+fn keep_by_default() -> bool {
+    true
 }
 
 /// Why a description is refused.

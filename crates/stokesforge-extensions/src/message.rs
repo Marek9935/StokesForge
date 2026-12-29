@@ -17,7 +17,8 @@
 //!
 //! - Both sides send `hello` first, without waiting for the other. A `protocol`
 //!   that differs from [`crate::handshake::PROTOCOL`] ends the session.
-//! - `columns` is sent by the host **once per (slot, epoch, version)**: the
+//! - `columns` is sent by the host **once per (slot, epoch, version)** and per
+//!   source of the values (known to the host alone, never sent): the
 //!   child keeps the latest block it received for each `slot` and uses it for
 //!   every later `run` that lists the slot. `epoch` and `version` are echoed
 //!   for diagnostics; the child never interprets them.

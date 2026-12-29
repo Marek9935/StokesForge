@@ -46,7 +46,9 @@ the extension can recompute the same way next time. Free metadata like the
 comment: written through `Command::SetColumnMeta`, drawing no version and
 entering no fingerprint (no formula reads it), carried by copy, paste and
 duplicated sheets. Saved in the `.stf` as an additive field
-([`persistence.md`](persistence.md)).
+([`persistence.md`](persistence.md)). The entry `stokesforge:only-read` (#767)
+is the application's, not a user setting: it says the extension only read the
+column, so the column is never taken for a result.
 
 **"Row" series (#166).** `SeriesSpec::row = Some(r)`: the series is no longer a
 column but row `r` of the sheet of `y` (which only serves as an anchor). Its

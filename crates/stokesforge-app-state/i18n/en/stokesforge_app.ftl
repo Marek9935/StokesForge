@@ -702,8 +702,15 @@ error-extension-panicked = The extension's result could not be applied
 # Extensions (#617)
 extension-data-label = Data
 extension-use-selection = Use Selection
-    .hint = Takes the columns selected in the worksheet as the data
-extension-use-selection-none = Select the columns in a worksheet first
+    .hint = Takes the columns or rows selected in the worksheet as the data
+extension-use-selection-none = Select columns or rows in a worksheet first
+extension-row-not-taken = This extension does not read rows. Transpose row { $number } first, then choose its new column
+extension-row-x-prime-not-y = Column { $letter } ({ $name }) has an x' value but not the role Y, so the transposed row would lose its point. Clear its x' or give it the role Y
+extension-rows-numbered =
+    { $count ->
+        [one] { $sheets } has no x' values. Its transposed sheet uses the column numbers 1, 2, 3… as x'.
+       *[other] { $sheets } have no x' values. Their transposed sheets use the column numbers 1, 2, 3… as x'.
+    }
 extension-attach = Attach to Graph
     .hint = Shows this panel at the right of the active graph
 extension-detach = Detach
@@ -1862,10 +1869,10 @@ analysis-kind-peaks = Peak Decomposition
 analysis-kind-reconvolution = Reconvolution
 analysis-kind-direct-deconvolution = Direct Deconvolution
 error-model-calculated-column-read-only = This column is produced by a calculation. Detach it from the calculation to edit its values
-error-model-transpose-no-x-prime = Column { $letter } ({ $name }) has no x' value. Set one to analyze a row
+error-model-transpose-no-x-prime = Column { $letter } ({ $name }) has no x' value. Set one to transpose a row
 error-model-transpose-source-reads-it = Column { $letter } of { $source } calculates from { $sheet }. Remove that formula to follow
 error-model-calculation-reads-following-sheet = { $sheet } follows { $source }, so { $source } cannot calculate from it. Uncheck Recalculate automatically on { $sheet } first
-error-model-transpose-not-numeric = Column { $letter } ({ $name }) contains text. Only numeric columns allow a row to be analyzed
+error-model-transpose-not-numeric = Column { $letter } ({ $name }) contains text, so the row cannot be transposed
 
 ## Analysis — names of the columns an operation produces (#181)
 analysis-output-baseline-corrected = { $name } ({ $column }-corr)

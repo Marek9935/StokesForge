@@ -27,7 +27,8 @@ use std::sync::Arc;
 use eframe::egui;
 
 use stokesforge_app_state::extensions::{
-    Availability, ExtensionId, ExtensionValue, ExtensionView, Place, StatusTone, WidgetView,
+    Availability, CurveRef, ExtensionId, ExtensionValue, ExtensionView, Place, StatusTone,
+    WidgetView,
 };
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::{Action, AppState};
@@ -166,7 +167,8 @@ pub(super) fn panel_contents(
 }
 
 /// The Data row(s): the columns as text and "Use Selection" for a free panel;
-/// the curves of the graph as a list for an attached one that has several.
+/// the curves of the graph as a list for an attached one that has another one
+/// to offer (a single row curve is one: the Data is never a row, #767).
 fn data_rows(
     form: &mut stokesforge_widgets::form::Form<'_>,
     view: &ExtensionView,
@@ -174,16 +176,16 @@ fn data_rows(
     attached: bool,
     actions: &mut Vec<Action>,
 ) {
-    if attached && view.curves.len() > 1 {
+    if attached && view.curves.iter().any(|curve| !curve.selected) {
         let mut picked = view
             .curves
             .iter()
             .find(|curve| curve.selected)
-            .map(|curve| curve.column);
-        let options: Vec<ChoiceOption<Option<NodeId>>> = view
+            .map(|curve| curve.curve);
+        let options: Vec<ChoiceOption<Option<CurveRef>>> = view
             .curves
             .iter()
-            .map(|curve| ChoiceOption::new(Some(curve.column), curve.label.as_str()))
+            .map(|curve| ChoiceOption::new(Some(curve.curve), curve.label.as_str()))
             .collect();
         let changed = form.row(view.data_label.as_str(), |ui| {
             choice(
@@ -193,11 +195,8 @@ fn data_rows(
                 &options,
             )
         });
-        if let (true, Some(column)) = (changed, picked) {
-            actions.push(Action::ExtensionChooseCurve {
-                id: view.id,
-                column,
-            });
+        if let (true, Some(curve)) = (changed, picked) {
+            actions.push(Action::ExtensionChooseCurve { id: view.id, curve });
         }
         return;
     }
@@ -356,15 +355,24 @@ fn footer(
                 });
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let status = egui::RichText::new(view.status.text.as_str());
-            ui.label(match view.status.tone {
-                StatusTone::Plain => status,
-                StatusTone::Warning => status.color(theme::warning_color(ui.visuals().dark_mode)),
-                StatusTone::Error => status.color(ui.visuals().error_fg_color),
+        if view.status.tone != StatusTone::Error {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let status = egui::RichText::new(view.status.text.as_str());
+                ui.label(if view.status.tone == StatusTone::Warning {
+                    status.color(theme::warning_color(ui.visuals().dark_mode))
+                } else {
+                    status
+                });
             });
-        });
+        }
     });
+    // An error is a sentence: on its own line, wrapped to the panel. Beside
+    // the buttons it ran past the left edge and lost its beginning.
+    if view.status.tone == StatusTone::Error {
+        let status =
+            egui::RichText::new(view.status.text.as_str()).color(ui.visuals().error_fg_color);
+        ui.add(egui::Label::new(status).wrap());
+    }
     ui.horizontal(|ui| {
         if view.update.enabled || view.status.tone == StatusTone::Warning {
             let button = ui
@@ -529,11 +537,7 @@ impl Windows {
         state
             .extension_ids()
             .into_iter()
-            .filter(|id| {
-                state
-                    .extension_view(*id)
-                    .is_some_and(|v| v.place == Place::Free)
-            })
+            .filter(|id| state.extension_place(*id) == Some(Place::Free))
             .filter_map(|id| self.geometry.get(&id).map(Geometry::rect))
             .collect()
     }
@@ -581,13 +585,13 @@ impl StokesForgeApp {
             .retain(|id, _| ids.contains(id));
         let front = self.state.take_extension_to_front();
         for id in ids {
-            let Some(view) = self.state.extension_view(id) else {
-                continue;
-            };
-            if view.place != Place::Free {
+            if self.state.extension_place(id) != Some(Place::Free) {
                 self.extension_windows.geometry.remove(&id);
                 continue;
             }
+            let Some(view) = self.state.extension_view(id) else {
+                continue;
+            };
             let attach = self.state.extension_attach_availability(id, graph);
             let windows = &mut self.extension_windows.geometry;
             let rank = windows.len();
@@ -710,6 +714,7 @@ mod tests {
     use super::super::graph_window::tests::plotted_graph;
     use super::super::test_support::bench::{delay, Bench, Pass};
     use super::*;
+    use stokesforge_app_state::extensions::CurveView;
     use stokesforge_ui_testkit::{context, frame_of};
 
     /// A "gain" extension: a slider, a button, `y2 = y * gain` replacing `y`.
@@ -865,6 +870,77 @@ mod tests {
         );
         assert!(free_content.is_subset(&window));
         assert!(free_content.contains("Attach to Graph") && free_content.contains("Use Selection"));
+        session.shutdown().unwrap();
+    }
+
+    /// A graph whose one curve is a row offers it in a list, although there
+    /// is no other curve: the Data is never a row, so this is the only way to
+    /// pick it (#767). Witness: show the list for two curves or more only.
+    #[test]
+    fn a_single_row_curve_is_offered_in_a_list() {
+        let (session, graph) = plotted_graph();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        let (id, _starter) = open_gain(&mut state, graph);
+        state.dispatch(Action::ExtensionAttach { id, graph });
+        let mut view = state.extension_view(id).unwrap();
+        view.curves = vec![CurveView {
+            curve: CurveRef::Row {
+                sheet: graph,
+                row: 2,
+            },
+            label: "Row 3".to_owned(),
+            selected: false,
+        }];
+        let context = context();
+        let mut actions = Vec::new();
+        let mut offered = false;
+        for _ in 0..3 {
+            let output = frame_of(&context, egui::vec2(900.0, 700.0), Vec::new(), |ui| {
+                let strip = ui.max_rect();
+                paint_bands(ui, strip, std::slice::from_ref(&view), &mut actions);
+            });
+            offered = output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "Row 3")
+            });
+        }
+        assert!(offered, "the row is painted as an option");
+        session.shutdown().unwrap();
+    }
+
+    /// A long error status is read whole in a band: it stays inside the panel
+    /// and takes several lines. Witness: the status beside the buttons.
+    #[test]
+    fn a_long_error_in_a_band_is_wrapped_inside_the_panel() {
+        let (session, graph) = plotted_graph();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        let (id, _starter) = open_gain(&mut state, graph);
+        state.dispatch(Action::ExtensionAttach { id, graph });
+        let mut view = state.extension_view(id).unwrap();
+        let sentence = "Column B (Temperature) has an x' value but not the role Y, so \
+                        the transposed row would lose its point";
+        view.status.text = sentence.to_owned();
+        view.status.tone = StatusTone::Error;
+        let strip = egui::Rect::from_min_size(egui::pos2(500.0, 0.0), egui::vec2(300.0, 600.0));
+        let context = context();
+        let mut actions = Vec::new();
+        let mut painted = None;
+        for _ in 0..3 {
+            let output = frame_of(&context, egui::vec2(900.0, 700.0), Vec::new(), |ui| {
+                paint_bands(ui, strip, std::slice::from_ref(&view), &mut actions);
+            });
+            painted = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == sentence => {
+                    Some((text.visual_bounding_rect(), text.galley.rows.len()))
+                }
+                _ => None,
+            });
+        }
+        let (rect, lines) = painted.expect("the status is painted");
+        assert!(
+            rect.left() >= strip.left() && rect.right() <= strip.right(),
+            "{rect:?} in {strip:?}"
+        );
+        assert!(lines > 1, "wrapped: {lines}");
         session.shutdown().unwrap();
     }
 
