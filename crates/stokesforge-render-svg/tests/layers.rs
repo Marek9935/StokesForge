@@ -4,9 +4,14 @@
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
-use stokesforge_render::TextMeasurer;
-use stokesforge_render_svg::{render_to_string, render_to_string_with_geometry};
+use stokesforge_plot::{
+    ColorBarPosition, ColorBarSegment, ColorBarSpec, OverlaySpec, PanelSpec, Panels, PlotSpec,
+    SeriesSpec,
+};
+use stokesforge_render::{DrawnPlot, TextMeasurer};
+use stokesforge_render_svg::{
+    figure_size, render_to_string, render_to_string_with_geometry, FontChoice,
+};
 
 fn export(overlay: Option<OverlaySpec>) -> String {
     export_with(overlay, |_| {})
@@ -562,5 +567,153 @@ fn the_tick_settings_act_on_an_overlaid_layers_axes() {
     for (side, (marks, values)) in sides(&tuned(|a| a.label_every = 2)).iter().enumerate() {
         assert_eq!(values.len(), plain[side].1.len().div_ceil(2), "side {side}");
         assert_eq!(count(marks, 5), count(&plain[side].0, 5));
+    }
+}
+
+/// A base layer (X 0…2, Y 10…30, in the colour bar's group) under one layer
+/// of its own axes (X2 400…800, Y2 0…1), with a colour bar at `bar`.
+fn covered(overlay: OverlaySpec, bar: Option<ColorBarPosition>) -> (Project, PlotSpec) {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let mut add_column = |values: Vec<f64>, x_prime: Option<f64>| -> NodeId {
+        let meta = ColumnMeta {
+            x_prime,
+            ..ColumnMeta::default()
+        };
+        let column = Column::from_block(ColumnType::Numeric, ValueBlock::Float(values), meta)
+            .expect("column");
+        project
+            .add_column(sheet, None, None, column)
+            .expect("column")
+    };
+    let x = add_column(vec![0.0, 1.0, 2.0], None);
+    let y = add_column(vec![10.0, 20.0, 30.0], Some(7000.0));
+    let x2 = add_column(vec![400.0, 600.0, 800.0], None);
+    let y2 = add_column(vec![0.0, 0.5, 1.0], None);
+    let mut base = PanelSpec::at(0, 0);
+    let mut series = SeriesSpec::new_xy(x, y);
+    series.group = Some(1);
+    base.series.push(series);
+    base.color_bar = bar.map(|position| ColorBarSpec {
+        segments: vec![ColorBarSegment::new(1)],
+        position,
+        ..ColorBarSpec::default()
+    });
+    let mut layer = PanelSpec::overlay_on(&base, overlay);
+    layer.series.push(SeriesSpec::new_xy(x2, y2));
+    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![base, layer]));
+    (project, spec)
+}
+
+/// The export of `spec` at its own size, or at 480×360 for a graph without
+/// stored frames.
+fn drawn(project: &Project, spec: &PlotSpec) -> (String, DrawnPlot) {
+    let measurer = TextMeasurer::default();
+    let size = if spec.frame_widths.is_empty() {
+        (480, 360)
+    } else {
+        figure_size(spec, &measurer, &FontChoice::default())
+    };
+    let plot = resolve_spec(project.tree(), spec);
+    render_to_string_with_geometry(&plot, size, &measurer).expect("export")
+}
+
+/// The written numbers of the export: value and anchor point.
+fn written(svg: &str) -> Vec<(f64, f64, f64)> {
+    let lines: Vec<&str> = svg.lines().collect();
+    lines
+        .windows(2)
+        .filter(|w| w[0].starts_with("<text"))
+        .filter_map(|w| {
+            let value: f64 = w[1].trim().parse().ok()?;
+            let attribute = |name: &str| -> f64 {
+                let value = w[0].split(name).nth(1).expect("attribute");
+                value.split('"').next().unwrap().parse().expect("number")
+            };
+            Some((value, attribute(" x=\""), attribute(" y=\"")))
+        })
+        .collect()
+}
+
+/// #769: the numbers and the line of a layer's right axis and top axis follow
+/// the plot area as drawn, whatever band a colour bar takes, with and without
+/// stored frames. Witness: the "axis only" strips built from the axis areas
+/// alone, without the bands of the bar.
+#[test]
+fn a_colour_bar_leaves_the_axes_of_a_layer_on_the_plot_area() {
+    for bar in [ColorBarPosition::Below, ColorBarPosition::Right] {
+        for stored in [false, true] {
+            for overlay in [
+                OverlaySpec::new(false, true),
+                OverlaySpec::new(true, false),
+                OverlaySpec::SECOND_AXES,
+            ] {
+                let case = format!("{bar:?} stored {stored} {overlay:?}");
+                let (project, mut spec) = covered(overlay, Some(bar.clone()));
+                if stored {
+                    spec.frame_widths = vec![300.0];
+                    spec.frame_heights = vec![220.0];
+                }
+                let (svg, plot) = drawn(&project, &spec);
+                let layer = &plot.panels[1];
+                let (left, top) = layer.pixel_origin;
+                let (right, bottom) = (
+                    left + layer.pixel_size.0 as i32,
+                    top + layer.pixel_size.1 as i32,
+                );
+                let at = |value: f64, (min, max): (f64, f64), from: i32, to: i32| {
+                    f64::from(from) + (value - min) / (max - min) * f64::from(to - from)
+                };
+                let near = |a: i32, b: i32| (a - b).abs() <= 2;
+                if overlay.y_right {
+                    let written: Vec<(f64, f64)> = written(&svg)
+                        .into_iter()
+                        .filter(|&(_, x, _)| x > f64::from(right) && x < f64::from(right + 40))
+                        .map(|(value, _, y)| (y, at(value, layer.y_range, bottom, top)))
+                        .collect();
+                    assert!(
+                        written.len() >= 3 && written.iter().all(|(y, at)| (y - at).abs() <= 1.5),
+                        "{case}: right numbers (written, expected) {written:?}"
+                    );
+                    let lines: Vec<(i32, i32)> = segments(&svg)
+                        .into_iter()
+                        .filter(|&(x0, y0, x1, y1)| {
+                            x0 == x1 && near(x0, right) && (y1 - y0).abs() > 50
+                        })
+                        .map(|(_, y0, _, y1)| (y0.min(y1), y0.max(y1)))
+                        .collect();
+                    assert!(!lines.is_empty(), "{case}: no right line at {right}");
+                    assert!(
+                        lines.iter().all(|&(a, b)| near(a, top) && near(b, bottom)),
+                        "{case}: {lines:?} against {top}..{bottom}"
+                    );
+                }
+                if overlay.x_top {
+                    let written: Vec<(f64, f64)> = written(&svg)
+                        .into_iter()
+                        .filter(|&(_, _, y)| y < f64::from(top) && y > f64::from(top - 30))
+                        .map(|(value, x, _)| (x, at(value, layer.x_range, left, right)))
+                        .collect();
+                    assert!(
+                        written.len() >= 3 && written.iter().all(|(x, at)| (x - at).abs() <= 1.5),
+                        "{case}: top numbers (written, expected) {written:?}"
+                    );
+                    let lines: Vec<(i32, i32)> = segments(&svg)
+                        .into_iter()
+                        .filter(|&(x0, y0, x1, y1)| {
+                            y0 == y1 && near(y0, top) && (x1 - x0).abs() > 50
+                        })
+                        .map(|(x0, _, x1, _)| (x0.min(x1), x0.max(x1)))
+                        .collect();
+                    assert!(!lines.is_empty(), "{case}: no top line at {top}");
+                    assert!(
+                        lines.iter().all(|&(a, b)| near(a, left) && near(b, right)),
+                        "{case}: {lines:?} against {left}..{right}"
+                    );
+                }
+            }
+        }
     }
 }

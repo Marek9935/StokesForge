@@ -4250,20 +4250,27 @@ fn draw_panel<DB: DrawingBackend>(
     // in pixels, measured on the real plot area (`frame.1`), and the home-made
     // marks start on the line of the strip, not on the frame.
     if let Some(o) = overlay {
+        // The strips take the edges of the plot area as drawn (`frame`),
+        // whatever bands surround it (axis areas, colour bars, hairlines).
+        let (base_x, base_y) = area.get_base_pixel();
+        let left = (frame.0 .0 - base_x).max(0) as u32;
+        let top = (frame.0 .1 - base_y).max(0) as u32;
+        let right = width.saturating_sub(left + frame.1 .0);
+        let bottom = height.saturating_sub(top + frame.1 .1);
         let show_x = o.x_top && spec.bottom.visible && top_area > 0;
         let show_y = o.y_right && spec.left.visible && right_area > 0;
         let colors_x = AxisColors::of(&spec.bottom, ink, &graph_inks, figure_width, graph);
         let colors_y = AxisColors::of(&spec.left, ink, &graph_inks, figure_width, graph);
         let stub = 4;
         if show_x {
-            let y0 = top_label_area.saturating_sub(top_offset + top_area);
+            let y0 = top.saturating_sub(MARGIN + top_offset + top_area);
             let h = (2 * MARGIN + top_area + stub).min(height.saturating_sub(y0));
             if h > 2 * MARGIN + top_area {
                 let sub = area.clone().shrink((0, y0 as i32), (width, h));
                 let mut b = ChartBuilder::on(&sub);
                 b.margin(MARGIN)
-                    .margin_left(MARGIN + y_label_area)
-                    .margin_right(MARGIN + right_label_area)
+                    .margin_left(left)
+                    .margin_right(right)
                     .top_x_label_area_size(top_area);
                 let mut axis = b
                     .build_cartesian_2d(
@@ -4329,15 +4336,15 @@ fn draw_panel<DB: DrawingBackend>(
         }
         if show_y {
             // The right edge of the "axis only" area is that of the band.
-            let right_edge = width.saturating_sub(right_label_area) + right_offset + right_area;
+            let right_edge = left + frame.1 .0 + right_offset + right_area + MARGIN;
             let x0 = right_edge.saturating_sub(2 * MARGIN + right_area + stub);
             let w = right_edge - x0;
             if w > 2 * MARGIN + right_area {
                 let sub = area.clone().shrink((x0 as i32, 0), (w, height));
                 let mut b = ChartBuilder::on(&sub);
                 b.margin(MARGIN)
-                    .margin_top(MARGIN + top_label_area)
-                    .margin_bottom(MARGIN + x_label_area)
+                    .margin_top(top)
+                    .margin_bottom(bottom)
                     .right_y_label_area_size(right_area);
                 let mut axis = b
                     .build_cartesian_2d(

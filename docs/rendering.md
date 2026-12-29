@@ -844,7 +844,10 @@ by the number of layers displaying an axis there, `CellPlan::top_levels` /
 level: a layer with no displayed axis, or a deleted one, leaves no empty band.
 Since Plotters sticks the secondary axis to the plot area, each layer axis is
 plotted in an "axis only" area (`area.shrink`) that takes the edges of the
-plot area along the axis direction and is placed at its band.
+plot area along the axis direction and is placed at its band. Those edges are
+read from the plot area as drawn (`frame`), never summed again from the axis
+areas: a colour bar band (#499) is not in that sum, and the numbers would no
+longer match the curves.
 `AxisArea::offset` is the distance from the band to the plot area, which
 `hit::axis_component_at` counts.
 
