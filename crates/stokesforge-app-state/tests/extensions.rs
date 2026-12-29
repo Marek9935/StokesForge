@@ -1887,6 +1887,46 @@ fn a_queued_result_survives_a_commit_on_another_curve() {
     assert_eq!(written, [scaled(4.0), scaled(3.0)]);
 }
 
+/// #767: another curve picked while a write is on its way: the result goes to
+/// the first curve and the report says nothing of the second, which reads
+/// "Ready", whether the write is applied or refused. Witness: take the report
+/// for the Data shown.
+#[test]
+fn a_report_that_arrives_after_another_pick_leaves_the_new_data_alone() {
+    for refused in [false, true] {
+        let mut fx = row_fixture(&[2, 3]);
+        let id = open_on_row(&mut fx, 2);
+        fx.state.dispatch(Action::ExtensionSetValue {
+            id,
+            widget: "gain".into(),
+            value: ExtensionValue::Number(2.0),
+        });
+        if refused {
+            // The row changes during the computation: the write is refused.
+            fx.edit_cells(fx.x, &[10.0, 20.0, 31.0, 40.0]);
+        }
+        fx.process().run_pending();
+        fx.state.poll_extensions();
+        let curve = row_curve(&fx, 3);
+        fx.state
+            .dispatch(Action::ExtensionChooseCurve { id, curve });
+        fx.settle();
+        assert_eq!(
+            status(&fx, id),
+            ("Ready".into(), StatusTone::Plain),
+            "refused: {refused}"
+        );
+        assert_eq!(fx.slider(id), 1.0);
+        let columns = linked(&fx);
+        if refused {
+            assert!(columns.is_empty(), "{columns:?}");
+        } else {
+            assert_eq!(columns[1].1, [30.0, 3.0]);
+            assert_eq!(columns[2].1, [60.0, 6.0]);
+        }
+    }
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();

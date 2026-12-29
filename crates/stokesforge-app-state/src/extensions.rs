@@ -2114,6 +2114,13 @@ impl ExtensionsState {
         else {
             return;
         };
+        // The Data was switched while the write was on its way: the report
+        // says nothing of the curve now shown (its stamps, values and status).
+        let same_data = instance
+            .data
+            .iter()
+            .flatten()
+            .eq(submitted.data_reads.iter().map(|(curve, _)| curve));
         match report {
             WriteReport::Applied(outcome) => {
                 let mut created = outcome.created.iter();
@@ -2130,11 +2137,13 @@ impl ExtensionsState {
                         }
                     }
                 }
-                instance.written = submitted.values.clone();
-                instance.last_notes = submitted.entry.clone();
-                instance.seen = submitted.data_reads.clone();
-                instance.stale = false;
-                instance.error = None;
+                if same_data {
+                    instance.written = submitted.values.clone();
+                    instance.last_notes = submitted.entry.clone();
+                    instance.seen = submitted.data_reads.clone();
+                    instance.stale = false;
+                    instance.error = None;
+                }
                 instance.pipeline = Pipeline::Catching {
                     revision: outcome.revision,
                     stamp: submitted.stamp,
@@ -2153,15 +2162,20 @@ impl ExtensionsState {
             WriteReport::Failed(error) => {
                 instance.live_stamps.remove(&submitted.stamp);
                 previews.remove_stamp(submitted.stamp);
-                instance.values = instance.written.clone();
                 if matches!(
                     error,
                     stokesforge_session::ExtensionWriteError::StaleRead { .. }
                 ) {
-                    instance.stale = true;
+                    if same_data {
+                        instance.values = instance.written.clone();
+                        instance.stale = true;
+                    }
                 } else {
                     let text = sentences::error_message(&error);
-                    instance.error = Some(text.clone());
+                    if same_data {
+                        instance.values = instance.written.clone();
+                        instance.error = Some(text.clone());
+                    }
                     effects.fail.push(text);
                 }
             }
