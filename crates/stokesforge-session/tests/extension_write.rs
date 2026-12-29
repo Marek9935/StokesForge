@@ -1016,3 +1016,100 @@ fn a_write_is_refused_when_the_linked_row_was_edited_by_hand() {
     assert_eq!(after.history.undo_label, before.history.undo_label);
     assert_eq!(left_range(&after, f.graph), (true, None));
 }
+
+/// A follow-up refused once the rows are transposed and the result added.
+fn refused_follow_up() -> FollowUp {
+    FollowUp::new(|tree, _| {
+        vec![stokesforge_commands::Command::AddFolder {
+            parent: tree.root(),
+            name: "No".into(),
+        }]
+    })
+}
+
+/// A linked sheet for row 3 that no longer follows its source, then row 3 of
+/// `A` changed: the sheet is out of date, not edited.
+fn stale_sheet(handle: &SessionHandle, f: &Fixture) -> Vec<(String, NodeId)> {
+    handle
+        .execute(stokesforge_commands::Command::TransposeRows {
+            source: f.sheet,
+            rows: vec![2],
+        })
+        .expect("transpose");
+    settle(handle);
+    let sheet = snap(handle)
+        .tree
+        .transposed_from(f.sheet)
+        .expect("linked sheet")
+        .0;
+    handle
+        .execute(stokesforge_commands::Command::SetTransposeAuto { sheet, auto: false })
+        .expect("unchecked");
+    settle(handle);
+    type_in(handle, f.a, 2, 9.0);
+    transposed(&snap(handle), f)
+}
+
+/// #767: a write that fails after its sheet and result were made leaves
+/// nothing: no sheet, or the existing one as it was before its refresh.
+/// Witness: do not abort the macro.
+#[test]
+fn a_row_write_that_fails_halfway_leaves_nothing() {
+    for existing in [false, true] {
+        let (_s, handle, f) = fixture();
+        set_x_primes(&handle, &f);
+        let columns = if existing {
+            stale_sheet(&handle, &f)
+        } else {
+            Vec::new()
+        };
+        let before = snap(&handle);
+        let mut write = write_on_row_3(&before, &f);
+        write.follow_up = Some(refused_follow_up());
+        let error = handle.apply_extension_write(write).expect_err("refused");
+        assert!(
+            matches!(error, ExtensionWriteError::FollowUpRefused { .. }),
+            "{error:?}"
+        );
+        let after = snap(&handle);
+        assert_eq!(after.history.undo_label, before.history.undo_label);
+        assert_eq!(left_range(&after, f.graph), (true, None));
+        if existing {
+            assert_eq!(transposed(&after, &f), columns);
+            let row = columns[1].1;
+            assert_eq!(floats(&after, row), floats(&before, row));
+            assert!(meta(&after, row).extension_notes.is_empty());
+            assert_eq!(after.tree.transposes(), before.tree.transposes());
+        } else {
+            assert!(after.tree.transposes().is_empty());
+            let book = after.tree.parent(f.sheet).expect("sheet").expect("book");
+            assert_eq!(after.tree.children(book).expect("sheets"), [f.sheet]);
+        }
+    }
+}
+
+/// #767: an out of date, unedited sheet is refreshed by the write, in its
+/// entry. Witness: transpose outside the macro.
+#[test]
+fn a_write_on_a_row_refreshes_a_stale_sheet_in_the_same_entry() {
+    let (_s, handle, f) = fixture();
+    set_x_primes(&handle, &f);
+    let row = stale_sheet(&handle, &f)[1].1;
+    let before = snap(&handle);
+    let old = floats(&before, row);
+    assert_eq!(old, [3.0, 30.0, 33.0]);
+    handle
+        .apply_extension_write(write_on_row_3(&before, &f))
+        .expect("written");
+    settle(&handle);
+    let after = snap(&handle);
+    assert_eq!(floats(&after, row), [9.0, 30.0, 39.0]);
+    assert_eq!(
+        floats(&after, transposed(&after, &f)[2].1),
+        [18.0, 60.0, 78.0]
+    );
+    handle.undo().expect("undo").expect("one entry");
+    let undone = snap(&handle);
+    assert_eq!(floats(&undone, row), old);
+    assert_eq!(names(&transposed(&undone, &f)), ["x'", "Row 3"]);
+}
