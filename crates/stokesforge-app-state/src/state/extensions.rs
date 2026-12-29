@@ -16,7 +16,7 @@ use stokesforge_extensions::host::Wake;
 use stokesforge_extensions::process::ProcessStarter;
 use stokesforge_session::SessionError;
 
-use super::transpose::{index_mode_sheets, row_columns, rows_by_sheet};
+use super::transpose::{index_mode_sheets, row_columns, rows_by_sheet, x_prime_left_out};
 use super::{history_text, series_legend_label, Action, AppState};
 use crate::extensions::{
     confirmation_key, list_folder, Availability, Ctx, DataPreview, Effects, ExtensionId,
@@ -206,6 +206,15 @@ impl AppState {
             return Err(text(SessionError::Command(CommandError::ForeignMacro(
                 "begin_macro",
             ))));
+        }
+        // The transposition reads the Y columns only: the curve would lose the
+        // point of this one without a word.
+        if let Some((letter, name)) = x_prime_left_out(&self.snapshot.tree, rows) {
+            return Err(tr!(
+                "extension-row-x-prime-not-y",
+                letter = letter,
+                name = name
+            ));
         }
         self.handle
             .begin_macro(MacroKind::TransposeRows)

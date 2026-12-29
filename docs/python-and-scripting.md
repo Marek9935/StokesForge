@@ -1904,7 +1904,9 @@ or selecting whole rows (opening, Use Selection), goes one of two ways:
   history entry (`MacroKind::TransposeRows`), then the column is the Data as any
   other. The ExtensionsState asks (`Effects::transpose`), the AppState runs the
   commands. Only as many rows as there are Data rows are transposed; a refusal
-  (text, partial x', another group open) leaves nothing and shows in the panel.
+  (text, partial x', an x' on a column without the role Y, which a row curve
+  draws and the transposition skips, another group open) leaves nothing and
+  shows in the panel.
 - without it: nothing is transposed nor sent, and the panel asks the user to
   transpose the row by hand.
 Attach to Graph never chooses nor transposes a row. A write-back never hides nor

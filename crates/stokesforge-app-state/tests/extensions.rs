@@ -1651,6 +1651,45 @@ fn a_refused_row_says_why_and_blocks_nothing() {
     assert_eq!(linked(&fx)[1], ("Row 4".to_string(), vec![40.0, 4.0]));
 }
 
+/// #767: a row curve draws every column with an x', the transposition reads the
+/// Y columns only: a column with an x' and another role is refused by name
+/// instead of dropping its point. Witness: skip the check.
+#[test]
+fn a_row_that_would_lose_a_point_is_refused() {
+    let (mut fx, id) = open_on_rows(&[2], true);
+    let set_x = |fx: &mut Fx, role: ColumnRole, x_prime: Option<f64>| {
+        let mut meta = fx.state.column_meta(fx.x);
+        meta.role = role;
+        meta.x_prime = x_prime;
+        fx.handle()
+            .execute(Command::SetColumnMeta { column: fx.x, meta })
+            .expect("meta");
+        fx.state.refresh();
+        fx.settle();
+    };
+    for role in [ColumnRole::X, ColumnRole::YError] {
+        set_x(&mut fx, role, Some(1.0));
+        let (spec, label) = (fx.spec(), history(&fx));
+        pick_row(&mut fx, id, 2);
+        let (text, tone) = status(&fx, id);
+        assert_eq!(tone, StatusTone::Error);
+        assert!(
+            text.starts_with("Column A (X) has an x' value but not the role Y"),
+            "{text}"
+        );
+        assert_eq!(fx.spec(), spec);
+        assert_eq!(history(&fx), label);
+        assert!(linked(&fx).is_empty());
+    }
+
+    // Without its x', the column is in neither: the row goes through whole.
+    set_x(&mut fx, ColumnRole::X, None);
+    let before = drawn(&fx.state.snapshot().tree, fx.graph);
+    pick_row(&mut fx, id, 2);
+    assert_eq!(linked(&fx)[1], ("Row 3".to_string(), vec![3.0]));
+    assert_eq!(drawn(&fx.state.snapshot().tree, fx.graph), before);
+}
+
 /// #767: the sheet an analysis made is reused. Witness: none needed beyond the
 /// command; checks that its column becomes the Data.
 #[test]

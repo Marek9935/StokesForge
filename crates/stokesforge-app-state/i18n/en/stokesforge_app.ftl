@@ -705,6 +705,7 @@ extension-use-selection = Use Selection
     .hint = Takes the columns or rows selected in the worksheet as the data
 extension-use-selection-none = Select columns or rows in a worksheet first
 extension-row-not-taken = This extension does not read rows. Transpose row { $number } first, then choose its new column
+extension-row-x-prime-not-y = Column { $letter } ({ $name }) has an x' value but not the role Y, so the transposed row would lose its point. Clear its x' or give it the role Y
 extension-rows-numbered =
     { $count ->
         [one] { $sheets } has no x' values. Its transposed sheet uses the column numbers 1, 2, 3… as x'.
