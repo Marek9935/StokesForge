@@ -1766,7 +1766,8 @@ fn listed(fx: &Fx, id: ExtensionId) -> Vec<String> {
 }
 
 /// #767: each curve keeps its result, and the one worked on stays listed.
-/// Witness: key the results by output alone; drop `worked_on`.
+/// Witness: key the results by output alone; list only the curves the graph
+/// shows.
 #[test]
 fn another_curve_gets_its_own_result_and_both_stay_listed() {
     let (mut fx, id) = two_curves(true);
