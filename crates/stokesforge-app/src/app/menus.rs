@@ -3818,7 +3818,6 @@ mod tests {
             );
         }
         for (group, label) in [
-            (ObjectManagerGroup::Graph, tr!("window-kind-graph")),
             (
                 ObjectManagerGroup::Layers,
                 tr!("object-manager-expand-layers"),

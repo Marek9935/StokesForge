@@ -13853,10 +13853,10 @@ fn object_manager_setting_stays_active_if_storage_fails() {
     .unwrap();
     let revision = state.revision();
     state.dispatch(Action::SetObjectManagerGroupOpen {
-        group: ObjectManagerGroup::Graph,
+        group: ObjectManagerGroup::Layers,
         open: false,
     });
-    assert!(!state.object_manager_settings().graph_open);
+    assert!(!state.object_manager_settings().layers_open);
     assert!(state.status().is_some_and(|status| status.is_error()));
     assert_eq!(state.revision(), revision);
     assert!(!state.can_undo());
