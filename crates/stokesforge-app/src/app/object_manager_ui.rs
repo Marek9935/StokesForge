@@ -810,6 +810,33 @@ pub(super) fn object_node_menu(
             {
                 layer_stacking_items(ui, graph, spec, layer, actions);
             }
+            // The curves whose legend lines the tick shows, and its state:
+            // the clicked curve's, or all the members of the clicked group
+            // (#757).
+            let listed = match target {
+                T::Series(series) => {
+                    let checked = spec.series_at(series).is_some_and(|s| s.show_in_legend);
+                    Some((curves.clone(), checked))
+                }
+                T::SeriesGroup(group) => {
+                    let members = |group: stokesforge_plot::SeriesGroupRef| {
+                        T::SeriesGroup(group)
+                            .contents(spec)
+                            .into_iter()
+                            .filter_map(|leaf| match leaf {
+                                T::Series(series) => Some(series),
+                                _ => None,
+                            })
+                    };
+                    let checked =
+                        members(group).all(|s| spec.series_at(s).is_some_and(|s| s.show_in_legend));
+                    Some((groups.iter().copied().flat_map(members).collect(), checked))
+                }
+                _ => None,
+            };
+            if let Some((series, checked)) = listed {
+                show_in_legend_entry(ui, graph, spec, series, checked, false, actions);
+            }
             let mut hide = MenuEntry::new(if visibility.checked {
                 tr!("action-hide-content")
             } else {
@@ -886,6 +913,54 @@ pub(super) fn object_node_menu(
             ui.close();
         }
     });
+}
+
+/// The "Show in Legend" tick (#757), shared by the menus of a curve, of a series
+/// group and of a legend line: it lists or unlists the lines of `series`, the
+/// curves staying on the graph. A display toggle: the menu stays open.
+/// `on_legend_line`: the menu was opened on a line, so the colour bar has not
+/// replaced it (a curve of the bar without a value keeps its line).
+pub(super) fn show_in_legend_entry(
+    ui: &mut egui::Ui,
+    graph: NodeId,
+    spec: &stokesforge_plot::PlotSpec,
+    series: Vec<stokesforge_plot::SeriesRef>,
+    checked: bool,
+    on_legend_line: bool,
+    actions: &mut Vec<Action>,
+) {
+    let on_color_bar = series.iter().any(|target| {
+        let panel = spec.panels.get(target.panel);
+        let group = spec.series_at(*target).and_then(|s| s.group);
+        panel
+            .and_then(|panel| panel.color_bar.as_ref())
+            .zip(group)
+            .is_some_and(|(bar, group)| bar.visible && bar.segment_of(group).is_some())
+    });
+    let hint = if on_color_bar && !on_legend_line {
+        tr!("action-show-in-legend", "color-bar")
+    } else {
+        tr!("action-show-in-legend", "hint")
+    };
+    let exists = series
+        .iter()
+        .any(|target| spec.series_at(*target).is_some());
+    let mut shown = checked;
+    if ui
+        .add_enabled(
+            exists,
+            egui::Checkbox::new(&mut shown, tr!("action-show-in-legend")),
+        )
+        .on_hover_text(hint)
+        .on_disabled_hover_text(tr!("disabled-object-gone"))
+        .changed()
+    {
+        actions.push(Action::SetSeriesLegendShown {
+            graph,
+            series,
+            shown,
+        });
+    }
 }
 
 /// Bring to Front / Send to Back of a layer in free placement (#398), greyed
@@ -4958,6 +5033,87 @@ mod tests {
                 graph,
                 panel: 0,
                 sources: vec![0, 1],
+            }]
+        );
+    }
+
+    /// #757: the Show in Legend tick inside a selection of two acts on both,
+    /// with the clicked curve's inverse, and leaves the menu open. Witnesses:
+    /// `curves` cut to the clicked one; each curve toggled on its own.
+    #[test]
+    fn the_legend_tick_of_a_selected_curve_gives_all_the_inverse_of_the_clicked_one() {
+        let (project, graph, mut spec, mut model) = three_series();
+        spec.panels.get_mut(0).unwrap().series[0].show_in_legend = false;
+        let set = [
+            T::Series(SeriesRef::new(0, 0)),
+            T::Series(SeriesRef::new(0, 1)),
+        ];
+        model.mark(set[0], &set);
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        // "Second" is listed, so the tick gives `false` to both; "First" is
+        // not, so it gives `true` to both.
+        for (name, shown) in [("Second", false), ("First", true)] {
+            let (output, _, _) = paint(Vec::new());
+            let row = text_center(&output, name);
+            click_menu(&paint, row, egui::PointerButton::Secondary);
+            let (output, _, _) = paint(Vec::new());
+            let at = text_center(&output, &tr!("action-show-in-legend"));
+            let (_, actions, _) = click_menu(&paint, at, egui::PointerButton::Primary);
+            assert_eq!(
+                actions,
+                vec![Action::SetSeriesLegendShown {
+                    graph,
+                    series: vec![SeriesRef::new(0, 0), SeriesRef::new(0, 1)],
+                    shown,
+                }],
+                "{name}"
+            );
+            let (output, _, _) = paint(Vec::new());
+            assert!(
+                stokesforge_ui_testkit::painted(&output, &tr!("action-show-in-legend")),
+                "a display toggle keeps the menu open"
+            );
+        }
+    }
+
+    /// #757: the tick of a series group is on only when all its members are
+    /// listed, and acts on all of them. Witness: the first member only.
+    #[test]
+    fn the_legend_tick_of_a_group_acts_on_all_its_members() {
+        let (project, graph, mut spec, _) = three_series();
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.series[0].group = Some(1);
+        panel.series[1].group = Some(1);
+        panel.series[1].show_in_legend = false;
+        panel.group_names.insert(1, "Mine".into());
+        let mut project = project;
+        let graph_with_group = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        assert_ne!(graph, graph_with_group);
+        let model = stokesforge_app_state::object_manager::object_tree(
+            project.tree(),
+            graph_with_group,
+            None,
+        )
+        .unwrap();
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        let row = text_center(&output, "Mine");
+        click_menu(&paint, row, egui::PointerButton::Secondary);
+        let (output, _, _) = paint(Vec::new());
+        let at = text_center(&output, &tr!("action-show-in-legend"));
+        let (_, actions, _) = click_menu(&paint, at, egui::PointerButton::Primary);
+        assert_eq!(
+            actions,
+            vec![Action::SetSeriesLegendShown {
+                graph: graph_with_group,
+                series: vec![SeriesRef::new(0, 0), SeriesRef::new(0, 1)],
+                shown: true,
             }]
         );
     }

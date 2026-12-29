@@ -55,7 +55,7 @@ An axis is the strip of ticks and numbers just outside the plot area, together w
 | <kbd>Del</kbd> | A selected title, axis title, legend or color bar | Hides it. Its text is kept; **Undo** shows it again. |
 | Double-click | A title, an axis title | Edits the text in place. |
 | Double-click | A legend entry | Opens the editing of that entry. |
-| Right-click | The legend, an entry or a title | Opens its menu. On an entry, **Reset Position** and **Hide** act on the whole legend. |
+| Right-click | The legend, an entry or a title | Opens its menu. On an entry, **Reset Position** and **Hide Legend** act on the whole legend, and the **Show in Legend** tick takes that series out of it. |
 
 ## Analysis preview
 
