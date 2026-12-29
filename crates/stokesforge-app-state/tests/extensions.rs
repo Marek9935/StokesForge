@@ -2732,3 +2732,45 @@ fn a_project_loaded_before_the_hello_forgets_what_the_extension_was_opened_on() 
         assert!(linked(&fx).is_empty(), "rows: {rows}");
     }
 }
+
+/// #767: a column the extension only read carries its notes too, and is never
+/// taken for a result: shown again after a hidden curve it stays in the Data
+/// list and Attach keeps it. Witness: take any column with notes for a result.
+#[test]
+fn a_source_only_read_is_never_taken_for_a_result() {
+    // A (X) read, its result hidden with it, B (Y) read and shown; then a
+    // single result: A hidden by hand and B given back.
+    for keep_results in [true, false] {
+        let (mut fx, id) = two_curves(keep_results);
+        let (x, y) = (fx.x, fx.y);
+        choose(&mut fx, id, x);
+        fx.commit(id, 2.0);
+        let of_x = fx.result();
+        choose(&mut fx, id, y);
+        fx.commit(id, 3.0);
+        let series = fx.spec().panels[0].series.clone();
+        let of = |column: NodeId, visible: bool| {
+            let mut series = series
+                .iter()
+                .find(|s| s.y == column)
+                .expect("a curve")
+                .clone();
+            series.visible = visible;
+            series
+        };
+        let mut layer = vec![of(x, false)];
+        if keep_results {
+            layer.push(of(of_x, false));
+        }
+        layer.push(of(y, true));
+        set_series(&mut fx, layer);
+        choose(&mut fx, id, y);
+        attach(&mut fx, id);
+        assert_eq!(data(&fx, id), ["Book1 \u{203a} Real"], "{keep_results}");
+        assert!(
+            listed(&fx, id).contains(&"Curve".to_string()),
+            "{keep_results}: {:?}",
+            listed(&fx, id)
+        );
+    }
+}

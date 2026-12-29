@@ -1015,6 +1015,10 @@ impl Instance {
             .iter()
             .flatten()
             .find_map(|column| notes_about(tree, &self.name, *column).cloned())
+            .map(|mut entry| {
+                entry.remove(ONLY_READ);
+                entry
+            })
     }
 }
 
@@ -2410,7 +2414,7 @@ impl ExtensionsState {
             targets: targets.clone(),
             follow_up,
         };
-        let write: ExtensionWrite =
+        let mut write: ExtensionWrite =
             build_write(&declaration, prepared.outputs.clone(), Some(&notes))
                 .map_err(|error| Refusal::Failed(sentences::declare_message(&error)))?;
         let entry = write
@@ -2418,6 +2422,7 @@ impl ExtensionsState {
             .iter()
             .find_map(|c| c.notes.clone())
             .or_else(|| write.notes.first().map(|n| n.entry.clone()));
+        mark_only_read(&mut write, tree);
         let outputs = targets
             .into_iter()
             .zip(fingerprints)
@@ -2634,14 +2639,35 @@ fn notes_about<'a>(tree: &'a Tree, name: &str, column: NodeId) -> Option<&'a Ext
         .get(name)
 }
 
-/// Is `column` named `output` and does it carry the notes of `name`? A result
-/// does, and so does a column the extension only read, under another name.
+/// The key, in the notes of a column, that says the extension only read it and
+/// never wrote it: notes go on both, and only a result may stand for a curve. It
+/// is not a setting.
+const ONLY_READ: &str = "stokesforge:only-read";
+
+/// Is `column` named `output` and does it carry the notes of a result of
+/// `name`? A column the extension only read has notes too, marked [`ONLY_READ`].
 fn is_named_result(tree: &Tree, name: &str, output: &str, column: NodeId) -> bool {
-    tree.node(column)
-        .and_then(|node| node.as_column())
-        .is_some_and(|c| {
-            c.meta().long_name == output && c.meta().extension_notes.contains_key(name)
-        })
+    notes_about(tree, name, column).is_some_and(|notes| !notes.contains_key(ONLY_READ))
+        && tree
+            .node(column)
+            .and_then(|node| node.as_column())
+            .is_some_and(|c| c.meta().long_name == output)
+}
+
+/// Marks the notes of `write` that go on columns the run only read. A column
+/// that already has unmarked notes of the extension (a result it reads again,
+/// or a project saved before the mark) stays as it is.
+fn mark_only_read(write: &mut ExtensionWrite, tree: &Tree) {
+    let name = write.extension.clone();
+    for note in &mut write.notes {
+        let written = write.overwrites.iter().any(|o| o.column == note.column);
+        let new_to_it = notes_about(tree, &name, note.column)
+            .is_none_or(|before| before.contains_key(ONLY_READ));
+        if !written && new_to_it {
+            note.entry
+                .insert(ONLY_READ.to_string(), NoteValue::Number(1.0));
+        }
+    }
 }
 
 /// The curve that the series `at` of `panel`, a result of the extension
