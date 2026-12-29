@@ -704,7 +704,7 @@ extension-use-selection = Utiliser la sélection
     .hint = Prend les colonnes ou les lignes sélectionnées dans la feuille comme données
 extension-use-selection-none = Sélectionner d'abord des colonnes ou des lignes dans une feuille
 extension-row-not-taken = Cette extension ne lit pas les lignes. Transposez d'abord la ligne { $number }, puis choisissez sa nouvelle colonne
-extension-row-x-prime-not-y = La colonne { $letter } ({ $name }) a un x' mais pas le rôle Y : la ligne transposée perdrait son point. Effacer son x' ou lui donner le rôle Y
+extension-row-x-prime-not-y = La colonne { $letter } ({ $name }) a un x' mais pas le rôle Y : la ligne transposée perdrait son point. Effacer son x' ou lui donner le rôle Y
 extension-rows-numbered =
     { $count ->
         [one] { $sheets } n'a pas de valeurs x'. Sa feuille transposée utilise les numéros de colonne 1, 2, 3… comme x'.
