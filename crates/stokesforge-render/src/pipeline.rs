@@ -3974,7 +3974,9 @@ fn draw_panel<DB: DrawingBackend>(
             .filter(|_| axis.title_visible && !axis.display_label().is_empty())
     };
     let bottom_anchor = axis_anchor(&spec.bottom);
-    let left_anchor = axis_anchor(&spec.left);
+    // The hidden Y axis of a superimposed layer has no title, moved by hand or
+    // not (#754): a right axis layer hides its axis as a whole.
+    let left_anchor = axis_anchor(&spec.left).filter(|_| overlay.is_none() || spec.left.visible);
     let right_anchor = axis_anchor(&spec.right);
     let plotters_desc = |axis: &AxisSpec, anchor: Option<TextAnchor>| {
         if !axis.title_visible || anchor.is_some() {
@@ -4316,17 +4318,14 @@ fn draw_panel<DB: DrawingBackend>(
     }
 
     // The reference lines (#665): under the series, over the grid and the axes
-    // Plotters drew above. Each active axis has its own list: the bottom and
-    // left axes of a layer, the right Y when a series is attached to it, and
-    // the own axes of a superimposed layer; a mirror axis has none. Positions
+    // Plotters drew above. Each scale has its own list: the bottom and left
+    // axes of a layer and the own axes of a superimposed layer, whose Y lines
+    // stay when its axis is hidden (#754); a mirror axis has none. Positions
     // are projected like the minor ticks, by the plot area of the axis.
     {
         let ink_of = |axis: &AxisSpec| graph_inks.axes(&axis.tick_color, ink);
         let (do_x, do_y) = match overlay {
-            Some(o) => (
-                o.x_top && x_own && spec.bottom.visible,
-                o.y_right && y_own && spec.left.visible,
-            ),
+            Some(o) => (o.x_top && x_own && spec.bottom.visible, o.y_right && y_own),
             None => (true, true),
         };
         if do_x {

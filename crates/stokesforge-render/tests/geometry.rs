@@ -2546,3 +2546,160 @@ fn a_bar_entirely_beyond_the_range_is_not_painted() {
     // Bar 1 (0.5..1.5) shows; bars 2 and 3 lie beyond 1.4.
     assert_eq!(out.rects().len(), 1, "{:?}", out.rects());
 }
+
+/// Left data 0..10, and a right axis layer with data 0..5000, a reference
+/// line, a shape and a free text.
+fn right_layer_scene(tune: impl Fn(&mut PanelSpec, &mut PanelSpec)) -> (DrawnPlot, Vec<Stroke>) {
+    use stokesforge_plot::{AnnotationSpec, ShapeKind, ShapeSpec};
+    geometry_with_strokes(
+        &[
+            ("X", vec![0.0, 1.0, 2.0]),
+            ("Y", vec![0.0, 5.0, 10.0]),
+            ("Y2", vec![0.0, 4000.0, 5000.0]),
+        ],
+        |ids| {
+            let mut base = PanelSpec::at(0, 0);
+            base.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+            let mut layer = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+            layer.series.push(SeriesSpec::new_xy(ids[0], ids[2]));
+            layer.left.label = "Signal".into();
+            layer.left.reference_lines = lines(&[1000.0]);
+            let shape = ShapeSpec::new(ShapeKind::Rectangle, 0.5, 1500.0, 1.5, 3000.0);
+            layer.shapes.push(shape);
+            layer
+                .annotations
+                .push(AnnotationSpec::new("peak", 1.0, 2000.0));
+            tune(&mut base, &mut layer);
+            PlotSpec::empty("Test").with_panels(Panels::new(vec![base, layer]))
+        },
+    )
+}
+
+/// A pixel ordinate as a fraction of the height of the first plot area.
+fn height_fraction(drawn: &DrawnPlot, y: f64) -> f64 {
+    let panel = &drawn.panels[0];
+    (y - f64::from(panel.pixel_origin.1)) / f64::from(panel.pixel_size.1)
+}
+
+/// The heights of the reference line, the shape and the free text of the
+/// right axis layer.
+fn object_heights(drawn: &DrawnPlot, strokes: &[Stroke]) -> [f64; 3] {
+    let line = reference_strokes(strokes);
+    assert_eq!(line.len(), 1, "{line:?}");
+    [
+        f64::from(line[0].1.points[0].1),
+        drawn.panels[1].shapes[0].p1.1,
+        drawn.panels[1].annotations[0].center.1,
+    ]
+    .map(|y| height_fraction(drawn, y))
+}
+
+fn same_heights(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01)
+}
+
+/// #754, #769: hiding the axis of a right axis layer leaves its curve and its
+/// objects on its scale. Witness: the layer drawn on the scales of its base
+/// when its left axis is hidden.
+#[test]
+fn a_hidden_right_layer_axis_keeps_the_scale_and_the_places() {
+    let (shown, shown_strokes) = right_layer_scene(|_, _| {});
+    let (hidden, hidden_strokes) = right_layer_scene(|_, layer| layer.left.visible = false);
+    assert_eq!(hidden.panels[1].y_range, shown.panels[1].y_range);
+    assert_eq!(hidden.panels[0].y_range, shown.panels[0].y_range);
+    let curve = |drawn: &DrawnPlot| -> Vec<f64> {
+        drawn.panels[1].series_geometry[0].paths[0]
+            .iter()
+            .map(|p| height_fraction(drawn, p.1))
+            .collect()
+    };
+    let (a, b) = (curve(&shown), curve(&hidden));
+    assert!(same_heights(&a, &b), "curve {a:?} {b:?}");
+    let a = object_heights(&shown, &shown_strokes);
+    let b = object_heights(&hidden, &hidden_strokes);
+    assert!(same_heights(&a, &b), "objects {a:?} {b:?}");
+}
+
+/// #754, #769: the hidden axis takes no room and has no title to draw or
+/// pick, moved by hand or not. Witness: the visibility filter of the layer's
+/// title anchor removed, or its band reserved whatever `left.visible`.
+#[test]
+fn a_hidden_right_layer_axis_has_no_band_and_no_title() {
+    use stokesforge_plot::{AxisSide as PlotAxisSide, TextAnchor, TextTarget};
+    let title = |drawn: &DrawnPlot| {
+        drawn.panels[1].texts.iter().any(|t| {
+            matches!(
+                t.target,
+                TextTarget::AxisTitle {
+                    side: PlotAxisSide::Left,
+                    ..
+                }
+            )
+        })
+    };
+    let moved = |layer: &mut PanelSpec| {
+        layer.left.title_anchor = Some(TextAnchor::new(1.0, 2500.0));
+    };
+    let (shown, _) = right_layer_scene(|_, _| {});
+    let (shown_moved, _) = right_layer_scene(|_, layer| moved(layer));
+    assert!(title(&shown) && title(&shown_moved));
+    assert!(shown.panels[1].axis_areas.right.size > 0);
+    for hidden in [
+        right_layer_scene(|_, layer| layer.left.visible = false).0,
+        right_layer_scene(|_, layer| {
+            layer.left.visible = false;
+            moved(layer);
+        })
+        .0,
+    ] {
+        assert_eq!(hidden.panels[1].axis_areas.right.size, 0);
+        assert!(!title(&hidden));
+    }
+}
+
+/// #754, #769: a pan and a zoom move the scale of a hidden right axis with
+/// the curves on it. Witness: hidden layers skipped by
+/// `ViewState::commit_gesture`.
+#[test]
+fn a_pan_and_a_zoom_also_move_the_scale_of_a_hidden_right_layer_axis() {
+    use stokesforge_render::view::ViewState;
+    use stokesforge_render::Gesture;
+    let (hidden, _) = right_layer_scene(|_, layer| layer.left.visible = false);
+    let panel = &hidden.panels[1];
+    let centre = (
+        f64::from(panel.pixel_origin.0) + f64::from(panel.pixel_size.0) / 2.0,
+        f64::from(panel.pixel_origin.1) + f64::from(panel.pixel_size.1) / 2.0,
+    );
+    for gesture in [
+        Gesture::Pan { dx: 0.0, dy: 20.0 },
+        Gesture::Zoom {
+            anchor: centre,
+            factor: 0.5,
+        },
+    ] {
+        let mut view = ViewState::new();
+        view.commit_gesture(&hidden.panels, 0, gesture);
+        let framing = view.framing(1).expect("framing");
+        let y = framing.y.expect("the right scale is framed");
+        assert_ne!(y, hidden.panels[1].y_range, "{gesture:?}");
+    }
+}
+
+/// #768, #769: with the only curve of a right axis layer hidden, its reference
+/// line, shape and free text stay on its scale. Witness: a layer without a
+/// visible curve drawing them on the scales of its base.
+#[test]
+fn a_right_layer_without_a_visible_curve_keeps_its_objects_in_place() {
+    let fixed = |layer: &mut PanelSpec| fix_range(&mut layer.left, 0.0, 6000.0);
+    let (shown, shown_strokes) = right_layer_scene(|_, layer| fixed(layer));
+    let (hidden, hidden_strokes) = right_layer_scene(|_, layer| {
+        fixed(layer);
+        layer.series[0].visible = false;
+    });
+    assert!(hidden.panels[1].series_geometry.is_empty());
+    assert_eq!(hidden.panels[1].y_range, shown.panels[1].y_range);
+    assert!(hidden.panels[1].axis_areas.right.size > 0, "stays drawn");
+    let a = object_heights(&shown, &shown_strokes);
+    let b = object_heights(&hidden, &hidden_strokes);
+    assert!(same_heights(&a, &b), "objects {a:?} {b:?}");
+}

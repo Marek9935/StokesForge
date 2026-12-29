@@ -200,3 +200,26 @@ fn a_hidden_curve_or_a_written_range_leaves_the_shared_axis_alone() {
     assert!(freeze(project.tree(), &mut spec, NONE));
     assert_eq!(bounds(&spec.panels[0].bottom), (1.0, 3.0));
 }
+
+/// #754, #769: the hidden axis of a right axis layer, on Auto, is frozen on
+/// its own data like a shown one. Witness: hidden axes skipped by
+/// `freeze_auto_ranges`.
+#[test]
+fn a_hidden_right_layer_axis_is_frozen_on_its_own_data() {
+    let (project, ids) = project_with(&[
+        ("X", vec![0.0, 1.0, 2.0]),
+        ("Y", vec![0.0, 5.0, 10.0]),
+        ("Y2", vec![0.0, 2500.0, 5000.0]),
+    ]);
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+    let mut layer = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    layer.series.push(SeriesSpec::new_xy(ids[0], ids[2]));
+    layer.left.visible = false;
+    let mut spec = PlotSpec::empty("").with_panels(Panels::new(vec![base, layer]));
+    assert!(freeze(project.tree(), &mut spec, TOP_10));
+    let right = &spec.panels[1].left;
+    assert!(!right.auto_range);
+    let (from, to) = bounds(right);
+    assert!(from <= 0.0 && to >= 5000.0, "{from} {to}");
+}

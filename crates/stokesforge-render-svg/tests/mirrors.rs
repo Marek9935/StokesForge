@@ -4,11 +4,19 @@
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{PanelSpec, Panels, PlotSpec, SeriesSpec, TickDirection};
+use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec, TickDirection};
 use stokesforge_render::TextMeasurer;
 use stokesforge_render_svg::render_to_string;
 
 fn export(name: &str, rule: impl FnOnce(&mut PanelSpec)) -> String {
+    export_layers(name, |panel| {
+        rule(panel);
+        Vec::new()
+    })
+}
+
+/// [`export`] with the layers `rule` returns over the panel.
+fn export_layers(name: &str, rule: impl FnOnce(&mut PanelSpec) -> Vec<PanelSpec>) -> String {
     let mut project = Project::new("Mirrors").expect("project");
     let root = project.root();
     let book = project.add_empty_workbook(root, None).expect("workbook");
@@ -39,8 +47,10 @@ fn export(name: &str, rule: impl FnOnce(&mut PanelSpec)) -> String {
     ] {
         axis.minor_ticks = false;
     }
-    rule(&mut panel);
-    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![panel]));
+    let layers = rule(&mut panel);
+    let mut panels = vec![panel];
+    panels.extend(layers);
+    let spec = PlotSpec::empty("").with_panels(Panels::new(panels));
     let plot = resolve_spec(project.tree(), &spec);
     let svg = render_to_string(&plot, (480, 360), &TextMeasurer::default()).expect("export");
     if let Some(dir) = std::env::var_os("STOKESFORGE_DUMP") {
@@ -669,4 +679,24 @@ fn a_right_mirror_writes_the_digits_of_the_left_axis() {
         p.right.tick_labels = true;
     });
     assert_eq!(occurrences(&svg, "9.9900×10⁶"), 2, "{svg}");
+}
+
+/// #754, #769: with a right axis layer whose axis is hidden, the top mirror
+/// is still drawn and the right numbers are not. Witness: the mirrors of a
+/// layer dropped as soon as a layer covers it.
+#[test]
+fn a_hidden_right_layer_axis_keeps_the_top_mirror() {
+    let without = export("mirrors-without", |_| {});
+    let hidden = export_layers("mirrors-hidden-right", |base| {
+        let mut layer = PanelSpec::overlay_on(base, OverlaySpec::new(false, true));
+        layer.series.push(base.series[0].clone());
+        layer.left.visible = false;
+        base.top.mirror = true;
+        vec![layer]
+    });
+    assert_eq!(
+        occurrences(&hidden, "800"),
+        2 * occurrences(&without, "800")
+    );
+    assert_eq!(occurrences(&hidden, "30"), occurrences(&without, "30"));
 }

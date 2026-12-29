@@ -2470,3 +2470,30 @@ fn the_two_backends_draw_an_offset_legend_and_a_cut_legend_alike() {
         "{frame:?} in {area:?}"
     );
 }
+
+/// #754, #769: a right axis layer with a hidden axis, with Plotters' tick
+/// marks and with custom ones: the backends agree, and hiding changes the
+/// figure. Witness: one backend drawing the hidden axis.
+#[test]
+fn the_two_backends_agree_on_a_hidden_right_layer_axis() {
+    use stokesforge_plot::{OverlaySpec, Panels, TickDirection};
+    let fixture = minimal();
+    let tree = fixture.project.tree();
+    for direction in [TickDirection::Out, TickDirection::In] {
+        let mut shown = fixture.spec.clone();
+        let mut panels: Vec<PanelSpec> = shown.panels.iter().cloned().collect();
+        let mut layer = PanelSpec::overlay_on(&panels[0], OverlaySpec::new(false, true));
+        layer.series.push(panels[0].series[0].clone());
+        layer.left.tick_direction = direction;
+        panels[0].top.mirror = true;
+        panels[0].top.tick_direction = direction;
+        panels.push(layer);
+        shown.panels = Panels::new(panels);
+        let mut hidden = shown.clone();
+        hidden.panels.get_mut(1).expect("layer").left.visible = false;
+        let (a, _) = agree(tree, &shown, SIZE, "right axis shown");
+        let (b, drawn) = agree(tree, &hidden, SIZE, "right axis hidden");
+        assert_eq!(drawn.panels[1].axis_areas.right.size, 0, "{direction:?}");
+        assert_ne!(a, b, "{direction:?}: hiding changes the figure");
+    }
+}

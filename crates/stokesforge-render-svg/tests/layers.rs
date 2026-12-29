@@ -322,3 +322,39 @@ fn a_right_axis_layer_draws_as_the_right_axis_inside_the_layer_did() {
     assert!(near(y_ranges[0], (9.8, 31.0)), "{y_ranges:?}");
     assert!(near(y_ranges[1], (-0.01, 1.05)), "{y_ranges:?}");
 }
+
+/// #754, #769: a hidden right axis leaves no room, so the right Y of the next
+/// layer stacks against the frame. Witness: the band of a layer reserved
+/// whatever `left.visible`.
+#[test]
+fn a_hidden_right_axis_leaves_no_room_beside_the_next_right_axis() {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let x = project
+        .add_column(sheet, None, Some("X"), Column::from_f64(&[0.0, 1.0, 2.0]))
+        .expect("column");
+    let y = project
+        .add_column(sheet, None, Some("Y"), Column::from_f64(&[1.0, 2.0, 3.0]))
+        .expect("column");
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(SeriesSpec::new_xy(x, y));
+    let mut first = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    first.series.push(SeriesSpec::new_xy(x, y));
+    first.left.visible = false;
+    let mut second = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    second.series.push(SeriesSpec::new_xy(x, y));
+    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![base, first, second]));
+    let plot = resolve_spec(project.tree(), &spec);
+    let (_, drawn) = stokesforge_render_svg::render_to_string_with_geometry_and_texts(
+        &plot,
+        (480, 360),
+        &TextMeasurer::default(),
+        &Default::default(),
+    )
+    .expect("export");
+    assert_eq!(drawn.panels[1].axis_areas.right.size, 0);
+    assert!(drawn.panels[2].axis_areas.right.size > 0);
+    assert_eq!(drawn.panels[2].axis_areas.right.offset, 0);
+}

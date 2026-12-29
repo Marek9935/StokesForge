@@ -2302,3 +2302,25 @@ fn the_room_is_measured_against_the_band_that_is_drawn() {
     };
     assert_eq!(wide_left(true), wide_left(false));
 }
+
+/// #754, #769: the hidden axis of a right axis layer takes no band, curve or
+/// not, and the stored frame stays. Witness: the band of a layer reserved
+/// whatever `left.visible`.
+#[test]
+fn hiding_a_right_layer_axis_narrows_the_image_by_its_band_and_keeps_the_frame() {
+    let (project, column) = project_with_column();
+    let shown = with_right_layer(
+        framed(grid("", 1, 1), &[300.0], &[200.0]),
+        0,
+        SeriesSpec::new(column),
+    );
+    let mut hidden = shown.clone();
+    hidden.panels.get_mut(1).expect("layer").left.visible = false;
+    let (a, b) = (layout_of(&shown), layout_of(&hidden));
+    assert_eq!(a.size.0, b.size.0 + 64);
+    assert_eq!(a.size.1, b.size.1);
+    let shown_plot = draw_in(&project, &shown, a.size);
+    let hidden_plot = draw_in(&project, &hidden, b.size);
+    assert_eq!(frames(&hidden_plot), frames(&shown_plot));
+    assert_eq!(hidden_plot.panels[1].axis_areas.right.size, 0);
+}
