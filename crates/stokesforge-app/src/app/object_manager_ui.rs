@@ -6296,7 +6296,7 @@ mod tests {
     /// accent strip, by the padding of a list row and no more. Witness: one
     /// row back to a bare `horizontal`; the "Objects" label padded twice.
     #[test]
-    fn the_lit_objects_label_is_clear_of_the_accent_strip() {
+    fn every_selected_row_is_clear_of_the_accent_strip() {
         use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget as T};
         use stokesforge_plot::{AxisSide, SeriesGroupRef, ShapeKind, ShapeSpec, TextTarget};
         let fresh = || {

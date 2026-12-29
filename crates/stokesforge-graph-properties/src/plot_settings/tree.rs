@@ -323,7 +323,10 @@ mod tests {
 
     fn height_of(output: &egui::FullOutput, label: &str) -> f32 {
         let found = texts(&output.shapes).into_iter().find(|t| t.text == label);
-        found.unwrap_or_else(|| panic!("{label:?} painted")).center.y
+        found
+            .unwrap_or_else(|| panic!("{label:?} painted"))
+            .center
+            .y
     }
 
     /// #760: the scroll bar appears a pass after the page is shown and wraps
@@ -355,6 +358,9 @@ mod tests {
         assert!(!selected_in_view(&scrolled));
         let essentials = PlotSettingsTab::Essentials.label();
         let resized = settle(&context, egui::vec2(180.0, 200.0));
-        assert_eq!(height_of(&resized, &essentials), height_of(&scrolled, &essentials));
+        assert_eq!(
+            height_of(&resized, &essentials),
+            height_of(&scrolled, &essentials)
+        );
     }
 }
