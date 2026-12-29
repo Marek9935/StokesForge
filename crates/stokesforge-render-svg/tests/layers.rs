@@ -793,7 +793,7 @@ fn an_opaque_legend_is_painted_over_the_curves_of_the_layers() {
     let legend = svg.find("#FEFEFA").expect("legend background");
     assert!(legend > curve_at(&svg, "#FF00FF"), "curve over the legend");
     assert_eq!(plot.panels[0].legend_entries, 2);
-    assert_eq!(plot.panels[0].legend_rows.len(), 1);
+    assert_eq!(plot.panels[0].legend_rows.len(), 2, "both curves (#771)");
     text_of(&plot, 0, |t| matches!(t, TextTarget::Legend { .. }));
 
     let frame = |left| FreeFrame {

@@ -1074,12 +1074,12 @@ fn graph_context_menu(
         };
         // Title, axis title, legend or legend entry targeted (issue #53).
         let legend_entry = match component {
-            Some(PlotComponent::LegendEntry { panel, series }) => view
+            Some(PlotComponent::LegendEntry { panel, curve }) => view
                 .last_drawn()
                 .and_then(|last| last.panels.get(panel))
                 .map(|drawn| ContextText::LegendEntry {
-                    panel: drawn.index,
-                    series,
+                    legend: drawn.index,
+                    curve,
                 }),
             _ => None,
         };
@@ -1193,10 +1193,10 @@ fn legend_entry_menu(
 ) -> Vec<stokesforge_plot::SeriesRef> {
     // The curves of the tick, handed back to be marked in the legend (#757).
     let mut aimed = Vec::new();
-    // The legend of the entry's layer (#746).
+    // The legend that shows the line (#746), whatever the curve's own layer.
     let legend = match entry {
-        ContextText::LegendEntry { panel, .. } => {
-            Some(stokesforge_plot::TextTarget::Legend { panel })
+        ContextText::LegendEntry { legend, .. } => {
+            Some(stokesforge_plot::TextTarget::Legend { panel: legend })
         }
         _ => None,
     };
@@ -1222,8 +1222,7 @@ fn legend_entry_menu(
         if let Some((legend, spec)) = legend {
             // The line of its curve, or of every selected curve when its curve
             // is one of them (#757).
-            if let ContextText::LegendEntry { panel, series } = entry {
-                let curve = stokesforge_plot::SeriesRef::new(panel, series);
+            if let ContextText::LegendEntry { curve, .. } = entry {
                 let checked = spec.series_at(curve).is_some_and(|s| s.show_in_legend);
                 aimed = super::object_manager_ui::set_targets(set, VisibilityTarget::Series(curve))
                     .into_iter()
@@ -1533,8 +1532,8 @@ fn annotation_interactions(
             stokesforge_render_egui::GraphEvent::EditText(target) => {
                 open_text_editor(ui.ctx(), view, tree, graph, target);
             }
-            stokesforge_render_egui::GraphEvent::EditLegendEntry { panel, series } => {
-                open_legend_entry_editor(ui.ctx(), view, tree, graph, panel, series)
+            stokesforge_render_egui::GraphEvent::EditLegendEntry { legend, curve } => {
+                open_legend_entry_editor(ui.ctx(), view, tree, graph, legend, curve)
             }
             stokesforge_render_egui::GraphEvent::OpenAxisProperties { panel, side } => {
                 if let Some(target) = axis_target(view, panel, side) {
@@ -2293,7 +2292,7 @@ pub(super) mod tests {
         assert_eq!(
             named(Some(PlotComponent::LegendEntry {
                 panel: 0,
-                series: 0
+                curve: stokesforge_plot::SeriesRef::new(0, 0)
             })),
             PlotTarget::Legend
         );
@@ -2674,7 +2673,7 @@ pub(super) mod tests {
                 |view, _, pos| {
                     matches!(
                         view.component_at(pos),
-                        Some(PlotComponent::LegendEntry { series: 0, .. })
+                        Some(PlotComponent::LegendEntry { curve, .. }) if curve.index == 0
                     )
                 },
                 |output, click, _| {
@@ -2781,7 +2780,7 @@ pub(super) mod tests {
             pixel(&|view, pos| {
                 matches!(
                     view.component_at(pos),
-                    Some(PlotComponent::LegendEntry { series, .. }) if series == rank
+                    Some(PlotComponent::LegendEntry { curve, .. }) if curve.index == rank
                 )
             })
         };
@@ -2803,7 +2802,7 @@ pub(super) mod tests {
             let ranks: Vec<usize> = (0..4)
                 .filter(|rank| {
                     view.borrow()
-                        .legend_entry_screen_box(0, *rank)
+                        .legend_entry_screen_box(0, SeriesRef::new(0, *rank))
                         .is_some_and(|(center, size)| {
                             let inside = egui::Rect::from_center_size(center, size).shrink(1.0);
                             outlines.contains(&inside)
@@ -2904,6 +2903,171 @@ pub(super) mod tests {
         let output = press(&state, curve, secondary);
         find_text_center(&output.shapes, &tr!("action-show-in-legend"));
         assert_eq!(marked(&output), (vec![], 0));
+        session.shutdown().unwrap();
+    }
+
+    /// A graph of one left curve and `right` curves on a right axis layer, the
+    /// legend of layer 0 moved.
+    fn right_axis_graph(right: usize) -> (Session, NodeId) {
+        use stokesforge_plot::{OverlaySpec, Panels};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut base = PanelSpec::at(0, 0);
+        base.series.push(SeriesSpec::new_xy(x, y));
+        base.legend.offset = Some(stokesforge_plot::LegendOffset {
+            corner: stokesforge_plot::LegendPosition::TopLeft,
+            x: 40.0,
+            y: 40.0,
+        });
+        let mut over = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        over.series = (0..right).map(|_| SeriesSpec::new_xy(x, y)).collect();
+        let spec = PlotSpec::empty("Figure").with_panels(Panels::new(vec![base, over]));
+        let graph = project.add_graph(root, None, spec).unwrap();
+        (Session::spawn(project, None).unwrap(), graph)
+    }
+
+    fn on_right_line(view: &GraphView, _: &PlotSpec, pos: egui::Pos2) -> bool {
+        matches!(
+            view.component_at(pos),
+            Some(PlotComponent::LegendEntry { curve, .. }) if curve.panel == 1
+        )
+    }
+
+    /// #771: the menu of a right-axis line ticks its own curve, and hides and
+    /// puts back the legend that shows it. Witnesses: the two layers swapped.
+    #[test]
+    fn the_menu_of_a_right_axis_line_ticks_its_curve_and_acts_on_the_shown_legend() {
+        use stokesforge_plot::{SeriesRef, TextTarget};
+        let (session, graph) = right_axis_graph(1);
+        let legend = TextTarget::Legend { panel: 0 };
+        for (label, expected) in [
+            (
+                tr!("action-show-in-legend"),
+                Action::SetSeriesLegendShown {
+                    graph,
+                    series: vec![SeriesRef::new(1, 0)],
+                    shown: false,
+                },
+            ),
+            (
+                tr!("action-hide-legend"),
+                Action::SetPlotVisibility {
+                    graph,
+                    target: VisibilityTarget::Text(legend),
+                    visible: false,
+                },
+            ),
+            (
+                tr!("action-reset-text-position"),
+                Action::SetTextAnchor {
+                    graph,
+                    target: legend,
+                    anchor: None,
+                },
+            ),
+        ] {
+            let actions = with_figure_menu(&session, graph, on_right_line, |output, click, _| {
+                click(output, &label);
+            });
+            assert_eq!(actions, vec![expected], "{label}");
+        }
+        session.shutdown().unwrap();
+    }
+
+    /// The outlines the open menu paints: the positions in `boxes` that are
+    /// outlined, and the total number of outlines.
+    fn outlined(
+        output: &egui::FullOutput,
+        boxes: &[Option<(egui::Pos2, egui::Vec2)>],
+    ) -> (Vec<usize>, usize) {
+        let outlines: Vec<egui::Rect> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill == egui::Color32::TRANSPARENT
+                        && rect.stroke.color == egui::Color32::from_rgb(90, 150, 255) =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        let lines = boxes
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                line.is_some_and(|(center, size)| {
+                    outlines.contains(&egui::Rect::from_center_size(center, size).shrink(1.0))
+                })
+            })
+            .map(|(line, _)| line)
+            .collect();
+        (lines, outlines.len())
+    }
+
+    /// #771: the menu of a right-axis line outlines that line, or the lines of
+    /// the selected curves it belongs to. Witness: the two layers swapped.
+    #[test]
+    fn the_menu_of_a_right_axis_line_outlines_the_lines_it_acts_on() {
+        use stokesforge_plot::SeriesRef;
+        let (session, graph) = right_axis_graph(3);
+        // The boxes of the lines, filled from the view the menu opens on: the
+        // left curve, then the three right ones.
+        let curves = [(0, 0), (1, 0), (1, 1), (1, 2)].map(|(p, i)| SeriesRef::new(p, i));
+        for (selected, expected) in [(vec![], vec![1]), (vec![1, 2], vec![1, 2])] {
+            let selected: Vec<SeriesRef> = selected.into_iter().map(|i| curves[i]).collect();
+            let boxes = std::cell::RefCell::new(Vec::new());
+            let actions = with_selected_figure_menu(
+                &session,
+                graph,
+                &selected,
+                |view, _, pos| {
+                    *boxes.borrow_mut() = curves
+                        .iter()
+                        .map(|curve| view.legend_entry_screen_box(0, *curve))
+                        .collect();
+                    matches!(
+                        view.component_at(pos),
+                        Some(PlotComponent::LegendEntry { curve, .. }) if curve == curves[1]
+                    )
+                },
+                |output, _, _| {
+                    let count = expected.len();
+                    assert_eq!(outlined(output, &boxes.borrow()), (expected, count));
+                },
+            );
+            assert_eq!(actions, Vec::new());
+        }
+        session.shutdown().unwrap();
+    }
+
+    /// #771: a right-axis curve listed twice has both its lines outlined, the
+    /// tick taking it out of both. Witness: one line per curve.
+    #[test]
+    fn a_curve_listed_by_two_legends_has_both_its_lines_outlined() {
+        use stokesforge_plot::SeriesRef;
+        let (session, graph) = right_axis_graph(1);
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let mut spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        spec.panels.get_mut(1).unwrap().legend.visible = true;
+        state.dispatch(Action::SetPlotSpec { graph, spec });
+        let curve = SeriesRef::new(1, 0);
+        let boxes = std::cell::RefCell::new(Vec::new());
+        with_figure_menu(
+            &session,
+            graph,
+            |view, _, pos| {
+                *boxes.borrow_mut() = [0, 1]
+                    .map(|legend| view.legend_entry_screen_box(legend, curve))
+                    .to_vec();
+                on_right_line(view, &PlotSpec::empty(""), pos)
+            },
+            |output, _, _| {
+                assert_eq!(outlined(output, &boxes.borrow()), (vec![0, 1], 2));
+            },
+        );
         session.shutdown().unwrap();
     }
 

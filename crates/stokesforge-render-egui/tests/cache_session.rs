@@ -14,7 +14,7 @@ use egui::{Pos2, Rect};
 use stokesforge_commands::Command;
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{LineSpec, PanelSpec, PlotSpec, SeriesSpec};
+use stokesforge_plot::{LineSpec, OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
 use stokesforge_render_egui::{font_definitions, GraphView};
 use stokesforge_session::{Session, SessionHandle, Snapshot};
 
@@ -46,6 +46,22 @@ impl Fixture {
     }
 
     fn with_panel(title: &str, tweak: impl FnOnce(&mut PanelSpec)) -> Self {
+        Self::with_layers(title, |mut panel| {
+            tweak(&mut panel);
+            vec![panel]
+        })
+    }
+
+    /// The curve on the left axis and the same one on a right axis layer.
+    fn with_right_axis() -> Self {
+        Self::with_layers("Right", |base| {
+            let mut right = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+            right.series = base.series.clone();
+            vec![base, right]
+        })
+    }
+
+    fn with_layers(title: &str, layers: impl FnOnce(PanelSpec) -> Vec<PanelSpec>) -> Self {
         let mut project = Project::new("Cache").expect("project");
         let root = project.root();
         let book = project.add_empty_workbook(root, None).expect("workbook");
@@ -63,12 +79,11 @@ impl Fixture {
         let mut series = SeriesSpec::new_xy(x, column);
         series.line = LineSpec::from_palette(0);
         panel.series.push(series);
-        tweak(&mut panel);
         let spec = PlotSpec {
             title: title.into(),
             ..PlotSpec::empty("")
         }
-        .with_panels(panel);
+        .with_panels(Panels::new(layers(panel)));
         let graph = project.add_graph(root, None, spec).expect("graph");
 
         let session = Session::spawn(project, None).expect("session");
@@ -1002,6 +1017,79 @@ fn a_click_selects_a_title_or_the_legend() {
     assert!(
         (before - after).length() < 1.0,
         "the legend moved with the zoom: {before:?} -> {after:?}"
+    );
+}
+
+/// #771: the line of a curve of a right axis layer acts, under the pointer, as
+/// the legend that shows it: a click selects that legend and a drag moves it.
+/// Witness: the curve's layer in `text_target_at`.
+#[test]
+fn a_right_axis_legend_line_selects_and_moves_the_legend() {
+    use stokesforge_render_egui::{GraphEvent, TextTarget};
+    let fixture = Fixture::with_right_axis();
+    let context = new_context();
+    let mut view = GraphView::new();
+    let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0));
+    frame_with(&context, &mut view, &fixture, rect, vec![], 0.0);
+
+    let curve = stokesforge_plot::SeriesRef::new(1, 0);
+    let (entry, _) = view
+        .legend_entry_screen_box(0, curve)
+        .expect("the right curve has a line in the legend of layer 0");
+    for (pressed, time) in [(true, 1.0), (false, 1.1)] {
+        let mut events = vec![button_event(entry, pressed)];
+        if pressed {
+            events.insert(0, egui::Event::PointerMoved(entry));
+        }
+        frame_with(&context, &mut view, &fixture, rect, events, time);
+    }
+    let legend = TextTarget::Legend { panel: 0 };
+    assert_eq!(view.selected_text(), Some(legend));
+
+    let signals = drag(
+        &context,
+        &mut view,
+        &fixture,
+        rect,
+        entry,
+        entry + egui::vec2(-60.0, 40.0),
+        10.0,
+    );
+    assert!(
+        matches!(signals[..], [GraphEvent::LegendMoved { panel: 0, .. }]),
+        "{signals:?}"
+    );
+}
+
+/// #771: a double click on the line of a right-axis curve renames that curve, in
+/// the legend that shows it. Witness: only the legend layer's own curves renamed.
+#[test]
+fn a_double_click_on_a_right_axis_legend_line_asks_to_rename_its_curve() {
+    use stokesforge_render_egui::GraphEvent;
+    let fixture = Fixture::with_right_axis();
+    let context = new_context();
+    let mut view = GraphView::new();
+    let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0));
+    frame_with(&context, &mut view, &fixture, rect, vec![], 0.0);
+
+    let curve = stokesforge_plot::SeriesRef::new(1, 0);
+    let (entry, _) = view.legend_entry_screen_box(0, curve).expect("line");
+    let mut signals = Vec::new();
+    for (index, (pressed, time)) in [(true, 0.1), (false, 0.12), (true, 0.2), (false, 0.22)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut events = vec![button_event(entry, pressed)];
+        if index == 0 {
+            events.insert(0, egui::Event::PointerMoved(entry));
+        }
+        signals.extend(frame_with(
+            &context, &mut view, &fixture, rect, events, time,
+        ));
+    }
+    assert_eq!(
+        signals,
+        vec![GraphEvent::EditLegendEntry { legend: 0, curve }]
     );
 }
 

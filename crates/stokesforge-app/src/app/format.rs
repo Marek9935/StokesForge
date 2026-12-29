@@ -202,9 +202,9 @@ impl StokesForgeApp {
                     .as_ref()
                     .map(|editor| match editor.target {
                         TextEditTarget::Title(target) => Some(target),
-                        TextEditTarget::LegendEntry(address) => Some(TextTarget::Legend {
-                            panel: address.panel,
-                        }),
+                        TextEditTarget::LegendEntry { legend, .. } => {
+                            Some(TextTarget::Legend { panel: legend })
+                        }
                         // A group name has no font of its own.
                         TextEditTarget::GroupName(_) => None,
                     })
@@ -440,10 +440,8 @@ impl StokesForgeApp {
         let zone = match (&title_editing, selected_text) {
             (Some(editor), _) => Some(match editor.target {
                 TextEditTarget::Title(target) => target,
-                TextEditTarget::LegendEntry(address) => {
-                    stokesforge_render_egui::TextTarget::Legend {
-                        panel: address.panel,
-                    }
+                TextEditTarget::LegendEntry { legend, .. } => {
+                    stokesforge_render_egui::TextTarget::Legend { panel: legend }
                 }
                 TextEditTarget::GroupName(_) => return false,
             }),
@@ -2730,6 +2728,53 @@ mod tests {
             assert!(request_format(&mut app, &ctx, graph, TextFormat::Size(invalid)).is_empty());
         }
         assert_eq!(pending_format(&ctx), None);
+        session.shutdown().unwrap();
+    }
+
+    /// #771: while a right-axis curve is renamed, the bar shows the font of the
+    /// legend that shows its line, and a font picked goes to it, not to the
+    /// hidden one of its axis layer. Witness: the curve's layer.
+    #[test]
+    fn the_font_picked_while_renaming_a_right_axis_curve_goes_to_the_drawn_legend() {
+        use stokesforge_plot::{OverlaySpec, Panels};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = stokesforge_ui_testkit::xy_columns(&mut project);
+        let mut base = PanelSpec::at(0, 0);
+        base.series.push(SeriesSpec::new_xy(x, y));
+        let mut right = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        right.series.push(SeriesSpec::new_xy(x, y));
+        base.legend.font.size = Some(20.0);
+        right.legend.font.size = Some(30.0);
+        let spec = PlotSpec::empty("Figure").with_panels(Panels::new(vec![base, right]));
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        app.open_tab(Tab::Graph(graph));
+        let ctx = egui::Context::default();
+        // Paints the graph and leaves its title editor open, then moves to the
+        // line of the right curve.
+        edit_the_title(&mut app, &ctx, graph);
+        let tree = app.state.tree().clone();
+        app.with_graph_view(graph, |view| {
+            super::super::graph_text_edit::open_series_name_editor(
+                &ctx,
+                view,
+                &tree,
+                graph,
+                SeriesRef::new(1, 0),
+            )
+        });
+        let shown = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
+        assert_eq!(shown.size, Some(20.0));
+        match request_format(&mut app, &ctx, graph, TextFormat::Font("Fira Sans".into())).as_slice()
+        {
+            [Action::SetTextFont { target, .. }] => {
+                assert_eq!(*target, TextTarget::Legend { panel: 0 });
+            }
+            other => panic!("a single SetTextFont expected, not {other:?}"),
+        }
         session.shutdown().unwrap();
     }
 

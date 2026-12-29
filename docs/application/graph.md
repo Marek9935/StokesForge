@@ -319,7 +319,8 @@ context menu).
 **Titles, axis titles and legend** (issue #53): they are targeted like a free
 text. Double-click on a title or an axis title → in-place editor
 (`app::graph_text_edit::text_editor_ui`, one field; Enter or a click elsewhere confirms, Esc
-cancels); on a legend entry → renames the series (`SetLegendEntryName`,
+cancels); on a legend entry, whatever layer its curve is on (#771) → renames
+the series (`SetLegendEntryName`,
 empty = name derived from the column); on the legend frame, nothing (it has no
 text of its own). A drag moves the text (a title or axis title is anchored to the
 data: it follows the zoom; the legend is attached to the plot frame from its
@@ -1028,8 +1029,8 @@ color setting goes through this picker, with the use that matches it.
 - **right-click on a component of the graph** (`app::graph_window::graph_context_menu`):
   title, plot area, axis, axis title, curve, legend. A legend entry has its own
   menu (`legend_entry_menu`), whose **Show in Legend** tick (#757) takes the
-  entry's curve, or the selected curves it belongs to; those lines are outlined
-  while the menu is open (`docs/rendering.md`). The other menus are that
+  entry's curve (on an axis layer too, #771), or the selected curves it belongs
+  to; those lines are outlined while the menu is open (`docs/rendering.md`). The other menus are that
   of the targeted object (`object_node_menu`), whose "Properties…" opens the page that
   sets this component (`state::PlotTarget::settings_page`); on the background and the
   plot area: Add Text, Insert Object, Export, Properties…. The component

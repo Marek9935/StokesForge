@@ -19,7 +19,7 @@
 //! is the background, except the axis title, picked on its own text.
 
 use crate::pipeline::{DrawnPanel, DrawnPlot};
-use stokesforge_plot::TextTarget;
+use stokesforge_plot::{SeriesRef, TextTarget};
 
 /// Width, **in points on screen**, of the strip inward from the edge of the
 /// plot area that picks the axis line (#385, narrowed by #746). The caller
@@ -70,10 +70,11 @@ pub enum PlotComponent {
     /// drag to move it. Drawn over the plot area like the free texts, hence
     /// it takes priority over it and over the axes.
     Text(TextTarget),
-    /// A legend entry: the series of panel `panel` (rank in
-    /// `PanelSpec::series`) that it shows. Takes priority over [`Self::Text`]
-    /// of the same legend.
-    LegendEntry { panel: usize, series: usize },
+    /// A line of the legend of panel `panel` (in [`DrawnPlot::panels`]):
+    /// `curve` is the series it shows, its layer by its index in the spec,
+    /// which is an axis layer over that one for some lines (#771). Takes
+    /// priority over [`Self::Text`] of the same legend.
+    LegendEntry { panel: usize, curve: SeriesRef },
 }
 
 /// The component under pixel `(x, y)` (backend coordinate space, that of
@@ -145,7 +146,7 @@ pub fn component_at_scaled(plot: &DrawnPlot, x: f64, y: f64, point: f64) -> Opti
             return Some(match row {
                 Some(row) => PlotComponent::LegendEntry {
                     panel,
-                    series: row.series,
+                    curve: row.curve,
                 },
                 None => PlotComponent::Text(TextTarget::Legend { panel: drawn.index }),
             });
@@ -520,7 +521,7 @@ mod tests {
             anchored: false,
         }];
         let cell = |series, center_x, center_y| DrawnLegendRow {
-            series,
+            curve: SeriesRef::new(0, series),
             center_x,
             width: 100.0,
             center_y,
@@ -536,14 +537,14 @@ mod tests {
             at(330.0, 90.0),
             Some(PlotComponent::LegendEntry {
                 panel: 0,
-                series: 0
+                curve: SeriesRef::new(0, 0)
             })
         );
         assert_eq!(
             at(430.0, 90.0),
             Some(PlotComponent::LegendEntry {
                 panel: 0,
-                series: 2
+                curve: SeriesRef::new(0, 2)
             })
         );
         assert_eq!(
@@ -584,14 +585,16 @@ mod tests {
         ];
         plot.panels[0].legend_rows = vec![
             DrawnLegendRow {
-                series: 0,
+                curve: SeriesRef::new(0, 0),
                 center_x: 380.0,
                 width: 100.0,
                 center_y: 85.0,
                 height: 20.0,
             },
+            // The line of a curve of an axis layer (#771): its own layer,
+            // in the legend of layer 0.
             DrawnLegendRow {
-                series: 3,
+                curve: SeriesRef::new(1, 3),
                 center_x: 380.0,
                 width: 100.0,
                 center_y: 110.0,
@@ -612,7 +615,7 @@ mod tests {
             component_at(&plot, 380.0, 112.0),
             Some(PlotComponent::LegendEntry {
                 panel: 0,
-                series: 3
+                curve: SeriesRef::new(1, 3)
             })
         );
         assert_eq!(

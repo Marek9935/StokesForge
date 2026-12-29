@@ -254,7 +254,8 @@ value is today's constant (`LegendSpec::DEFAULT_*`, read through the clamping
 `legend::draw` lays the entries out **column-major** (fill down first, then the
 next column; columns capped at the entries, one column width per column), the
 « … and N more » line spans the full width under the grid, and
-`DrawnLegendRow` carries `center_x` / `width` next to `center_y` / `height`:
+`DrawnLegendRow` carries the series of the line (`curve`: its layer's index in
+the spec and its rank there) and `center_x` / `width` next to `center_y` / `height`:
 `hit::component_at` checks x as well, so a second column picks its own series,
 and `legend_entry_screen_box` returns the entry's cell (a lone column still
 spans the whole frame). The legend never moves the plot area: an automatic
@@ -896,9 +897,12 @@ curves first, then, layer by layer in the order of `PlotSpec::panels`, those of 
 overlaid layers that cover it (`overlays_of` in `draw_on`, prepared
 by `draw_panel` with the own scales of each layer). The legend of the
 overlaid layer stays hidden when it is created; showing it produces a
-second one, limited to its curves. The added rows have no rank in the
-ordinary layer: `DrawnPlot::legend_rows` does not designate them (no drag
-or selection through them). It is painted after every layer of its cell, so
+second one, limited to its curves. Every row is addressed by its curve's
+own layer and rank (#771), which for the added rows is not the legend's layer:
+`PlotComponent::LegendEntry` gives both, the panel whose legend is drawn and
+the curve. The tick of Show in Legend, the name written and the text the rename
+starts from act on the curve's layer; selection, drag, Reset Position, Hide
+Legend and the toolbar font act on the legend's. It is painted after every layer of its cell, so
 no curve of an overlaid layer crosses it (`PendingLegend`, painted by
 `draw_on`; in free placement the cells drawn later still cover it); it then
 also covers the free texts, moved titles and colour bar of its own layer
@@ -1759,11 +1763,10 @@ the model. Ranks stay those of the spec, even when a series is hidden.
 **Aimed legend line (#757).** While the menu of a legend line is open,
 `GraphView::paint_legend_marks` outlines, in the selection blue and slightly
 inside its entry cell, the line of every curve the **Show in Legend** tick acts
-on. `graph_context_menu` calls it with the list given to the tick, read in the
-menu's own painting, so the mark lasts exactly as long as the menu. Screen
+on, in every legend that lists it (#771). `graph_context_menu` calls it with
+the list given to the tick, read in the menu's own painting, so the mark lasts exactly as long as the menu. Screen
 only: nothing in the cache key, the pipeline or the export, and no selection (a
-selected curve would take Del from a selected legend). An axis-layer line of the
-ordinary layer's legend has no rank and gets no mark (#771).
+selected curve would take Del from a selected legend).
 
 A selected series is **not highlighted** (#98): its plot stays
 intact, and small filled squares mark it, as in OriginLab —
