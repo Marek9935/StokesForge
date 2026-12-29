@@ -98,7 +98,7 @@ pub use name::{
 };
 pub use node::{Node, NodeKind, RawSheetMark, WindowMeta};
 pub use path::{format_path, parse_path, ObjectPath, PathDepth};
-pub use preview::{PreviewEntry, PreviewSet};
+pub use preview::{PreviewEntry, PreviewSet, RowPreviewEntry};
 pub use project::{spreadsheet_name, Project};
 pub use resolve::{
     bar_width, column_fields, histogram, resolve_column, resolve_panel, resolve_series,

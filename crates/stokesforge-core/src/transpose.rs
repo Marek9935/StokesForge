@@ -251,7 +251,7 @@ fn x_long_name(source_name: &str, index_mode: bool) -> String {
 }
 
 /// The columns of `source` as a link would read them now.
-fn read_inputs(tree: &Tree, source: NodeId) -> Vec<TransposeSourceColumn> {
+pub(crate) fn read_inputs(tree: &Tree, source: NodeId) -> Vec<TransposeSourceColumn> {
     let Ok(children) = tree.children(source) else {
         return Vec::new();
     };
@@ -341,6 +341,8 @@ pub struct RowRead {
     pub y: Vec<f64>,
     /// No Y column has an x' (#493): `x` numbers them 1, 2, 3...
     pub index_mode: bool,
+    /// The source columns as read, the base a row preview is valid for.
+    pub inputs: Vec<TransposeSourceColumn>,
 }
 
 impl RowRead {
@@ -365,6 +367,7 @@ pub fn read_row(tree: &Tree, source: NodeId, row: usize) -> CoreResult<RowRead> 
         x: x_prime_values(&inputs),
         y: SourceCells::read(tree, &inputs).row(row),
         index_mode: is_index_mode(&inputs),
+        inputs,
     })
 }
 

@@ -741,6 +741,25 @@ fn resolve_row_series<'s>(
     else {
         return broken(label);
     };
+    let points = |x: Arc<Vec<f64>>, y: Arc<Vec<f64>>| {
+        let n = x.len().min(y.len());
+        ResolvedSeries {
+            spec: series,
+            label: label.clone(),
+            x: Some(ResolvedValues::new(x, n)),
+            y: Some(ResolvedValues::new(y, n)),
+            x_error: None,
+            y_error: None,
+            missing: Vec::new(),
+            truncated: false,
+            stale: false,
+            value: None,
+        }
+    };
+    // An extension previews this row (#767): its points, not the cells.
+    if let Some((x, y)) = tree.row_preview(sheet, row) {
+        return points(Arc::clone(x), Arc::clone(y));
+    }
     let (mut x, mut y) = (Vec::new(), Vec::new());
     for &id in tree.node(sheet).map(Node::children).unwrap_or_default() {
         let Some(column) = resolve_column(tree, id) else {
@@ -757,19 +776,7 @@ fn resolve_row_series<'s>(
                 .unwrap_or(f64::NAN),
         );
     }
-    let n = x.len();
-    ResolvedSeries {
-        spec: series,
-        label,
-        x: Some(ResolvedValues::new(Arc::new(x), n)),
-        y: Some(ResolvedValues::new(Arc::new(y), n)),
-        x_error: None,
-        y_error: None,
-        missing: Vec::new(),
-        truncated: false,
-        stale: false,
-        value: None,
-    }
+    points(Arc::new(x), Arc::new(y))
 }
 
 /// Conforms an error column (error bar in X or in Y) to the length

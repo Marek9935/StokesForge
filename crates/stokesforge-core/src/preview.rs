@@ -11,11 +11,16 @@
 //!
 //! Several extensions may preview the same column: the entry of the **latest
 //! gesture** (highest `stamp`) is the one drawn.
+//!
+//! A **row** curve (#767) has no column of its own: its entry is keyed by
+//! `(sheet, row)`, carries the x and the y to draw, and is valid for one
+//! `(epoch, source columns as read)` ([`crate::transpose::RowRead::inputs`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::id::NodeId;
+use crate::transpose::{read_inputs, TransposeSourceColumn};
 use crate::tree::Tree;
 
 /// The values to draw for one column, and what they were computed from.
@@ -31,10 +36,34 @@ pub struct PreviewEntry {
     pub stamp: u64,
 }
 
-/// Previews by column.
+/// The points to draw for the curves of one row, and what they were computed
+/// from.
+#[derive(Debug, Clone)]
+pub struct RowPreviewEntry {
+    /// Project epoch (`Snapshot::epoch`) the preview was computed in.
+    pub epoch: u64,
+    /// The source columns of the sheet as read
+    /// ([`crate::transpose::RowRead::inputs`]).
+    pub base: Vec<TransposeSourceColumn>,
+    /// The abscissas to draw.
+    pub x: Arc<Vec<f64>>,
+    /// The values to draw.
+    pub y: Arc<Vec<f64>>,
+    /// Order of the gesture: the highest wins when two entries apply.
+    pub stamp: u64,
+}
+
+/// The x and the y drawn for one row.
+pub(crate) type RowPoint = (Arc<Vec<f64>>, Arc<Vec<f64>>);
+
+/// The points of each previewed `(sheet, row)`.
+pub(crate) type RowPoints = BTreeMap<(NodeId, usize), RowPoint>;
+
+/// Previews by column and by row.
 #[derive(Debug, Clone, Default)]
 pub struct PreviewSet {
     by_column: HashMap<NodeId, Vec<PreviewEntry>>,
+    by_row: HashMap<(NodeId, usize), Vec<RowPreviewEntry>>,
 }
 
 impl PreviewSet {
@@ -45,7 +74,7 @@ impl PreviewSet {
 
     /// True if no entry is held.
     pub fn is_empty(&self) -> bool {
-        self.by_column.is_empty()
+        self.by_column.is_empty() && self.by_row.is_empty()
     }
 
     /// Adds an entry for `column` (entries with another stamp are kept: the
@@ -56,9 +85,21 @@ impl PreviewSet {
         entries.push(entry);
     }
 
+    /// Adds an entry for the row `row` of the worksheet `sheet`, like
+    /// [`Self::insert`].
+    pub fn insert_row(&mut self, sheet: NodeId, row: usize, entry: RowPreviewEntry) {
+        let entries = self.by_row.entry((sheet, row)).or_default();
+        entries.retain(|e| e.stamp != entry.stamp);
+        entries.push(entry);
+    }
+
     /// Drops every entry of the gesture `stamp`.
     pub fn remove_stamp(&mut self, stamp: u64) {
         self.by_column.retain(|_, entries| {
+            entries.retain(|e| e.stamp != stamp);
+            !entries.is_empty()
+        });
+        self.by_row.retain(|_, entries| {
             entries.retain(|e| e.stamp != stamp);
             !entries.is_empty()
         });
@@ -67,6 +108,7 @@ impl PreviewSet {
     /// Drops everything.
     pub fn clear(&mut self) {
         self.by_column.clear();
+        self.by_row.clear();
     }
 
     /// The entry drawn for `column` in `epoch`, given its current `version`:
@@ -78,6 +120,21 @@ impl PreviewSet {
             .iter()
             .filter(|e| e.epoch == epoch && e.base_version == version)
             .max_by_key(|e| e.stamp)
+    }
+
+    /// The rows of `tree` that show a preview, with their points.
+    pub(crate) fn applicable_rows(&self, tree: &Tree, epoch: u64) -> RowPoints {
+        self.by_row
+            .iter()
+            .filter_map(|(&(sheet, row), entries)| {
+                let read = read_inputs(tree, sheet);
+                let entry = entries
+                    .iter()
+                    .filter(|e| e.epoch == epoch && e.base == read)
+                    .max_by_key(|e| e.stamp)?;
+                Some(((sheet, row), (Arc::clone(&entry.x), Arc::clone(&entry.y))))
+            })
+            .collect()
     }
 
     /// The columns of `tree` that show a preview, with their values.
@@ -98,6 +155,7 @@ mod tests {
     use super::*;
     use crate::column::Column;
     use crate::project::Project;
+    use stokesforge_plot::{PanelSpec, SeriesSpec};
 
     fn project() -> (Project, NodeId, NodeId) {
         let mut project = Project::new("P").expect("project");
@@ -191,6 +249,80 @@ mod tests {
         set.insert(a, entry(1, version(&project, a) + 1, 1, &[0.0, 0.0, 0.0]));
         assert!(project.tree().previewed(&set, 1).is_none());
         assert!(set.entry_for(a, 1, version(&project, a)).is_none());
+    }
+
+    /// x and y drawn for each series of a panel.
+    fn drawn(tree: &Tree, series: &[SeriesSpec]) -> Vec<(Vec<f64>, Vec<f64>)> {
+        let panel = PanelSpec {
+            series: series.to_vec(),
+            ..PanelSpec::default()
+        };
+        crate::resolve::resolve_panel(tree, &panel)
+            .series
+            .iter()
+            .map(|s| {
+                let slice = |v: &Option<crate::resolve::ResolvedValues>| {
+                    v.as_ref().expect("values").as_slice().to_vec()
+                };
+                (slice(&s.x), slice(&s.y))
+            })
+            .collect()
+    }
+
+    /// #767: the preview of a row moves the curves of that row alone, leaves
+    /// the source tree as it was, and goes once the sheet changed. Witness:
+    /// preview the anchor column instead of the row.
+    #[test]
+    fn a_row_preview_moves_only_the_curve_of_that_row() {
+        let (mut project, a, b) = project();
+        for (id, x_prime) in [(a, 10.0), (b, 20.0)] {
+            let mut meta = project
+                .tree()
+                .node(id)
+                .and_then(|n| n.as_column())
+                .expect("column")
+                .meta()
+                .clone();
+            meta.x_prime = Some(x_prime);
+            project.set_column_meta(id, meta).expect("x'");
+        }
+        let sheet = project.resolve_path("[Book1]Sheet1").expect("sheet");
+        let row = |row| SeriesSpec {
+            row: Some(row),
+            ..SeriesSpec::new(a)
+        };
+        let series = [row(1), row(2), SeriesSpec::new_xy(b, a)];
+        let before = drawn(project.tree(), &series);
+        let tree_before = project.tree().clone();
+        let read = crate::transpose::read_row(project.tree(), sheet, 2).expect("row 3");
+        let mut set = PreviewSet::new();
+        set.insert_row(
+            sheet,
+            2,
+            RowPreviewEntry {
+                epoch: 4,
+                base: read.inputs.clone(),
+                x: Arc::new(read.x.clone()),
+                y: Arc::new(vec![30.0, 90.0]),
+                stamp: 1,
+            },
+        );
+        assert!(!set.is_empty());
+
+        let shown = project.tree().previewed(&set, 4).expect("previewed");
+        let after = drawn(&shown, &series);
+        assert_eq!(after[0], before[0]);
+        assert_eq!(after[1], (vec![10.0, 20.0], vec![30.0, 90.0]));
+        assert_eq!(after[2], before[2]);
+        assert_eq!(project.tree(), &tree_before);
+        assert!(project.tree().previewed(&set, 5).is_none(), "another epoch");
+
+        project
+            .set_values(b, 0, crate::column::ValueBlock::Float(vec![7.0]))
+            .expect("write");
+        assert!(project.tree().previewed(&set, 4).is_none(), "data changed");
+        set.remove_stamp(1);
+        assert!(set.is_empty());
     }
 
     #[test]
