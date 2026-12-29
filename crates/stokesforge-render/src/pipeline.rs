@@ -4022,8 +4022,6 @@ fn draw_panel<DB: DrawingBackend>(
         false,
         &style_of(&spec.left),
     );
-    let format_x = |value: &f64| tick_x.format(*value);
-    let format_y = |value: &f64| tick_y.format(*value);
     // The numbers of an axis: none (#176, the tick marks stay), all, or one in n
     // (#344).
     let shown_x = |axis: &AxisSpec| -> Box<dyn Fn(&f64) -> String> {
@@ -4246,7 +4244,11 @@ fn draw_panel<DB: DrawingBackend>(
     // its band (Plotters sticks the secondary axis to the plot area; an axis
     // further out asks for another, #168). Each axis keeps its own colors
     // (#396): the top one those of the layer's X axis (`bottom`), the right
-    // one those of its Y axis (`left`).
+    // one those of its Y axis (`left`). The tick settings are those of an
+    // ordinary axis (#763). Plotters sizes its tick marks on the smaller side
+    // of the area it draws in, here a thin strip (0 px): the length is given
+    // in pixels, measured on the real plot area (`frame.1`), and the home-made
+    // marks start on the line of the strip, not on the frame.
     if let Some(o) = overlay {
         let show_x = o.x_top && spec.bottom.visible && top_area > 0;
         let show_y = o.y_right && spec.left.visible && right_area > 0;
@@ -4272,15 +4274,57 @@ fn draw_panel<DB: DrawingBackend>(
                         scale::TickedRange::new_scaled(x_scale, x_range, x_count, false, x_mult),
                         scale::TickedRange::new_scaled(y_scale, y_range, y_count, false, y_mult),
                     );
-                let mut mesh = axis.configure_secondary_axes();
-                mesh.label_style(colors_x.tick_style.clone())
-                    .axis_desc_style(colors_x.title_style.clone())
-                    .axis_style(rgba(colors_x.ticks))
-                    .x_desc(plotters_desc(&spec.bottom, bottom_anchor))
-                    .x_label_formatter(&format_x)
-                    .x_labels(x_count)
-                    .y_labels(0);
-                mesh.draw()?;
+                let custom = custom_ticks(&spec.bottom, graph.base, frame.1);
+                for pass in mesh_passes(custom, spec.bottom.tick_labels) {
+                    let mut mesh = axis.configure_secondary_axes();
+                    mesh.label_style(colors_x.tick_style.clone())
+                        .axis_desc_style(colors_x.title_style.clone())
+                        .axis_style(rgba(colors_x.ticks));
+                    if pass.rest {
+                        mesh.x_desc(plotters_desc(&spec.bottom, bottom_anchor));
+                    }
+                    if !pass.line {
+                        mesh.axis_style(NO_INK);
+                    }
+                    mesh.set_all_tick_mark_size(if pass.zero_ticks {
+                        0
+                    } else {
+                        tick_length(frame.1)
+                    });
+                    mesh.x_label_formatter(&*labels_bottom)
+                        .x_labels(pass.count(x_count))
+                        .y_labels(0);
+                    mesh.draw()?;
+                }
+                // The strip starts on the axis line of its band.
+                let strip = axis.secondary_plotting_area();
+                let on_line = ((frame.0 .0, strip.get_base_pixel().1), frame.1);
+                let along = |values: &[f64]| -> Vec<i32> {
+                    values
+                        .iter()
+                        .map(|&v| strip.map_coordinate(&(v, y_range.0)).0)
+                        .collect()
+                };
+                if custom {
+                    draw_ticks(
+                        canvas,
+                        PlotAxisSide::Top,
+                        &spec.bottom,
+                        &along(&ticks_of(x_scale, x_range, x_count, x_mult)),
+                        on_line,
+                        graph.base,
+                        colors_x.ticks,
+                    )?;
+                }
+                draw_minor_ticks(
+                    canvas,
+                    PlotAxisSide::Top,
+                    &spec.bottom,
+                    &along(&minor_of(&spec.bottom, x_scale, x_range, x_count, x_mult)),
+                    on_line,
+                    graph.base,
+                    colors_x.ticks,
+                )?;
             }
         }
         if show_y {
@@ -4304,15 +4348,57 @@ fn draw_panel<DB: DrawingBackend>(
                         scale::TickedRange::new_scaled(x_scale, x_range, x_count, false, x_mult),
                         scale::TickedRange::new_scaled(y_scale, y_range, y_count, false, y_mult),
                     );
-                let mut mesh = axis.configure_secondary_axes();
-                mesh.label_style(colors_y.tick_style.clone())
-                    .axis_desc_style(colors_y.title_style.clone())
-                    .axis_style(rgba(colors_y.ticks))
-                    .y_desc(plotters_desc(&spec.left, left_anchor))
-                    .y_label_formatter(&format_y)
-                    .y_labels(y_count)
-                    .x_labels(0);
-                mesh.draw()?;
+                let custom = custom_ticks(&spec.left, graph.base, frame.1);
+                for pass in mesh_passes(custom, spec.left.tick_labels) {
+                    let mut mesh = axis.configure_secondary_axes();
+                    mesh.label_style(colors_y.tick_style.clone())
+                        .axis_desc_style(colors_y.title_style.clone())
+                        .axis_style(rgba(colors_y.ticks));
+                    if pass.rest {
+                        mesh.y_desc(plotters_desc(&spec.left, left_anchor));
+                    }
+                    if !pass.line {
+                        mesh.axis_style(NO_INK);
+                    }
+                    mesh.set_all_tick_mark_size(if pass.zero_ticks {
+                        0
+                    } else {
+                        tick_length(frame.1)
+                    });
+                    mesh.y_label_formatter(&*labels_left)
+                        .y_labels(pass.count(y_count))
+                        .x_labels(0);
+                    mesh.draw()?;
+                }
+                let strip = axis.secondary_plotting_area();
+                let line_x = strip.get_base_pixel().0 + strip.dim_in_pixel().0 as i32;
+                let on_line = ((line_x - frame.1 .0 as i32, frame.0 .1), frame.1);
+                let along = |values: &[f64]| -> Vec<i32> {
+                    values
+                        .iter()
+                        .map(|&v| strip.map_coordinate(&(x_range.0, v)).1)
+                        .collect()
+                };
+                if custom {
+                    draw_ticks(
+                        canvas,
+                        PlotAxisSide::Right,
+                        &spec.left,
+                        &along(&ticks_of(y_scale, y_range, y_count, y_mult)),
+                        on_line,
+                        graph.base,
+                        colors_y.ticks,
+                    )?;
+                }
+                draw_minor_ticks(
+                    canvas,
+                    PlotAxisSide::Right,
+                    &spec.left,
+                    &along(&minor_of(&spec.left, y_scale, y_range, y_count, y_mult)),
+                    on_line,
+                    graph.base,
+                    colors_y.ticks,
+                )?;
             }
         }
     }
@@ -4418,21 +4504,26 @@ fn draw_panel<DB: DrawingBackend>(
             numbers_depth(&area, numbers, style, beside, gap)
         };
         let gap = 2 * tick_length(frame.1).unsigned_abs();
+        let marks = |axis: &AxisSpec| marks_reach(axis, graph.base, frame.1);
         match overlay {
-            // Plotters sizes the tick marks of an "axis only" area on its thin
-            // plot area: they have no length, and the numbers touch the line.
             Some(_) => Reaches {
                 top: depth(
-                    &numbers(&x_values, &format_x),
+                    &numbers(&x_values, &*labels_bottom),
                     &style(&spec.bottom),
                     false,
-                    0,
-                )?,
-                right: depth(&numbers(&y_values, &format_y), &style(&spec.left), true, 0)?,
+                    gap,
+                )?
+                .max(marks(&spec.bottom)),
+                right: depth(
+                    &numbers(&y_values, &*labels_left),
+                    &style(&spec.left),
+                    true,
+                    gap,
+                )?
+                .max(marks(&spec.left)),
                 ..Reaches::default()
             },
             None => {
-                let marks = |axis: &AxisSpec| marks_reach(axis, graph.base, frame.1);
                 // The mirror axes are written in the style of the axis Plotters
                 // draws with them.
                 let mirror_style = style(&spec.bottom);

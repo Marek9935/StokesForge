@@ -988,6 +988,24 @@ fn the_ordinary_layer_legend_lists_the_curves_of_the_overlaid_layers() {
     assert_eq!(drawn.panels[1].legend_entries, 1, "its own curves");
 }
 
+/// #763: the reach of an overlaid axis covers its marks and numbers, like that
+/// of an ordinary axis writing the same numbers.
+#[test]
+fn an_overlaid_axis_reaches_as_far_as_an_ordinary_one() {
+    use stokesforge_plot::{OverlaySpec, Panels};
+    let columns = [("X", vec![0.0, 1.0, 2.0]), ("Y", vec![10.0, 20.0, 30.0])];
+    let drawn = geometry(&columns, |ids: &[NodeId]| {
+        let mut base = PanelSpec::at(0, 0);
+        base.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+        let mut top = PanelSpec::overlay_on(&base, OverlaySpec::new(true, true));
+        top.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+        PlotSpec::empty("Test").with_panels(Panels::new(vec![base, top]))
+    });
+    let (base, top) = (&drawn.panels[0], &drawn.panels[1]);
+    assert_eq!(top.axis_areas.right.reach, base.axis_areas.left.reach);
+    assert_eq!(top.axis_areas.top.reach, base.axis_areas.bottom.reach);
+}
+
 /// #168: the axes of several overlaid layers stack outward, in layer order,
 /// on a common plot area; a layer with no axis shown leaves no empty band.
 #[test]
