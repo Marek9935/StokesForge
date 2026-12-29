@@ -53,9 +53,8 @@ use stokesforge_widgets::keys::{
     SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT,
 };
 use stokesforge_widgets::list_row::{
-    list_row_grip, list_row_text, list_row_text_color, neighbour, raise_to_list_row_height,
-    read_navigation, restore_row_height, with_list_row_height, ListRowBackground, NavKey,
-    LIST_ROW_PADDING,
+    composed_list_row, list_row_grip, list_row_text, list_row_text_color, neighbour,
+    raise_to_list_row_height, read_navigation, restore_row_height, NavKey,
 };
 use stokesforge_widgets::menu_sections::{context_menu, menu_button, MenuEntry, MenuSections};
 use stokesforge_widgets::reorder_list::reorder_row_badged;
@@ -1390,46 +1389,8 @@ impl ObjectManagerPaint<'_> {
         requests: &mut Vec<ObjectManagerRequest>,
     ) {
         if !matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_)) {
-            object_visibility(
-                ui,
-                self.graph,
-                target,
-                self.spec,
-                Shown::from(self.settings),
-                actions,
-            );
             // Lit in place of the selected graph title (#737, #738).
-            let background = ListRowBackground::reserve(ui);
-            let response = if lit {
-                manager_header_label(ui, list_row_text(text, true), target, requests)
-            } else {
-                manager_header_label(ui, text, target, requests)
-            };
-            background.paint(ui, response.rect, lit, false);
-            context_menu(&response, |ui| {
-                object_node_menu(
-                    ui,
-                    MenuSurface::ObjectManager,
-                    self.graph,
-                    target,
-                    &self.set,
-                    self.spec,
-                    Shown::from(self.settings),
-                    actions,
-                    requests,
-                )
-            });
-            return;
-        }
-        // A header is a row the arrows walk through, in reading order (#737).
-        self.visible.borrow_mut().push(target);
-        if selected {
-            *lead = Some(target);
-        }
-        let selected = selected || lit;
-        let background = ListRowBackground::reserve(ui);
-        let row = with_list_row_height(ui, |ui| {
-            ui.horizontal(|ui| {
+            composed_list_row(ui, lit, false, |ui| {
                 restore_row_height(ui, compact);
                 object_visibility(
                     ui,
@@ -1440,18 +1401,11 @@ impl ObjectManagerPaint<'_> {
                     actions,
                 );
                 raise_to_list_row_height(ui);
-                let label =
-                    list_row_text(text, selected).color(list_row_text_color(ui, selected, false));
-                let response = list_row_grip(ui, label, selected);
-                // A click, or a right click that then opens the menu, chooses the
-                // node and gives the tree the keyboard focus, like a row (#726).
-                if response.clicked() || response.secondary_clicked() {
-                    requests.push(ObjectManagerRequest::Select(target));
-                    ui.memory_mut(|m| m.request_focus(self.focus));
-                }
-                if response.double_clicked() {
-                    requests.push(ObjectManagerRequest::Properties(target));
-                }
+                let response = if lit {
+                    manager_header_label(ui, list_row_text(text, true), target, requests)
+                } else {
+                    manager_header_label(ui, text, target, requests)
+                };
                 context_menu(&response, |ui| {
                     object_node_menu(
                         ui,
@@ -1465,11 +1419,52 @@ impl ObjectManagerPaint<'_> {
                         requests,
                     )
                 });
-            })
-        })
-        .response
-        .rect;
-        background.paint(ui, row, selected, false);
+            });
+            return;
+        }
+        // A header is a row the arrows walk through, in reading order (#737).
+        self.visible.borrow_mut().push(target);
+        if selected {
+            *lead = Some(target);
+        }
+        let selected = selected || lit;
+        composed_list_row(ui, selected, false, |ui| {
+            restore_row_height(ui, compact);
+            object_visibility(
+                ui,
+                self.graph,
+                target,
+                self.spec,
+                Shown::from(self.settings),
+                actions,
+            );
+            raise_to_list_row_height(ui);
+            let label =
+                list_row_text(text, selected).color(list_row_text_color(ui, selected, false));
+            let response = list_row_grip(ui, label, selected);
+            // A click, or a right click that then opens the menu, chooses the
+            // node and gives the tree the keyboard focus, like a row (#726).
+            if response.clicked() || response.secondary_clicked() {
+                requests.push(ObjectManagerRequest::Select(target));
+                ui.memory_mut(|m| m.request_focus(self.focus));
+            }
+            if response.double_clicked() {
+                requests.push(ObjectManagerRequest::Properties(target));
+            }
+            context_menu(&response, |ui| {
+                object_node_menu(
+                    ui,
+                    MenuSurface::ObjectManager,
+                    self.graph,
+                    target,
+                    &self.set,
+                    self.spec,
+                    Shown::from(self.settings),
+                    actions,
+                    requests,
+                )
+            });
+        });
     }
 
     fn graph(
@@ -1497,9 +1492,10 @@ impl ObjectManagerPaint<'_> {
                 unlisted
             }
         };
+        // As `layer()`: the row height is raised around the whole header.
+        let compact = raise_to_list_row_height(ui);
         state
             .show_header(ui, |ui| {
-                let compact = ui.spacing().interact_size.y;
                 self.header(
                     ui,
                     &model.title,
@@ -1513,6 +1509,7 @@ impl ObjectManagerPaint<'_> {
                 );
             })
             .body(|ui| {
+                restore_row_height(ui, compact);
                 stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                     if let Some(title) = &model.graph_title {
                         let title = std::slice::from_ref(title);
@@ -1524,6 +1521,7 @@ impl ObjectManagerPaint<'_> {
                     }
                 })
             });
+        restore_row_height(ui, compact);
     }
 
     fn layer(
@@ -1754,11 +1752,26 @@ impl ObjectManagerPaint<'_> {
         let target = T::SeriesGroup(group.target);
         let selected = group.selected || lit;
         self.visible.borrow_mut().push(target);
-        let background = ListRowBackground::reserve(ui);
-        let row = with_list_row_height(ui, |ui| {
-            ui.horizontal(|ui| {
-                let renaming = group_rename_of(ui.ctx(), self.graph, group.target);
-                if let Some(rename) = renaming {
+        composed_list_row(ui, selected, false, |ui| {
+            let renaming = group_rename_of(ui.ctx(), self.graph, group.target);
+            if let Some(rename) = renaming {
+                object_visibility(
+                    ui,
+                    self.graph,
+                    target,
+                    self.spec,
+                    Shown::from(self.settings),
+                    actions,
+                );
+                group_name_editor(ui, self.graph, group, rename, actions);
+                return;
+            }
+            let outcome = reorder_row_badged(
+                ui,
+                ui.id().with("row"),
+                self.item.is_some_and(|item| item.target() == target),
+                self.badge.as_deref(),
+                |ui| {
                     object_visibility(
                         ui,
                         self.graph,
@@ -1767,88 +1780,63 @@ impl ObjectManagerPaint<'_> {
                         Shown::from(self.settings),
                         actions,
                     );
-                    group_name_editor(ui, self.graph, group, rename, actions);
-                    return;
-                }
-                let outcome = reorder_row_badged(
-                    ui,
-                    ui.id().with("row"),
-                    self.item.is_some_and(|item| item.target() == target),
-                    self.badge.as_deref(),
-                    |ui| {
-                        object_visibility(
+                    let text = list_row_text(&group.name, selected)
+                        .color(list_row_text_color(ui, selected, false));
+                    let response = list_row_grip(ui, text, selected);
+                    if response.clicked() || response.secondary_clicked() {
+                        requests.push(click_request(&self.set, target, click_of(ui, &response)));
+                        ui.memory_mut(|memory| memory.request_focus(self.focus));
+                    }
+                    if response.double_clicked() {
+                        requests.push(ObjectManagerRequest::Properties(target));
+                    }
+                    context_menu(&response, |ui| {
+                        object_node_menu(
                             ui,
+                            MenuSurface::ObjectManager,
                             self.graph,
                             target,
+                            &self.set,
                             self.spec,
                             Shown::from(self.settings),
                             actions,
-                        );
-                        let text = list_row_text(&group.name, selected)
-                            .color(list_row_text_color(ui, selected, false));
-                        let response = list_row_grip(ui, text, selected);
-                        if response.clicked() || response.secondary_clicked() {
-                            requests.push(click_request(
-                                &self.set,
-                                target,
-                                click_of(ui, &response),
-                            ));
-                            ui.memory_mut(|memory| memory.request_focus(self.focus));
-                        }
-                        if response.double_clicked() {
-                            requests.push(ObjectManagerRequest::Properties(target));
-                        }
-                        context_menu(&response, |ui| {
-                            object_node_menu(
-                                ui,
-                                MenuSurface::ObjectManager,
-                                self.graph,
-                                target,
-                                &self.set,
-                                self.spec,
-                                Shown::from(self.settings),
-                                actions,
-                                requests,
-                            )
-                        });
-                        Some(response)
-                    },
-                );
-                if outcome.grabbed {
-                    self.grabbed.set(Some(DragItem::Group {
-                        panel: group.target.panel,
-                        group: group.target.group,
-                    }));
-                    // A selected header takes the whole selection of groups
-                    // with it, an unselected one goes alone and becomes the
-                    // selection (#705).
-                    let block = group_targets(&self.set, group.target);
-                    if block.len() > 1 {
-                        self.grabbed_block
-                            .replace(stokesforge_app_state::object_drag::Block::new(
-                                block
-                                    .iter()
-                                    .filter(|g| **g != group.target)
-                                    .map(|g| g.group as usize)
-                                    .collect(),
-                            ));
-                    } else {
-                        requests.push(ObjectManagerRequest::Select(target));
-                    }
-                    ui.memory_mut(|memory| memory.request_focus(self.focus));
-                }
-                if let Some(rect) = outcome.hover {
-                    self.hover.offer(DropOver::Header {
-                        panel: group.target.panel,
-                        group: group.target.group,
-                        after: object_dnd::pointer_after(ui, rect),
+                            requests,
+                        )
                     });
+                    Some(response)
+                },
+            );
+            if outcome.grabbed {
+                self.grabbed.set(Some(DragItem::Group {
+                    panel: group.target.panel,
+                    group: group.target.group,
+                }));
+                // A selected header takes the whole selection of groups
+                // with it, an unselected one goes alone and becomes the
+                // selection (#705).
+                let block = group_targets(&self.set, group.target);
+                if block.len() > 1 {
+                    self.grabbed_block
+                        .replace(stokesforge_app_state::object_drag::Block::new(
+                            block
+                                .iter()
+                                .filter(|g| **g != group.target)
+                                .map(|g| g.group as usize)
+                                .collect(),
+                        ));
+                } else {
+                    requests.push(ObjectManagerRequest::Select(target));
                 }
-            })
-        })
-        .response
-        .rect;
-        background.paint(ui, row, selected, false);
+                ui.memory_mut(|memory| memory.request_focus(self.focus));
+            }
+            if let Some(rect) = outcome.hover {
+                self.hover.offer(DropOver::Header {
+                    panel: group.target.panel,
+                    group: group.target.group,
+                    after: object_dnd::pointer_after(ui, rect),
+                });
+            }
+        });
     }
 
     fn axes(
@@ -1923,25 +1911,19 @@ impl ObjectManagerPaint<'_> {
         let lit = self.stand_in(ui.ctx(), &state, holds, false, false);
         let (toggle, _, _) = state
             .show_header(ui, |ui| {
-                let background = ListRowBackground::reserve(ui);
-                let row = with_list_row_height(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        restore_row_height(ui, compact);
-                        object_visibility(
-                            ui,
-                            self.graph,
-                            T::Titles(layer.index),
-                            self.spec,
-                            Shown::from(self.settings),
-                            actions,
-                        );
-                        raise_to_list_row_height(ui);
-                        ui.label(list_row_text(&tr!("object-manager-titles"), lit))
-                    })
-                })
-                .response
-                .rect;
-                background.paint(ui, row, lit, false);
+                composed_list_row(ui, lit, false, |ui| {
+                    restore_row_height(ui, compact);
+                    object_visibility(
+                        ui,
+                        self.graph,
+                        T::Titles(layer.index),
+                        self.spec,
+                        Shown::from(self.settings),
+                        actions,
+                    );
+                    raise_to_list_row_height(ui);
+                    ui.label(list_row_text(&tr!("object-manager-titles"), lit));
+                });
             })
             .body(|ui| {
                 restore_row_height(ui, compact);
@@ -1978,18 +1960,9 @@ impl ObjectManagerPaint<'_> {
         let lit = self.stand_in(ui.ctx(), &state, holds, false, false);
         let (toggle, _, _) = state
             .show_header(ui, |ui| {
-                let background = ListRowBackground::reserve(ui);
-                let row = with_list_row_height(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        // No checkbox: the label keeps the padding of a list
-                        // row, clear of the accent strip.
-                        ui.add_space(LIST_ROW_PADDING.x);
-                        ui.label(list_row_text(&tr!("object-manager-objects"), lit))
-                    })
-                })
-                .response
-                .rect;
-                background.paint(ui, row, lit, false);
+                composed_list_row(ui, lit, false, |ui| {
+                    ui.label(list_row_text(&tr!("object-manager-objects"), lit));
+                });
             })
             .body(|ui| {
                 restore_row_height(ui, compact);
@@ -2034,118 +2007,111 @@ impl ObjectManagerPaint<'_> {
         self.visible.borrow_mut().push(T::Series(series.target));
         ui.push_id(series.target, |ui| {
             // #169: a list row, background placed under the checkbox and the swatch.
-            let background = ListRowBackground::reserve(ui);
             let target = series.target;
-            let row = with_list_row_height(ui, |ui| {
-                ui.horizontal(|ui| {
-                    // The handle first (like the copy formats of the
-                    // preferences): the row is dragged, the others move aside.
-                    let outcome = reorder_row_badged(
-                        ui,
-                        ui.id().with("row"),
-                        self.item
-                            .is_some_and(|item| item.target() == T::Series(target)),
-                        self.badge.as_deref(),
-                        |ui| {
-                            object_visibility(
+            let row = composed_list_row(ui, series.selected, false, |ui| {
+                // The handle first (like the copy formats of the
+                // preferences): the row is dragged, the others move aside.
+                let outcome = reorder_row_badged(
+                    ui,
+                    ui.id().with("row"),
+                    self.item
+                        .is_some_and(|item| item.target() == T::Series(target)),
+                    self.badge.as_deref(),
+                    |ui| {
+                        object_visibility(
+                            ui,
+                            self.graph,
+                            T::Series(target),
+                            self.spec,
+                            Shown::from(self.settings),
+                            actions,
+                        );
+                        let (rect, swatch) = ui.allocate_exact_size(
+                            egui::vec2(28.0, 18.0),
+                            egui::Sense::click_and_drag(),
+                        );
+                        ui.painter().extend(stokesforge_render_egui::series_swatch(
+                            self.tree,
+                            &series.spec,
+                            rect,
+                        ));
+                        if series.stale {
+                            let image = stokesforge_widgets::icons::icon_image(
+                                stokesforge_widgets::icons::Icon::Stale,
+                                stokesforge_widgets::icons::IconRole::Neutral,
+                            )
+                            .sense(egui::Sense::hover());
+                            ui.add(image).on_hover_text(tr!("stale-series-hint"));
+                        }
+                        let text = list_row_text(&series.label, series.selected).color(
+                            list_row_text_color(ui, series.selected, series.label_fallback),
+                        );
+                        // #151: the legend swatch is part of the target,
+                        // like the name. The whole row, checkbox aside, grabs
+                        // and clicks: we join the gestures before handling
+                        // selection and properties.
+                        let response = list_row_grip(ui, text, series.selected).union(swatch);
+                        if response.clicked() || response.secondary_clicked() {
+                            // A right click outside a selection of several
+                            // replaces it, as a plain click does.
+                            requests.push(click_request(
+                                &self.set,
+                                T::Series(target),
+                                click_of(ui, &response),
+                            ));
+                            ui.memory_mut(|memory| memory.request_focus(self.focus));
+                        }
+                        if response.double_clicked() {
+                            requests.push(ObjectManagerRequest::OpenSeries(target));
+                        }
+                        context_menu(&response, |ui| {
+                            object_node_menu(
                                 ui,
+                                MenuSurface::ObjectManager,
                                 self.graph,
                                 T::Series(target),
+                                &self.set,
                                 self.spec,
                                 Shown::from(self.settings),
                                 actions,
-                            );
-                            let (rect, swatch) = ui.allocate_exact_size(
-                                egui::vec2(28.0, 18.0),
-                                egui::Sense::click_and_drag(),
-                            );
-                            ui.painter().extend(stokesforge_render_egui::series_swatch(
-                                self.tree,
-                                &series.spec,
-                                rect,
-                            ));
-                            if series.stale {
-                                let image = stokesforge_widgets::icons::icon_image(
-                                    stokesforge_widgets::icons::Icon::Stale,
-                                    stokesforge_widgets::icons::IconRole::Neutral,
-                                )
-                                .sense(egui::Sense::hover());
-                                ui.add(image).on_hover_text(tr!("stale-series-hint"));
-                            }
-                            let text = list_row_text(&series.label, series.selected).color(
-                                list_row_text_color(ui, series.selected, series.label_fallback),
-                            );
-                            // #151: the legend swatch is part of the target,
-                            // like the name. The whole row, checkbox aside, grabs
-                            // and clicks: we join the gestures before handling
-                            // selection and properties.
-                            let response = list_row_grip(ui, text, series.selected).union(swatch);
-                            if response.clicked() || response.secondary_clicked() {
-                                // A right click outside a selection of several
-                                // replaces it, as a plain click does.
-                                requests.push(click_request(
-                                    &self.set,
-                                    T::Series(target),
-                                    click_of(ui, &response),
-                                ));
-                                ui.memory_mut(|memory| memory.request_focus(self.focus));
-                            }
-                            if response.double_clicked() {
-                                requests.push(ObjectManagerRequest::OpenSeries(target));
-                            }
-                            context_menu(&response, |ui| {
-                                object_node_menu(
-                                    ui,
-                                    MenuSurface::ObjectManager,
-                                    self.graph,
-                                    T::Series(target),
-                                    &self.set,
-                                    self.spec,
-                                    Shown::from(self.settings),
-                                    actions,
-                                    requests,
-                                )
-                            });
-                            Some(response)
-                        },
-                    );
-                    if outcome.grabbed {
-                        self.grabbed.set(Some(DragItem::Series {
-                            panel: target.panel,
-                            origin: target.index,
-                            current: target.index,
-                        }));
-                        // A selected row takes the whole selection with it, an
-                        // unselected one goes alone and becomes the selection
-                        // (#705).
-                        let block = series_targets(&self.curves(), target);
-                        if block.len() > 1 {
-                            self.grabbed_block.replace(
-                                stokesforge_app_state::object_drag::Block::new(
-                                    block
-                                        .iter()
-                                        .filter(|s| **s != target)
-                                        .map(|s| s.index)
-                                        .collect(),
-                                ),
-                            );
-                        } else {
-                            requests.push(ObjectManagerRequest::Select(T::Series(target)));
-                        }
-                        ui.memory_mut(|memory| memory.request_focus(self.focus));
-                    }
-                    if let Some(rect) = outcome.hover {
-                        self.hover.offer(DropOver::Series {
-                            panel: target.panel,
-                            index: target.index,
-                            after: object_dnd::pointer_after(ui, rect),
+                                requests,
+                            )
                         });
+                        Some(response)
+                    },
+                );
+                if outcome.grabbed {
+                    self.grabbed.set(Some(DragItem::Series {
+                        panel: target.panel,
+                        origin: target.index,
+                        current: target.index,
+                    }));
+                    // A selected row takes the whole selection with it, an
+                    // unselected one goes alone and becomes the selection
+                    // (#705).
+                    let block = series_targets(&self.curves(), target);
+                    if block.len() > 1 {
+                        self.grabbed_block
+                            .replace(stokesforge_app_state::object_drag::Block::new(
+                                block
+                                    .iter()
+                                    .filter(|s| **s != target)
+                                    .map(|s| s.index)
+                                    .collect(),
+                            ));
+                    } else {
+                        requests.push(ObjectManagerRequest::Select(T::Series(target)));
                     }
-                })
-            })
-            .response
-            .rect;
-            background.paint(ui, row, series.selected, false);
+                    ui.memory_mut(|memory| memory.request_focus(self.focus));
+                }
+                if let Some(rect) = outcome.hover {
+                    self.hover.offer(DropOver::Series {
+                        panel: target.panel,
+                        index: target.index,
+                        after: object_dnd::pointer_after(ui, rect),
+                    });
+                }
+            });
             row.center().y
         })
         .inner
@@ -2346,7 +2312,6 @@ fn object_manager_object_row(
     dnd.visible.borrow_mut().push(object.target);
     ui.push_id(object.target, |ui| {
         // #169: a list row, background placed under the checkbox and the icon.
-        let background = ListRowBackground::reserve(ui);
         // A free text or a shape is reordered **within its category**; the
         // axes do not move.
         let draggable = match object.target {
@@ -2374,116 +2339,104 @@ fn object_manager_object_row(
             )),
             _ => None,
         };
-        let row = with_list_row_height(ui, |ui| {
-            ui.horizontal(|ui| {
-                let mut body = |ui: &mut egui::Ui| {
-                    object_visibility(ui, graph, object.target, spec, Shown::BASE, actions);
-                    let icon = match object.kind {
-                        stokesforge_app_state::object_manager::ObjectKind::Text
-                        | stokesforge_app_state::object_manager::ObjectKind::Linked => {
-                            Icon::TextTool
-                        }
-                        stokesforge_app_state::object_manager::ObjectKind::Axis => Icon::Axis,
-                        stokesforge_app_state::object_manager::ObjectKind::Shape(kind) => {
-                            match kind {
-                                stokesforge_plot::ShapeKind::Rectangle => Icon::ShapeRectangle,
-                                stokesforge_plot::ShapeKind::Ellipse => Icon::ShapeEllipse,
-                                stokesforge_plot::ShapeKind::Line => Icon::ShapeLine,
-                                stokesforge_plot::ShapeKind::Arrow => Icon::ShapeArrow,
-                            }
-                        }
-                    };
-                    // A linked text is labelled by its role: the tooltip gives
-                    // the text itself, the legend and the colour bar have none.
-                    let hint = match object.target {
-                        T::Text(t) => t.text(spec).unwrap_or_else(|| object.label.clone()),
-                        _ => object.label.clone(),
-                    };
-                    let icon = ui
-                        .add(
-                            icon_image(icon, IconRole::Neutral)
-                                .sense(egui::Sense::click_and_drag()),
-                        )
-                        .on_hover_text(&hint);
-                    let text = list_row_text(&object.label, object.selected)
-                        .color(list_row_text_color(ui, object.selected, false));
-                    let mut grip = list_row_grip(ui, text, object.selected);
-                    if matches!(object.target, T::Text(_)) {
-                        grip = grip.on_hover_text(&hint);
-                    }
-                    let response = grip.union(icon);
-                    if response.clicked() || response.secondary_clicked() {
-                        requests.push(click_request(
-                            &dnd.set,
-                            object.target,
-                            click_of(ui, &response),
-                        ));
-                        ui.memory_mut(|m| m.request_focus(focus));
-                    }
-                    if response.double_clicked() {
-                        requests.push(ObjectManagerRequest::Properties(object.target));
-                    }
-                    context_menu(&response, |ui| {
-                        object_node_menu(
-                            ui,
-                            MenuSurface::ObjectManager,
-                            graph,
-                            object.target,
-                            &dnd.set,
-                            spec,
-                            Shown::BASE,
-                            actions,
-                            requests,
-                        )
-                    });
-                    response
+        let row = composed_list_row(ui, object.selected, false, |ui| {
+            let mut body = |ui: &mut egui::Ui| {
+                object_visibility(ui, graph, object.target, spec, Shown::BASE, actions);
+                let icon = match object.kind {
+                    stokesforge_app_state::object_manager::ObjectKind::Text
+                    | stokesforge_app_state::object_manager::ObjectKind::Linked => Icon::TextTool,
+                    stokesforge_app_state::object_manager::ObjectKind::Axis => Icon::Axis,
+                    stokesforge_app_state::object_manager::ObjectKind::Shape(kind) => match kind {
+                        stokesforge_plot::ShapeKind::Rectangle => Icon::ShapeRectangle,
+                        stokesforge_plot::ShapeKind::Ellipse => Icon::ShapeEllipse,
+                        stokesforge_plot::ShapeKind::Line => Icon::ShapeLine,
+                        stokesforge_plot::ShapeKind::Arrow => Icon::ShapeArrow,
+                    },
                 };
-                let Some((item, over)) = draggable else {
-                    body(ui);
-                    return;
+                // A linked text is labelled by its role: the tooltip gives
+                // the text itself, the legend and the colour bar have none.
+                let hint = match object.target {
+                    T::Text(t) => t.text(spec).unwrap_or_else(|| object.label.clone()),
+                    _ => object.label.clone(),
                 };
-                let outcome = reorder_row_badged(
-                    ui,
-                    ui.id().with("row"),
-                    dnd.item
-                        .is_some_and(|dragged| dragged.target() == object.target),
-                    dnd.badge.as_deref(),
-                    |ui| Some(body(ui)),
-                );
-                if outcome.grabbed {
-                    dnd.grabbed.set(Some(item));
-                    // A selected row takes the selected rows of its category
-                    // with it (texts among texts, shapes among shapes), in the
-                    // order of the list at the drop; an unselected row goes
-                    // alone and becomes the selection (#705).
-                    let block =
-                        stokesforge_app_state::click_select::grab_block(&dnd.set, object.target);
-                    let others: Vec<usize> = block
-                        .iter()
-                        .filter(|t| **t != object.target)
-                        .filter_map(|t| match (t, object.target) {
-                            (T::Annotation(a), T::Annotation(_)) => Some(a.index),
-                            (T::Shape(s), T::Shape(_)) => Some(s.index),
-                            _ => None,
-                        })
-                        .collect();
-                    if !others.is_empty() {
-                        dnd.grabbed_block
-                            .replace(stokesforge_app_state::object_drag::Block::new(others));
-                    }
-                    if block.len() == 1 {
-                        requests.push(ObjectManagerRequest::Select(object.target));
-                    }
+                let icon = ui
+                    .add(icon_image(icon, IconRole::Neutral).sense(egui::Sense::click_and_drag()))
+                    .on_hover_text(&hint);
+                let text = list_row_text(&object.label, object.selected)
+                    .color(list_row_text_color(ui, object.selected, false));
+                let mut grip = list_row_grip(ui, text, object.selected);
+                if matches!(object.target, T::Text(_)) {
+                    grip = grip.on_hover_text(&hint);
+                }
+                let response = grip.union(icon);
+                if response.clicked() || response.secondary_clicked() {
+                    requests.push(click_request(
+                        &dnd.set,
+                        object.target,
+                        click_of(ui, &response),
+                    ));
                     ui.memory_mut(|m| m.request_focus(focus));
                 }
-                if outcome.hover.is_some() {
-                    dnd.hover.offer(over);
+                if response.double_clicked() {
+                    requests.push(ObjectManagerRequest::Properties(object.target));
                 }
-            })
-        })
-        .response
-        .rect;
-        background.paint(ui, row, object.selected, false);
+                context_menu(&response, |ui| {
+                    object_node_menu(
+                        ui,
+                        MenuSurface::ObjectManager,
+                        graph,
+                        object.target,
+                        &dnd.set,
+                        spec,
+                        Shown::BASE,
+                        actions,
+                        requests,
+                    )
+                });
+                response
+            };
+            let Some((item, over)) = draggable else {
+                body(ui);
+                return;
+            };
+            let outcome = reorder_row_badged(
+                ui,
+                ui.id().with("row"),
+                dnd.item
+                    .is_some_and(|dragged| dragged.target() == object.target),
+                dnd.badge.as_deref(),
+                |ui| Some(body(ui)),
+            );
+            if outcome.grabbed {
+                dnd.grabbed.set(Some(item));
+                // A selected row takes the selected rows of its category
+                // with it (texts among texts, shapes among shapes), in the
+                // order of the list at the drop; an unselected row goes
+                // alone and becomes the selection (#705).
+                let block =
+                    stokesforge_app_state::click_select::grab_block(&dnd.set, object.target);
+                let others: Vec<usize> = block
+                    .iter()
+                    .filter(|t| **t != object.target)
+                    .filter_map(|t| match (t, object.target) {
+                        (T::Annotation(a), T::Annotation(_)) => Some(a.index),
+                        (T::Shape(s), T::Shape(_)) => Some(s.index),
+                        _ => None,
+                    })
+                    .collect();
+                if !others.is_empty() {
+                    dnd.grabbed_block
+                        .replace(stokesforge_app_state::object_drag::Block::new(others));
+                }
+                if block.len() == 1 {
+                    requests.push(ObjectManagerRequest::Select(object.target));
+                }
+                ui.memory_mut(|m| m.request_focus(focus));
+            }
+            if outcome.hover.is_some() {
+                dnd.hover.offer(over);
+            }
+        });
         row.center().y
     })
     .inner
@@ -5609,8 +5562,9 @@ mod tests {
         );
     }
 
-    /// #737: on a layer, "Series" or "Axes" header the collapse triangle (and
-    /// so the tree connector) is level with the label, in a row of
+    /// #737: on a layer, "Series" or "Axes" header, and on the graph header
+    /// lit (#760), the collapse triangle (and so the tree connector) is level
+    /// with the label, in a row of
     /// `LIST_ROW_HEIGHT`. Witness: the row height raised inside `show_header`
     /// only: the triangle sits above the label.
     #[test]
@@ -5621,7 +5575,13 @@ mod tests {
             show_scales: true,
             ..ObjectManagerSettings::default()
         };
-        for target in [T::Panel(0), T::Group(0), T::Axes(0)] {
+        // The graph title, not listed here, lights the graph header.
+        for target in [
+            T::Text(stokesforge_plot::TextTarget::Title),
+            T::Panel(0),
+            T::Group(0),
+            T::Axes(0),
+        ] {
             let model = stokesforge_app_state::object_manager::object_tree_with_selection(
                 project.tree(),
                 graph,
@@ -5844,8 +5804,18 @@ mod tests {
         let target = stokesforge_plot::SeriesGroupRef::new(0, 1);
         let state = T::SeriesGroup(target).visibility(&spec);
         assert!(state.mixed && !state.checked, "mixed checkbox: {state:?}");
-        // The collapse triangle is left of the checkbox, in the header's row.
-        let arrow = egui::pos2(header.x - 46.0, header.y);
+        // The collapse triangle of the header's row, where it is painted.
+        let arrow = output
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::Path(path) if path.closed && path.points.len() == 3 => {
+                    Some(item.shape.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .find(|triangle| (triangle.y - header.y).abs() < 6.0)
+            .expect("triangle of the group header");
         click_menu(&paint, arrow, egui::PointerButton::Primary);
         paint(Vec::new());
         let (output, _, _) = paint(Vec::new());
@@ -6295,38 +6265,105 @@ mod tests {
         assert_eq!(frames.last(), Some(&lit(&series)));
     }
 
-    /// #737: the "Objects" row has no checkbox; its label stays clear of the
-    /// accent strip. Witness: drop its `add_space`.
-    #[test]
-    fn the_lit_objects_label_is_clear_of_the_accent_strip() {
-        let (mut project, graph, mut spec, _) = layers(1, None);
-        spec.panels
-            .get_mut(0)
-            .unwrap()
-            .annotations
-            .push(stokesforge_plot::AnnotationSpec::new("Peak", 0.0, 0.0));
-        project.set_plot_spec(graph, spec.clone()).unwrap();
-        let bench = ViewBench::of(project, graph, spec);
-        bench.view.borrow_mut().select_annotation(
-            Some(stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 }),
-            &bench.spec,
-        );
-        let output = bench.paint(Vec::new()).0;
+    /// The accent bar of the one selected row of `output`, and where the
+    /// content of that row starts: the leftmost thing painted in its height,
+    /// the bar and the background aside.
+    fn row_content_left(output: &egui::FullOutput) -> (egui::Rect, f32) {
         let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
-        let label = output
+        assert_eq!(marks.len(), 1, "one selected row");
+        let mark = marks[0];
+        let background = stokesforge_ui_testkit::selected_row_backgrounds(&output.shapes)[0].0;
+        let left = output
             .shapes
             .iter()
-            .find_map(|item| match &item.shape {
-                egui::Shape::Text(text) if text.galley.text() == tr!("object-manager-objects") => {
-                    Some(item.shape.visual_bounding_rect())
-                }
-                _ => None,
+            .enumerate()
+            .filter(|(index, _)| *index != background && *index != background + 1)
+            .filter(|(_, item)| match &item.shape {
+                egui::Shape::Text(text) => !text.galley.text().is_empty(),
+                _ => true,
             })
-            .expect("Objects");
-        assert!(
-            label.left() >= marks[0].right() + 2.0,
-            "{label:?} {marks:?}"
-        );
+            .map(|(_, item)| item.shape.visual_bounding_rect())
+            // The panel's own frame is taller than the row, the collapse
+            // triangle and the tree lines are left of it.
+            .filter(|rect| mark.y_range().contains(rect.center().y))
+            .filter(|rect| rect.height() <= mark.height() && rect.left() >= mark.left() - 0.5)
+            .map(|rect| rect.left())
+            .fold(f32::INFINITY, f32::min);
+        (mark, left)
+    }
+
+    /// #737, #760: on every selected row the content starts clear of the
+    /// accent strip, by the padding of a list row and no more. Witness: one
+    /// row back to a bare `horizontal`; the "Objects" label padded twice.
+    #[test]
+    fn the_lit_objects_label_is_clear_of_the_accent_strip() {
+        use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget as T};
+        use stokesforge_plot::{AxisSide, SeriesGroupRef, ShapeKind, ShapeSpec, TextTarget};
+        let fresh = || {
+            let (mut project, graph, mut spec, _) = three_series();
+            spec.title = "Big".to_string();
+            let panel = spec.panels.get_mut(0).unwrap();
+            panel.title = "Top".to_string();
+            panel.series[1].group = Some(1);
+            panel.series[2].group = Some(1);
+            assert!(panel.rename_group(1, "Sets"));
+            panel
+                .shapes
+                .push(ShapeSpec::new(ShapeKind::Rectangle, 0.0, 0.0, 1.0, 1.0));
+            project.set_plot_spec(graph, spec.clone()).unwrap();
+            ViewBench::of(project, graph, spec)
+        };
+        let select = |bench: &ViewBench, target: T| {
+            select_manager_target(&mut bench.view.borrow_mut(), Some(target), &bench.spec);
+        };
+        let group = SeriesGroupRef::new(0, 1);
+        let axis = AxisRef {
+            panel: 0,
+            side: AxisSide::Bottom,
+        };
+        let shape = T::Shape(ShapeRef { panel: 0, index: 0 });
+        type SetUp<'a> = &'a dyn Fn(&mut ViewBench);
+        let cases: [(&str, SetUp<'_>); 11] = [
+            ("graph, lit", &|bench| {
+                bench.settings.show_titles = false;
+                select(bench, T::Text(TextTarget::Title));
+            }),
+            ("layer", &|bench| select(bench, T::Panel(0))),
+            ("Series", &|bench| select(bench, T::Group(0))),
+            ("Axes", &|bench| select(bench, T::Axes(0))),
+            ("Titles, lit", &|bench| {
+                select(bench, T::Text(TextTarget::PanelTitle { panel: 0 }));
+                bench.toggle(&tr!("object-manager-titles"));
+            }),
+            ("Objects, lit", &|bench| select(bench, shape)),
+            ("group", &|bench| select(bench, T::SeriesGroup(group))),
+            ("group renaming", &|bench| {
+                select(bench, T::SeriesGroup(group));
+                open_group_name_editor(&bench.ctx, &bench.spec, bench.graph, group);
+            }),
+            ("curve", &|bench| {
+                select(bench, T::Series(SeriesRef::new(0, 0)))
+            }),
+            ("axis", &|bench| {
+                bench.toggle(&tr!("object-manager-axes"));
+                select(bench, T::Axis(axis));
+            }),
+            ("shape", &|bench| {
+                bench.toggle(&tr!("object-manager-objects"));
+                select(bench, shape);
+            }),
+        ];
+        for (name, set_up) in cases {
+            let mut bench = fresh();
+            set_up(&mut bench);
+            bench.paint(Vec::new());
+            let (mark, left) = row_content_left(&bench.paint(Vec::new()).0);
+            assert!(left >= mark.right() + 2.0, "{name}: {left} {mark:?}");
+            assert!(
+                left < mark.left() + 11.0,
+                "{name}: padded once, {left} {mark:?}"
+            );
+        }
     }
 
     /// #737: a lit ancestor is only a picture, and the keyboard never acts on

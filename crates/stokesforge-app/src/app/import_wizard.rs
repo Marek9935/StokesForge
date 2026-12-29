@@ -837,6 +837,68 @@ mod tests {
         assert_eq!(bench.state.template_in_use(), Some(other));
     }
 
+    /// #760: a row of the templates list is a list row: its name starts clear
+    /// of the accent strip and is centred in it, two rows do not overlap, and
+    /// a click on a name selects it. Witness: the label back without the row
+    /// of the kit.
+    #[test]
+    fn a_template_row_is_a_list_row() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        without_guide(&ctx, &mut bench.state, &mut actions);
+        for name in ["Alpha", "Beta"] {
+            bench.state.template_save_open();
+            bench.state.template_save_draft_mut().unwrap().name = name.to_string();
+            bench.state.template_save_commit();
+        }
+        bench.state.template_manage_open();
+        let mut rows = Vec::new();
+        for name in ["Alpha", "Beta"] {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+            let painted = paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+            // The list is the leftmost place where the name is written.
+            let at = painted
+                .iter()
+                .filter(|t| t.text == name)
+                .map(|t| t.center)
+                .min_by(|a, b| a.x.total_cmp(&b.x))
+                .expect("listed");
+            click_at(&ctx, &mut bench.state, &mut actions, at);
+            let manage = bench.state.template_manage().expect("open");
+            assert_eq!(manage.selected.as_deref(), Some(name));
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+            let shapes = stokesforge_ui_testkit::image(&ctx, Vec::new(), |ui| {
+                super::import_window(ui.ctx(), &mut bench.state, &mut actions)
+            });
+            let marks = stokesforge_ui_testkit::selected_row_marks(&shapes);
+            assert_eq!(marks.len(), 1, "{name}: one selected row");
+            let label = shapes
+                .iter()
+                .filter_map(|item| match &item.shape {
+                    egui::Shape::Text(text) if text.galley.text() == name => {
+                        Some(item.shape.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .min_by(|a, b| a.left().total_cmp(&b.left()))
+                .expect("painted");
+            assert!(
+                label.left() >= marks[0].right() + 2.0,
+                "{name}: {label:?} {marks:?}"
+            );
+            assert!(
+                (label.center().y - marks[0].center().y).abs() <= 2.0,
+                "{name}: {label:?} {marks:?}"
+            );
+            rows.push(marks[0]);
+        }
+        assert!(rows[0].bottom() <= rows[1].top() + 0.1, "{rows:?}");
+    }
+
     /// Manage Templates lists the answers remembered per kind of file, each
     /// with a Forget action that brings the doubt back.
     #[test]

@@ -16,10 +16,11 @@
 //! - [`list_row`] paints the whole row (optional icon + label) and returns
 //!   its response;
 //! - a row made of several widgets (visibility checkbox, swatch, Object
-//!   Manager label) reserves its background **before** its widgets with
-//!   [`ListRowBackground::reserve`], then lays it down once the row is
-//!   measured ([`ListRowBackground::paint`]): the background goes under the
-//!   widgets, without adding a sub-`Ui` or changing their egui ids.
+//!   Manager label) goes through [`composed_list_row`]: it sets the height and
+//!   the leading padding (the first widget starts clear of the accent strip,
+//!   selected or not) and lays the background under the widgets.
+//!   [`ListRowBackground::reserve`] / [`ListRowBackground::paint`] remain for a
+//!   background with no accent strip.
 //!
 //! A set of **tabs** is not a list: it goes through `tab_strip`. An
 //! **exclusive choice** in a dropdown list or a menu keeps egui's
@@ -62,9 +63,9 @@ pub(crate) const LIST_ROW_MARK: f32 = 3.0;
 /// (`interact_size.y`) and the 18 px swatch without clipping them.
 pub const LIST_ROW_HEIGHT: f32 = 24.0;
 
-/// Inner margins of a row painted by [`list_row`]; a composed row whose label
-/// comes first (no checkbox) takes the horizontal one too.
-pub const LIST_ROW_PADDING: egui::Vec2 = egui::vec2(6.0, 3.0);
+/// Inner margins of a row painted by [`list_row`]; [`composed_list_row`] takes
+/// the horizontal one too.
+const LIST_ROW_PADDING: egui::Vec2 = egui::vec2(6.0, 3.0);
 
 /// Gap between the icon and the label.
 const LIST_ROW_GAP: f32 = 5.0;
@@ -284,6 +285,31 @@ impl ListRowBackground {
     }
 }
 
+/// A row of several widgets, one `ui.horizontal` of [`LIST_ROW_HEIGHT`] over
+/// its background (see the module head doc). The content starts after the
+/// padding of a row whether or not it is selected, so that the accent strip
+/// never runs under the first widget and the widgets of all rows stay
+/// aligned. `focused` draws the keyboard outline of an unselected row. Returns
+/// the rectangle of the row.
+pub fn composed_list_row(
+    ui: &mut egui::Ui,
+    selected: bool,
+    focused: bool,
+    add: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
+    let background = ListRowBackground::reserve(ui);
+    let row = with_list_row_height(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.add_space(LIST_ROW_PADDING.x);
+            add(ui);
+        })
+    })
+    .response
+    .rect;
+    background.paint(ui, row, selected, focused);
+    row
+}
+
 /// A list row: optional icon and label, over the whole width
 /// remaining since its indent. `dimmed` fades the label (hidden
 /// window of the Project Manager). The response is a click; the accessibility
@@ -411,17 +437,33 @@ fn list_row_sensed(
 
 /// A row of a tree that is **one** Tab stop (Graph Properties, #686): a click
 /// only, never focused itself — the tree keeps the focus and moves through the
-/// rows with ↑ and ↓ ([`read_navigation`]), which move the selection. A long label wraps and makes the row taller.
+/// rows with ↑ and ↓ ([`read_navigation`]), which move the selection. A long label wraps and makes the row taller,
+/// by the measure of its bold form: selecting a row never moves the ones below.
 /// Greyed out through `ui.add_enabled_ui`.
 pub fn tree_row(ui: &mut egui::Ui, text: &str, selected: bool) -> egui::Response {
     let width = ui.available_width();
-    let galley = egui::WidgetText::from(list_row_text(text, selected)).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Wrap),
-        width - 2.0 * LIST_ROW_PADDING.x,
-        egui::TextStyle::Button,
-    );
-    let height = (galley.size().y + 2.0 * LIST_ROW_PADDING.y).max(LIST_ROW_HEIGHT);
+    let layout = |ui: &egui::Ui, text: &str, selected: bool, wrap: egui::TextWrapMode| {
+        egui::WidgetText::from(list_row_text(text, selected)).into_galley(
+            ui,
+            Some(wrap),
+            width - 2.0 * LIST_ROW_PADDING.x,
+            egui::TextStyle::Button,
+        )
+    };
+    // Bold is wider: the lines of both states are the ones of the bold label.
+    let bold = layout(ui, text, true, egui::TextWrapMode::Wrap);
+    let height = (bold.size().y + 2.0 * LIST_ROW_PADDING.y).max(LIST_ROW_HEIGHT);
+    let galley = if selected {
+        bold
+    } else {
+        let lines: Vec<String> = bold
+            .rows
+            .iter()
+            .map(|row| row.glyphs.iter().map(|glyph| glyph.chr).collect::<String>())
+            .map(|line| line.trim_end().to_owned())
+            .collect();
+        layout(ui, &lines.join("\n"), false, egui::TextWrapMode::Extend)
+    };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::CLICK);
     let response = crate::cursors::clickable(response);
     response.widget_info(|| {
@@ -510,6 +552,84 @@ mod tests {
         assert!(seen.iter().all(|row| row.sense.senses_click()));
         assert_eq!(seen[0].rect.height(), LIST_ROW_HEIGHT);
         assert!(seen[1].rect.height() > LIST_ROW_HEIGHT);
+    }
+
+    /// Where the checkbox and the label of a composed row are painted, and its
+    /// accent strip, if any.
+    fn composed(selected: bool) -> (egui::Rect, egui::Rect, Vec<egui::Rect>) {
+        let context = context();
+        let mut widgets = None;
+        let output = image(&context, |ui| {
+            let mut checked = true;
+            composed_list_row(ui, selected, false, |ui| {
+                let checkbox = ui.checkbox(&mut checked, "").rect;
+                let label = ui.label("Object").rect;
+                widgets = Some((checkbox, label));
+            });
+        });
+        let (checkbox, label) = widgets.expect("row");
+        (checkbox, label, rects(&output, theme::accent()))
+    }
+
+    /// #760: the first widget of a selected composed row starts clear of the
+    /// accent strip. Witness: no padding in `composed_list_row`.
+    #[test]
+    fn the_first_widget_of_a_composed_row_is_clear_of_the_accent_strip() {
+        let (checkbox, _, marks) = composed(true);
+        assert_eq!(marks.len(), 1);
+        assert!(
+            checkbox.left() >= marks[0].right() + 2.0,
+            "{checkbox:?} {marks:?}"
+        );
+    }
+
+    /// #760: selected and unselected composed rows stay aligned. Witness: pad
+    /// only when selected.
+    #[test]
+    fn selection_does_not_move_the_widgets_of_a_composed_row() {
+        let (checkbox, label, _) = composed(true);
+        let (plain_checkbox, plain_label, marks) = composed(false);
+        assert!(marks.is_empty());
+        assert_eq!(checkbox.left(), plain_checkbox.left());
+        assert_eq!(label.left(), plain_label.left());
+    }
+
+    /// #760: a tree row keeps its height and its line breaks when selected,
+    /// even when only the bold label is wider than the row. Witness: height and
+    /// wrap measured with the current weight.
+    #[test]
+    fn a_tree_row_does_not_grow_when_selected() {
+        let context = context();
+        let label = "Right axis of the second layer";
+        let mut widths = Vec::new();
+        image(&context, |ui| {
+            for selected in [false, true] {
+                let galley = egui::WidgetText::from(list_row_text(label, selected)).into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Button,
+                );
+                widths.push(galley.size().x);
+            }
+        });
+        assert!(widths[1] > widths[0] + 1.0, "bold is wider: {widths:?}");
+        let width = (widths[0] + widths[1]) / 2.0 + 2.0 * LIST_ROW_PADDING.x;
+        let mut seen = Vec::new();
+        for selected in [false, true] {
+            let mut height = 0.0;
+            let output = image(&context, |ui| {
+                ui.set_max_width(width);
+                height = tree_row(ui, label, selected).rect.height();
+            });
+            let lines = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.rows.len()),
+                _ => None,
+            });
+            seen.push((height, lines));
+        }
+        assert_eq!(seen[0], seen[1], "unselected, selected");
+        assert_eq!(seen[1].1, Some(2), "the bold label wraps");
     }
 
     use stokesforge_ui_testkit::{context, texts};

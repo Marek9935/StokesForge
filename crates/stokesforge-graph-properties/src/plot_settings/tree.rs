@@ -35,11 +35,12 @@ pub(super) struct SettingsNode {
     pub(super) axis: PlotAxis,
 }
 
-/// The page the tree last showed, to scroll to the next one.
+/// The page the tree last showed and the width it then had, to scroll to the
+/// next one.
 struct ShownNodeKey;
 
 impl Key for ShownNodeKey {
-    type Value = SettingsNode;
+    type Value = (SettingsNode, f32);
 }
 
 /// A row of the tree: the page it opens, its text, the full name when the
@@ -239,12 +240,15 @@ pub(super) fn settings_tree(
             ui.add_space(GROUP_GAP);
             drawn.row(ui, global(Tab::Theme));
             // Whatever changed the page (arrows, « More… »), its row is shown.
+            // A new width (the scroll bar appears after the first pass) wraps
+            // the rows again and moves it, so it is shown again (#760).
+            let width = ui.available_width();
             let shown = Slot::<ShownNodeKey>::get(ui.ctx(), anchor);
-            if !shown.is_some_and(|shown| is_current(shown, current)) {
+            if !shown.is_some_and(|(node, at)| at == width && is_current(node, current)) {
                 if let Some(rect) = drawn.selected {
                     ui.scroll_to_rect(rect, None);
                 }
-                Slot::<ShownNodeKey>::set(ui.ctx(), anchor, current);
+                Slot::<ShownNodeKey>::set(ui.ctx(), anchor, (current, width));
             }
             if step != 0 {
                 let here = drawn

@@ -103,7 +103,7 @@ mechanics.
 | S-L4 | `deux-espacements` | Two spacing constants in `theme.rs`; no numeric `add_space` elsewhere. |
 | S-L5 | `pas-de-section-repliable` | No collapsible section in a form; too long, switch to tabs. Only exception: the "Advanced" block (S-L8). |
 | S-L6 | `quatre-niveaux-de-texte` | Four text levels named in `theme.rs`: section heading, table header, secondary text (slightly smaller than body, 11 pt), dimmed text; never `bold(…).small()` nor `.weak()` written in place. |
-| S-L7 | `hauteur-de-ligne-unique` | A list or tree row has a single height, `LIST_ROW_HEIGHT`, composed or not. |
+| S-L7 | `hauteur-de-ligne-unique` | A list or tree row has a single height, `LIST_ROW_HEIGHT`, composed or not; its content starts clear of the accent strip, selected or not. |
 | S-L8 | `bloc-avance-replie` | Settings that are almost never touched, all Auto by default, go in a collapsible "Advanced" block, closed by default, at the bottom of their section; never a common setting nor one without Auto. One written exception (#426): in the Page page of Graph Properties the **plot area rows** (the width of each column, the height of each row) sit in Advanced although they have no Auto, because the Figure size must come first and these rows are the ones the Page Layout Mode edits with the mouse. Nothing else may use it. |
 | S-L9 | `onglets-secondaires-a-gauche` | One level of tabs: the strip is on top. Two levels: the primary tabs are horizontal on top, the secondary tabs vertical at the left of the content; the secondary strip stays fixed, only the content scrolls. Graph Properties has a tree at the left instead of primary tabs, and the sub-tabs of an axis page on top of the page. Its first page, Essentials, has no sub-tabs; the More… of an axis block opens the sub-tab last drawn. |
 | S-K1 | `registre-des-touches` | All keys are in the registry of `keys.rs`; no `consume_key` elsewhere. |
@@ -787,7 +787,10 @@ History: #226.
   `no_small_bold_outside_the_theme` and `no_weak_outside_the_theme`.
 - **A single row height** (S-L7, #170): `list_row::LIST_ROW_HEIGHT`
   (24 pt) for `list_row` and for the composed rows of the Object Manager, the
-  Project Manager (folder included) and the series list.
+  Project Manager (folder included) and the series list. A composed row
+  goes through `list_row::composed_list_row` (#760), which also puts the
+  padding of a row before its first widget, selected or not, so that the
+  accent strip never runs under it.
 - **Tab follows the reading order** (S-K6): top-bottom, left-right.
 
 How it is held:

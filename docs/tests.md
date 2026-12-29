@@ -309,6 +309,10 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `a_folder_has_the_height_of_a_window` (constant step folder/window),
   `the_series_row_has_the_single_height_with_its_checkbox`;
   proven mutants (height not imposed on the row, on the folder header, on `list_row_sensed`)
+- `stokesforge-widgets/src/list_row.rs`, `stokesforge-app/src/app/{object_manager_ui,import_wizard}.rs` (tests): the content of a row is clear of the accent strip (#760):
+  `the_first_widget_of_a_composed_row_is_clear_of_the_accent_strip` (witness: no padding), `selection_does_not_move_the_widgets_of_a_composed_row` (padding when selected only),
+  `a_tree_row_does_not_grow_when_selected` (height and wrap by the current weight), `the_lit_objects_label_is_clear_of_the_accent_strip` (every kind of selected row of the Object Manager;
+  witness: a row back to a bare `horizontal`, a label padded twice), `a_template_row_is_a_list_row` (the old label without the row of the kit)
 - `stokesforge-app/src/app/{project_manager,object_manager_ui,list_row}.rs` (tests):
   keyboard navigation of the managers (#170, point 6, S-K9): `two_downs_reach_the_third_visible_row` (collapsed folder skipped, bounds),
   `without_focus_the_arrows_do_not_touch_the_panel`,
