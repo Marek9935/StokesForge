@@ -2731,9 +2731,9 @@ mod tests {
         session.shutdown().unwrap();
     }
 
-    /// #771: a font picked while a right-axis curve is renamed goes to the
-    /// legend that shows its line, not to the hidden one of its axis layer.
-    /// Witness: the curve's layer.
+    /// #771: while a right-axis curve is renamed, the bar shows the font of the
+    /// legend that shows its line, and a font picked goes to it, not to the
+    /// hidden one of its axis layer. Witness: the curve's layer.
     #[test]
     fn the_font_picked_while_renaming_a_right_axis_curve_goes_to_the_drawn_legend() {
         use stokesforge_plot::{OverlaySpec, Panels};
@@ -2744,6 +2744,8 @@ mod tests {
         base.series.push(SeriesSpec::new_xy(x, y));
         let mut right = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
         right.series.push(SeriesSpec::new_xy(x, y));
+        base.legend.font.size = Some(20.0);
+        right.legend.font.size = Some(30.0);
         let spec = PlotSpec::empty("Figure").with_panels(Panels::new(vec![base, right]));
         let graph = project.add_graph(root, None, spec).unwrap();
         let session = Session::spawn(project, None).unwrap();
@@ -2764,6 +2766,8 @@ mod tests {
                 SeriesRef::new(1, 0),
             )
         });
+        let shown = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
+        assert_eq!(shown.size, Some(20.0));
         match request_format(&mut app, &ctx, graph, TextFormat::Font("Fira Sans".into())).as_slice()
         {
             [Action::SetTextFont { target, .. }] => {
