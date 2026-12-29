@@ -2975,8 +2975,8 @@ pub(super) mod tests {
         session.shutdown().unwrap();
     }
 
-    /// The outlines the open menu paints, as the curves of the legend of layer
-    /// `legend` they sit on, and their number.
+    /// The outlines the open menu paints: the positions in `boxes` that are
+    /// outlined, and the total number of outlines.
     fn outlined(
         output: &egui::FullOutput,
         boxes: &[Option<(egui::Pos2, egui::Vec2)>],
