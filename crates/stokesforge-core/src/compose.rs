@@ -505,7 +505,9 @@ pub fn move_series_to_side(
 }
 
 /// [`move_series_to_side`] for a whole group, which keeps its name, gradient and
-/// segment of the colour bar under a free group number of the target layer.
+/// segment of the colour bar under a free group number of the target layer. A
+/// bar copied while the source keeps one loses its dragged place, so that the
+/// two are not drawn one on the other.
 /// Returns the new `(layer, group)`.
 pub fn move_group_to_side(
     spec: &mut PlotSpec,
@@ -553,6 +555,7 @@ pub fn move_group_to_side(
     {
         source.color_bar = None;
     }
+    let source_keeps_bar = source.color_bar.is_some();
     let dest = spec.panels.get_mut(to)?;
     dest.series.extend(moved);
     if let Some(name) = name {
@@ -568,6 +571,9 @@ pub fn move_group_to_side(
             None => {
                 let mut copy = bar;
                 copy.segments = vec![segment];
+                if source_keeps_bar {
+                    copy.anchor = None;
+                }
                 dest.color_bar = Some(copy);
             }
         }
@@ -3295,7 +3301,9 @@ mod free_placement_tests {
 #[cfg(test)]
 mod y_side_tests {
     use super::*;
-    use stokesforge_plot::{ColorBarSegment, ColorBarSpec, Panels, ReferenceLine, TextFont};
+    use stokesforge_plot::{
+        ColorBarSegment, ColorBarSpec, Panels, ReferenceLine, TextAnchor, TextFont,
+    };
 
     fn curve(name: &str) -> SeriesSpec {
         let mut series = SeriesSpec::from_palette(NodeId::from_raw(1), 0);
@@ -3439,6 +3447,25 @@ mod y_side_tests {
             .unwrap()
             .segment_of(1)
             .is_some());
+    }
+
+    #[test]
+    fn a_copied_colour_bar_is_not_drawn_on_the_one_that_stays() {
+        let mut spec = spec(&[]);
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.push_series_batch(vec![curve("a"), curve("bb")]);
+        panel.push_series_batch(vec![curve("c"), curve("dd")]);
+        let anchor = Some(TextAnchor::new(1.0, 2.0));
+        panel.color_bar = Some(ColorBarSpec {
+            segments: vec![ColorBarSegment::new(1), ColorBarSegment::new(2)],
+            anchor,
+            ..ColorBarSpec::default()
+        });
+
+        move_group_to_side(&mut spec, 0, 1, AxisTarget::NewRight).unwrap();
+        let bar = |p: usize| spec.panels[p].color_bar.as_ref().unwrap();
+        assert_eq!(bar(0).anchor, anchor);
+        assert_eq!(bar(1).anchor, None);
     }
 
     #[test]

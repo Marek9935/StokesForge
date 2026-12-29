@@ -152,14 +152,18 @@ fn split_groups(base: &mut PanelSpecRecord, layer: &mut PanelSpecRecord) {
     if segments.is_empty() {
         return;
     }
-    layer.color_bar = Some(ColorBarRecord {
+    let mut copy = ColorBarRecord {
         segments,
         ..bar.clone()
-    });
+    };
     bar.segments.retain(|s| !gone(s.group));
     if bar.segments.is_empty() {
         base.color_bar = None;
+    } else {
+        // Two bars at one dragged place would be drawn one on the other.
+        copy.anchor = None;
     }
+    layer.color_bar = Some(copy);
 }
 
 fn left_anchor(anchor: &mut Option<TextAnchorRecord>) {
@@ -364,13 +368,17 @@ mod tests {
         assert_eq!(segments(left), Some(vec![segment(1)]));
         assert_eq!(segments(layer), Some(vec![segment(1), segment(2)]));
         let copy = layer.color_bar.as_ref().expect("copy");
-        assert_eq!((&copy.title, copy.anchor), (&bar.title, bar.anchor));
+        assert_eq!((&copy.title, copy.anchor), (&bar.title, None));
+        let kept = left.color_bar.as_ref().expect("kept");
+        assert_eq!(kept.anchor, bar.anchor);
 
         // Only the group that is wholly right is on the bar: the base bar goes.
         panel.color_bar.as_mut().expect("bar").segments.remove(0);
         let spec = read(old(&graph(vec![panel]), &["b", "c"]));
         assert_eq!(spec.panels[0].color_bar, None);
         assert_eq!(segments(&spec.panels[1]), Some(vec![segment(2)]));
+        let moved = spec.panels[1].color_bar.as_ref().expect("moved");
+        assert_eq!(moved.anchor, bar.anchor, "the only bar keeps its place");
     }
 
     /// A shape, a free text and every moved text of `panel` on the right.
