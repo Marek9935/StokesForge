@@ -253,13 +253,12 @@ pub enum GraphEvent {
     },
     /// Double click on a title: edit it in place (issue #53).
     EditText(TextTarget),
-    /// Double click on a legend entry: rename the series of layer `panel`
-    /// (issue #53).
+    /// Double click on a legend entry: rename its series (issue #53).
     EditLegendEntry {
-        /// Index of the layer in `PlotSpec::panels`.
-        panel: usize,
-        /// Rank of the series in `PanelSpec::series`.
-        series: usize,
+        /// Index in `PlotSpec::panels` of the layer whose legend was clicked.
+        legend: usize,
+        /// The series of the line.
+        curve: stokesforge_plot::SeriesRef,
     },
     /// Double click on an axis (line or ticks): open the settings of this
     /// axis (issue #113).
@@ -1856,46 +1855,69 @@ impl GraphView {
         Some((center, size, drawn.rotation as f32))
     }
 
-    /// Where the legend line of series `series` (rank in
-    /// `PanelSpec::series`) of layer `panel` is drawn on screen: center and
-    /// size of the entry's cell (the whole width of the frame for a lone
-    /// column, one column's share otherwise, #507).
+    /// Where the line of series `curve` is drawn in the legend of layer
+    /// `legend` (index in `PlotSpec::panels`): center and size of the entry's
+    /// cell on screen (the whole width of the frame for a lone column, one
+    /// column's share otherwise, #507).
     pub fn legend_entry_screen_box(
         &self,
-        panel: usize,
-        series: usize,
+        legend: usize,
+        curve: stokesforge_plot::SeriesRef,
     ) -> Option<(Pos2, egui::Vec2)> {
         let panel = self
             .last
             .as_ref()?
             .panels
             .iter()
-            .find(|drawn| drawn.index == panel)?;
+            .find(|drawn| drawn.index == legend)?;
         panel
             .texts
             .iter()
             .find(|text| matches!(text.target, TextTarget::Legend { .. }))?;
-        let line = panel
-            .legend_rows
-            .iter()
-            .find(|line| line.series == series)?;
+        let line = panel.legend_rows.iter().find(|line| line.curve == curve)?;
         self.figure_box_to_screen(
             (line.center_x, line.center_y),
             (line.width.round() as u32, line.height.round() as u32),
         )
     }
 
-    /// Outlines the legend line of each curve of `series`, slightly inside its
-    /// entry cell, clipped to the figure (#757): what the open menu of a legend
-    /// line aims at. A curve with no line drawn gets none. The caller paints it
-    /// each frame: no selection, no state.
-    pub fn paint_legend_marks(&self, painter: &Painter, series: &[stokesforge_plot::SeriesRef]) {
+    /// The layers whose drawn legend has a line for `curve`, its own layer
+    /// first: a curve of an axis layer is listed by the legend of the layer
+    /// under it, and also by its own when that one is shown (#771).
+    pub fn legends_listing(&self, curve: stokesforge_plot::SeriesRef) -> Vec<usize> {
+        let mut legends: Vec<usize> = self
+            .last
+            .iter()
+            .flat_map(|last| &last.panels)
+            .filter(|drawn| drawn.legend_rows.iter().any(|line| line.curve == curve))
+            .map(|drawn| drawn.index)
+            .collect();
+        legends.sort_by_key(|&legend| legend != curve.panel);
+        legends
+    }
+
+    /// Outlines one legend line of each curve of `series`, slightly inside its
+    /// entry cell, clipped to the figure (#757): what the open menu of a line
+    /// of the legend of layer `legend` aims at. The line is that legend's, or
+    /// that of another legend for a curve it does not list; a curve with no
+    /// line drawn gets none. The caller paints it each frame: no selection, no
+    /// state.
+    pub fn paint_legend_marks(
+        &self,
+        painter: &Painter,
+        legend: usize,
+        series: &[stokesforge_plot::SeriesRef],
+    ) {
         let Some(display) = self.display_rect else {
             return;
         };
         let painter = painter.with_clip_rect(display);
-        for curve in series {
-            if let Some((center, size)) = self.legend_entry_screen_box(curve.panel, curve.index) {
+        for &curve in series {
+            let line = self.legend_entry_screen_box(legend, curve).or_else(|| {
+                let other = *self.legends_listing(curve).first()?;
+                self.legend_entry_screen_box(other, curve)
+            });
+            if let Some((center, size)) = line {
                 painter.rect_stroke(
                     Rect::from_center_size(center, size).shrink(1.0),
                     0.0,
@@ -2912,12 +2934,17 @@ impl GraphView {
                         _ => GraphEvent::EditText(target),
                     });
                 }
-                (None, Some(PlotComponent::LegendEntry { panel, series })) => {
+                (None, Some(PlotComponent::LegendEntry { panel, curve })) => {
                     if let Some(drawn) = self.last.as_ref().and_then(|last| last.panels.get(panel))
                     {
+                        // A line of an axis layer's curve keeps the legend's
+                        // own answer to a double click: nothing.
+                        if curve.panel != drawn.index {
+                            return;
+                        }
                         self.events.push(GraphEvent::EditLegendEntry {
-                            panel: drawn.index,
-                            series,
+                            legend: drawn.index,
+                            curve,
                         });
                     }
                 }

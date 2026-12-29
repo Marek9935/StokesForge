@@ -69,7 +69,8 @@ use plotters::prelude::*;
 use stokesforge_core::resolve::{ResolvedPanel, ResolvedPlot};
 use stokesforge_plot::{
     AxisSide as PlotAxisSide, AxisSpec, AxisTransform, FreeFrame, FreePage, LayerPlacement,
-    PanelSpec, PlotSpec, ReferenceLine, TextAnchor, TextTarget, TickDirection, TickNotation,
+    PanelSpec, PlotSpec, ReferenceLine, SeriesRef, TextAnchor, TextTarget, TickDirection,
+    TickNotation,
 };
 
 use crate::clip::{self, PixelBounds};
@@ -286,8 +287,9 @@ impl DrawnText {
 /// A row of the legend: the entry it shows, and where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawnLegendRow {
-    /// Rank of the series in `PanelSpec::series`.
-    pub series: usize,
+    /// The series of the row: the layer that holds it (the legend's own, or an
+    /// axis layer over it, #771) and its rank in that layer's `series`.
+    pub curve: SeriesRef,
     /// Horizontal middle of the entry's cell, in backend pixels (#507).
     pub center_x: f64,
     /// Width of the cell: the whole frame for a lone column.
@@ -762,11 +764,11 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
                 .as_ref()
                 .map(|grid| grid.padding(cell_index, layout.columns))
         };
-        let overlay_panels: Vec<&ResolvedPanel<'_>> = overlays_of
+        let overlay_panels: Vec<(usize, &ResolvedPanel<'_>)> = overlays_of
             .get(&index)
             .into_iter()
             .flatten()
-            .filter_map(|&i| plot.panels.get(i))
+            .filter_map(|&i| plot.panels.get(i).map(|panel| (i, panel)))
             .collect();
         // Free placement: the background of the cell, painted under its
         // layers (#398). Explicit color: always. Auto: only where the cell
@@ -3473,8 +3475,8 @@ struct BaseFrame<DB: DrawingBackend> {
 struct PendingLegend<'a> {
     spec: stokesforge_plot::LegendSpec,
     entries: Vec<Prepared<'a>>,
-    /// The rank in the panel of each leading entry (those of its own series).
-    ranks: Vec<usize>,
+    /// The series of each entry, in the order of `entries`.
+    curves: Vec<SeriesRef>,
     text: legend::LegendText<'static>,
     colors: legend::LegendColors,
     place: legend::LegendPlace,
@@ -3523,9 +3525,9 @@ impl PendingLegend<'_> {
             drawn.legend_rows = inscribed
                 .rows
                 .iter()
-                .zip(&self.ranks)
-                .map(|(cell, &series)| DrawnLegendRow {
-                    series,
+                .zip(&self.curves)
+                .map(|(cell, &curve)| DrawnLegendRow {
+                    curve,
                     center_x: cell.center_x,
                     width: cell.width,
                     center_y: cell.center_y,
@@ -3559,7 +3561,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
     rank: (u32, u32),
     bar_offset: (u32, u32),
     base: Option<&BaseFrame<DB>>,
-    legend_overlays: &[&ResolvedPanel<'a>],
+    legend_overlays: &[(usize, &ResolvedPanel<'a>)],
     decimal_comma: bool,
     graph: GraphText<'_>,
     figure_texts: &FigureTexts,
@@ -3602,9 +3604,10 @@ fn draw_panel<'a, DB: DrawingBackend>(
         .unzip();
     // The curves of the layers over this one: framed by the axes they follow
     // (below), and listed in the legend after those of this layer.
+    let mut layer_curves: Vec<SeriesRef> = Vec::new();
     let layers: Vec<(OverlaySpec, Vec<Prepared<'_>>)> = legend_overlays
         .iter()
-        .map(|layer| {
+        .map(|&(layer_index, layer)| {
             let own = layer.spec.overlay.unwrap_or_default();
             let x = if own.x_top {
                 layer.spec.bottom.transform()
@@ -3621,8 +3624,10 @@ fn draw_panel<'a, DB: DrawingBackend>(
                 .series
                 .iter()
                 .zip(colors)
-                .filter(|(series, _)| series.spec.visible)
-                .map(|(series, color)| {
+                .enumerate()
+                .filter(|(_, (series, _))| series.spec.visible)
+                .map(|(rank, (series, color))| {
+                    layer_curves.push(SeriesRef::new(layer_index, rank));
                     let mut prepared = series::prepare(series, x, y);
                     prepared.value_color = color;
                     prepared
@@ -4922,24 +4927,25 @@ fn draw_panel<'a, DB: DrawingBackend>(
     } else {
         legend::LegendPlace::Corner
     };
-    let entry_ranks: Vec<usize> = prepared
-        .iter()
-        .enumerate()
-        .filter(|(_, series)| series.in_legend())
-        .map(|(index, _)| source[index])
-        .collect();
-    let entries: Vec<Prepared<'a>> = prepared
+    // The curves of the superimposed layers follow, layer by layer (#172),
+    // each with its own layer and rank: their lines are picked like the
+    // others (#771).
+    let (curves, entries): (Vec<SeriesRef>, Vec<Prepared<'a>>) = source
         .into_iter()
-        // The curves of the superimposed layers follow, layer by layer
-        // (#172); they have no rank in this panel, hence no pickable row.
-        .chain(layers.into_iter().flat_map(|(_, series)| series))
-        .filter(|s| s.in_legend())
-        .collect();
+        .map(|rank| SeriesRef::new(index, rank))
+        .zip(prepared)
+        .chain(
+            layer_curves
+                .into_iter()
+                .zip(layers.into_iter().flat_map(|(_, series)| series)),
+        )
+        .filter(|(_, series)| series.in_legend())
+        .unzip();
     let legend_ink = graph_inks.text(&spec.legend.color, ink);
     let pending = PendingLegend {
         spec: spec.legend.with_base(graph.base),
         entries,
-        ranks: entry_ranks,
+        curves,
         text: legend::LegendText {
             typed: font_style(
                 &spec.legend.font,

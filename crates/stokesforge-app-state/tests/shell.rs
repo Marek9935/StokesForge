@@ -12841,6 +12841,34 @@ fn a_title_and_a_legend_name_are_edited_in_one_step() {
     assert_eq!(state.snapshot().revision, before);
 }
 
+/// #771: renaming a curve of a right axis layer writes that curve, in one step.
+/// Witness: the name written on the layer whose legend lists it.
+#[test]
+fn renaming_a_right_axis_curve_writes_its_own_layer() {
+    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, SeriesRef};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let mut spec = graph_spec(&state, graph);
+    let base = spec.panels[0].clone();
+    let mut right = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    right.series = base.series.clone();
+    spec.panels = Panels::new(vec![base, right]);
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    let names = |state: &AppState| {
+        let spec = graph_spec(state, graph);
+        [0, 1].map(|panel| spec.panels[panel].series[0].name.clone())
+    };
+
+    state.dispatch(Action::SetLegendEntryName {
+        graph,
+        series: SeriesRef::new(1, 0),
+        name: "Right".to_owned(),
+    });
+    assert_eq!(names(&state), [String::new(), "Right".to_owned()]);
+    state.dispatch(Action::Undo);
+    assert_eq!(names(&state), [String::new(), String::new()]);
+}
+
 #[test]
 fn object_manager_group_visibility_is_undoable_and_persistent() {
     use stokesforge_app_state::object_manager::{object_tree, VisibilityTarget};

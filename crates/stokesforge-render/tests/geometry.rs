@@ -662,7 +662,7 @@ fn a_moved_title_is_drawn_on_its_anchor_without_changing_the_layout() {
     assert_eq!(by_default.texts.len(), 4, "title, two axes, legend");
     // The legend rows point at the series.
     assert_eq!(by_default.legend_rows.len(), 1);
-    assert_eq!(by_default.legend_rows[0].series, 0);
+    assert_eq!(by_default.legend_rows[0].curve.index, 0);
 }
 
 /// Issue #53: the moved graph title keeps its (empty) band, and a
@@ -988,6 +988,57 @@ fn the_ordinary_layer_legend_lists_the_curves_of_the_overlaid_layers() {
     assert_eq!(drawn.panels[1].legend_entries, 1, "its own curves");
 }
 
+/// The `(layer, rank)` of each line of the legend of the first layer.
+fn legend_addresses(drawn: &DrawnPlot) -> Vec<(usize, usize)> {
+    drawn.panels[0]
+        .legend_rows
+        .iter()
+        .map(|row| (row.curve.panel, row.curve.index))
+        .collect()
+}
+
+/// #771: each line carries the layer that holds its curve and the curve's rank
+/// in it, whatever is left out before it. Witnesses: the legend's layer used;
+/// the rank taken after the `visible` filter; the addresses filtered apart from
+/// the entries.
+#[test]
+fn a_legend_line_carries_its_curves_own_layer_and_rank() {
+    let columns = [("X", vec![0.0, 1.0, 2.0]), ("Y", vec![10.0, 20.0, 30.0])];
+    let drawn = geometry(&columns, |ids: &[NodeId]| {
+        let series = || SeriesSpec::new_xy(ids[0], ids[1]);
+        let mut base = PanelSpec::at(0, 0);
+        base.series = vec![series(), series()];
+        base.series[1].show_in_legend = false;
+        let mut first = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        first.series = vec![series(), series()];
+        first.series[0].visible = false;
+        let mut second = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        second.series = vec![series(), series()];
+        second.series[0].show_in_legend = false;
+        PlotSpec::empty("Test").with_panels(Panels::new(vec![base, first, second]))
+    });
+    assert_eq!(legend_addresses(&drawn), [(0, 0), (1, 1), (2, 1)]);
+}
+
+/// #771: a legend cut by « … and N more » has as many addresses as lines, the
+/// first ones. Witness: the axis layer's curves listed first.
+#[test]
+fn a_cut_legend_keeps_the_addresses_of_its_first_lines() {
+    let columns = [("X", vec![0.0, 1.0, 2.0]), ("Y", vec![10.0, 20.0, 30.0])];
+    let drawn = geometry(&columns, |ids: &[NodeId]| {
+        let series = || SeriesSpec::new_xy(ids[0], ids[1]);
+        let mut base = PanelSpec::at(0, 0);
+        base.series = vec![series(), series()];
+        let mut right = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        right.series = (0..40).map(|_| series()).collect();
+        PlotSpec::empty("Test").with_panels(Panels::new(vec![base, right]))
+    });
+    let lines = legend_addresses(&drawn);
+    assert!((3..42).contains(&lines.len()), "cut: {} lines", lines.len());
+    let listed = [(0, 0), (0, 1)].into_iter().chain((0..40).map(|r| (1, r)));
+    assert_eq!(lines, listed.take(lines.len()).collect::<Vec<_>>());
+}
+
 /// #763: the reach of an overlaid axis covers its marks and numbers, like that
 /// of an ordinary axis writing the same numbers.
 #[test]
@@ -1167,7 +1218,11 @@ fn a_colour_bar_replaces_its_groups_entries_and_keeps_the_ranks_of_the_others() 
 
     let with = draw(true);
     let panel = with.panel(0).unwrap();
-    let ranks: Vec<usize> = panel.legend_rows.iter().map(|row| row.series).collect();
+    let ranks: Vec<usize> = panel
+        .legend_rows
+        .iter()
+        .map(|row| row.curve.index)
+        .collect();
     assert_eq!(
         ranks,
         [2, 3],
@@ -2745,7 +2800,7 @@ fn a_curve_left_out_of_the_legend_has_no_line_there() {
     let ranks: Vec<usize> = drawn.panels[0]
         .legend_rows
         .iter()
-        .map(|row| row.series)
+        .map(|row| row.curve.index)
         .collect();
     assert_eq!(ranks, [0, 2]);
     assert_eq!(drawn.drawn_series, 3);

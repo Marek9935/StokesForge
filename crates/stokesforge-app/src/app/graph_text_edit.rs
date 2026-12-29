@@ -48,8 +48,12 @@ pub(super) struct AnnotationEditor {
 pub(super) enum ContextText {
     /// A title, an axis title or the whole legend.
     Title(TextTarget),
-    /// The legend row of series `series` of layer `panel`.
-    LegendEntry { panel: usize, series: usize },
+    /// The line of series `curve` in the legend of layer `legend`, which is
+    /// the curve's own layer or the one under its axis layer (#771).
+    LegendEntry {
+        legend: usize,
+        curve: stokesforge_plot::SeriesRef,
+    },
 }
 
 /// What the in-place editor of a title modifies.
@@ -57,8 +61,12 @@ pub(super) enum ContextText {
 pub(super) enum TextEditTarget {
     /// The entered text of a title.
     Title(TextTarget),
-    /// The name, in the legend, of a series.
-    LegendEntry(stokesforge_plot::SeriesRef),
+    /// The name, in the legend, of a series. `legend` is the layer whose
+    /// drawn legend the text settings act on (#771).
+    LegendEntry {
+        legend: usize,
+        curve: stokesforge_plot::SeriesRef,
+    },
     /// The name of a series group (#206).
     GroupName(stokesforge_plot::SeriesGroupRef),
 }
@@ -391,27 +399,39 @@ pub(super) fn open_legend_entry_editor(
     view: &GraphView,
     tree: &Tree,
     graph: NodeId,
-    panel: usize,
-    series: usize,
+    legend: usize,
+    curve: stokesforge_plot::SeriesRef,
 ) {
     let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph) else {
         return;
     };
-    let address = stokesforge_plot::SeriesRef::new(panel, series);
-    let Some(spec_series) = spec.series_at(address) else {
+    let Some(spec_series) = spec.series_at(curve) else {
         return;
     };
-    let Some(anchor) = view.legend_entry_screen_box(panel, series) else {
+    let Some(anchor) = view.legend_entry_screen_box(legend, curve) else {
         return;
     };
-    let original = series_legend_label(tree, spec_series, &spec.panels[panel].legend.text);
+    // The template of the curve's own layer, as the drawing reads it.
+    let original = series_legend_label(tree, spec_series, &spec.panels[curve.panel].legend.text);
     start_text_editor(
         ctx,
         view,
-        TextEditTarget::LegendEntry(address),
+        TextEditTarget::LegendEntry { legend, curve },
         original,
         anchor,
     );
+}
+
+/// The layer whose legend answers for a curve of layer `panel` that no legend
+/// lists: its own, except for an axis layer that shows none, where it is that
+/// of the layer under it.
+fn shown_legend(spec: &stokesforge_plot::PlotSpec, panel: usize) -> usize {
+    let layer = &spec.panels[panel];
+    if layer.legend.visible || layer.overlay.is_none() {
+        panel
+    } else {
+        spec.cell_bases()[panel]
+    }
 }
 
 pub(super) fn open_series_name_editor(
@@ -427,8 +447,14 @@ pub(super) fn open_series_name_editor(
     let Some(value) = spec.series_at(series) else {
         return;
     };
+    // The legend that draws the line; with none, the shown one of the cell.
+    let legend = view
+        .legends_listing(series)
+        .first()
+        .copied()
+        .unwrap_or_else(|| shown_legend(&spec, series.panel));
     let anchor = view
-        .legend_entry_screen_box(series.panel, series.index)
+        .legend_entry_screen_box(series.panel, series)
         .unwrap_or((
             view.display_rect()
                 .map_or(ctx.content_rect().center(), |r| r.center()),
@@ -437,7 +463,10 @@ pub(super) fn open_series_name_editor(
     start_text_editor(
         ctx,
         view,
-        TextEditTarget::LegendEntry(series),
+        TextEditTarget::LegendEntry {
+            legend,
+            curve: series,
+        },
         series_legend_label(tree, value, &spec.panels[series.panel].legend.text),
         anchor,
     );
@@ -459,7 +488,10 @@ pub(super) fn open_group_name_editor_in_graph(
         return;
     };
     let anchor = view
-        .legend_entry_screen_box(graph_group.panel, first)
+        .legend_entry_screen_box(
+            graph_group.panel,
+            stokesforge_plot::SeriesRef::new(graph_group.panel, first),
+        )
         .unwrap_or((
             view.display_rect()
                 .map_or(ctx.content_rect().center(), |r| r.center()),
@@ -499,9 +531,9 @@ fn text_editor_action(editor: &TextEditor, graph: NodeId) -> Option<Action> {
             target,
             text: editor.buffer.clone(),
         },
-        TextEditTarget::LegendEntry(series) => Action::SetLegendEntryName {
+        TextEditTarget::LegendEntry { curve, .. } => Action::SetLegendEntryName {
             graph,
-            series,
+            series: curve,
             name: editor.buffer.clone(),
         },
         TextEditTarget::GroupName(group) => Action::RenameSeriesGroup {
@@ -1263,6 +1295,57 @@ mod tests {
         ]
     }
 
+    /// #771: Edit Text on the line of a right-axis curve opens the field on
+    /// that line, on the source its own layer's template gives, and writes that
+    /// curve. Witness: the template and curve of the legend's layer.
+    #[test]
+    fn the_legend_line_editor_of_a_right_axis_curve_reads_and_writes_that_curve() {
+        use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
+        let custom = |template: &str| stokesforge_plot::LegendText {
+            from: stokesforge_plot::LegendTextFrom::Custom,
+            template: template.to_owned(),
+            ..Default::default()
+        };
+        let mut project = stokesforge_core::Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = stokesforge_ui_testkit::xy_columns(&mut project);
+        let mut base = PanelSpec::at(0, 0);
+        base.series.push(SeriesSpec::new_xy(x, y));
+        base.legend.text = custom("Left");
+        let mut right = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        right.series.push(SeriesSpec::new_xy(x, y));
+        right.legend.text = custom("Right");
+        let spec = PlotSpec::empty("Figure").with_panels(Panels::new(vec![base, right]));
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = stokesforge_session::Session::spawn(project, None).unwrap();
+        let snapshot = session.handle().snapshot().unwrap();
+        let ctx = egui::Context::default();
+        ctx.set_fonts(stokesforge_render_egui::font_definitions());
+        let mut view = GraphView::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
+            view.paint(ui, rect, &snapshot, graph).unwrap();
+        });
+        output.textures_delta.clear();
+
+        let curve = SeriesRef::new(1, 0);
+        open_legend_entry_editor(&ctx, &view, &snapshot.tree, graph, 0, curve);
+        let editor = text_editor(&ctx, &view).expect("the field opens");
+        assert_eq!(editor.original, "Right");
+        assert_eq!(Some(editor.anchor), view.legend_entry_screen_box(0, curve));
+        type_in_text_editor(&ctx, &view, "New");
+        let editor = text_editor(&ctx, &view).unwrap();
+        assert_eq!(
+            text_editor_action(&editor, graph),
+            Some(Action::SetLegendEntryName {
+                graph,
+                series: curve,
+                name: "New".to_owned(),
+            })
+        );
+        session.shutdown().unwrap();
+    }
+
     /// The in-place editor of a title or a legend name (#53): it stays
     /// open as long as nothing is done, Escape closes it without writing anything, Enter
     /// or a click elsewhere validates — through an action, and only if the text
@@ -1336,7 +1419,14 @@ mod tests {
 
         let ctx = egui::Context::default();
         let series = SeriesRef::new(0, 1);
-        open(&ctx, TextEditTarget::LegendEntry(series), "B");
+        open(
+            &ctx,
+            TextEditTarget::LegendEntry {
+                legend: series.panel,
+                curve: series,
+            },
+            "B",
+        );
         run_text_editor(&ctx, &view, graph, Vec::new());
         type_text(&ctx, "Control");
         assert_eq!(
