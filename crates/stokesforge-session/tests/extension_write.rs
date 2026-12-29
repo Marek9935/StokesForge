@@ -1113,3 +1113,29 @@ fn a_write_on_a_row_refreshes_a_stale_sheet_in_the_same_entry() {
     assert_eq!(floats(&undone, row), old);
     assert_eq!(names(&transposed(&undone, &f)), ["x'", "Row 3"]);
 }
+
+/// #767: a row that can no longer be read says why; it is not "changed, read
+/// it again". Witness: answer `StaleRead` to a refused read.
+#[test]
+fn a_row_that_can_no_longer_be_transposed_passes_its_refusal() {
+    let (_s, handle, f) = fixture();
+    set_x_primes(&handle, &f);
+    let seen = snap(&handle);
+    let mut without = meta(&seen, f.b);
+    without.x_prime = None;
+    handle
+        .execute(stokesforge_commands::Command::SetColumnMeta {
+            column: f.b,
+            meta: without,
+        })
+        .expect("x' removed");
+    settle(&handle);
+    let error = handle
+        .apply_extension_write(write_on_row_3(&seen, &f))
+        .expect_err("refused");
+    assert!(
+        matches!(&error, ExtensionWriteError::Session(session) if session.to_string().contains("x'")),
+        "{error:?}"
+    );
+    assert!(snap(&handle).tree.transposes().is_empty());
+}

@@ -491,7 +491,9 @@ fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWrit
         }
     }
     for row in &write.rows {
-        if !read_row(tree, row.sheet, row.row).is_ok_and(|now| now.same_values(&row.values)) {
+        let now = read_row(tree, row.sheet, row.row)
+            .map_err(|error| E::Session(SessionError::Command(CommandError::from(error))))?;
+        if !now.same_values(&row.values) {
             return Err(E::StaleRead { column: row.sheet });
         }
         if !is_usable_sheet(env.project, row.sheet) {
