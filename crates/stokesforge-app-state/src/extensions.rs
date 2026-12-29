@@ -1699,6 +1699,12 @@ impl ExtensionsState {
             }
         }
         if self.instances[at].can_run(ctx).is_err() {
+            // Nothing will be written: a gesture left open would hold back
+            // Ctrl+Z on the sliders and "Data changed".
+            let instance = &self.instances[at];
+            if instance.gesture.is_some() || instance.refusal(ctx).is_some() {
+                self.cancel_drag(id);
+            }
             return;
         }
         let (widget_rescale, is_button) = match button {

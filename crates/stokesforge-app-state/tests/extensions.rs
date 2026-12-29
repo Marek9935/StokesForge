@@ -2049,6 +2049,45 @@ fn drawn_visible(fx: &Fx) -> Vec<(Vec<f64>, Vec<f64>)> {
         .collect()
 }
 
+/// Types a text in the cell `row` of the column Y, which no row can then be
+/// read across.
+fn type_text(fx: &mut Fx, row: usize) {
+    fx.handle()
+        .execute(Command::SetColumnType {
+            column: fx.y,
+            column_type: ColumnType::Mixed,
+        })
+        .expect("mixed");
+    fx.handle()
+        .execute(Command::SetCells {
+            column: fx.y,
+            start: row,
+            values: ValueBlock::Mixed(vec![MixedCell::Text("n/a".into())]),
+            expected_version: None,
+        })
+        .expect("text");
+    fx.state.refresh();
+    fx.settle();
+}
+
+/// #767: a release on a refused row closes the gesture of the drag: the
+/// sliders go back to what was written and follow again. Witness: return
+/// without closing it.
+#[test]
+fn a_release_on_a_refused_row_closes_the_gesture() {
+    let mut fx = row_fixture(&[2]);
+    let id = open_on_row(&mut fx, 2);
+    fx.commit(id, 2.0);
+    type_text(&mut fx, 2);
+    fx.drag(id, 7.0);
+    fx.state.dispatch(Action::ExtensionRelease(id));
+    fx.settle();
+    assert_eq!(fx.slider(id), 2.0);
+    fx.undo();
+    fx.undo();
+    fx.edit_cells(fx.x, &[10.0, 20.0, 31.0, 40.0]);
+    assert_eq!(status(&fx, id).0, "Data changed");
+}
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();
