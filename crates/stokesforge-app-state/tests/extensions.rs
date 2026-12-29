@@ -1226,6 +1226,13 @@ fn open_on_column(fx: &mut Fx, column: NodeId) -> ExtensionId {
     *fx.state.extension_ids().last().expect("an id")
 }
 
+fn attach(fx: &mut Fx, id: ExtensionId) {
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+}
+
 /// #767: a row curve is not offered, so attaching to a graph that holds only
 /// one keeps the Data. Witness: offer the row series in the picker.
 #[test]
@@ -1398,6 +1405,74 @@ fn an_attached_panel_keeps_its_data_when_its_graph_turns_into_row_curves() {
     fx.commit(id, 2.0);
     assert_eq!(fx.values(fx.result()), scaled(2.0));
     assert_eq!(fx.spec(), before);
+}
+
+// -- one result per curve (#767) -------------------------------------------------
+
+/// Opens the panel, attached, on a graph of the curves Y ("Curve") and X, with
+/// `keep_results` as given.
+fn two_curves(keep_results: bool) -> (Fx, ExtensionId) {
+    let mut fx = fixture();
+    fx.starter.set_setup(move |process| {
+        let mut ui = gain_ui("Gain");
+        ui.keep_results = keep_results;
+        process.set_ui(Some(Ok(ui)));
+        process.set_compute(gain_tool);
+    });
+    let mut first = SeriesSpec::new_xy(fx.x, fx.y);
+    first.name = "Curve".into();
+    let mut second = SeriesSpec::new_xy(fx.x, fx.x);
+    second.name = "Other".into();
+    set_series(&mut fx, vec![first, second]);
+    let id = fx.open();
+    attach(&mut fx, id);
+    (fx, id)
+}
+
+fn choose(fx: &mut Fx, id: ExtensionId, column: NodeId) {
+    fx.state
+        .dispatch(Action::ExtensionChooseCurve { id, column });
+}
+
+fn listed(fx: &Fx, id: ExtensionId) -> Vec<String> {
+    let view = fx.state.extension_view(id).expect("view");
+    view.curves.iter().map(|c| c.label.clone()).collect()
+}
+
+/// #767: each curve keeps its result, and the one worked on stays listed.
+/// Witness: key the results by output alone; drop `worked_on`.
+#[test]
+fn another_curve_gets_its_own_result_and_both_stay_listed() {
+    let (mut fx, id) = two_curves(true);
+    fx.commit(id, 2.0);
+    let first = fx.result();
+    let x = fx.x;
+    choose(&mut fx, id, x);
+    fx.commit(id, 3.0);
+    assert_eq!(fx.results().len(), 2);
+    assert_eq!(fx.values(first), scaled(2.0));
+    assert_eq!(listed(&fx, id), ["Curve", "Other"]);
+    let y = fx.y;
+    choose(&mut fx, id, y);
+    fx.commit(id, 4.0);
+    assert_eq!(fx.results().len(), 2, "its own result again, no third one");
+    assert_eq!(fx.values(first), scaled(4.0));
+    assert!(fx.state.extension_overwrite_question().is_none());
+}
+
+/// #767: with `keep_results` off the panel has one result, which the next
+/// curve replaces. Witness: ignore the key.
+#[test]
+fn without_keep_results_the_next_curve_replaces_the_result() {
+    let (mut fx, id) = two_curves(false);
+    fx.commit(id, 2.0);
+    let first = fx.result();
+    let x = fx.x;
+    choose(&mut fx, id, x);
+    fx.commit(id, 3.0);
+    assert_eq!(fx.results(), [first]);
+    assert_eq!(fx.values(first), scaled(3.0));
+    assert_eq!(listed(&fx, id), ["Other"]);
 }
 
 #[test]
