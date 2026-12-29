@@ -38,6 +38,7 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
+- The axes of an overlay layer (**Right Y**, **Top X**) now draw their tick marks and minor ticks, place their numbers like a left or bottom axis, and obey every tick setting of the axis page. Graphs already saved with an axis layer now show its ticks (#763).
 - On a selected row of the Object Manager and of the import templates list, the green accent strip is no longer hidden under the checkbox or the first letter; in Graph Properties, selecting a row no longer makes it taller. Every check box of the Object Manager is at the same distance from the strip (#760).
 - The Object Manager no longer has a row for the graph itself: the layers are its first level, which saves one level of indentation. Untick each layer to hide a whole graph; **Expand by Default** has no **Graph** box any more (#760).
 - A series whose name you typed with variables, a condition or formatting (`#c`, `#ln`, `*a*`) is listed with the text the legend shows, not with what you typed, in the Object Manager, the series list of Graph Properties and the curve list of an extension panel; the editors still show what you typed. In that curve list, a curve with no typed name now follows **Text from** like the other lists (#766).

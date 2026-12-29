@@ -821,7 +821,12 @@ covered layer (`BaseFrame`), and has neither title nor background. Its `bottom` 
 is its X axis, displayed **on top** with its own scale if `x_top` (otherwise the X scale
 is that of the covered layer), likewise `left` / `y_right` for the Y axis on the right.
 Its axes are plotted by Plotters' secondary axes; its series
-have no secondary ordinate. `DrawnPanel::axis_areas.top` holds the top
+have no secondary ordinate. Its axes obey the tick settings of an ordinary axis
+(#763; same mesh passes, `draw_ticks` and `draw_minor_ticks`). Plotters sizes
+tick marks as 5 % of the smaller side of the area it draws in, a thin strip
+here (0 px): `draw_panel` therefore sets `set_all_tick_mark_size` to
+`tick_length` of the real plot area, and starts the home-made marks on the line
+of the strip (offset from the frame for a stacked axis). `DrawnPanel::axis_areas.top` holds the top
 area; `PlotComponent::Axis` keeps the side **of the spec** (`Bottom`/`Left`) even
 when the axis is displayed on top or on the right. Test: `geometry.rs`,
 `stokesforge-render-svg/tests/layers.rs`.
@@ -934,8 +939,8 @@ and a theme's Axes part give it `tick_labels` and `ticks` back
 
 **Tick marks and tick direction (#344).** `AxisSpec::ticks` (plotted tick marks) and
 `AxisSpec::tick_direction` (`TickDirection`: `Out` default, `In`, `Both`)
-apply to the four sides of an ordinary layer (not to the axes of an overlaid
-layer). The default (`ticks` true, `Out`) stays **entirely with Plotters**
+apply to the four sides of an ordinary layer and to the axes of an overlaid
+layer (#763). The default (`ticks` true, `Out`) stays **entirely with Plotters**
 (`custom_ticks` false): existing figures are pixel-identical. Otherwise:
 Plotters plots tick marks only with the axis line and places the numbers at twice
 their length (`tick_size < 0` even moves the line); the axis therefore goes through
@@ -963,8 +968,8 @@ each decade, or the interleaved decades when the step exceeds a decade;
 none under a decade of step; `Ln` and `Log2`: no minor tick under one unit
 of step, then the interleaved powers. Over fewer than three powers
 (`ticks_as_data`): the round data values left out of the major ticks (2 and 5
-major, 3, 4, 6, 7 minor). Never on a major tick; none
-on the axes of an overlaid layer. Plotters' light grid is not
+major, 3, 4, 6, 7 minor). Never on a major tick.
+Plotters' light grid is not
 aligned with them. Tests: `scale.rs`, `mirrors.rs`, `agreement.rs`.
 
 **"Advanced" settings for tick marks (#344).** `AxisSpec::tick_length` (major
