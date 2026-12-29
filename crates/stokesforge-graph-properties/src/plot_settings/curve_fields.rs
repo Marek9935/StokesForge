@@ -36,9 +36,10 @@ impl YSide {
 pub(crate) struct LayerSides {
     /// True on a layer with its own X axis: the field is greyed.
     locked: bool,
-    /// The shown layer, when it is itself a right axis layer.
+    /// The shown layer, when it draws its Y axis on the right.
     on_right: Option<usize>,
-    /// The right axis layers of the cell.
+    /// The right axis layers of the cell; a greyed field on the right lists
+    /// its own layer only, to have its value to show.
     right: Vec<usize>,
     /// The cell takes no more layer on top.
     full: bool,
@@ -46,14 +47,21 @@ pub(crate) struct LayerSides {
 
 impl LayerSides {
     pub(crate) fn of(spec: &PlotSpec, layer: usize) -> Self {
+        let locked = !compose::can_change_y_side(spec, layer);
+        let on_right = spec
+            .panels
+            .get(layer)
+            .and_then(|panel| panel.overlay)
+            .is_some_and(|overlay| overlay.y_right)
+            .then_some(layer);
+        let right = match on_right {
+            Some(layer) if locked => vec![layer],
+            _ => compose::right_axis_layers(spec, layer),
+        };
         Self {
-            locked: !compose::can_change_y_side(spec, layer),
-            on_right: spec
-                .panels
-                .get(layer)
-                .is_some_and(compose::is_right_axis_layer)
-                .then_some(layer),
-            right: compose::right_axis_layers(spec, layer),
+            locked,
+            on_right,
+            right,
             full: compose::overlays_full(spec, layer),
         }
     }
@@ -544,5 +552,34 @@ pub(super) fn legend_position_label(position: LegendPosition) -> String {
         LegendPosition::TopRight => tr!("plot-legend-top-right"),
         LegendPosition::BottomLeft => tr!("plot-legend-bottom-left"),
         LegendPosition::BottomRight => tr!("plot-legend-bottom-right"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_plot::{OverlaySpec, PanelSpec};
+
+    /// #769: the greyed field of an overlay with its own X axis shows the side
+    /// its Y axis is drawn on, other right axis layers of the cell or not.
+    /// Witness: `on_right` from `is_right_axis_layer` shows Left.
+    #[test]
+    fn a_greyed_y_axis_field_shows_the_side_of_the_layer() {
+        let mut spec = PlotSpec::empty("t").with_panels(PanelSpec::at(0, 0));
+        for (x_top, y_right) in [(true, true), (true, false), (false, true), (false, true)] {
+            let mut panel = PanelSpec::at(0, 0);
+            panel.overlay = Some(OverlaySpec::new(x_top, y_right));
+            spec.panels.push(panel);
+        }
+        for (layer, expected) in [(1, YSide::Right(Some(1))), (2, YSide::Left)] {
+            let sides = LayerSides::of(&spec, layer);
+            let row = sides.row();
+            assert!(sides.locked, "layer {layer}");
+            assert_eq!(row.side, expected, "layer {layer}");
+            if let YSide::Right(shown) = row.side {
+                // The choices are built from this list.
+                assert_eq!(sides.right, Vec::from_iter(shown), "layer {layer}");
+            }
+        }
     }
 }
