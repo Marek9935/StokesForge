@@ -58,7 +58,7 @@ If you edited a result column by hand, the next write asks "Result Edited": **Ov
 
 ### Saving and opening again
 
-The settings of an extension are kept with the data it read: save the project, open it again, open the extension on the same column (or row), and the sliders are where you left them. The first write after that puts its result in place of the result curve already in the graph (that one is hidden, its column stays); **Ctrl+Z** puts both back.
+The settings of an extension are kept with the data it read: save the project, open it again, open the extension on the same column (or row), and the sliders are where you left them. **Attach to Graph** takes the data the result was computed from, never the result itself. The first write after that puts its result in place of the result curve already in the graph (that one is hidden, its column stays); **Ctrl+Z** puts both back.
 
 ### Work on a row
 
@@ -70,7 +70,7 @@ The panel keeps the row number. If you insert or delete rows above it, the panel
 
 ### One result per curve
 
-Pick another curve and move a slider: it gets its own result, and the curves you already worked on stay in the **Data** list. An extension can instead keep a single result, which the next curve replaces.
+Pick another curve and move a slider: it gets its own result, and the curves you already worked on stay in the **Data** list. An extension can instead keep a single result, which the next curve replaces: the curve it had replaced is then shown again.
 
 ### Two extensions on one column
 
@@ -90,7 +90,7 @@ The Python side (the file, the tools, the settings) is described in [The pyst AP
 
 ### Results when the curve changes
 
-`ui(…, keep_results=True)` is the default: each curve the user works on keeps its own result. With `keep_results=False` the panel has one result, which the next curve replaces. A row of a worksheet reaches your function like a column: there is nothing to write for it.
+`ui(…, keep_results=True)` is the default: each curve the user works on keeps its own result. With `keep_results=False` the panel has one result, which the next curve replaces; the curve it had replaced is shown again. A row of a worksheet reaches your function like a column: there is nothing to write for it.
 
 ### Declare what the extension needs
 

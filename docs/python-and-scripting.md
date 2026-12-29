@@ -1867,7 +1867,10 @@ of the source and plots a copy of each right after it; later ones overwrite it,
 after a question when its content is not one this instance wrote (T6b,
 fingerprint of the bits and the length). Several extensions can be open at once
 (one instance each, one history): when two results wait for the question, they
-are asked one at a time, first come first asked (#618). A first commit after a
+are asked one at a time, first come first asked (#618). A finished commit that
+waits for the write in flight is replaced only by a newer one of the same
+curves; the report of a write whose Data was switched meanwhile records the
+result and says nothing of the new Data. A first commit after a
 project was saved and opened again finds no result linked in the instance: where
 the source's curve is already hidden and a result this extension wrote earlier
 (same output name, carrying its notes) is shown, the new result takes that
@@ -1876,7 +1879,12 @@ curve's place and the old one is hidden in the same entry (`Replacement::earlier
 from: the next curve gets its own result column, and a curve already worked on
 (its notes say so) stays in the list even when its series is hidden. A panel
 declared with `keep_results=False` (`ui(…)`, a boolean, `true` when the key is
-absent) has one result, which the next curve replaces. An earlier result of a
+absent) has one result, which the next curve replaces: in the same entry the
+curve it stood for is shown again (`SingleResult`, `give_up_place`) and, when
+the next curve's results go to another sheet, the result is a new column there.
+A result of the extension found on the attached graph (its notes, after the
+hidden curve it stands for, `stood_for`) is never a Data there: Attach takes that
+curve, the list shows it once. An earlier result of a
 reopened project is taken over only when a curve of it follows a hidden curve of
 the **same** source in its layer.
 
