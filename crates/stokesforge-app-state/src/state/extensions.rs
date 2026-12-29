@@ -16,8 +16,8 @@ use stokesforge_extensions::process::ProcessStarter;
 
 use super::{Action, AppState};
 use crate::extensions::{
-    confirmation_key, list_folder, Availability, Ctx, DataPreview, Effects, ExtensionId,
-    ExtensionView, ExtensionsMenu, OverwriteQuestion, TrustQuestion,
+    confirmation_key, list_folder, Availability, Ctx, CurveRef, DataPreview, Effects, ExtensionId,
+    ExtensionView, ExtensionsMenu, OverwriteQuestion, RowCache, TrustQuestion,
 };
 use crate::{errors, tr};
 
@@ -26,12 +26,14 @@ use crate::{errors, tr};
 fn context<'a>(
     snapshot: &'a stokesforge_session::Snapshot,
     margins: stokesforge_render::AutoMargins,
+    rows: Arc<RowCache>,
 ) -> Ctx<'a> {
     Ctx {
         tree: &snapshot.tree,
         epoch: snapshot.epoch,
         revision: snapshot.revision,
         margins,
+        rows,
     }
 }
 
@@ -51,6 +53,7 @@ impl AppState {
         let ctx = context(
             &self.snapshot,
             self.object_manager_preferences.auto_margins(),
+            self.extensions.rows.clone(),
         );
         let log = self
             .extensions
@@ -157,11 +160,16 @@ impl AppState {
         })
     }
 
-    fn selected_columns_of(&self, sheet: NodeId) -> Vec<NodeId> {
-        self.selection
-            .get(&sheet)
-            .map(|selection| selection.columns(&self.snapshot.tree, sheet))
-            .unwrap_or_default()
+    /// What a selection of `sheet` puts in the Data rows, in order.
+    fn selected_curves_of(&self, sheet: NodeId) -> Vec<CurveRef> {
+        let Some(selection) = self.selection.get(&sheet) else {
+            return Vec::new();
+        };
+        selection
+            .columns(&self.snapshot.tree, sheet)
+            .into_iter()
+            .map(CurveRef::Column)
+            .collect()
     }
 
     fn apply_extension_effects(&mut self, effects: Effects) {
@@ -202,44 +210,44 @@ impl AppState {
             }
             Action::ExtensionClose(id) => effects.merge(self.extensions.close(id)),
             Action::ExtensionAttach { id, graph } => {
-                let ctx = context(&self.snapshot, margins);
+                let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
                 self.extensions.attach(id, graph, &ctx);
             }
             Action::ExtensionDetach(id) => self.extensions.detach(id),
             Action::ExtensionUseSelection { id, sheet } => {
-                let columns = self.selected_columns_of(sheet);
-                if columns.is_empty() {
+                let curves = self.selected_curves_of(sheet);
+                if curves.is_empty() {
                     effects.warn.push(tr!("extension-use-selection-none"));
                 } else {
-                    let ctx = context(&self.snapshot, margins);
-                    self.extensions.set_data(id, &columns, &ctx);
+                    let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
+                    self.extensions.set_data(id, &curves, &ctx);
                 }
             }
-            Action::ExtensionChooseCurve { id, column } => {
-                let ctx = context(&self.snapshot, margins);
-                self.extensions.choose_curve(id, column, &ctx);
+            Action::ExtensionChooseCurve { id, curve } => {
+                let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
+                self.extensions.choose_curve(id, curve, &ctx);
             }
             Action::ExtensionDrag { id, widget, value } => {
-                let ctx = context(&self.snapshot, margins);
+                let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
                 self.extensions.drag(id, &widget, &value, &ctx);
             }
             Action::ExtensionRelease(id) => {
-                let ctx = context(&self.snapshot, margins);
+                let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
                 self.extensions.commit(id, None, None, &ctx);
             }
             Action::ExtensionSetValue { id, widget, value } => {
-                let ctx = context(&self.snapshot, margins);
+                let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
                 self.extensions
                     .commit(id, Some((widget.as_str(), &value)), None, &ctx);
             }
             Action::ExtensionButton { id, widget } => {
-                let ctx = context(&self.snapshot, margins);
+                let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
                 self.extensions
                     .commit(id, None, Some(widget.as_str()), &ctx);
             }
             Action::ExtensionCancelDrag(id) => self.extensions.cancel_drag(id),
             Action::ExtensionUpdate(id) => {
-                let ctx = context(&self.snapshot, margins);
+                let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
                 self.extensions.update(id, &ctx);
             }
             Action::ExtensionStop(id) => self.extensions.stop(id),
@@ -252,7 +260,7 @@ impl AppState {
                 effects.merge(self.extensions.restart(id, interpreter.as_deref(), wake));
             }
             Action::ExtensionAnswer(answer) => {
-                let ctx = context(&self.snapshot, margins);
+                let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
                 effects.merge(self.extensions.answer(answer, &ctx));
             }
             _ => {}
@@ -305,12 +313,12 @@ impl AppState {
     }
 
     fn extension_start(&mut self, path: PathBuf, sheet: Option<NodeId>) {
-        let columns = sheet
-            .map(|s| self.selected_columns_of(s))
+        let curves = sheet
+            .map(|s| self.selected_curves_of(s))
             .unwrap_or_default();
         let wake = self.extension_wake();
         let margins = self.object_manager_preferences.auto_margins();
-        let ctx = context(&self.snapshot, margins);
+        let ctx = context(&self.snapshot, margins, self.extensions.rows.clone());
         let interpreter = self.extension_interpreter(&path);
         match self.extensions.open(
             &path,
@@ -318,7 +326,7 @@ impl AppState {
             &ctx,
             &self.handle,
             wake,
-            &columns,
+            &curves,
         ) {
             Ok(id) => self.extensions.bring_to_front(id),
             Err(text) => self.fail(text),
@@ -338,7 +346,7 @@ impl AppState {
         self.background(|state| {
             let margins = state.object_manager_preferences.auto_margins();
             let effects = {
-                let ctx = context(&state.snapshot, margins);
+                let ctx = context(&state.snapshot, margins, state.extensions.rows.clone());
                 state.extensions.drain(&ctx)
             };
             let refresh = effects.refresh;
@@ -347,7 +355,7 @@ impl AppState {
                 state.refresh();
             }
             let effects = {
-                let ctx = context(&state.snapshot, margins);
+                let ctx = context(&state.snapshot, margins, state.extensions.rows.clone());
                 state.extensions.advance(&ctx)
             };
             state.apply_extension_effects(effects);
