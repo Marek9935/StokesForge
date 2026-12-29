@@ -35,11 +35,13 @@
 //!
 //! [`PlotSettingsTab::Series`]: stokesforge_app_state::state::PlotSettingsTab::Series
 
+use stokesforge_core::compose::{self, AxisTarget};
 use stokesforge_core::Tree;
 use stokesforge_plot::{
-    gradient_colors, PanelSpec, SavedColors, SeriesSlot, SeriesSpec, GRADIENT_PRESETS,
+    gradient_colors, PanelSpec, PlotSpec, SavedColors, SeriesSlot, SeriesSpec, GRADIENT_PRESETS,
 };
 
+use stokesforge_app_state::cell_sides;
 use stokesforge_app_state::click_select::{self, Click, ClickState};
 use stokesforge_app_state::object_drag::{
     at_origin, gather_block_panel, group_order, groups_can_move, move_block, step_block_panel,
@@ -55,7 +57,9 @@ use stokesforge_widgets::color_picker::{
 use stokesforge_widgets::target_page::{Pick, TargetPage};
 use stokesforge_widgets::theme;
 
-use super::plot_settings::{series_curve_editor, series_group_editor, series_style_editor};
+use super::plot_settings::{
+    series_curve_editor, series_group_editor, series_style_editor, LayerSides,
+};
 use stokesforge_shared_pieces::object_dnd::{self, Hover, Live};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::form::{form, ChoiceOption, Form};
@@ -111,6 +115,55 @@ enum GradientChoice {
     Custom,
 }
 
+/// The curve or group a Y axis choice moves (#769).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moved {
+    Curve(usize),
+    Group(u32),
+}
+
+/// The Y side of the shown layer and the move its page asks for: a move
+/// changes the layers of the graph, which the page of one layer cannot do.
+#[derive(Debug, Default)]
+pub(super) struct SideState {
+    sides: LayerSides,
+    layer: usize,
+    asked: Option<(Moved, AxisTarget)>,
+}
+
+impl SideState {
+    pub(super) fn of(spec: &PlotSpec, layer: usize) -> Self {
+        Self {
+            sides: LayerSides::of(spec, layer),
+            layer,
+            asked: None,
+        }
+    }
+
+    /// Moves what the page asked for in the draft, a new right axis taking the
+    /// mirror of its side in the same edit. Returns where the page and the
+    /// selection follow to: `(layer, lead series, group page)`.
+    pub(super) fn apply(self, spec: &mut PlotSpec) -> Option<(usize, usize, Option<u32>)> {
+        let (moved, target) = self.asked?;
+        let selection = match moved {
+            Moved::Curve(rank) => {
+                let (layer, rank) = compose::move_series_to_side(spec, self.layer, rank, target)?;
+                (layer, rank, None)
+            }
+            Moved::Group(group) => {
+                let (layer, group) = compose::move_group_to_side(spec, self.layer, group, target)?;
+                let first = spec
+                    .panels
+                    .get(layer)
+                    .and_then(|panel| panel.group_members(group).first().copied());
+                (layer, first.unwrap_or(0), Some(group))
+            }
+        };
+        cell_sides::switch_off_mirrors_under_overlays(spec);
+        Some(selection)
+    }
+}
+
 /// Series page of the layer `panel`: the list, then the page of what it
 /// selects: the group `selected_group` if any, else the series `selected`.
 /// Returns `true` if the draft must be validated; see the head doc of
@@ -130,6 +183,7 @@ pub(super) fn curve_settings_page(
     pick: &Pick,
     drag: &mut Option<Live>,
     actions: &mut Vec<Action>,
+    side: &mut SideState,
 ) -> bool {
     if panel.series.is_empty() {
         empty_state(ui, tr!("plot-series-empty"));
@@ -186,8 +240,12 @@ pub(super) fn curve_settings_page(
                             env,
                             actions,
                             pick,
+                            side,
                         ),
-                        None => curve_page(ui, panel, layer, tree, (selected, click), env, pick),
+                        None => {
+                            let lead = (&mut *selected, &mut *click);
+                            curve_page(ui, panel, layer, tree, lead, env, pick, side)
+                        }
                     };
                 });
         });
@@ -877,6 +935,7 @@ fn series_list(
     commit
 }
 
+#[allow(clippy::too_many_arguments)]
 /// The curve page (#510): the fields of the series `index`, its group
 /// membership, then its own line and symbol (this curve only). Its colors are
 /// grayed out, with their reason, while the color bar of the layer gives them.
@@ -888,9 +947,9 @@ fn curve_page(
     (index, click): (&mut usize, &mut ClickState<usize>),
     env: &mut PickerEnv,
     pick: &Pick,
+    side: &mut SideState,
 ) -> bool {
     let mut commit = false;
-    let before = panel.series[*index].clone();
     // The width "Auto (...)" shows is the one the rendering would deduce.
     let auto_bar_width = {
         let resolved = stokesforge_core::resolve::resolve_series(tree, &panel.series[*index]);
@@ -904,22 +963,18 @@ fn curve_page(
             [series.x_error, series.y_error],
         )
     };
-    let has_overlay = panel.overlay.is_some();
+    let mut axis = side.sides.row(panel.series[*index].axis);
+    let shown = axis.side;
     // The key tells a curve page from a group page: group ids can equal ranks.
     commit |= series_curve_editor(
         ui,
         &TargetPage::new((layer, false, *index), pick),
         &mut panel.series[*index],
         auto_bar_width,
-        has_overlay,
+        &mut axis,
         &error_columns,
     );
-    // The Y axis (#358) goes through the panel, which makes the right axis
-    // visible. It is this curve's only (#510 D1: a group page would copy it).
-    let axis = panel.series[*index].axis;
-    if axis != before.axis {
-        panel.set_series_axis(*index, axis);
-    }
+    let chosen = axis.side;
     commit |= membership_editor(ui, panel, index, click);
     // The curves of a group on a visible bar take their color from it (#499).
     let group = panel.series[*index].group;
@@ -946,6 +1001,11 @@ fn curve_page(
         true,
         symbols,
     );
+    // This curve's only (#510 D1: a group page moves the whole group); the
+    // rank is read again, the membership page may have moved it.
+    if chosen != shown {
+        side.asked = Some((Moved::Curve(*index), chosen.target()));
+    }
     commit
 }
 
@@ -964,6 +1024,7 @@ fn group_page(
     env: &mut PickerEnv,
     actions: &mut Vec<Action>,
     pick: &Pick,
+    side: &mut SideState,
 ) -> bool {
     let Some(first) = panel.group_members(group).first().copied() else {
         *selected_group = None;
@@ -995,7 +1056,6 @@ fn group_page(
         let resolved = stokesforge_core::resolve::resolve_series(tree, &panel.series[first]);
         stokesforge_core::resolve::bar_width(resolved.x.as_ref().map(|x| x.as_slice()), None)
     };
-    let has_overlay = panel.overlay.is_some();
     // The Symbol section shows if at least one member draws symbols, with the
     // values of the first of them (#547). The page edits `first`: when `first`
     // draws none, it borrows those values for the time of the page.
@@ -1009,20 +1069,18 @@ fn group_page(
     }
     let before = panel.series[first].clone();
     let page = TargetPage::new((layer, true, group), pick);
+    let mut axis = side.sides.row(before.axis);
+    let shown = axis.side;
     commit |= series_group_editor(
         ui,
         &page,
         &mut panel.series[first],
         shared,
         auto_bar_width,
-        has_overlay,
+        &mut axis,
     );
-    // The Y axis goes through the panel, which makes the right axis visible.
-    let axis = panel.series[first].axis;
-    if axis != before.axis {
-        for member in panel.group_members(group) {
-            panel.set_series_axis(member, axis);
-        }
+    if axis.side != shown {
+        side.asked = Some((Moved::Group(group), axis.side.target()));
     }
     commit |= series_style_editor(
         ui,
@@ -1673,6 +1731,7 @@ mod tests {
                     &Pick::default(),
                     &mut None,
                     &mut actions,
+                    &mut SideState::default(),
                 );
             });
         (output, commit)
@@ -2642,6 +2701,7 @@ mod tests {
                         &Pick::default(),
                         &mut bench.drag,
                         &mut actions,
+                        &mut SideState::default(),
                     );
                 },
                 Bench {

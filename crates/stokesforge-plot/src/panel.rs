@@ -353,7 +353,11 @@ impl PanelSpec {
     /// still closes the frame. An open frame and a top axis without a unit are
     /// left as they are.
     pub fn give_top_axis_its_numbers(&mut self) {
-        if self.frame_closed() && self.derived_top().is_some() {
+        self.give_top_axis_numbers_if(self.frame_closed());
+    }
+
+    fn give_top_axis_numbers_if(&mut self, closed: bool) {
+        if closed && self.derived_top().is_some() {
             self.top.tick_labels = true;
             self.top.ticks = true;
             self.top.minor_ticks = self.bottom.minor_ticks;
@@ -402,7 +406,13 @@ impl PanelSpec {
     /// as long as no series is attached to it (otherwise the right is a real
     /// axis and only the top counts). False on an overlaid layer.
     pub fn frame_closed(&self) -> bool {
-        self.overlay.is_none() && self.top.mirror && (self.uses_right_axis() || self.right.mirror)
+        self.frame_closed_with(self.uses_right_axis())
+    }
+
+    /// [`PanelSpec::frame_closed`] when the caller knows more than the layer
+    /// about who holds the right side (#769: a right axis layer of the cell).
+    pub fn frame_closed_with(&self, right_taken: bool) -> bool {
+        self.overlay.is_none() && self.top.mirror && (right_taken || self.right.mirror)
     }
 
     /// Closes or reopens the frame (#344), in one gesture. Closing sets the top
@@ -412,10 +422,16 @@ impl PanelSpec {
     /// turns these mirrors off and gives their numbers back. No effect on an
     /// overlaid layer (which has its own axes, #167).
     pub fn set_frame_closed(&mut self, closed: bool) {
+        self.set_frame_closed_with(closed, self.uses_right_axis());
+    }
+
+    /// [`PanelSpec::set_frame_closed`] when a right axis layer of the cell may
+    /// hold the right side (#769): `right_taken` leaves the right axis alone.
+    pub fn set_frame_closed_with(&mut self, closed: bool, right_taken: bool) {
         if self.overlay.is_some() {
             return;
         }
-        let with_right = !self.uses_right_axis();
+        let with_right = !right_taken;
         let (bottom, left) = (self.bottom.clone(), self.left.clone());
         let set = |mirror: &mut crate::AxisSpec, source: &crate::AxisSpec| {
             mirror.mirror = closed;
@@ -432,7 +448,7 @@ impl PanelSpec {
             set(&mut self.right, &left);
         }
         if closed {
-            self.give_top_axis_its_numbers();
+            self.give_top_axis_numbers_if(self.frame_closed_with(right_taken));
         }
     }
 

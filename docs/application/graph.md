@@ -152,8 +152,12 @@ active layer. The columns with role **Y2, Y3, Y4** (paired with the nearest **X2
 their left) go, when the graph is created (Plot) as well as on drop or "Send
 to", each to its own numbered layer (X axis at the top, Y axis on the right, own
 scales; the axes stack outward, the oldest against the plot
-area, #168), reused if it exists. "New Axis Layer" is disabled at three
-overlaid layers per cell; a layer with two axes takes the first free number. Zoom, pan and the zoom rectangle act on the
+area, #168), reused if it exists. "New Axis Layer" is disabled at four
+overlaid layers per cell (`MAX_OVERLAYS`); a layer with two axes takes the first
+free number, 0 once the three are taken. A **right axis layer** (`y_right`
+without `x_top`) is also what **Y axis: Right** of the series window uses
+(#769, `stokesforge_core::compose`): it takes the look of the base left axis,
+never its title, range, scale or reference lines. Zoom, pan and the zoom rectangle act on the
 **scales**: the gesture, expressed in pixels of the plot area (shared by the
 layers of a cell), applies to all the own scales of all the
 layers of the cell (X, Y and y2 of the ordinary layer; top X / right Y of
@@ -1192,12 +1196,17 @@ in `stokesforge-plot` (read before writing, as requested):
   copied by `propagate_style`); the plot
   type stays per series. Both go through the draft and `commit_plot_edit`
   (one history entry per validated entry); then **Y axis: Left / Right**
-  (`SeriesSpec::axis`, #358), applied through `PanelSpec::set_series_axis`
-  (Right makes the right axis visible, same rule as `pyst` `axis`; going back
-  to Left hides nothing). On the curve page it is this curve's; on the group page (`series_group_editor`)
-  it is copied to every member through `set_series_axis` (#510 D1). Grayed out, with its reason, on an overlaid layer (the rendering
-  ignores Right there, `pipeline.rs`). Known limit: the data cursor skips
-  series on the right axis (`render/src/interact.rs`); then **Y error** and
+  (#358, #769): the choice moves the series between the ordinary layer and a
+  right axis layer of the cell (`compose::move_series_to_side`, a new layer when
+  there is none; several right axis layers are listed by layer number), at the
+  end of the target layer, keeping colour, style, name and visibility; a grouped
+  curve leaves its group. The group page moves the whole group with its name,
+  gradient and color bar segment (`move_group_to_side`). The emptied right axis
+  layer stays. One draft edit (one Undo); the page and the selection follow.
+  **Right** is greyed when the cell is full and has no right axis layer, the
+  whole field on a layer with its own X axis. Nothing writes
+  `SeriesSpec::axis = Right` from the application any more; `pyst` `axis`
+  still does. Then **Y error** and
   **X error** (#360, `SeriesSpec::y_error` / `x_error`): "None" first, then the
   other columns of the Y column's worksheet
   (`stokesforge_app_state::analysis::error_candidates`, plus the column

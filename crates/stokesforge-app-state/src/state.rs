@@ -54,8 +54,8 @@ use std::thread;
 use stokesforge_commands::{Command, HistoryLabel, MacroKind, PlotEditKind};
 use stokesforge_core::compose::{
     current_plot_spec, free_role_layer, insert_cell_at_with, insert_cell_with, overlay_base,
-    overlays_full, panel_plot_type, remove_cell, role_layer_of, row_series, series_from_columns,
-    spec_has_x, x_prime_columns, CellSide, OVERLAY_ROLES,
+    overlays_full, panel_plot_type, push_overlay, remove_cell, role_layer_of, row_series,
+    series_from_columns, spec_has_x, x_prime_columns, CellSide, OVERLAY_ROLES,
 };
 use stokesforge_core::node::NodeKind;
 use stokesforge_core::number_format::{format_exact, format_grid};
@@ -8143,10 +8143,7 @@ impl AppState {
                 panel,
                 closed,
             } => self.edit_plot_object(graph, PlotEditKind::ClosedFrame, |spec| {
-                spec.panels.get_mut(panel).is_some_and(|panel| {
-                    panel.set_frame_closed(closed);
-                    true
-                })
+                stokesforge_core::compose::set_frame_closed(spec, panel, closed)
             }),
             Action::BringLayerToFront { graph, panel } => {
                 self.edit_plot_object(graph, PlotEditKind::BringLayerToFront, |spec| {
@@ -15017,10 +15014,10 @@ impl AppState {
             return;
         };
         let base = overlay_base(&spec, panel);
-        let Some(base_panel) = spec.panels.get(base).cloned() else {
+        if spec.panels.get(base).is_none() {
             self.fail(tr!("error-layer-gone"));
             return;
-        };
+        }
         if overlays_full(&spec, base) {
             self.fail(tr!("error-layers-full"));
             return;
@@ -15031,7 +15028,7 @@ impl AppState {
             Some(layer) if x_top && y_right => OverlaySpec::role_layer(layer),
             _ => OverlaySpec::new(x_top, y_right),
         };
-        spec.panels.push(PanelSpec::overlay_on(&base_panel, axes));
+        push_overlay(&mut spec, base, axes);
         // The new axis takes the mirror of the cell on its side, in the same
         // command: one Undo gives both back (#396).
         cell_sides::switch_off_mirrors_under_overlays(&mut spec);

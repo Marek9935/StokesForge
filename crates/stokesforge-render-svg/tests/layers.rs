@@ -225,3 +225,55 @@ fn the_ticks_of_overlaid_layers_stack_up() {
     assert!(ordinate("8000") < ordinate("800"));
     assert!(ordinate("80000") < ordinate("8000"));
 }
+
+/// #769: four right axis layers in one cell are all drawn, each in its own band
+/// with its numbers, the first declared against the plot area.
+#[test]
+fn four_right_axis_layers_are_each_drawn_in_their_own_band() {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let mut add_column = |name: &str, values: Vec<f64>| -> NodeId {
+        let column = Column::from_block(
+            ColumnType::Numeric,
+            ValueBlock::Float(values),
+            ColumnMeta::default(),
+        )
+        .expect("column");
+        project
+            .add_column(sheet, None, Some(name), column)
+            .expect("column")
+    };
+    let x = add_column("X", vec![0.0, 1.0, 2.0]);
+    let y = add_column("Y", vec![10.0, 20.0, 30.0]);
+    // One decade each, so that the numbers of an axis are its own.
+    let right: Vec<NodeId> = [("A", 100.0), ("B", 1000.0), ("C", 10000.0), ("D", 100000.0)]
+        .into_iter()
+        .map(|(name, unit)| add_column(name, vec![unit, 2.0 * unit, 3.0 * unit]))
+        .collect();
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(SeriesSpec::new_xy(x, y));
+    let mut panels = vec![base.clone()];
+    for column in right {
+        let mut layer = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        layer.series.push(SeriesSpec::new_xy(x, column));
+        panels.push(layer);
+    }
+    let spec = PlotSpec::empty("").with_panels(Panels::new(panels));
+    let plot = resolve_spec(project.tree(), &spec);
+    let svg = render_to_string(&plot, (640, 360), &TextMeasurer::default()).expect("export");
+    let abscissa = |text: &str| -> f64 {
+        let end = svg
+            .find(&format!("\n{text}\n"))
+            .unwrap_or_else(|| panic!("{text} missing: {svg}"));
+        let tag = &svg[svg[..end].rfind("<text").expect("tag")..end];
+        let x = tag.split("x=\"").nth(1).expect("x");
+        x.split('"').next().unwrap().parse().expect("number")
+    };
+    let places = ["200", "2000", "20000", "200000"].map(abscissa);
+    assert!(
+        places.windows(2).all(|pair| pair[0] + 10.0 < pair[1]),
+        "{places:?}"
+    );
+}

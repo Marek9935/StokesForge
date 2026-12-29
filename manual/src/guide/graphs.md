@@ -241,7 +241,7 @@ What you select in the list chooses the page on the right: a curve opens its **c
 - **Name**. If you leave it empty, the series uses the name of its column.
 - **Plot type**: **Scatter**, **Line**, **Line + Symbol**, **Bar**, **Histogram** or **Line + Error Bars**.
 - **Show series** and **Show in legend**.
-- **Y axis**: **Left** or **Right**. **Right** draws the series against the right axis of the layer and shows that axis; going back to **Left** does not hide it. The field is grayed out on a layer drawn on top, which has a single Y axis. The data cursor does not read series on the right axis.
+- **Y axis**: **Left** or **Right**. **Right** moves the series to a right Y axis layer of the same plot area (see [Overlay layers](#overlay-layers)), which is created if there is none; its axis starts with the look of the left axis. **Left** brings the series back; the right axis layer stays, with its title and range, and **Delete Layer** removes it. A plot area with several right axis layers lists one entry for each, with its layer number. A series of a group leaves the group when you move it; the other series stay grouped. **Right** is grayed out when the plot area already has four layers on top, and the whole field is grayed out on a layer with its own X axis.
 - **Line**: **Color**, **Line style** and **Line width (pt)**. Line styles are **None**, **Solid**, **Dashed**, **Dotted** and **Dash-dot**.
 - **Symbol**: **Shape**, **Size (pt)**, **Symbol every** and **Symbol color**. Shapes are **None**, **Circle**, **Square**, **Triangle**, **Diamond**, **Plus (+)** and **Cross (×)**. **Symbol every** draws a symbol on only one point out of this many, starting with the first; 1, the default, draws them all. Rows are counted, so an empty cell does not shift the later symbols, and the line still passes through every point. The row is grayed out, with the reason, while the shape is **None**. The section appears only for the plot types that draw symbols (**Scatter**, **Line + Symbol** and **Line + Error Bars**); the values you set are kept when you switch to another type and back.
 
@@ -271,7 +271,7 @@ The **group page** (click the header) has:
 
 - **Group**: the **Name** of the group, **Ungroup** to turn the members back into single series, and **Delete Group** to delete the group and all its series.
 - **Colors**: a **Gradient** (**Blue to Red**, **Viridis**, **Plasma** and others, or **Custom** with your own colors added by **Add Color**), spread over the curves in list order. You can save a custom gradient in the project or for yourself. The color bar is not set here: see [Color bar](#color-bar).
-- **All curves**: the **Y axis**, and **Bins** or **Width (X units)** when every curve of the group is a histogram or a bar; a group that mixes types shows neither. What you change is copied to each member.
+- **All curves**: the **Y axis** (which moves the whole group, with its name, gradient and color bar segment), and **Bins** or **Width (X units)** when every curve of the group is a histogram or a bar; a group that mixes types shows neither. What you change is copied to each member.
 - The **Line** and **Symbol** of every curve of the group: what you change is copied to each member.
 
 The **curve page** (click a curve) has the fields of that curve, then a **Group** row to choose **None**, an existing group or **New group**, and **Leave Group** to detach the curve, which keeps its style. Its line and symbol touch this curve only. Its colors stay editable and override the gradient of the group; they are grayed out only while the color bar gives them.
@@ -616,7 +616,7 @@ Choose **Graph ▸ New Axis Layer**, or right-click the background or the plot a
 - **Right Y (Linked X)**: a new Y axis on the right. The X scale follows the active layer.
 - **Top X, Right Y**: both new axes.
 
-A graph can hold up to three overlay layers. After that, the three choices are disabled.
+Each plot area can hold up to four overlay layers. After that, the three choices are disabled.
 
 On an overlay layer, the **Top Axis** and **Right Axis** pages of Graph Properties each have an **Own scale** box. Ticked, the layer has its own scale on that side. Unticked, the layer follows the layer it covers, and the scale fields and **Show axis** are grayed out. **Show axis** only hides the axis: the curves stay where they are.
 

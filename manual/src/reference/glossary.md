@@ -74,7 +74,7 @@ This page defines the terms you meet in StokesForge, in alphabetical order. Each
 
 ## L
 
-**Layer**. One plot area of a graph, with its axes. A graph has one layer to start with and can have up to three overlay layers. See [Overlay layers](../guide/graphs.md#overlay-layers).
+**Layer**. One plot area of a graph, with its axes. A graph has one layer to start with and each plot area can have up to four overlay layers. See [Overlay layers](../guide/graphs.md#overlay-layers).
 
 **Legend**. The list of the series of a graph, each with its style. See [Legend](../guide/graphs.md#legend).
 

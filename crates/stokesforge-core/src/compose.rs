@@ -34,7 +34,8 @@ use std::collections::BTreeMap;
 
 use stokesforge_id::NodeId;
 use stokesforge_plot::{
-    FreeFrame, LayerPlacement, OverlaySpec, PanelSpec, PlotSpec, PlotType, SeriesSpec,
+    AxisSpec, FreeFrame, LayerPlacement, OverlaySpec, PanelSpec, PlotSpec, PlotType, SeriesAxis,
+    SeriesSpec,
 };
 
 use crate::column::ColumnRole;
@@ -306,9 +307,11 @@ pub fn role_layer_of(spec: &PlotSpec, base: usize, layer: u8) -> Option<usize> {
     })
 }
 
-/// Maximum number of overlay layers of a cell that "New Axis Layer" allows
-/// adding: as many as there are Xn/Yn roles (#168), "row" layers included.
-pub const MAX_OVERLAYS: usize = OVERLAY_ROLES;
+/// Maximum number of overlay layers of a cell, whatever creates them ("New
+/// Axis Layer", a move to the right), "row" layers included. Independent of
+/// the three Xn/Yn roles ([`OVERLAY_ROLES`]): a two-axis layer with no free
+/// role number keeps number 0.
+pub const MAX_OVERLAYS: usize = 4;
 
 /// The overlay layers of the cell of layer `panel`.
 fn overlays_in_cell(spec: &PlotSpec, panel: usize) -> impl Iterator<Item = &PanelSpec> {
@@ -338,6 +341,238 @@ pub fn free_role_layer(spec: &PlotSpec, panel: usize) -> Option<u8> {
                 .is_some_and(|overlay| overlay.layer == *layer)
         })
     })
+}
+
+/// Is `panel` a right axis layer (#769): an overlay that draws only its own Y
+/// axis, on the right, and follows the X of the layer it covers?
+pub fn is_right_axis_layer(panel: &PanelSpec) -> bool {
+    panel
+        .overlay
+        .is_some_and(|overlay| overlay.y_right && !overlay.x_top)
+}
+
+/// The right axis layers of the cell of layer `panel`, in declaration order.
+pub fn right_axis_layers(spec: &PlotSpec, panel: usize) -> Vec<usize> {
+    let Some(cell) = spec.panels.get(panel).map(|p| (p.row, p.column)) else {
+        return Vec::new();
+    };
+    spec.panels
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| is_right_axis_layer(p) && (p.row, p.column) == cell)
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Can the curves of layer `panel` change Y side? Only those of an ordinary
+/// layer or of a right axis layer: any other layer has its own X axis, and a
+/// move would change the abscissa too.
+pub fn can_change_y_side(spec: &PlotSpec, panel: usize) -> bool {
+    spec.panels
+        .get(panel)
+        .is_some_and(|p| p.overlay.is_none() || is_right_axis_layer(p))
+}
+
+/// Is the right side of the cell of layer `panel` taken by a real axis: a
+/// right axis layer, or (older graphs) a curve on the right scale of the layer
+/// itself?
+fn right_side_taken(spec: &PlotSpec, panel: usize) -> bool {
+    spec.panels
+        .get(panel)
+        .is_some_and(PanelSpec::uses_right_axis)
+        || !right_axis_layers(spec, panel).is_empty()
+}
+
+/// [`PanelSpec::frame_closed`] with the right axis layers of the cell taken
+/// into account (#769): their axis closes the right side.
+pub fn frame_closed(spec: &PlotSpec, panel: usize) -> bool {
+    spec.panels
+        .get(panel)
+        .is_some_and(|p| p.frame_closed_with(right_side_taken(spec, panel)))
+}
+
+/// [`PanelSpec::set_frame_closed`] with the right axis layers of the cell taken
+/// into account (#769). `false` if `panel` does not exist.
+pub fn set_frame_closed(spec: &mut PlotSpec, panel: usize, closed: bool) -> bool {
+    let taken = right_side_taken(spec, panel);
+    let Some(target) = spec.panels.get_mut(panel) else {
+        return false;
+    };
+    target.set_frame_closed_with(closed, taken);
+    true
+}
+
+/// Gives the Y axis of a new right axis layer the look of the left axis of the
+/// layer it covers (fonts, colours, ticks). Never its title, range, scale or
+/// reference lines: those belong to the data of that axis.
+fn take_look(axis: &mut AxisSpec, base: &AxisSpec) {
+    axis.title_color = base.title_color.clone();
+    axis.title_font = base.title_font.clone();
+    axis.tick_color = base.tick_color.clone();
+    axis.tick_mark_color = base.tick_mark_color.clone();
+    axis.tick_labels = base.tick_labels;
+    axis.ticks = base.ticks;
+    axis.tick_direction = base.tick_direction;
+    axis.minor_ticks = base.minor_ticks;
+    axis.minor_tick_count = base.minor_tick_count;
+    axis.label_every = base.label_every;
+    axis.tick_length = base.tick_length;
+    axis.minor_tick_length = base.minor_tick_length;
+    axis.tick_width = base.tick_width;
+    axis.tick_label_size = base.tick_label_size;
+}
+
+/// Adds an overlay with `axes` on the ordinary layer `base` and returns its
+/// index: the one creation of "New Axis Layer" and of a move to the right
+/// (#769). The caller checks [`overlays_full`] and switches off the mirrors the
+/// new axis replaces. `None` if `base` does not exist.
+pub fn push_overlay(spec: &mut PlotSpec, base: usize, axes: OverlaySpec) -> Option<usize> {
+    let base = spec.panels.get(base)?;
+    let mut layer = PanelSpec::overlay_on(base, axes);
+    if axes.y_right && !axes.x_top {
+        take_look(&mut layer.left, &base.left);
+    }
+    spec.panels.push(layer);
+    Some(spec.panels.len() - 1)
+}
+
+/// Where a curve or a group is moved (#769).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AxisTarget {
+    /// The ordinary layer of the cell.
+    Left,
+    /// This right axis layer of the cell.
+    Right(usize),
+    /// A right axis layer created for it.
+    NewRight,
+}
+
+/// The index of the layer `target` designates for the curves of layer `panel`,
+/// creating it if asked. `None` if the move is impossible.
+fn destination(spec: &mut PlotSpec, panel: usize, target: AxisTarget) -> Option<usize> {
+    if !can_change_y_side(spec, panel) {
+        return None;
+    }
+    match target {
+        AxisTarget::Left => Some(overlay_base(spec, panel)),
+        AxisTarget::Right(layer) => right_axis_layers(spec, panel)
+            .contains(&layer)
+            .then_some(layer),
+        AxisTarget::NewRight => {
+            if overlays_full(spec, panel) {
+                return None;
+            }
+            push_overlay(
+                spec,
+                overlay_base(spec, panel),
+                OverlaySpec::new(false, true),
+            )
+        }
+    }
+}
+
+/// Moves the curve `index` of layer `panel` to the Y side `target` asks for,
+/// at the end of the target layer, keeping its colour, style, name and
+/// visibility. A grouped curve leaves its group, whose other curves stay
+/// together. Returns its new `(layer, rank)`; `None`, with `spec` unchanged, if
+/// it is already there or cannot move.
+pub fn move_series_to_side(
+    spec: &mut PlotSpec,
+    panel: usize,
+    index: usize,
+    target: AxisTarget,
+) -> Option<(usize, usize)> {
+    let series = spec.panels.get(panel)?.series.get(index)?;
+    let legacy_right = series.axis == SeriesAxis::Right;
+    let to = destination(spec, panel, target)?;
+    if to == panel {
+        // An older graph may still hold a curve on the right scale of the
+        // layer: going Left is the only thing left to do with it.
+        if !legacy_right || target != AxisTarget::Left {
+            return None;
+        }
+        spec.panels.get_mut(panel)?.series.get_mut(index)?.axis = SeriesAxis::Left;
+        return Some((panel, index));
+    }
+    let source = spec.panels.get_mut(panel)?;
+    let index = source.leave_group(index).unwrap_or(index);
+    let mut series = source.series.get(index)?.clone();
+    source.remove_series(index);
+    series.axis = SeriesAxis::Left;
+    let dest = spec.panels.get_mut(to)?;
+    dest.series.push(series);
+    Some((to, dest.series.len() - 1))
+}
+
+/// [`move_series_to_side`] for a whole group, which keeps its name, gradient and
+/// segment of the colour bar under a free group number of the target layer.
+/// Returns the new `(layer, group)`.
+pub fn move_group_to_side(
+    spec: &mut PlotSpec,
+    panel: usize,
+    group: u32,
+    target: AxisTarget,
+) -> Option<(usize, u32)> {
+    let source = spec.panels.get(panel)?;
+    let members = source.group_members(group);
+    let first = *members.first()?;
+    let legacy_right = source.series.get(first)?.axis == SeriesAxis::Right;
+    let to = destination(spec, panel, target)?;
+    if to == panel {
+        if !legacy_right || target != AxisTarget::Left {
+            return None;
+        }
+        for member in members {
+            spec.panels.get_mut(panel)?.series.get_mut(member)?.axis = SeriesAxis::Left;
+        }
+        return Some((panel, group));
+    }
+    let id = spec.panels.get(to)?.next_group_id();
+    let source = spec.panels.get_mut(panel)?;
+    let moved: Vec<SeriesSpec> = members
+        .iter()
+        .filter_map(|member| source.series.get(*member))
+        .map(|series| {
+            let mut series = series.clone();
+            series.group = Some(id);
+            series.axis = SeriesAxis::Left;
+            series
+        })
+        .collect();
+    let name = source.group_names.get(&group).cloned();
+    let gradient = source.group_gradients.get(&group).cloned();
+    let bar = source.color_bar.clone();
+    let segment = bar.as_ref().and_then(|bar| bar.segment_of(group).cloned());
+    source.remove_group(group);
+    // A bar the move empties goes with its group: the target gets its settings.
+    if segment.is_some()
+        && source
+            .color_bar
+            .as_ref()
+            .is_some_and(|bar| bar.segments.is_empty())
+    {
+        source.color_bar = None;
+    }
+    let dest = spec.panels.get_mut(to)?;
+    dest.series.extend(moved);
+    if let Some(name) = name {
+        dest.group_names.insert(id, name);
+    }
+    if let Some(gradient) = gradient {
+        dest.group_gradients.insert(id, gradient);
+    }
+    if let (Some(mut segment), Some(bar)) = (segment, bar) {
+        segment.group = id;
+        match &mut dest.color_bar {
+            Some(existing) => existing.segments.push(segment),
+            None => {
+                let mut copy = bar;
+                copy.segments = vec![segment];
+                dest.color_bar = Some(copy);
+            }
+        }
+    }
+    Some((to, id))
 }
 
 /// Largest grid (rows x columns) of cells: the one the renderer lays out
@@ -3054,5 +3289,196 @@ mod free_placement_tests {
         let before = free(vec![cell(0, 0, (0.0, 0.0, 100.0, 100.0))]);
         let after = free(vec![cell(0, 0, (50.0, 20.0, 300.0, 200.0))]);
         assert_eq!(remap_between(&before, &after), vec![Some(0)]);
+    }
+}
+
+#[cfg(test)]
+mod y_side_tests {
+    use super::*;
+    use stokesforge_plot::{ColorBarSegment, ColorBarSpec, Panels, ReferenceLine, TextFont};
+
+    fn curve(name: &str) -> SeriesSpec {
+        let mut series = SeriesSpec::from_palette(NodeId::from_raw(1), 0);
+        series.name = name.to_owned();
+        series.line.color = format!("#00000{}", name.len());
+        series.visible = false;
+        series
+    }
+
+    fn spec(names: &[&str]) -> PlotSpec {
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series = names.iter().map(|name| curve(name)).collect();
+        PlotSpec::empty("T").with_panels(Panels::new(vec![panel]))
+    }
+
+    fn names(spec: &PlotSpec, layer: usize) -> Vec<&str> {
+        spec.panels[layer]
+            .series
+            .iter()
+            .map(|series| series.name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_curve_moves_right_into_a_layer_the_next_one_reuses_and_back() {
+        let mut spec = spec(&["a", "bb", "ccc"]);
+        let base_left = &mut spec.panels.get_mut(0).unwrap().left;
+        base_left.label = "Base title".into();
+        base_left.auto_range = false;
+        (base_left.range_min, base_left.range_max) = (Some(1.0), Some(2.0));
+        base_left.tick_color = "#ff0000".into();
+        base_left.title_font = TextFont {
+            size: Some(21.0),
+            ..TextFont::default()
+        };
+        base_left.minor_ticks = false;
+        base_left.reference_lines = vec![ReferenceLine::new(1.5)];
+        let original = spec.clone();
+
+        let moved = move_series_to_side(&mut spec, 0, 1, AxisTarget::NewRight);
+        assert_eq!(moved, Some((1, 0)));
+        assert!(is_right_axis_layer(&spec.panels[1]));
+        assert_eq!(spec.panels[1].series[0], original.panels[0].series[1]);
+        let right = &spec.panels[1].left;
+        assert_eq!(right.tick_color, "#ff0000");
+        assert_eq!(right.title_font, original.panels[0].left.title_font);
+        assert!(!right.minor_ticks);
+        assert!(right.label.is_empty() && right.auto_range && right.reference_lines.is_empty());
+        assert_eq!(right.range_min, None);
+
+        let layer = right_axis_layers(&spec, 0)[0];
+        let moved = move_series_to_side(&mut spec, 0, 1, AxisTarget::Right(layer));
+        assert_eq!(moved, Some((1, 1)));
+        assert_eq!(spec.panels.len(), 2, "reused");
+        assert_eq!(names(&spec, 0), ["a"]);
+        assert_eq!(names(&spec, 1), ["bb", "ccc"]);
+
+        assert_eq!(
+            move_series_to_side(&mut spec, 1, 0, AxisTarget::Left),
+            Some((0, 1))
+        );
+        assert_eq!(names(&spec, 0), ["a", "bb"]);
+        assert_eq!(names(&spec, 1), ["ccc"]);
+        assert_eq!(spec.panels[0].series[1], original.panels[0].series[1]);
+    }
+
+    #[test]
+    fn the_emptied_right_layer_stays() {
+        let mut spec = spec(&["a"]);
+        move_series_to_side(&mut spec, 0, 0, AxisTarget::NewRight).unwrap();
+        let layer = &mut spec.panels.get_mut(1).unwrap().left;
+        layer.label = "Right".into();
+        layer.auto_range = false;
+        (layer.range_min, layer.range_max) = (Some(0.0), Some(5.0));
+        let axis = layer.clone();
+        move_series_to_side(&mut spec, 1, 0, AxisTarget::Left).unwrap();
+        assert_eq!(spec.panels.len(), 2);
+        assert_eq!(spec.panels[1].left, axis);
+    }
+
+    #[test]
+    fn a_grouped_curve_leaves_its_group() {
+        let mut spec = spec(&[]);
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.push_series_batch(vec![curve("a"), curve("bb"), curve("ccc")]);
+        panel.group_names.insert(1, "Trio".into());
+        let moved = move_series_to_side(&mut spec, 0, 1, AxisTarget::NewRight);
+        assert_eq!(moved, Some((1, 0)));
+        assert_eq!(names(&spec, 0), ["a", "ccc"]);
+        assert_eq!(spec.panels[0].group_members(1), [0, 1]);
+        assert_eq!(spec.panels[1].series[0].group, None);
+        assert_eq!(spec.panels[1].series[0].name, "bb");
+    }
+
+    #[test]
+    fn a_group_moves_with_its_name_gradient_and_segment() {
+        let mut spec = spec(&["solo"]);
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.push_series_batch(vec![curve("a"), curve("bb")]);
+        panel.group_names.insert(1, "Pair".into());
+        panel.group_gradients.insert(1, vec!["#000000".into()]);
+        let mut segment = ColorBarSegment::new(1);
+        segment.label = "K".into();
+        panel.color_bar = Some(ColorBarSpec {
+            segments: vec![segment],
+            ..ColorBarSpec::default()
+        });
+        let colors: Vec<_> = panel.series[1..].iter().map(|s| s.line.clone()).collect();
+
+        let moved = move_group_to_side(&mut spec, 0, 1, AxisTarget::NewRight);
+        assert_eq!(moved, Some((1, 1)));
+        let right = &spec.panels[1];
+        assert_eq!(names(&spec, 0), ["solo"]);
+        assert_eq!(names(&spec, 1), ["a", "bb"]);
+        assert_eq!(right.group_members(1), [0, 1]);
+        assert_eq!(right.group_label(1), Some("Pair"));
+        assert_eq!(
+            right.group_gradient(1),
+            Some(["#000000".to_string()].as_slice())
+        );
+        let bar = right.color_bar.as_ref().unwrap();
+        assert_eq!(bar.segment_of(1).unwrap().label, "K");
+        assert_eq!(
+            right
+                .series
+                .iter()
+                .map(|s| s.line.clone())
+                .collect::<Vec<_>>(),
+            colors
+        );
+        assert!(spec.panels[0].group_names.is_empty());
+        assert!(spec.panels[0].color_bar.is_none());
+
+        let back = move_group_to_side(&mut spec, 1, 1, AxisTarget::Left);
+        assert_eq!(back, Some((0, 1)));
+        assert_eq!(names(&spec, 0), ["solo", "a", "bb"]);
+        assert_eq!(spec.panels[0].group_label(1), Some("Pair"));
+        assert!(spec.panels[0]
+            .color_bar
+            .as_ref()
+            .unwrap()
+            .segment_of(1)
+            .is_some());
+    }
+
+    #[test]
+    fn a_full_cell_refuses_a_new_right_layer_and_a_layer_with_its_own_x_never_moves() {
+        let mut spec = spec(&["a"]);
+        for count in 0..MAX_OVERLAYS {
+            assert!(!overlays_full(&spec, 0), "{count} layers");
+            push_overlay(&mut spec, 0, OverlaySpec::TOP_X).unwrap();
+        }
+        assert_eq!(MAX_OVERLAYS, 4);
+        assert!(overlays_full(&spec, 0));
+        let before = spec.clone();
+        assert_eq!(
+            move_series_to_side(&mut spec, 0, 0, AxisTarget::NewRight),
+            None
+        );
+        spec.panels.get_mut(1).unwrap().series.push(curve("top"));
+        assert_eq!(move_series_to_side(&mut spec, 1, 0, AxisTarget::Left), None);
+        spec.panels.get_mut(1).unwrap().series.clear();
+        assert_eq!(spec, before);
+    }
+
+    /// The closed frame reads the same before and after the move, although the
+    /// right mirror gives way to the layer's axis.
+    #[test]
+    fn a_right_axis_layer_keeps_the_frame_closed() {
+        let mut spec = spec(&["a", "bb"]);
+        set_frame_closed(&mut spec, 0, true);
+        assert!(frame_closed(&spec, 0));
+        move_series_to_side(&mut spec, 0, 1, AxisTarget::NewRight).unwrap();
+        spec.panels.get_mut(0).unwrap().right.mirror = false;
+        assert!(frame_closed(&spec, 0));
+        set_frame_closed(&mut spec, 0, false);
+        assert!(!frame_closed(&spec, 0));
+        set_frame_closed(&mut spec, 0, true);
+        assert!(frame_closed(&spec, 0));
+        assert!(
+            !spec.panels[0].right.mirror,
+            "the layer holds the right side"
+        );
+        assert!(spec.panels[0].top.mirror);
     }
 }

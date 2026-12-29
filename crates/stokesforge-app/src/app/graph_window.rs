@@ -2693,11 +2693,11 @@ pub(super) mod tests {
         );
     }
 
-    /// #168, #662: with three overlaid layers the entries of the right-click
+    /// #168, #662, #769: with four overlaid layers the entries of the right-click
     /// are disabled. Witness: enabling them whatever the count.
     #[test]
     fn right_click_disables_the_axis_layers_of_a_full_box() {
-        let (_, actions) = right_click_new_axis_layer(3);
+        let (_, actions) = right_click_new_axis_layer(stokesforge_core::compose::MAX_OVERLAYS);
         assert_eq!(actions, Vec::new());
     }
 

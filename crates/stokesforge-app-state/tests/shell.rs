@@ -7432,10 +7432,10 @@ fn plot_columns_sends_y3_and_y4_to_their_own_numbered_layers() {
     assert_eq!(after.panels[2].series.len(), 1);
 }
 
-/// #168: "New Axis Layer" refuses a fourth overlaid layer; a two-axes layer takes
-/// the first free role number.
+/// #168, #769: "New Axis Layer" refuses a fifth overlaid layer; a two-axes layer
+/// takes the first free role number, 0 once the three are taken.
 #[test]
-fn add_layer_numbers_two_axes_layers_and_stops_at_three_overlays() {
+fn add_layer_numbers_two_axes_layers_and_stops_at_four_overlays() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state) = start_demo(dir.path());
     let sheet1 = sheet_named(state.tree(), "Sheet1");
@@ -7451,7 +7451,7 @@ fn add_layer_numbers_two_axes_layers_and_stops_at_three_overlays() {
         .node(root)
         .and_then(|node| node.children().last().copied())
         .expect("graph created");
-    for _ in 0..4 {
+    for _ in 0..5 {
         state.dispatch(Action::AddLayer {
             graph,
             panel: 0,
@@ -7466,7 +7466,43 @@ fn add_layer_numbers_two_axes_layers_and_stops_at_three_overlays() {
         .skip(1)
         .map(|p| p.overlay.unwrap().layer)
         .collect();
-    assert_eq!(numbers, [2, 3, 4], "the fourth is refused");
+    assert_eq!(numbers, [2, 3, 4, 0], "the fifth is refused");
+}
+
+/// #769: Right Y (Linked X) gives its axis the look of the base left axis, not
+/// its title or range: the same creation as a move to the right.
+#[test]
+fn a_new_right_axis_takes_the_look_of_the_left_one() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state) = start_demo(dir.path());
+    let sheet1 = sheet_named(state.tree(), "Sheet1");
+    let signal = column_id(&state, sheet1, "Signal");
+    let root = state.tree().root();
+    state.dispatch(Action::PlotColumns {
+        sheet: sheet1,
+        columns: vec![signal],
+        plot_type: PlotType::Line,
+    });
+    let graph = state
+        .tree()
+        .node(root)
+        .and_then(|node| node.children().last().copied())
+        .expect("graph created");
+    let mut spec = state.plot_spec(graph).expect("spec");
+    let left = &mut spec.panels.get_mut(0).unwrap().left;
+    left.tick_color = "#ff0000".into();
+    left.label = "Left".into();
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+
+    state.dispatch(Action::AddLayer {
+        graph,
+        panel: 0,
+        x_top: false,
+        y_right: true,
+    });
+    let spec = state.plot_spec(graph).expect("spec");
+    assert_eq!(spec.panels[1].left.tick_color, "#ff0000");
+    assert!(spec.panels[1].left.label.is_empty());
 }
 
 /// #167: `AddLayer` puts an overlaid layer on the base layer of the targeted

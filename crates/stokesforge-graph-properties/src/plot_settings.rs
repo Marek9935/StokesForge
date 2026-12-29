@@ -16,7 +16,7 @@
 //! request; the common body keeps the child Uis, their identifiers and
 //! the order commit → saved colors → page/axis selection.
 
-use super::curve_settings::curve_settings_page;
+use super::curve_settings::{curve_settings_page, SideState};
 use super::theme_manager::{theme_manager, ThemeTab};
 use axes_page::{
     axes_settings_page, range_field, take_auto_asked, take_range_touched, target_axis,
@@ -59,7 +59,9 @@ mod reference_lines;
 mod size_page;
 mod tree;
 
-pub(crate) use curve_fields::{series_curve_editor, series_group_editor, series_style_editor};
+pub(crate) use curve_fields::{
+    series_curve_editor, series_group_editor, series_style_editor, LayerSides,
+};
 pub(crate) use fields::{font_row, formula_field, TextBasis};
 
 /// The width of the labels column of the pages (#686): it does not move from a
@@ -429,6 +431,7 @@ pub fn plot_settings_contents(
         // makes it scroll when the window is smaller than the page.
         if chosen_tab == PlotSettingsTab::Series {
             // Two columns that each scroll: no common scrolling.
+            let mut side = SideState::of(spec, edit.selected_panel);
             if let Some(panel) = spec.panels.get_mut(edit.selected_panel) {
                 commit |= curve_settings_page(
                     ui,
@@ -443,7 +446,15 @@ pub fn plot_settings_contents(
                     &pick,
                     drag,
                     &mut gradient_actions,
+                    &mut side,
                 );
+            }
+            if let Some((layer, lead, group)) = side.apply(spec) {
+                edit.selected_panel = layer;
+                edit.selected_series = lead;
+                edit.selected_group = group;
+                edit.series_click = Default::default();
+                edit.group_click = Default::default();
             }
             // The page chosen in the list is also the selection of the graph,
             // as a click in the Object Manager (#510).

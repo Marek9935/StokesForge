@@ -118,7 +118,7 @@ While the window edits an object of another program's document, **Save** reads �
 | Target | Menu |
 |---|---|
 | Background, plot area | Add Text · Insert Object ▸ (Rectangle, Ellipse, Line, Arrow, placed at the clicked point at the default size) ─ **Copy Theme · Paste Theme · Apply Theme…** (#541, one section; Paste greyed « Copy a theme first » while nothing is copied) ─ Export ▸ (Export Graph…, Copy Graph, Copy Graph with Data (#576, greyed when only PDF is copied)) ─ Properties… |
-| Layer (#398), blank of the figure or plot area | `Layout ▸` (below) · **New Axis Layer ▸** (#662: Top X (Linked Y), Right Y (Linked X), Top X, Right Y; on the layer under the click, greyed at three overlays), one section, after the theme section and before Export ▸ |
+| Layer (#398), blank of the figure or plot area | `Layout ▸` (below) · **New Axis Layer ▸** (#662: Top X (Linked Y), Right Y (Linked X), Top X, Right Y; on the layer under the click, greyed at four overlays), one section, after the theme section and before Export ▸ |
 | Layer node of the Object Manager (#398) | its own Bring to Front · Send to Back (Free only, grayed out with a reason when already in front / at the back) and Delete |
 | Curve | Show Data (the workbook of **this** curve) ─ Rename · Move Up · Move Down · Hide ─ Delete ─ Properties… |
 | Title, axis title | Edit Text · Reset Position ─ Hide (Del) ─ Properties… (inside a set of titles and legends, #732: Reset Position and Hide act on the whole set, in one entry each) |

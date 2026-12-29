@@ -232,7 +232,8 @@ Properties open the axis page (Top and Right axes: `mirror_axis_editor`,
 "Show mirror axis", "Show tick labels", "Show
 ticks", their direction, the subticks and the "Advanced" block of the
 tick marks, no title or axis color). **Closed frame** (#344):
-`PanelSpec::frame_closed` / `set_frame_closed`, `Action::SetClosedFrame`, history
+`compose::frame_closed` / `set_frame_closed` (which count a right axis layer of
+the cell as holding the right side, #769), `Action::SetClosedFrame`, history
 pattern `PlotEditKind::ClosedFrame` (**one** undoable entry) still
 exist, but **no interface command** triggers them any more (neither the
 layer menu, nor the Axes page: an axis is set by itself, mirrors

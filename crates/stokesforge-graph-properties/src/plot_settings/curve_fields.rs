@@ -3,13 +3,101 @@
 use super::fields::formula_field;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
+use stokesforge_core::compose::{self, AxisTarget};
 use stokesforge_core::NodeId;
-use stokesforge_plot::{LegendPosition, LineStyle, PlotType, SymbolShape};
+use stokesforge_plot::{LegendPosition, LineStyle, PlotSpec, PlotType, SeriesAxis, SymbolShape};
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_text;
 use stokesforge_widgets::target_page::DraftFields;
 use stokesforge_widgets::target_page::TargetPage;
+
+/// The Y side of a curve as the Y axis list shows it (#769).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum YSide {
+    Left,
+    /// A right axis layer; `None` = one created when chosen.
+    Right(Option<usize>),
+}
+
+impl YSide {
+    pub(crate) fn target(self) -> AxisTarget {
+        match self {
+            YSide::Left => AxisTarget::Left,
+            YSide::Right(Some(layer)) => AxisTarget::Right(layer),
+            YSide::Right(None) => AxisTarget::NewRight,
+        }
+    }
+}
+
+/// What the shown layer lets its curves do with their Y side (#769), read from
+/// the whole spec before the page borrows the layer.
+#[derive(Debug, Default)]
+pub(crate) struct LayerSides {
+    /// True on a layer with its own X axis: the field is greyed.
+    locked: bool,
+    /// The shown layer, when it is itself a right axis layer.
+    on_right: Option<usize>,
+    /// The right axis layers of the cell.
+    right: Vec<usize>,
+    /// The cell takes no more layer on top.
+    full: bool,
+}
+
+impl LayerSides {
+    pub(crate) fn of(spec: &PlotSpec, layer: usize) -> Self {
+        Self {
+            locked: !compose::can_change_y_side(spec, layer),
+            on_right: spec
+                .panels
+                .get(layer)
+                .is_some_and(compose::is_right_axis_layer)
+                .then_some(layer),
+            right: compose::right_axis_layers(spec, layer),
+            full: compose::overlays_full(spec, layer),
+        }
+    }
+
+    /// The Y axis row of a curve drawn against `axis`.
+    pub(crate) fn row(&self, axis: SeriesAxis) -> YAxisRow<'_> {
+        let side = match self.on_right {
+            Some(layer) => YSide::Right(Some(layer)),
+            // A curve an older graph left on the right scale of its layer.
+            None if axis == SeriesAxis::Right => YSide::Right(self.right.first().copied()),
+            None => YSide::Left,
+        };
+        YAxisRow { side, sides: self }
+    }
+}
+
+/// The Y axis row: the chosen side.
+pub(crate) struct YAxisRow<'a> {
+    pub(crate) side: YSide,
+    sides: &'a LayerSides,
+}
+
+impl YAxisRow<'_> {
+    fn options(&self) -> Vec<ChoiceOption<YSide>> {
+        let mut options = vec![ChoiceOption::new(YSide::Left, tr!("plot-axis-left"))];
+        let right = &self.sides.right;
+        if right.len() > 1 {
+            options.extend(right.iter().map(|layer| {
+                ChoiceOption::new(
+                    YSide::Right(Some(*layer)),
+                    tr!("plot-axis-right-layer", n = (layer + 1).to_string()),
+                )
+            }));
+        } else {
+            let layer = right.first().copied();
+            let full = (layer.is_none() && self.sides.full && self.side == YSide::Left)
+                .then(|| tr!("plot-series-axis-full"));
+            options.push(
+                ChoiceOption::new(YSide::Right(layer), tr!("plot-axis-right")).disabled(full),
+            );
+        }
+        options
+    }
+}
 
 /// The fields of one curve (#510): name, plot type, bins or width, Y axis,
 /// error columns, presence in the legend. Returns `true` if the draft must be
@@ -23,15 +111,14 @@ use stokesforge_widgets::target_page::TargetPage;
 /// rest (name, visibility…) stays editable as usual.
 ///
 /// Only the curve page shows them: what is common to a group (gradient, line,
-/// symbol) is on the group page, see [`series_style_editor`]. The Y axis is
-/// written into the series only: the page applies it through
-/// `PanelSpec::set_series_axis`.
+/// symbol) is on the group page, see [`series_style_editor`]. The Y axis only
+/// changes the side of `axis`: the page moves the curve (#769).
 pub(crate) fn series_curve_editor(
     ui: &mut egui::Ui,
     page: &TargetPage<'_>,
     series: &mut stokesforge_plot::SeriesSpec,
     auto_bar_width: f64,
-    overlay: bool,
+    axis: &mut YAxisRow<'_>,
     error_columns: &[(NodeId, String)],
 ) -> bool {
     form(ui, "plot_series_editor", |form| {
@@ -73,7 +160,7 @@ pub(crate) fn series_curve_editor(
             PlotType::Bar => commit |= width_row(form, page, series, auto_bar_width),
             _ => {}
         }
-        commit |= axis_row(form, series, overlay);
+        commit |= axis_row(form, axis);
         // Error columns (#360): Y error and X error, "None" first. Per
         // series (the columns are data, not style). Not for a "row" series
         // (#166) nor a histogram, which has no point to put a whisker on.
@@ -344,26 +431,16 @@ fn width_row(
     changed
 }
 
-/// The Y axis row (#358): Left or Right. Only the series field changes; the
-/// page applies it through `PanelSpec::set_series_axis`.
-fn axis_row(form: &mut Form<'_>, series: &mut stokesforge_plot::SeriesSpec, overlay: bool) -> bool {
-    // Y axis (#358): Left or Right. Here only the series field changes;
-    // `curve_page` applies it through `PanelSpec::set_series_axis` (the
-    // right axis becomes visible). Grayed out
-    // on an overlaid layer: the rendering ignores Right there.
+/// The Y axis row (#358): Left, or a right axis. Only the row's side changes;
+/// the page moves the curve (#769).
+fn axis_row(form: &mut Form<'_>, axis: &mut YAxisRow<'_>) -> bool {
+    let options = axis.options();
+    let locked = axis.sides.locked;
     form.row(tr!("plot-series-axis"), |ui| {
-        let shown = ui.add_enabled_ui(!overlay, |ui| {
-            choice(
-                ui,
-                "plot_config_series_axis",
-                &mut series.axis,
-                &[
-                    ChoiceOption::new(stokesforge_plot::SeriesAxis::Left, tr!("plot-axis-left")),
-                    ChoiceOption::new(stokesforge_plot::SeriesAxis::Right, tr!("plot-axis-right")),
-                ],
-            )
+        let shown = ui.add_enabled_ui(!locked, |ui| {
+            choice(ui, "plot_config_series_axis", &mut axis.side, &options)
         });
-        if overlay {
+        if locked {
             shown
                 .response
                 .on_disabled_hover_text(tr!("plot-series-axis", "disabled"));
@@ -385,7 +462,7 @@ pub(crate) fn series_group_editor(
     series: &mut stokesforge_plot::SeriesSpec,
     (bins, width): (bool, bool),
     auto_bar_width: f64,
-    overlay: bool,
+    axis: &mut YAxisRow<'_>,
 ) -> bool {
     form(ui, "plot_group_editor", |form| {
         let mut commit = false;
@@ -396,7 +473,7 @@ pub(crate) fn series_group_editor(
         if width {
             commit |= width_row(form, page, series, auto_bar_width);
         }
-        commit |= axis_row(form, series, overlay);
+        commit |= axis_row(form, axis);
         commit
     })
 }

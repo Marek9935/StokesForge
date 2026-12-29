@@ -825,6 +825,7 @@ fn apply_panel(
     theme: &PanelSpec,
     families: ThemeFamilies,
     rule: ColourRule,
+    first_rank: usize,
 ) {
     if rule.copies(families, ThemeFamily::Background) {
         target.layer_background = theme.layer_background.clone();
@@ -869,7 +870,7 @@ fn apply_panel(
     }
     if families.contains(ThemeFamily::Curves) {
         if !theme.series.is_empty() {
-            for (j, series) in target.series.iter_mut().enumerate() {
+            for (j, series) in (first_rank..).zip(target.series.iter_mut()) {
                 let source = &theme.series[j % theme.series.len()];
                 // The plot type is never changed, so a theme that hides what
                 // this type draws (points only on a line, no marker on a
@@ -998,8 +999,9 @@ impl PlotSpec {
     /// colour. [`CurveColorSource::Picked`] curves are not touched.
     pub fn recolour_automatic_curves(&mut self) {
         let palette = crate::automatic_palette(&self.background);
-        for panel in self.panels.iter_mut() {
-            for (rank, series) in panel.series.iter_mut().enumerate() {
+        let first = self.first_curve_ranks();
+        for (panel, first) in self.panels.iter_mut().zip(first) {
+            for (rank, series) in (first..).zip(panel.series.iter_mut()) {
                 if series.color_source == CurveColorSource::Picked {
                     continue;
                 }
@@ -1056,11 +1058,28 @@ impl PlotSpec {
             self.apply_size_and_page(style);
         }
         let count = style.panels.len();
-        for (i, panel) in self.panels.iter_mut().enumerate() {
+        let first = self.first_curve_ranks();
+        for (i, (panel, first)) in self.panels.iter_mut().zip(first).enumerate() {
             if let Some(source) = mapped(i, count) {
-                apply_panel(panel, &style.panels[source], families, rule);
+                apply_panel(panel, &style.panels[source], families, rule, first);
             }
         }
+    }
+
+    /// For each layer, the colour rank of its first curve: curves are counted
+    /// over the whole cell, the ordinary layer then its overlays (the order of
+    /// declaration), so two layers never share a theme colour (#769).
+    fn first_curve_ranks(&self) -> Vec<usize> {
+        let mut counts = std::collections::BTreeMap::new();
+        self.panels
+            .iter()
+            .map(|panel| {
+                let count = counts.entry((panel.row, panel.column)).or_insert(0);
+                let first = *count;
+                *count += panel.series.len();
+                first
+            })
+            .collect()
     }
 
     /// Applying a theme replaces the graph's base group by group (#634), each
@@ -1524,6 +1543,42 @@ mod tests {
             panel(&target, 0).top.derived,
             Some(crate::AxisDerivation::NmToEv)
         );
+    }
+
+    /// #769: curves are counted over the whole cell, so the first curve of a
+    /// right axis layer does not take the colour of the first left one. The
+    /// curve of another cell starts again. Witness: the rank counted per layer.
+    #[test]
+    fn a_theme_counts_the_curves_of_a_cell_across_its_layers() {
+        let curve = || SeriesSpec::from_palette(stokesforge_id::NodeId::from_raw(1), 0);
+        let mut base = PanelSpec::at(0, 0);
+        base.series.push(curve());
+        let mut right = PanelSpec::overlay_on(&base, crate::OverlaySpec::new(false, true));
+        right.series.push(curve());
+        let mut other = PanelSpec::at(0, 1);
+        other.series.push(curve());
+        let mut spec = PlotSpec::empty("").with_panels(vec![base, right, other]);
+
+        spec.recolour_automatic_curves();
+        let colour = |spec: &PlotSpec, i: usize| spec.panels[i].series[0].line.color.clone();
+        assert_ne!(colour(&spec, 0), colour(&spec, 1));
+        assert_eq!(colour(&spec, 0), colour(&spec, 2));
+
+        let mut theme = PlotSpec::empty("").with_panels(vec![PanelSpec::at(0, 0)]);
+        let panel = theme.panels.get_mut(0).unwrap();
+        for hex in ["#111111", "#222222"] {
+            let mut series = curve();
+            series.line.color = hex.into();
+            panel.series.push(series);
+        }
+        let style = theme.clone();
+        spec.apply_selected(
+            &style,
+            ThemeFamilies::only(ThemeFamily::Curves),
+            ColourRule::Copy,
+        );
+        assert_eq!(colour(&spec, 0), "#111111");
+        assert_eq!(colour(&spec, 1), "#222222");
     }
 
     /// #657: on an open frame the top axis keeps what the user set (minor

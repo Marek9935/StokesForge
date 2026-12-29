@@ -26,6 +26,9 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- **Y axis: Right** in the series window now moves the curve, or the whole group, to a **right Y axis layer** of the same plot area, created if needed; **Left** brings it back and the layer stays. One curve of a group leaves its group. Curves moved right are drawn above the left ones and listed after them in the legend (#769).
+- A plot area takes up to **four** axis layers, instead of three (#769).
+- A theme numbers the curves over all the layers of a plot area, so a curve on the right no longer takes the color of the first curve on the left (#769).
 - **Graph Properties** opens on a new **Essentials** page: title, figure size, font and text scale, then each axis and the legend, with **More…** to reach the detailed page (#686)
 - The graph title, layer titles, axis titles, legends and color bars can be selected together, across layers: <kbd>Ctrl</kbd>+click in the graph, or <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click on their rows in the Object Manager. Dragging one of them moves them all by the same gap, and **Hide**, <kbd>Del</kbd> (which hides) and **Reset Position** act on all the selected ones at once, in one step of **Undo**. So does the **Text format** toolbar: font, size, color, bold, italic and alignment reach every one that can take them (#732).
 - The Object Manager lists the graph title and, under each layer, a **Titles and Legend** category (layer title, axis titles, legend, color bar), collapsed by default, with a check box per row and on the category; **Show Titles and Legend** turns it off. **Objects** still holds the free texts and shapes only. While they are listed, unticking a layer or the graph now hides its titles and legend too (an overlaid layer, whose legend is hidden at creation, shows a partly ticked box) (#738).
