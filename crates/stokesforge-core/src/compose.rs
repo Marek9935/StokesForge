@@ -34,8 +34,8 @@ use std::collections::BTreeMap;
 
 use stokesforge_id::NodeId;
 use stokesforge_plot::{
-    AxisSpec, FreeFrame, LayerPlacement, OverlaySpec, PanelSpec, PlotSpec, PlotType, SeriesAxis,
-    SeriesSpec,
+    AxisSide, AxisSpec, FreeFrame, LayerPlacement, OverlaySpec, PanelSpec, PlotSpec, PlotType,
+    SeriesAxis, SeriesSpec,
 };
 
 use crate::column::ColumnRole;
@@ -434,6 +434,43 @@ pub fn push_overlay(spec: &mut PlotSpec, base: usize, axes: OverlaySpec) -> Opti
     }
     spec.panels.push(layer);
     Some(spec.panels.len() - 1)
+}
+
+/// An overlay that draws its axis at the top or on the right takes the cell's
+/// mirror there (#396): the mirror is switched off in the same spec, hence in
+/// the same undoable command as the creation of the overlay. Applied to every
+/// overlay of `spec`; a mirror that is not requested stays untouched.
+pub fn switch_off_mirrors_under_overlays(spec: &mut PlotSpec) {
+    let taken: Vec<((usize, usize), AxisSide)> = spec
+        .panels
+        .iter()
+        .flat_map(|panel| {
+            let overlay = panel.overlay?;
+            Some([
+                (overlay.x_top && panel.bottom.visible)
+                    .then_some(((panel.row, panel.column), AxisSide::Top)),
+                (overlay.y_right && panel.left.visible)
+                    .then_some(((panel.row, panel.column), AxisSide::Right)),
+            ])
+        })
+        .flatten()
+        .flatten()
+        .collect();
+    for (cell, place) in taken {
+        for panel in spec.panels.iter_mut() {
+            if (panel.row, panel.column) != cell || panel.overlay.is_some() {
+                continue;
+            }
+            if place == AxisSide::Top && panel.top.mirror {
+                panel.top.mirror = false;
+                // The unit derived from the bottom axis (#657) goes with its
+                // mirror; Undo gives both back.
+                panel.top.derived = None;
+            } else if place == AxisSide::Right && panel.mirrors_right() {
+                panel.right.mirror = false;
+            }
+        }
+    }
 }
 
 /// Where a curve or a group is moved (#769).

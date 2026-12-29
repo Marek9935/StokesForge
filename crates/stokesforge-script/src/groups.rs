@@ -4,7 +4,7 @@
 //! interface also uses (`group_series`, `set_series_group`, `rename_group`,
 //! `dissolve_group`, `remove_group`, `apply_group_gradient`), and the write is
 //! a `SetPlotSpec` in the script's undoable group. The targeted layer is the
-//! ordinary layer of the cell `panel=(row, column)`, like `add_shape`.
+//! one `panel=` and `axis=` name ([`bridge::layer_of`]), like `remove_shape`.
 //! Group numbers are those of the spec: stable as long as the group exists,
 //! never reused while a name reserves them.
 
@@ -12,10 +12,15 @@ use stokesforge_core::NodeId;
 use stokesforge_plot::{LineStyle, PanelSpec, SymbolShape, GRADIENT_PRESETS};
 use stokesforge_session::Snapshot;
 
-use crate::bridge::{self, HostError};
+use crate::bridge::{self, HostError, Side};
 use crate::context::ScriptContext;
 
-pub(crate) type Panel = (usize, usize);
+/// The layer a call names: `panel=(row, column)` and `axis=`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Panel {
+    pub(crate) cell: (usize, usize),
+    pub(crate) side: Side,
+}
 
 /// Changes the graph's `panel` and returns what `edit` computes; a
 /// gesture that does not change the spec writes nothing. `edit` runs on the
@@ -31,12 +36,7 @@ pub(crate) fn edit_panel<T>(
     let prepare = |snapshot: &Snapshot| {
         let before = bridge::graph_spec(snapshot, graph, epoch)?;
         let mut spec = before.clone();
-        let layer = bridge::base_layer_at(&spec, panel.0, panel.1).ok_or_else(|| {
-            HostError::InvalidValue(format!(
-                "the graph has no panel at row {}, column {}",
-                panel.0, panel.1
-            ))
-        })?;
+        let layer = bridge::layer_of(&spec, panel.cell, panel.side)?;
         let panel = spec
             .panels
             .get_mut(layer)
@@ -95,12 +95,7 @@ pub(crate) fn series_native(
         .snapshot()
         .map_err(HostError::from_session)?;
     let spec = bridge::graph_spec(&snapshot, id, epoch)?;
-    let layer = bridge::base_layer_at(&spec, panel.0, panel.1).ok_or_else(|| {
-        HostError::InvalidValue(format!(
-            "the graph has no panel at row {}, column {}",
-            panel.0, panel.1
-        ))
-    })?;
+    let layer = bridge::layer_of(&spec, panel.cell, panel.side)?;
     Ok(spec.panels[layer]
         .series
         .iter()
@@ -126,12 +121,7 @@ pub(crate) fn series_groups_native(
         .snapshot()
         .map_err(HostError::from_session)?;
     let spec = bridge::graph_spec(&snapshot, id, epoch)?;
-    let layer = bridge::base_layer_at(&spec, panel.0, panel.1).ok_or_else(|| {
-        HostError::InvalidValue(format!(
-            "the graph has no panel at row {}, column {}",
-            panel.0, panel.1
-        ))
-    })?;
+    let layer = bridge::layer_of(&spec, panel.cell, panel.side)?;
     let panel = &spec.panels[layer];
     Ok(panel
         .group_ids()

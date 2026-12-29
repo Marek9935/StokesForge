@@ -51,11 +51,11 @@ use serde_json::{json, Value};
 use stokesforge_core::NodeId;
 use stokesforge_plot::{
     AxisScale, BinCount, LegendPosition, LengthUnit, LineStyle, PlotType, ReferenceLine,
-    SeriesAxis, SeriesSpec, MAX_FIGURE_EXTENT, MAX_FRAME_SIZE, MIN_FRAME_SIZE,
+    SeriesSpec, MAX_FIGURE_EXTENT, MAX_FRAME_SIZE, MIN_FRAME_SIZE,
 };
 
 use super::dispatch::{Answer, Refusal};
-use crate::bridge::HostError;
+use crate::bridge::{HostError, Side};
 use crate::context::ScriptContext;
 use crate::graph::{
     line_style_from, plot_native, symbol_from, ColorOption, Member, Request, Target, PLOT_OPTIONS,
@@ -164,11 +164,11 @@ fn required<'a>(args: &'a Value, key: &str) -> Result<&'a Value, Refusal> {
     typed(given(args, key).ok_or_else(|| invalid(format!("argument '{key}' is required"))))
 }
 
-fn panel_of(args: &Value) -> Result<Panel, Refusal> {
+fn panel_of(args: &Value) -> Result<(usize, usize), Refusal> {
     typed(panel_raw(args))
 }
 
-fn panel_raw(args: &Value) -> Result<Panel, HostError> {
+fn panel_raw(args: &Value) -> Result<(usize, usize), HostError> {
     let pair = args.get("panel").and_then(Value::as_array);
     let number = |rank: usize| {
         pair.and_then(|pair| pair.get(rank))
@@ -401,6 +401,7 @@ fn plot_request(args: &Value, name: Option<String>) -> Result<Request, HostError
         parent,
         name,
         series: SeriesSpec::new(ys[0].0),
+        side: Side::Left,
         explicit_errors: [false; 2],
         color: None,
         title: None,
@@ -501,11 +502,8 @@ fn plot_request(args: &Value, name: Option<String>) -> Result<Request, HostError
                 }
             }
             "axis" => {
-                request.series.axis = match string()? {
-                    "left" => SeriesAxis::Left,
-                    "right" => SeriesAxis::Right,
-                    _ => return Err(invalid("unknown series axis: use left or right")),
-                }
+                request.side = Side::from_name(string()?)
+                    .ok_or_else(|| invalid("unknown series axis: use left or right"))?
             }
             "x_error" | "y_error" if value.is_null() => {
                 // Explicit `None`: no error bars, the pairing by role is skipped.
@@ -572,16 +570,18 @@ fn plot_request(args: &Value, name: Option<String>) -> Result<Request, HostError
     Ok(request)
 }
 
+/// The `axis=` of `set_graph` and of the group functions.
+fn side_of(args: &Value) -> Result<Side, Refusal> {
+    let name = typed(string_of(required(args, "axis")?, "axis"))?;
+    Side::from_name(name).ok_or_else(|| invalid("unknown axis: use left or right").into())
+}
+
 // -- set_graph ----------------------------------------------------------------
 
 fn set_graph(context: &ScriptContext, args: &Value) -> Result<(), Refusal> {
     let graph = target(required(args, "graph")?, "graph")?;
     let panel = panel_of(args)?;
-    let side = match typed(string_of(required(args, "axis")?, "axis"))? {
-        "left" => SeriesAxis::Left,
-        "right" => SeriesAxis::Right,
-        _ => return Err(invalid("unknown axis: use left or right").into()),
-    };
+    let side = side_of(args)?;
     let unit = LengthUnit::from_symbol(typed(string_of(required(args, "unit")?, "unit"))?)
         .ok_or_else(|| invalid("unknown unit: use cm, mm, pt or in"))?;
     let changes = changes_of(&option_pairs(args)?, unit)?;
@@ -871,7 +871,10 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
 
 fn serve_groups(context: &ScriptContext, op: &str, args: &Value) -> Result<Answer, Refusal> {
     let graph = target(required(args, "graph")?, "graph")?;
-    let panel = panel_of(args)?;
+    let panel = Panel {
+        cell: panel_of(args)?,
+        side: side_of(args)?,
+    };
     let group = || uint_of(required(args, "group")?, "group");
     match op {
         "series" => {

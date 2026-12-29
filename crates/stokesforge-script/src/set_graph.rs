@@ -12,12 +12,11 @@ use stokesforge_core::compose::{self, FigureOffset, FrameAxis, FreeField};
 use stokesforge_core::NodeId;
 use stokesforge_plot::{
     AxisScale, AxisSpec, LayerPlacement, LegendPosition, LengthUnit, PlotSpec, ReferenceLine,
-    SeriesAxis,
 };
 use stokesforge_render_svg::SizeAxis;
 use stokesforge_session::Snapshot;
 
-use crate::bridge::{self, HostError};
+use crate::bridge::{self, HostError, Side};
 use crate::context::ScriptContext;
 use crate::graph::{axis_range, update_axis};
 
@@ -128,7 +127,7 @@ pub(crate) fn short_number(value: f64) -> String {
 }
 
 /// What is asked to change on an axis; `None` = leave it alone.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub(crate) struct AxisChange {
     pub(crate) title: Option<String>,
     pub(crate) scale: Option<AxisScale>,
@@ -309,7 +308,7 @@ impl Changes {
         spec: &mut PlotSpec,
         layer: usize,
         cell: (usize, usize),
-        side: SeriesAxis,
+        side: Side,
     ) -> Result<(), HostError> {
         // The placement first (#411): the other keys act on the result. `layer`
         // stays the rank of the panel; its grid identity is read again.
@@ -378,6 +377,13 @@ impl Changes {
         if let Some(percent) = self.text_scale {
             spec.text_scale = percent.map(|percent| percent / 100.0);
         }
+        // The Y keys of `axis="right"` go to the right Y axis layer of the
+        // cell, created if missing (#769); without a Y key, nothing is made.
+        let y_layer = match side {
+            Side::Left => Some(layer),
+            Side::Right if self.y == AxisChange::default() => None,
+            Side::Right => Some(bridge::layer_or_new(spec, cell, side)?),
+        };
         // The top of the cell is taken by an overlay axis: a mirror, and so a
         // derived unit, never shares a side with it (#396, #657).
         let top_taken = spec.panels.get(layer).is_some_and(|own| {
@@ -387,15 +393,16 @@ impl Changes {
                     && other.bottom.visible
             })
         });
-        let panel = spec
-            .panels
-            .get_mut(layer)
-            .ok_or_else(|| HostError::InvalidValue("the graph has no such panel".to_owned()))?;
+        let no_such_panel = || HostError::InvalidValue("the graph has no such panel".to_owned());
+        if let Some(y_layer) = y_layer {
+            let target = spec.panels.get_mut(y_layer).ok_or_else(no_such_panel)?;
+            self.y.apply("y", &mut target.left)?;
+        }
+        let panel = spec.panels.get_mut(layer).ok_or_else(no_such_panel)?;
         if let Some(title) = &self.panel_title {
             panel.title.clone_from(title);
         }
         self.x.apply("x", &mut panel.bottom)?;
-        self.y.apply("y", panel.axis_mut(side.side()))?;
         if let Some(unit) = self.top_unit {
             if unit.is_some() {
                 if panel.overlay.is_some() {
@@ -531,7 +538,7 @@ pub(crate) fn set_graph_native(
     graph: NodeId,
     epoch: u64,
     panel: (usize, usize),
-    side: SeriesAxis,
+    side: Side,
     changes: &Changes,
 ) -> Result<(), HostError> {
     let prepare = |snapshot: &Snapshot| {
@@ -605,7 +612,7 @@ mod tests {
         let overlay = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
         let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, overlay]));
         let tree = stokesforge_core::Project::new("P").unwrap();
-        let outcome = unit_change().apply(tree.tree(), &mut spec, 1, (0, 0), SeriesAxis::Left);
+        let outcome = unit_change().apply(tree.tree(), &mut spec, 1, (0, 0), Side::Left);
         assert!(matches!(outcome, Err(HostError::InvalidValue(_))));
         assert_eq!(spec.panels[1].top.derived, None);
     }
@@ -623,7 +630,7 @@ mod tests {
         let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
         let tree = stokesforge_core::Project::new("P").unwrap();
         unit_change()
-            .apply(tree.tree(), &mut spec, 0, (0, 0), SeriesAxis::Left)
+            .apply(tree.tree(), &mut spec, 0, (0, 0), Side::Left)
             .expect("applied");
         let top = &spec.panels[0].top;
         assert!(top.tick_labels);

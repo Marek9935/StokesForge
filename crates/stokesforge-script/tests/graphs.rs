@@ -3,7 +3,7 @@ use crate::common;
 use std::path::Path;
 use stokesforge_core::{Column, NodeId, NodeKind, Project};
 use stokesforge_plot::{
-    AxisScale, LineStyle, PlotSpec, PlotType, SeriesAxis, SeriesSpec, SymbolShape,
+    AxisScale, LineStyle, OverlaySpec, PanelSpec, PlotSpec, PlotType, SeriesSpec, SymbolShape,
 };
 use stokesforge_session::{Session, SessionHandle};
 
@@ -208,31 +208,24 @@ fn adds_without_overwriting_series_panels_and_settings() {
         .unwrap();
     run(&b, "pyst.plot(y, graph=g, plot_type='scatter', axis='right', y_title='Second', y_scale='log', y_from=1., y_to=20.)");
     let second = graph_spec(&b);
-    // `y_from=1., y_to=20.`: bounds in the given order, axis not flipped.
-    assert_eq!(
-        second
-            .panels
-            .first()
-            .unwrap()
-            .right
-            .range_min
-            .zip(second.panels.first().unwrap().right.range_max),
-        Some((1.0, 20.0))
-    );
     assert_eq!(second.panels.get(1), first.panels.get(1));
     let panel = second.panels.first().unwrap();
-    assert_eq!(panel.series[0], first.panels.first().unwrap().series[0]);
+    assert_eq!(panel, first.panels.first().unwrap());
     assert_eq!(second.title, first.title);
-    assert_eq!(panel.bottom, first.panels.first().unwrap().bottom);
-    assert_eq!(panel.series[1].axis, SeriesAxis::Right);
-    assert_eq!(panel.series[1].x, None);
+    let right = second.panels.get(2).unwrap();
+    // `y_from=1., y_to=20.`: bounds in the given order, axis not flipped.
     assert_eq!(
-        panel.series[1].line.color,
+        right.left.range_min.zip(right.left.range_max),
+        Some((1.0, 20.0))
+    );
+    assert_eq!(right.series[0].x, None);
+    assert_eq!(
+        right.series[0].line.color,
         stokesforge_plot::palette_color(1)
     );
-    assert_eq!(panel.right.label, "Second");
-    assert!(panel.right.visible, "axis='right' shows the right axis");
-    assert_eq!(panel.right.scale, AxisScale::Log);
+    assert_eq!(right.left.label, "Second");
+    assert!(right.left.visible);
+    assert_eq!(right.left.scale, AxisScale::Log);
     b.session.undo().unwrap();
     assert_eq!(graph_spec(&b), first);
     b.session.redo().unwrap();
@@ -1145,5 +1138,240 @@ print(kind(lambda: pyst.set_graph(g, title=5)))
             "InvalidValueError",
             "InvalidValueError"
         ]
+    );
+}
+
+/// The panel's right Y axis layers, by index.
+fn right_layers(spec: &PlotSpec) -> Vec<usize> {
+    stokesforge_core::compose::right_axis_layers(spec, 0)
+}
+
+fn colors(spec: &PlotSpec, layer: usize) -> Vec<String> {
+    let panel = spec.panels.get(layer).unwrap();
+    panel.series.iter().map(|s| s.line.color.clone()).collect()
+}
+
+/// #769: left then right gives two layers and two colours, a second right
+/// curve reuses the layer, and `series` reads the layer `axis` names.
+/// Witness: the palette rank counted in the target layer gives the first
+/// right curve the colour of the first left one.
+#[test]
+fn right_curves_go_to_one_right_axis_layer_with_their_own_colours() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(
+        &b,
+        &format!(
+            "{HANDLES}g = pyst.plot(y, x, name='Graph1', label='L')
+pyst.plot(y, graph=g, axis='right', label='R1')
+pyst.plot(y, graph=g, axis='right', label='R2')
+pyst.plot(y, graph=g, label='L2')
+assert [r['name'] for r in pyst.series(g)] == ['L', 'L2'], pyst.series(g)
+assert [r['name'] for r in pyst.series(g, axis='right')] == ['R1', 'R2']
+assert [r['index'] for r in pyst.series(g, axis='right')] == [0, 1]
+"
+        ),
+    );
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels.len(), 2);
+    assert_eq!(right_layers(&spec), [1]);
+    let palette = stokesforge_plot::palette_color;
+    assert_eq!(colors(&spec, 0), [palette(0), palette(3)]);
+    assert_eq!(colors(&spec, 1), [palette(1), palette(2)]);
+}
+
+/// #769: a new graph plotted on the right holds an ordinary layer without a
+/// curve and its right axis layer, both titled from the columns, in one history
+/// entry. Witness: no X title, the base having no curve to read it from.
+#[test]
+fn a_new_graph_on_the_right_titles_both_axes_from_the_columns() {
+    use stokesforge_core::resolve::{text_context, TextTarget};
+    let python = python_or_skip!();
+    let b = bench(&python);
+    let before = b.session.snapshot().unwrap();
+    run(
+        &b,
+        &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1', axis='right')"),
+    );
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels.len(), 2);
+    assert!(spec.panels[0].series.is_empty());
+    assert_eq!(spec.panels[1].series.len(), 1);
+    let template = stokesforge_plot::AXIS_TITLE_TEMPLATE;
+    assert_eq!(spec.panels[0].bottom.label, template);
+    assert_eq!(spec.panels[0].left.label, "");
+    assert_eq!(spec.panels[1].left.label, template);
+    let tree = &b.session.snapshot().unwrap().tree;
+    assert_eq!(
+        text_context(tree, &spec, TextTarget::BottomAxis(0)),
+        Some(b.x)
+    );
+    b.session.undo().unwrap();
+    assert_eq!(*b.session.snapshot().unwrap().tree, *before.tree);
+}
+
+/// #769: `set_graph(axis="right")` before any curve creates the layer that
+/// `plot` then fills; `y_visible=False` hides its axis and moves no curve; a
+/// call without a Y key creates nothing. Witness: the Y keys written on the
+/// ordinary layer leave a single layer after `set_graph`.
+#[test]
+fn set_graph_on_the_right_axis_before_the_first_curve_gives_one_layer() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1')"));
+    run(
+        &b,
+        "g = pyst.resolve('[Graph1]')\npyst.set_graph(g, axis='right', title='T', x_title='X')",
+    );
+    assert_eq!(graph_spec(&b).panels.len(), 1);
+    run(
+        &b,
+        &format!(
+            "{HANDLES}g = pyst.resolve('[Graph1]')
+pyst.set_graph(g, axis='right', y_title='Early')
+pyst.plot(y, graph=g, axis='right')
+pyst.set_graph(g, axis='right', y_visible=False)
+"
+        ),
+    );
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels.len(), 2);
+    let right = &spec.panels[1];
+    assert_eq!(right.left.label, "Early");
+    assert!(!right.left.visible);
+    assert_eq!((spec.panels[0].series.len(), right.series.len()), (1, 1));
+}
+
+/// #769: shapes on the right go to the right axis layer, which `add_shape`
+/// creates; their ranks are those of that layer.
+#[test]
+fn shapes_on_the_right_axis_live_in_its_layer() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(
+        &b,
+        &format!(
+            "{HANDLES}g = pyst.plot(y, x, name='Graph1')
+assert pyst.add_shape(g, 'line', 0, 0, 1, 1) == 0
+assert pyst.add_shape(g, 'line', 0, 0, 2, 2, axis='right') == 0
+assert pyst.add_shape(g, 'line', 0, 0, 3, 3, axis='right') == 1
+pyst.remove_shape(g, 0, axis='right')
+"
+        ),
+    );
+    let spec = graph_spec(&b);
+    let ends = |layer: usize| -> Vec<f64> {
+        let panel = spec.panels.get(layer).unwrap();
+        panel.shapes.iter().map(|s| s.x2).collect()
+    };
+    assert_eq!(spec.panels.len(), 2);
+    assert_eq!(ends(0), [1.0]);
+    assert_eq!(ends(1), [3.0]);
+}
+
+/// #769: every group function reads and writes the layer `axis` names, and the
+/// ordinary layer is untouched. Witness: `axis` dropped on the way to the host
+/// renames and removes the left group.
+#[test]
+fn the_group_functions_act_on_the_right_axis_layer() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(
+        &b,
+        &format!("{HANDLES}g = pyst.plot([y, y], x, name='Graph1', group_name='Left')"),
+    );
+    let left = graph_spec(&b).panels[0].clone();
+    run(
+        &b,
+        &format!(
+            "{HANDLES}g = pyst.resolve('[Graph1]')
+pyst.plot([y, y, y], x, graph=g, axis='right', group_name='Right')
+gid = pyst.series_groups(g, axis='right')[0]['id']
+pyst.rename_group(g, gid, 'Renamed', axis='right')
+pyst.set_group_style(g, gid, axis='right', line_width=4.)
+pyst.apply_gradient(g, gid, ['#000000', '#00ff00'], axis='right')
+pyst.color_bar(g, [gid], title='Bar', axis='right')
+pyst.ungroup(g, gid, axis='right')
+two = pyst.group_series(g, [0, 1], axis='right')
+pyst.set_series_group(g, 2, two, axis='right')
+assert pyst.series_groups(g, axis='right')[0]['members'] == [0, 1, 2]
+"
+        ),
+    );
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels[0], left);
+    let right = &spec.panels[1];
+    assert_eq!(right.series.len(), 3);
+    assert!(right.series.iter().all(|s| s.line.width == 4.));
+    assert_eq!(right.series[1].line.color, "#008000");
+    assert_eq!(right.color_bar.as_ref().unwrap().title, "Bar");
+    run(
+        &b,
+        "g = pyst.resolve('[Graph1]')
+pyst.remove_group(g, pyst.series_groups(g, axis='right')[0]['id'], axis='right')",
+    );
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels[0], left);
+    assert!(spec.panels[1].series.is_empty());
+}
+
+/// #769: without a right Y axis layer the reading functions refuse in plain
+/// words, and a panel already holding four other axis layers refuses to create
+/// one; nothing is written. Witness: the full-cell check removed adds a fifth.
+#[test]
+fn a_missing_or_impossible_right_axis_layer_is_refused_without_writing() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1')"));
+    let refuse = |calls: &str, words: &str| {
+        let before = b.session.snapshot().unwrap();
+        run(
+            &b,
+            &format!(
+                "{HANDLES}g = pyst.resolve('[Graph1]')
+for call in ({calls},):
+    try:
+        call()
+    except pyst.InvalidValueError as error:
+        assert '{words}' in str(error), str(error)
+    else:
+        raise AssertionError('accepted')
+"
+            ),
+        );
+        let after = b.session.snapshot().unwrap();
+        assert_eq!(*after.tree, *before.tree);
+        assert_eq!(after.history, before.history);
+    };
+    refuse(
+        "lambda: pyst.series(g, axis='right'), \
+         lambda: pyst.series_groups(g, axis='right'), \
+         lambda: pyst.remove_shape(g, 0, axis='right'), \
+         lambda: pyst.group_series(g, [0], axis='right'), \
+         lambda: pyst.color_bar(g, title='t', axis='right')",
+        "has no right Y axis layer",
+    );
+    refuse("lambda: pyst.series(g, axis='top')", "unknown axis");
+
+    let mut spec = graph_spec(&b);
+    for _ in 0..4 {
+        let layer = PanelSpec::overlay_on(&spec.panels[0], OverlaySpec::TOP_X);
+        spec.panels.push(layer);
+    }
+    let graph = b
+        .session
+        .snapshot()
+        .unwrap()
+        .tree
+        .resolve("[Graph1]")
+        .unwrap();
+    b.session
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    refuse(
+        "lambda: pyst.plot(y, x, graph=g, axis='right'), \
+         lambda: pyst.set_graph(g, axis='right', y_title='t'), \
+         lambda: pyst.add_shape(g, 'line', 0, 0, 1, 1, axis='right')",
+        "already holds 4 axis layers",
     );
 }

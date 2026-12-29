@@ -394,7 +394,22 @@ pub fn text_context(tree: &Tree, spec: &PlotSpec, target: TextTarget) -> Option<
             .and_then(|panel| text_context(tree, spec, TextTarget::Layer(panel))),
         TextTarget::Layer(panel) => first(panel, &|_| true).and_then(|s| column_of(s, false)),
         TextTarget::BottomAxis(panel) | TextTarget::TopAxis(panel) => {
-            first(panel, &|_| true).and_then(|s| column_of(s, true))
+            // An ordinary layer with no curve of its own (all of them on a
+            // right Y axis layer, #769) reads the X of the layers that follow
+            // its X axis.
+            let empty = spec
+                .panels
+                .get(panel)
+                .is_some_and(|p| p.overlay.is_none() && p.series.is_empty());
+            let followed = || {
+                crate::compose::right_axis_layers(spec, panel)
+                    .into_iter()
+                    .filter(|index| empty && crate::compose::overlay_base(spec, *index) == panel)
+                    .find_map(|index| first(index, &|_| true))
+            };
+            first(panel, &|_| true)
+                .or_else(followed)
+                .and_then(|s| column_of(s, true))
         }
         TextTarget::LeftAxis(panel) => {
             first(panel, &|s| s.axis == SeriesAxis::Left).and_then(|s| column_of(s, false))

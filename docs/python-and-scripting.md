@@ -237,8 +237,8 @@ describes its effects.
 | `set_values(handle, values)` | replaces the values and the length of this column only |
 | `set_column_meta(handle, **metadata)` | changes only the named fields, preserving provenance; `formula=None` removes the formula **and its computed values** (like the interface), `keep_data=True` keeps them (#433) |
 | `plot(y, x=None, *, graph=None, name=None, parent=None, **options)` | creates a native graph or adds a series to a graph; handle; without `x`, the X column to the left by role, otherwise the row index |
-| `add_shape(graph, kind, x1, y1, x2, y2, *, panel=(0, 0), axis="left", line_color="", line_width=1.5, fill_color="")` | adds a graphic object in data coordinates; returns the rank in the panel |
-| `remove_shape(graph, index, *, panel=(0, 0))` | removes the graphic object of this rank |
+| `add_shape(graph, kind, x1, y1, x2, y2, *, panel=(0, 0), axis="left", line_color="", line_width=1.5, fill_color="")` | adds a graphic object in data coordinates; returns its rank in the layer `axis` names |
+| `remove_shape(graph, index, *, panel=(0, 0), axis="left")` | removes the graphic object of this rank in the layer `axis` names |
 | `undo()` | ends then undoes the current group, or undoes the last already ended group; `False` if the history is empty |
 | `redo()` | symmetric to `undo()`: redoes the last undone entry; `False` if there is nothing to redo (and after writes by the same script, which clear the redo stack) |
 | `save()` | saves at the project's current path; `InvalidValueError` if it has none (use `save_as`) |
@@ -477,7 +477,7 @@ serves to identify its window, not to title the figure (#103).
 | `x_scale`, `y_scale` | `linear`, `log` (or `log10`, the same base-10 scale), `ln`, `log2`, `reciprocal`, `offset_reciprocal`, `probability`, `probit` or `logit` (#656: `ln` and `log2` place the points like `log`; only the ticks, at powers of e and of 2, differ; `reciprocal` works on -1/x, `offset_reciprocal` on -1/(x + offset); `probability`, `probit` and `logit` take fractions strictly between 0 and 1). Enumeration `axis_scale`; `scale` (`linear`, `log`) is that of `color_bar`. `plot` and `set_graph` give one Python `UserWarning`, in English, when the call raises the number of points a scale hides (a point outside the domain; #684): `"3 points are hidden: outside the domain of an axis scale"` |
 | `x_scale_offset`, `y_scale_offset` | finite number, the offset of `offset_reciprocal` (273.15 by default; no effect on another scale, but kept). Refused if the written bounds then lie on both sides of `-offset` |
 | `x_from`/`x_to`, `y_from`/`y_to` | both bounds together, finite and different, positive on a log axis; `from > to` draws the axis reversed; automatic range otherwise on a new graph |
-| `axis` | `left` or `right` for the series and its Y options; makes the right axis visible |
+| `axis` | `left` (default) or `right` (#769): the curves and the Y options go to the right Y axis layer of the panel, created if missing (see "`axis` and the right Y axis layer" below); the X options stay on the panel |
 | `x_error`, `y_error` | handles of the error columns; without them, each `y` takes the first X Error / Y Error column to its right, before the next Y (`compose::errors_for`, #360); `None` goes without |
 | `histogram_bins` | integer from 1 to 65,536 |
 | `symbol_every` | positive integer: one symbol every N points, counted by data row (default 1 = every point); only drawn for the types that draw symbols (#547) |
@@ -508,9 +508,9 @@ is not involved (the Matplotlib spike was dropped with the embedded Python).
 `pyst.add_shape(g, "arrow", 0, 0, 5, 5, line_color="#aa3311")` places an object
 (`rectangle`, `ellipse`, `line` or `arrow`, tip at `(x2, y2)`) in data
 coordinates of the base layer of the `panel=(ligne, colonne)` cell (the ordinary layer, never an overlaid layer, #167), above the others, and returns
-its rank. `axis` is `left` or `right`. An empty line color is
+its rank. `axis` is `left` or `right` (the panel's right Y axis layer, created if missing; the rank is then the one in that layer). An empty line color is
 automatic, an empty fill color means no fill.
-`remove_shape` removes this rank; the following objects move down one rank.
+`remove_shape` removes this rank (`axis="right"` for an object of the right Y axis layer); the following objects move down one rank.
 
 These #76 calls join the same `Script` macro, even if they are the
 first mutation of the run. An error or interruption therefore also undoes
@@ -526,7 +526,11 @@ groups and `add_shape`): **a single history entry** whatever the number of
 keys, and a call that changes nothing writes nothing. All keys
 are read and validated before writing. The list lives in one place,
 `SET_GRAPH_OPTIONS` (`stokesforge-script/src/set_graph.rs`), which the surface
-test will read. The Y keys target the `axis` axis (`left` by default, `right`).
+test will read. The Y keys target the `axis` axis (`left` by default, `right`):
+with `right` they set the Y axis of the panel's right Y axis layer, created if
+missing (a script may set the axis before its first curve; `y_visible=False`
+hides that axis and moves no curve). The X and graph keys are unchanged, and a
+call without a Y key creates nothing.
 
 | Key | Value |
 |---|---|
@@ -715,21 +719,33 @@ window (#360): the first column with the role `x_error` / `y_error` to the right
 of its `y`, before the next ordinate column; `x_error=None` / `y_error=None`
 (explicit, in `**options`: the key is present with the value `None`) disables
 the pairing. This changes what `plot` does with the same call, without changing
-the list of the API below. Automatic colors follow the palette, series after series (`SeriesSpec::from_palette`, at the series' rank in the panel).
+the list of the API below. Automatic colors follow the palette, series after series (`SeriesSpec::from_palette`, at the series' rank over the whole panel, right Y axis layer included).
 `color` follows the same rule as `label` (#207): a list gives one color per series (`InvalidValueError` if its length is not that of the batch); a single string applies to **all** series of the batch; for a gradient, see `apply_gradient`.
 
 | Call | Effect |
 |---|---|
-| `series(g, *, panel=(0, 0))` | list of dictionaries `index`, `name`, `group` (`None` if alone), `color`, `visible`, `y` (handle) |
-| `series_groups(g, *, panel)` | list of `id`, `name` (`None` = automatic name), `members` (ranks) |
-| `group_series(g, indices, *, name=None, panel)` | new group in place of the first series; returns its number. The series leave their former group, which disappears with its name if it is empty |
-| `set_series_group(g, index, group, *, panel)` | joins after the members, or leaves the group with `None`; returns the new rank |
-| `rename_group(g, group, name, *, panel)` | `""` restores the automatic name |
-| `ungroup(g, group, *, panel)` | dissolves: the series stay, style kept |
-| `remove_group(g, group, *, panel)` | removes the group **and its series** |
-| `set_group_style(g, group, *, panel, line_style, line_width, symbol, symbol_size)` | sets each given option on all members |
-| `apply_gradient(g, group, gradient, *, panel)` | `gradient`: identifier of a provided palette (`blue-red`…), name of a palette saved **in the project**, or list of `#RRGGBB` stops. The group **retains** the stops (a color bar reads them) |
-| `color_bar(g, groups=None, *, value_from, row_column, chain, scale, orientation, position, ticks, title, labels, ranges, length, thickness, visible, panel)` | sets the layer's color bar (#499), creating it when there is none; one undo step. `groups`: group numbers (the order of the list does not matter: the bar always follows the graph's order of the groups; a group already on the bar keeps its range and label); `labels`: Typst label of the break after each group, one per group (the last group on the bar has no break); `ranges`: `(from, to)` per group, `None` = automatic; `value_from`: `x_prime` (default), `comments`, `long_name`, `short_name`, `units`; `row_column`: the column read by row series (`None` clears it, leaving it out keeps it); `scale`: `linear` or `log`; `orientation`: `horizontal` or `vertical` (forced by the places below / right); `position` (also drops a dragged place): `top_left`, `top_right`, `bottom_left`, `bottom_right`, `below`, `right`; `ticks`: `breaks` or `auto`; `length`, `thickness`: size of the strip in points, bounded (4 to 4000; at least 20 for the length), the length applying to a bar inside the frame only (below / right it follows the frame); a left-out value keeps the current one, and a script cannot go back to the automatic size; `visible` keeps its current value when left out (a new bar is shown); `visible=False` hides the bar and gives the curves their own colors back. A group put on the bar without a retained gradient gets the first provided palette. An unknown key, an unknown group or a `labels` / `ranges` list of the wrong length is refused (`InvalidValueError`) and changes nothing |
+| `series(g, *, panel=(0, 0), axis="left")` | list of dictionaries `index`, `name`, `group` (`None` if alone), `color`, `visible`, `y` (handle) |
+| `series_groups(g, *, panel, axis)` | list of `id`, `name` (`None` = automatic name), `members` (ranks) |
+| `group_series(g, indices, *, name=None, panel, axis)` | new group in place of the first series; returns its number. The series leave their former group, which disappears with its name if it is empty |
+| `set_series_group(g, index, group, *, panel, axis)` | joins after the members, or leaves the group with `None`; returns the new rank |
+| `rename_group(g, group, name, *, panel, axis)` | `""` restores the automatic name |
+| `ungroup(g, group, *, panel, axis)` | dissolves: the series stay, style kept |
+| `remove_group(g, group, *, panel, axis)` | removes the group **and its series** |
+| `set_group_style(g, group, *, panel, axis, line_style, line_width, symbol, symbol_size)` | sets each given option on all members |
+| `apply_gradient(g, group, gradient, *, panel, axis)` | `gradient`: identifier of a provided palette (`blue-red`…), name of a palette saved **in the project**, or list of `#RRGGBB` stops. The group **retains** the stops (a color bar reads them) |
+| `color_bar(g, groups=None, *, value_from, row_column, chain, scale, orientation, position, ticks, title, labels, ranges, length, thickness, visible, panel, axis)` | sets the layer's color bar (#499), creating it when there is none; one undo step. `groups`: group numbers (the order of the list does not matter: the bar always follows the graph's order of the groups; a group already on the bar keeps its range and label); `labels`: Typst label of the break after each group, one per group (the last group on the bar has no break); `ranges`: `(from, to)` per group, `None` = automatic; `value_from`: `x_prime` (default), `comments`, `long_name`, `short_name`, `units`; `row_column`: the column read by row series (`None` clears it, leaving it out keeps it); `scale`: `linear` or `log`; `orientation`: `horizontal` or `vertical` (forced by the places below / right); `position` (also drops a dragged place): `top_left`, `top_right`, `bottom_left`, `bottom_right`, `below`, `right`; `ticks`: `breaks` or `auto`; `length`, `thickness`: size of the strip in points, bounded (4 to 4000; at least 20 for the length), the length applying to a bar inside the frame only (below / right it follows the frame); a left-out value keeps the current one, and a script cannot go back to the automatic size; `visible` keeps its current value when left out (a new bar is shown); `visible=False` hides the bar and gives the curves their own colors back. A group put on the bar without a retained gradient gets the first provided palette. An unknown key, an unknown group or a `labels` / `ranges` list of the wrong length is refused (`InvalidValueError`) and changes nothing |
+
+#### `axis` and the right Y axis layer (#769)
+
+A right Y axis is a layer of its own in the panel, with its own series, groups,
+graphic objects and color bar. `axis="right"` names the first such layer of the
+`panel=` cell: its ranks and group numbers are those of that layer.
+`plot`, `set_graph` (for a Y key) and `add_shape` create it when it is missing;
+the other functions read it and raise `InvalidValueError` when there is none. A
+panel that already holds four axis layers and no right Y axis layer refuses the
+creation, and nothing is written. Without `axis` every function reads the
+panel's own layer: `series(g)` does not list the right curves (it did before
+#769), use `series(g, axis="right")`.
 
 A group number is the spec's: stable as long as the group exists. The
 gestures replay those of the interface (`PanelSpec::group_series`,
@@ -963,7 +979,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.21"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.22"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1013,10 +1029,10 @@ exception UnknownPathError
 exception UnknownThemeError
 function add_shape(graph, kind, x1, y1, x2, y2, *, panel=(0, 0), axis='left', line_color='', line_width=1.5, fill_color='')
 module analysis
-function apply_gradient(graph, group, gradient, *, panel=(0, 0))
+function apply_gradient(graph, group, gradient, *, panel=(0, 0), axis='left')
 function apply_theme(graph, theme, *, families=None, add_missing_layers=False)
 function children(handle=None)
-function color_bar(graph, groups=None, *, value_from=None, row_column=Ellipsis, chain=None, scale=None, orientation=None, position=None, ticks=None, title=None, labels=None, ranges=None, length=None, thickness=None, visible=None, panel=(0, 0))
+function color_bar(graph, groups=None, *, value_from=None, row_column=Ellipsis, chain=None, scale=None, orientation=None, position=None, ticks=None, title=None, labels=None, ranges=None, length=None, thickness=None, visible=None, panel=(0, 0), axis='left')
 function column(handle)
 function create_column(worksheet, name=None, column_type='numeric')
 function create_workbook(name=None, parent=None)
@@ -1025,7 +1041,7 @@ function delete_rows(worksheet, at, count=1)
 function duplicate(handle, name=None)
 function export_graph(graph, path, *, png_scale=4.0)
 function graph_size(graph, *, unit='cm')
-function group_series(graph, indices, *, name=None, panel=(0, 0))
+function group_series(graph, indices, *, name=None, panel=(0, 0), axis='left')
 function import_file(path, recipe=None)
 function info(handle)
 function insert_rows(worksheet, at, count=1)
@@ -1033,29 +1049,29 @@ function move(handle, parent, index=None)
 function plot(y, x=None, *, graph=None, name=None, parent=None, **options)
 function redo()
 function remove(handle)
-function remove_group(graph, group, *, panel=(0, 0))
-function remove_shape(graph, index, *, panel=(0, 0))
+function remove_group(graph, group, *, panel=(0, 0), axis='left')
+function remove_shape(graph, index, *, panel=(0, 0), axis='left')
 function rename(handle, name)
-function rename_group(graph, group, name, *, panel=(0, 0))
+function rename_group(graph, group, name, *, panel=(0, 0), axis='left')
 function resolve(path)
 function root()
 function save()
 function save_as(path)
-function series(graph, *, panel=(0, 0))
-function series_groups(graph, *, panel=(0, 0))
+function series(graph, *, panel=(0, 0), axis='left')
+function series_groups(graph, *, panel=(0, 0), axis='left')
 function set_column(handle, values, *, expected_version=None)
 function set_column_meta(handle, **metadata)
 function set_column_type(column, column_type)
 function set_graph(graph, *, panel=(0, 0), axis='left', unit='cm', **options)
-function set_group_style(graph, group, *, panel=(0, 0), line_style=None, line_width=None, symbol=None, symbol_size=None)
+function set_group_style(graph, group, *, panel=(0, 0), axis='left', line_style=None, line_width=None, symbol=None, symbol_size=None)
 function set_note(note, text)
-function set_series_group(graph, index, group, *, panel=(0, 0))
+function set_series_group(graph, index, group, *, panel=(0, 0), axis='left')
 function set_settings(target, values)
 function settings(target)
 function set_values(handle, values, *, expected_version=None)
 function themes()
 function undo()
-function ungroup(graph, group, *, panel=(0, 0))
+function ungroup(graph, group, *, panel=(0, 0), axis='left')
 function values(handle)
 ```
 

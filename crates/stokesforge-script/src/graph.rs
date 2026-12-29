@@ -6,7 +6,8 @@
 //! explicitly given, on the other hand, are Typst markup.
 //! Without a `title` option, a new graph stays untitled (#103); adding a
 //! series to an existing graph keeps its title.
-//! The first panel is extended without rewriting the others or its settings.
+//! The first cell is extended without rewriting the others or its settings:
+//! its ordinary layer, or its right Y axis layer with `axis="right"` (#769).
 //! Several `y` columns at once (#196) form a group, like the series added
 //! together from the interface (`push_series_batch`).
 
@@ -17,7 +18,7 @@ use stokesforge_plot::{
 };
 use stokesforge_session::Snapshot;
 
-use crate::bridge::{self, HostError};
+use crate::bridge::{self, HostError, Side};
 use crate::context::ScriptContext;
 
 pub(crate) type Target = (NodeId, u64);
@@ -40,6 +41,8 @@ pub(crate) struct Request {
     pub(crate) parent: Option<Target>,
     pub(crate) name: Option<String>,
     pub(crate) series: SeriesSpec,
+    /// `axis=`: the right one draws in the right Y axis layer of the cell.
+    pub(crate) side: Side,
     /// `x_error=` / `y_error=` given (a handle, or `None` to go without):
     /// the pairing by role (#360) then does not apply to that error.
     pub(crate) explicit_errors: [bool; 2],
@@ -250,10 +253,21 @@ fn build_spec(
     if let Some(title) = &request.title {
         spec.title.clone_from(title);
     }
-    let panel = spec
+    let cell = spec
         .panels
-        .get_mut(0)
+        .first()
+        .map(|panel| (panel.row, panel.column))
         .ok_or_else(|| HostError::InvalidValue("graph has no panel".into()))?;
+    let layer = bridge::layer_or_new(&mut spec, cell, request.side)?;
+    let base = compose::overlay_base(&spec, layer);
+    // The palette rank counts every curve of the cell (#769), so the first
+    // curve on the right does not take the colour of the first on the left.
+    let drawn: usize = spec
+        .panels
+        .iter()
+        .filter(|panel| (panel.row, panel.column) == cell)
+        .map(|panel| panel.series.len())
+        .sum();
     let batch: Vec<SeriesSpec> = request
         .members
         .iter()
@@ -278,8 +292,8 @@ fn build_spec(
             }
             series.name.clone_from(&member.label);
             // Without `color=`, the palette color of the series' rank in the
-            // panel (`SeriesSpec::from_palette`, line and markers).
-            let palette = SeriesSpec::from_palette(member.y, panel.series.len() + rank);
+            // cell (`SeriesSpec::from_palette`, line and markers).
+            let palette = SeriesSpec::from_palette(member.y, drawn + rank);
             let chosen =
                 request
                     .color
@@ -299,16 +313,17 @@ fn build_spec(
             series
         })
         .collect();
+    let no_layer = || HostError::InvalidValue("graph has no panel".into());
     update_axis(
-        &mut panel.bottom,
+        &mut spec.panels.get_mut(base).ok_or_else(no_layer)?.bottom,
         &request.x_title,
         request.x_scale,
         request.x_scale_offset,
         axis_range("x", request.x_bounds)?,
     )?;
-    let axis = request.series.axis;
+    let panel = spec.panels.get_mut(layer).ok_or_else(no_layer)?;
     update_axis(
-        panel.axis_mut(axis.side()),
+        &mut panel.left,
         &request.y_title,
         request.y_scale,
         request.y_scale_offset,
@@ -316,10 +331,6 @@ fn build_spec(
     )?;
     let first = panel.series.len();
     panel.push_series_batch(batch);
-    // The rule "Right shows the right axis" lives in the panel (#358).
-    for index in first..panel.series.len() {
-        panel.set_series_axis(index, axis);
-    }
     if let Some(name) = &request.group_name {
         if let Some(group) = panel.series[first].group {
             panel.rename_group(group, name);
@@ -330,11 +341,13 @@ fn build_spec(
         // application's (#506); a title given to `plot()` (even empty) wins.
         let filled =
             stokesforge_core::resolve::with_default_axis_titles(&snapshot.tree, spec.clone());
-        if let (Some(from), Some(to)) = (filled.panels.first(), spec.panels.get_mut(0)) {
-            if request.x_title.is_none() {
+        if request.x_title.is_none() {
+            if let (Some(from), Some(to)) = (filled.panels.get(base), spec.panels.get_mut(base)) {
                 to.bottom.label.clone_from(&from.bottom.label);
             }
-            if request.y_title.is_none() {
+        }
+        if request.y_title.is_none() {
+            if let (Some(from), Some(to)) = (filled.panels.get(layer), spec.panels.get_mut(layer)) {
                 to.left.label.clone_from(&from.left.label);
             }
         }

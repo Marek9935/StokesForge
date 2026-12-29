@@ -19,8 +19,9 @@ use std::sync::Arc;
 
 use crate::context::ScriptContext;
 use stokesforge_commands::{Command, CommandError, MacroKind};
+use stokesforge_core::compose;
 use stokesforge_core::{ColumnMeta, ColumnValues, CoreError, Node, NodeId, ValueBlock};
-use stokesforge_plot::{PlotSpec, SeriesAxis, ShapeKind, ShapeRef, ShapeSpec};
+use stokesforge_plot::{OverlaySpec, PlotSpec, ShapeKind, ShapeRef, ShapeSpec};
 use stokesforge_session::{SessionError, SessionHandle, Snapshot};
 
 /// Host error **already translated** into the vocabulary of the four
@@ -482,7 +483,7 @@ pub(crate) struct ShapeArgs {
 }
 
 impl ShapeArgs {
-    fn build(&self) -> Result<ShapeSpec, HostError> {
+    fn build(&self) -> Result<(Side, ShapeSpec), HostError> {
         let kind = match self.kind.as_str() {
             "rectangle" => ShapeKind::Rectangle,
             "ellipse" => ShapeKind::Ellipse,
@@ -495,15 +496,12 @@ impl ShapeArgs {
                 )))
             }
         };
-        let axis = match self.axis.as_str() {
-            "left" => SeriesAxis::Left,
-            "right" => SeriesAxis::Right,
-            other => {
-                return Err(HostError::InvalidValue(format!(
-                    "unknown axis \"{other}\": use \"left\" or \"right\""
-                )))
-            }
-        };
+        let side = Side::from_name(&self.axis).ok_or_else(|| {
+            HostError::InvalidValue(format!(
+                "unknown axis \"{}\": use \"left\" or \"right\"",
+                self.axis
+            ))
+        })?;
         for (name, color) in [
             ("line_color", &self.line_color),
             ("fill_color", &self.fill_color),
@@ -521,7 +519,6 @@ impl ShapeArgs {
         }
         let (x1, y1, x2, y2) = self.points;
         let shape = ShapeSpec {
-            axis,
             line_color: self.line_color.clone(),
             line_width: self.line_width,
             fill_color: self.fill_color.clone(),
@@ -532,7 +529,7 @@ impl ShapeArgs {
                 "shape coordinates must be finite numbers".to_owned(),
             ));
         }
-        Ok(shape)
+        Ok((side, shape))
     }
 }
 
@@ -669,7 +666,82 @@ pub(crate) fn base_layer_at(spec: &PlotSpec, row: usize, column: usize) -> Optio
         .position(|p| p.row == row && p.column == column && p.overlay.is_none())
 }
 
-/// `pyst.add_shape`: places a graphic object above the others of the panel
+/// The Y axis a script names with `axis=`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "left" => Some(Self::Left),
+            "right" => Some(Self::Right),
+            _ => None,
+        }
+    }
+}
+
+fn no_panel((row, column): (usize, usize)) -> HostError {
+    HostError::InvalidValue(format!(
+        "the graph has no panel at row {row}, column {column}"
+    ))
+}
+
+/// The one reading of `panel=` and `axis=` (#769): the layer of `side` in the
+/// cell. Left is the ordinary layer; right is the first right Y axis layer of
+/// the cell, refused when there is none.
+pub(crate) fn layer_of(
+    spec: &PlotSpec,
+    cell: (usize, usize),
+    side: Side,
+) -> Result<usize, HostError> {
+    let base = base_layer_at(spec, cell.0, cell.1).ok_or_else(|| no_panel(cell))?;
+    match side {
+        Side::Left => Ok(base),
+        Side::Right => compose::right_axis_layers(spec, base)
+            .first()
+            .copied()
+            .ok_or_else(|| {
+                HostError::InvalidValue(format!(
+                    "the panel at row {}, column {} has no right Y axis layer",
+                    cell.0, cell.1
+                ))
+            }),
+    }
+}
+
+/// [`layer_of`] for a gesture that may create: a cell without a right Y axis
+/// layer is given one, as **Right** does in the window.
+pub(crate) fn layer_or_new(
+    spec: &mut PlotSpec,
+    cell: (usize, usize),
+    side: Side,
+) -> Result<usize, HostError> {
+    let base = base_layer_at(spec, cell.0, cell.1).ok_or_else(|| no_panel(cell))?;
+    if side == Side::Left || !compose::right_axis_layers(spec, base).is_empty() {
+        return layer_of(spec, cell, side);
+    }
+    let full = || {
+        HostError::InvalidValue(format!(
+            "the panel at row {}, column {} already holds {} axis layers and none is a right \
+             Y axis layer",
+            cell.0,
+            cell.1,
+            compose::MAX_OVERLAYS
+        ))
+    };
+    if compose::overlays_full(spec, base) {
+        return Err(full());
+    }
+    let layer =
+        compose::push_overlay(spec, base, OverlaySpec::new(false, true)).ok_or_else(full)?;
+    compose::switch_off_mirrors_under_overlays(spec);
+    Ok(layer)
+}
+
+/// `pyst.add_shape`: places a graphic object above the others of the layer
 /// and returns its rank. `SetPlotSpec` joins the script's write group,
 /// even if the object is its first mutation (#67 + #76).
 pub(crate) fn add_shape(
@@ -678,17 +750,11 @@ pub(crate) fn add_shape(
     epoch: u64,
     args: &ShapeArgs,
 ) -> Result<usize, HostError> {
-    let shape = args.build()?;
+    let (side, shape) = args.build()?;
     let prepare = |snapshot: &Snapshot| {
         let mut spec = graph_spec(snapshot, id, epoch)?;
-        let (row, column) = args.panel;
-        let target = base_layer_at(&spec, row, column)
-            .and_then(|layer| ShapeRef::next_in(&spec, layer))
-            .ok_or_else(|| {
-                HostError::InvalidValue(format!(
-                    "the graph has no panel at row {row}, column {column}"
-                ))
-            })?;
+        let layer = layer_or_new(&mut spec, args.panel, side)?;
+        let target = ShapeRef::next_in(&spec, layer).ok_or_else(|| no_panel(args.panel))?;
         target.set(&mut spec, shape.clone());
         Ok::<_, HostError>((spec, target.index))
     };
@@ -705,18 +771,23 @@ pub(crate) fn add_shape(
     Ok(index)
 }
 
-/// `pyst.remove_shape`: removes the object of rank `index` from the panel, in the
-/// same group as the other writes of the run.
+/// `pyst.remove_shape`: removes the object of rank `index` from the layer, in
+/// the same group as the other writes of the run.
 pub(crate) fn remove_shape(
     context: &ScriptContext,
     id: NodeId,
     epoch: u64,
     panel: (usize, usize),
+    side: Side,
     index: usize,
 ) -> Result<(), HostError> {
     let prepare = |snapshot: &Snapshot| {
         let mut spec = graph_spec(snapshot, id, epoch)?;
-        let layer = base_layer_at(&spec, panel.0, panel.1).unwrap_or(usize::MAX);
+        let layer = match side {
+            // A missing panel is answered like a missing rank, below.
+            Side::Left => base_layer_at(&spec, panel.0, panel.1).unwrap_or(usize::MAX),
+            Side::Right => layer_of(&spec, panel, side)?,
+        };
         let target = ShapeRef {
             panel: layer,
             index,

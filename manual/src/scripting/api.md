@@ -320,7 +320,7 @@ The options are:
 | `title`, `x_title`, `y_title` | Titles. They accept the same formatting as the graph properties. A new graph whose axis title you do not give gets the same default as the application: the column's long name, then ` / units` when it has some. |
 | `x_scale`, `y_scale` | `"linear"` or `"log"` |
 | `x_from`, `x_to`, `y_from`, `y_to` | Axis range. Give both bounds of an axis together. A reversed range (`from` greater than `to`) reverses the axis. |
-| `axis` | `"left"` or `"right"`: which Y axis the series uses |
+| `axis` | `"left"` (default) or `"right"`: which Y axis the series uses. See [The right Y axis](#the-right-y-axis). |
 | `x_error`, `y_error` | Handle of an error column (one series only) |
 | `histogram_bins` | Number of bins, from 1 to 65536 |
 | `symbol_every` | One symbol every N points (positive integer, default 1 = every point) |
@@ -343,7 +343,7 @@ pyst.plot(y2, x, graph=g, line_style="dash", label="Blank")
 
 `pyst.set_graph(graph, *, panel=(0, 0), axis="left", unit="cm", **options)` changes properties of an existing graph. All the options of one call form a single history entry. If you give a wrong value, nothing is changed.
 
-`panel` is the (row, column) of the panel, `(0, 0)` for a graph with a single panel. The Y options apply to the Y axis named by `axis`.
+`panel` is the (row, column) of the panel, `(0, 0)` for a graph with a single panel. The Y options apply to the Y axis named by `axis`; with `"right"`, see [The right Y axis](#the-right-y-axis).
 
 | Option | Value |
 |---|---|
@@ -418,9 +418,9 @@ print(size["plot_widths"][0])
 
 ### Add shapes
 
-`pyst.add_shape(graph, kind, x1, y1, x2, y2, *, panel=(0, 0), axis="left", line_color="", line_width=1.5, fill_color="")` draws a shape in the graph and returns its rank in the panel. `kind` is `"rectangle"`, `"ellipse"`, `"line"` or `"arrow"` (the arrowhead is at `(x2, y2)`). Coordinates are in data units. An empty `line_color` is automatic; an empty `fill_color` means no fill.
+`pyst.add_shape(graph, kind, x1, y1, x2, y2, *, panel=(0, 0), axis="left", line_color="", line_width=1.5, fill_color="")` draws a shape in the graph and returns its rank among the shapes of the axis named by `axis`. `kind` is `"rectangle"`, `"ellipse"`, `"line"` or `"arrow"` (the arrowhead is at `(x2, y2)`). Coordinates are in data units. An empty `line_color` is automatic; an empty `fill_color` means no fill.
 
-`pyst.remove_shape(graph, index, *, panel=(0, 0))` removes the shape with this rank. The shapes after it move down by one.
+`pyst.remove_shape(graph, index, *, panel=(0, 0), axis="left")` removes the shape with this rank. The shapes after it move down by one.
 
 ```python
 pyst.add_shape(g, "arrow", 500, 0.2, 520, 0.8, line_color="#aa3311")
@@ -428,22 +428,35 @@ pyst.add_shape(g, "arrow", 500, 0.2, 520, 0.8, line_color="#aa3311")
 
 ### Series and groups
 
-`pyst.series(graph, *, panel=(0, 0))` returns a list with one dictionary per series, with the keys `index`, `name`, `group` (`None` if the series is alone), `color`, `visible` and `y` (the handle of its Y column).
+`pyst.series(graph, *, panel=(0, 0), axis="left")` returns a list with one dictionary per series, with the keys `index`, `name`, `group` (`None` if the series is alone), `color`, `visible` and `y` (the handle of its Y column).
 
 When you plot several columns together, the series form a group. These functions edit groups. `group` is the group number from `pyst.series_groups`.
 
 | Call | Effect |
 |---|---|
-| `pyst.series_groups(graph, *, panel=(0, 0))` | List of dictionaries with `id`, `name` (`None` for the automatic name) and `members` (series ranks) |
-| `pyst.group_series(graph, indices, *, name=None, panel=(0, 0))` | Groups the series with these ranks. Returns the group number. |
-| `pyst.set_series_group(graph, index, group, *, panel=(0, 0))` | Moves a series into a group, or out of its group with `None`. Returns its new rank. |
-| `pyst.rename_group(graph, group, name, *, panel=(0, 0))` | Renames a group. An empty name restores the automatic name. |
-| `pyst.ungroup(graph, group, *, panel=(0, 0))` | Dissolves the group. The series stay and keep their style. |
-| `pyst.remove_group(graph, group, *, panel=(0, 0))` | Removes the group **and its series** |
-| `pyst.set_group_style(graph, group, *, panel=(0, 0), line_style=None, line_width=None, symbol=None, symbol_size=None)` | Sets each given option on all the members |
-| `pyst.apply_gradient(graph, group, gradient, *, panel=(0, 0))` | Colors the members along a gradient. `gradient` is the name of a built-in palette, the name of a palette saved in the project, or a list of `"#RRGGBB"` colors. |
+| `pyst.series_groups(graph, *, panel=(0, 0), axis="left")` | List of dictionaries with `id`, `name` (`None` for the automatic name) and `members` (series ranks) |
+| `pyst.group_series(graph, indices, *, name=None, panel=(0, 0), axis="left")` | Groups the series with these ranks. Returns the group number. |
+| `pyst.set_series_group(graph, index, group, *, panel=(0, 0), axis="left")` | Moves a series into a group, or out of its group with `None`. Returns its new rank. |
+| `pyst.rename_group(graph, group, name, *, panel=(0, 0), axis="left")` | Renames a group. An empty name restores the automatic name. |
+| `pyst.ungroup(graph, group, *, panel=(0, 0), axis="left")` | Dissolves the group. The series stay and keep their style. |
+| `pyst.remove_group(graph, group, *, panel=(0, 0), axis="left")` | Removes the group **and its series** |
+| `pyst.set_group_style(graph, group, *, panel=(0, 0), axis="left", line_style=None, line_width=None, symbol=None, symbol_size=None)` | Sets each given option on all the members |
+| `pyst.apply_gradient(graph, group, gradient, *, panel=(0, 0), axis="left")` | Colors the members along a gradient. `gradient` is the name of a built-in palette, the name of a palette saved in the project, or a list of `"#RRGGBB"` colors. |
 
 Palettes saved in your user settings are not visible to scripts, so that a script gives the same result on every computer.
+
+### The right Y axis
+
+A right Y axis is a layer of its own, on top of the panel: it follows the X axis and has its own Y axis, series, groups, shapes and color bar.
+
+- `axis="right"` in `pyst.plot`, `pyst.set_graph` (with a Y option) and `pyst.add_shape` uses this layer, and adds it if the panel has none. A panel holds at most four added axis layers: when it has four and none is a right Y axis, the script stops with `InvalidValueError` and nothing changes.
+- `pyst.series`, the group functions, `pyst.color_bar` and `pyst.remove_shape` read it with `axis="right"`. The ranks and group numbers are those of that layer. Without `axis` they read the panel itself: `pyst.series(g)` does not list the curves on the right.
+
+```python
+g = pyst.plot(y1, x, name="Two axes")
+pyst.plot(y2, x, graph=g, axis="right", y_title="Temperature")
+print(pyst.series(g, axis="right"))
+```
 
 ### Apply a graph theme
 

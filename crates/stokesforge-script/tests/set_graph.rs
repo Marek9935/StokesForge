@@ -264,8 +264,8 @@ fn set_graph_leaves_absent_keys_alone_and_targets_the_right_axis() {
     let after = graph_spec(&b);
     assert_eq!(after.title, "T");
     assert_eq!(after.panels[0].bottom.label, "X");
-    assert_eq!(after.panels[0].right.label, "Right");
-    assert_eq!(after.panels[0].right.scale, AxisScale::Log);
+    assert_eq!(after.panels[1].left.label, "Right");
+    assert_eq!(after.panels[1].left.scale, AxisScale::Log);
     assert_eq!(after.panels[0].left, before.panels[0].left);
 }
 
@@ -287,19 +287,21 @@ fn set_graph_sets_the_reference_lines_of_the_axis_asked_for() {
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_reference_lines=[0])",
     );
-    let panel = &graph_spec(&b).panels[0];
-    assert_eq!(values(&panel.right), vec![0.0]);
+    let spec = graph_spec(&b);
+    let panel = &spec.panels[0];
+    assert_eq!(values(&spec.panels[1].left), vec![0.0]);
     assert!(panel.left.reference_lines.is_empty());
     assert!(panel.bottom.reference_lines.is_empty());
     run(
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), x_reference_lines=[1.5, -2], y_reference_lines=[10])",
     );
-    let panel = &graph_spec(&b).panels[0];
+    let spec = graph_spec(&b);
+    let panel = &spec.panels[0];
     assert_eq!(values(&panel.bottom), vec![1.5, -2.0]);
     assert_eq!(values(&panel.left), vec![10.0]);
     assert_eq!(
-        values(&panel.right),
+        values(&spec.panels[1].left),
         vec![0.0],
         "the other side keeps its list"
     );
@@ -368,9 +370,9 @@ fn set_graph_sets_the_tick_label_digits_of_the_axis_asked_for() {
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_tick_label_digits=4)",
     );
-    let panel = graph_spec(&b).panels[0].clone();
-    assert_eq!(panel.right.tick_label_digits, 4);
-    assert_eq!(panel.left.tick_label_digits, 2);
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels[1].left.tick_label_digits, 4);
+    assert_eq!(spec.panels[0].left.tick_label_digits, 2);
     run(
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), x_tick_label_digits=10)",
@@ -399,9 +401,15 @@ fn set_graph_sets_the_tick_label_notation_of_the_axis_asked_for() {
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_tick_label_notation='engineering')",
     );
-    let panel = graph_spec(&b).panels[0].clone();
-    assert_eq!(panel.right.tick_label_notation, TickNotation::Engineering);
-    assert_eq!(panel.left.tick_label_notation, TickNotation::Automatic);
+    let spec = graph_spec(&b);
+    assert_eq!(
+        spec.panels[1].left.tick_label_notation,
+        TickNotation::Engineering
+    );
+    assert_eq!(
+        spec.panels[0].left.tick_label_notation,
+        TickNotation::Automatic
+    );
     run(
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), x_tick_label_notation='scientific')",
@@ -426,9 +434,9 @@ fn set_graph_sets_the_tick_label_factor_of_the_axis_asked_for() {
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_tick_label_factor=100)",
     );
-    let panel = graph_spec(&b).panels[0].clone();
-    assert_eq!(panel.right.tick_label_factor, 100.0);
-    assert_eq!(panel.left.tick_label_factor, 1.0);
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels[1].left.tick_label_factor, 100.0);
+    assert_eq!(spec.panels[0].left.tick_label_factor, 1.0);
     let before = graph_spec(&b);
     run(
         &b,

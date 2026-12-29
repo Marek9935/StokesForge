@@ -201,7 +201,9 @@ the copy, `pyst`, `frame_sizes`), so the size is measured on what is drawn. The
 stored spec is never changed; Ctrl+Z restores the text.
 
 Which column a text reads (`core::resolve::text_context`, Origin-like): a
-bottom or top axis title the X column of the first series of the layer; a left
+bottom or top axis title the X column of the first series of the layer (an
+ordinary layer without a series reads its right Y axis layers, which follow its
+X axis, #769); a left
 or right axis title the Y column of the first series on that side; a graph or
 layer title and a free text the Y column of the first series of the layer (the
 graph title: of the first layer that has one); a colour-bar break label the Y
