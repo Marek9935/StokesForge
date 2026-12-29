@@ -422,18 +422,6 @@ pub(super) fn open_legend_entry_editor(
     );
 }
 
-/// The layer whose legend answers for a curve of layer `panel` that no legend
-/// lists: its own, except for an axis layer that shows none, where it is that
-/// of the layer under it.
-fn shown_legend(spec: &stokesforge_plot::PlotSpec, panel: usize) -> usize {
-    let layer = &spec.panels[panel];
-    if layer.legend.visible || layer.overlay.is_none() {
-        panel
-    } else {
-        spec.cell_bases()[panel]
-    }
-}
-
 pub(super) fn open_series_name_editor(
     ctx: &egui::Context,
     view: &GraphView,
@@ -447,12 +435,12 @@ pub(super) fn open_series_name_editor(
     let Some(value) = spec.series_at(series) else {
         return;
     };
-    // The legend that draws the line; with none, the shown one of the cell.
+    // The legend that draws the line; with none, that of the curve's layer.
     let legend = view
         .legends_listing(series)
         .first()
         .copied()
-        .unwrap_or_else(|| shown_legend(&spec, series.panel));
+        .unwrap_or(series.panel);
     let anchor = view.legend_entry_screen_box(legend, series).unwrap_or((
         view.display_rect()
             .map_or(ctx.content_rect().center(), |r| r.center()),
