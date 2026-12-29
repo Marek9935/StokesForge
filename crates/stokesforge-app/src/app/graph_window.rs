@@ -1239,6 +1239,7 @@ fn legend_entry_menu(
                     spec,
                     aimed.clone(),
                     checked,
+                    true,
                     actions,
                 );
             }
@@ -2690,6 +2691,34 @@ pub(super) mod tests {
                 }]
             );
         }
+        session.shutdown().unwrap();
+    }
+
+    /// #757: a curve of a group on the colour bar with no value there keeps its
+    /// line, so the tick of that line has the ordinary tooltip. Witness:
+    /// `on_legend_line` ignored.
+    #[test]
+    fn the_tick_of_a_legend_line_never_says_the_colour_bar_replaces_it() {
+        use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        let mut series = SeriesSpec::new_xy(x, y);
+        series.group = Some(1);
+        panel.series.push(series);
+        panel.color_bar = Some(ColorBarSpec {
+            segments: vec![ColorBarSegment::new(1)],
+            ..ColorBarSpec::default()
+        });
+        let spec = PlotSpec::empty("Figure").with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        with_figure_menu(&session, graph, on_legend_entry, |output, _, hover| {
+            let hovered = hover(output, &tr!("action-show-in-legend"));
+            let ordinary = tr!("action-show-in-legend", "hint");
+            assert!(painted_text(&hovered, &ordinary), "{ordinary}");
+        });
         session.shutdown().unwrap();
     }
 

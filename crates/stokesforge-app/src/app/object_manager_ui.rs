@@ -835,7 +835,7 @@ pub(super) fn object_node_menu(
                 _ => None,
             };
             if let Some((series, checked)) = listed {
-                show_in_legend_entry(ui, graph, spec, series, checked, actions);
+                show_in_legend_entry(ui, graph, spec, series, checked, false, actions);
             }
             let mut hide = MenuEntry::new(if visibility.checked {
                 tr!("action-hide-content")
@@ -918,12 +918,15 @@ pub(super) fn object_node_menu(
 /// The "Show in Legend" tick (#757), shared by the menus of a curve, of a series
 /// group and of a legend line: it lists or unlists the lines of `series`, the
 /// curves staying on the graph. A display toggle: the menu stays open.
+/// `on_legend_line`: the menu was opened on a line, so the colour bar has not
+/// replaced it (a curve of the bar without a value keeps its line).
 pub(super) fn show_in_legend_entry(
     ui: &mut egui::Ui,
     graph: NodeId,
     spec: &stokesforge_plot::PlotSpec,
     series: Vec<stokesforge_plot::SeriesRef>,
     checked: bool,
+    on_legend_line: bool,
     actions: &mut Vec<Action>,
 ) {
     let on_color_bar = series.iter().any(|target| {
@@ -934,7 +937,7 @@ pub(super) fn show_in_legend_entry(
             .zip(group)
             .is_some_and(|(bar, group)| bar.visible && bar.segment_of(group).is_some())
     });
-    let hint = if on_color_bar {
+    let hint = if on_color_bar && !on_legend_line {
         tr!("action-show-in-legend", "color-bar")
     } else {
         tr!("action-show-in-legend", "hint")
