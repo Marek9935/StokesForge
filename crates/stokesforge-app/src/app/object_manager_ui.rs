@@ -2755,8 +2755,8 @@ pub(super) fn apply_object_request(
         ObjectManagerRequest::EditText(ContextText::Title(target)) => {
             open_text_editor(ctx, view, tree, graph, target)
         }
-        ObjectManagerRequest::EditText(ContextText::LegendEntry { panel, series }) => {
-            open_legend_entry_editor(ctx, view, tree, graph, panel, series)
+        ObjectManagerRequest::EditText(ContextText::LegendEntry { legend, curve }) => {
+            open_legend_entry_editor(ctx, view, tree, graph, legend, curve)
         }
         ObjectManagerRequest::Properties(target) => {
             // Inside a selection of its kind the set is kept, the object becomes

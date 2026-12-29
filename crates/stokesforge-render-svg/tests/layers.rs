@@ -793,7 +793,7 @@ fn an_opaque_legend_is_painted_over_the_curves_of_the_layers() {
     let legend = svg.find("#FEFEFA").expect("legend background");
     assert!(legend > curve_at(&svg, "#FF00FF"), "curve over the legend");
     assert_eq!(plot.panels[0].legend_entries, 2);
-    assert_eq!(plot.panels[0].legend_rows.len(), 1);
+    assert_eq!(plot.panels[0].legend_rows.len(), 2, "both curves (#771)");
     text_of(&plot, 0, |t| matches!(t, TextTarget::Legend { .. }));
 
     let frame = |left| FreeFrame {
@@ -822,4 +822,82 @@ fn an_opaque_legend_is_painted_over_the_curves_of_the_layers() {
         legend < curve_at(&svg, "#00FFFF"),
         "legend over the next cell"
     );
+}
+
+/// The faded strokes (grid) of the export in `ink`: `(opacity, segment)`.
+fn grid_lines(svg: &str, ink: &str) -> Vec<(String, Segment)> {
+    let stroke = format!("stroke=\"{ink}\"");
+    svg.lines()
+        .filter(|line| line.starts_with("<polyline") && line.contains(&stroke))
+        .filter_map(|line| {
+            let opacity = line.split(" opacity=\"").nth(1)?.split('"').next()?;
+            (opacity != "1").then(|| (opacity.to_owned(), segments(line)[0]))
+        })
+        .collect()
+}
+
+/// #772: "Show gridlines" on the right Y or the top X of an overlaid layer
+/// draws the grid of that axis only, across the plot area, in its colour, with
+/// a major line at each of its major tick marks, the axis shown or hidden.
+/// Witness: no box ticked, no line.
+#[test]
+fn an_overlaid_layers_axes_draw_their_grid() {
+    const RED: &str = "#FF0000";
+    const GREEN: &str = "#00AA00";
+    let tuned = |x: bool, y: bool, visible: bool| {
+        export_with(Some(OverlaySpec::new(true, true)), |layer| {
+            layer.bottom.tick_color = RED.to_owned();
+            layer.left.tick_color = GREEN.to_owned();
+            (layer.bottom.grid, layer.left.grid) = (x, y);
+            (layer.bottom.visible, layer.left.visible) = (visible, visible);
+        })
+    };
+    let none = tuned(false, false, true);
+    assert!(grid_lines(&none, RED).is_empty() && grid_lines(&none, GREEN).is_empty());
+
+    let major = |lines: &[(String, Segment)], at: fn(&Segment) -> i32| {
+        sorted(
+            lines
+                .iter()
+                .filter(|(opacity, _)| opacity == "0.2")
+                .map(|(_, s)| at(s))
+                .collect(),
+        )
+    };
+    let right = tuned(false, true, true);
+    let lines = grid_lines(&right, GREEN);
+    assert!(grid_lines(&right, RED).is_empty(), "the top axis has none");
+    assert!(lines
+        .iter()
+        .all(|(_, s)| s.1 == s.3 && (s.2 - s.0).abs() > 100));
+    let marks = majors(&right_marks(&right, right_lines(&right)[0]));
+    assert!(!marks.is_empty());
+    assert_eq!(major(&lines, |s| s.1), marks);
+
+    let top = tuned(true, false, true);
+    let lines = grid_lines(&top, RED);
+    assert!(
+        grid_lines(&top, GREEN).is_empty(),
+        "the right axis has none"
+    );
+    assert!(lines
+        .iter()
+        .all(|(_, s)| s.0 == s.2 && (s.3 - s.1).abs() > 100));
+    let marks = majors(&top_marks(&top, top_lines(&top)[0]));
+    assert!(!marks.is_empty());
+    assert_eq!(major(&lines, |s| s.0), marks);
+
+    let hidden = tuned(true, true, false);
+    assert!(!grid_lines(&hidden, RED).is_empty() && !grid_lines(&hidden, GREEN).is_empty());
+}
+
+/// #772: an axis the overlaid layer shares with the layer it covers has no
+/// grid of its own: only the covered layer draws it.
+#[test]
+fn a_shared_axis_draws_no_second_grid() {
+    let svg = export_with(Some(OverlaySpec::new(false, true)), |layer| {
+        layer.bottom.tick_color = "#FF0000".to_owned();
+        layer.bottom.grid = true;
+    });
+    assert!(grid_lines(&svg, "#FF0000").is_empty());
 }
