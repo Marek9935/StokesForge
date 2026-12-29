@@ -1542,24 +1542,22 @@ fn a_write_on_row_4_after_reopening_leaves_the_result_of_row_3() {
     let mut fx = row_fixture(&[2, 3]);
     let id = open_on_row(&mut fx, 2);
     fx.commit(id, 2.0);
+    let curve = row_curve(&fx, 3);
+    fx.state
+        .dispatch(Action::ExtensionChooseCurve { id, curve });
+    fx.commit(id, 3.0);
     let row_3 = linked_ids(&fx)[2].1;
-    // Row 4 is not plotted while it is written: nothing of it to replace.
-    let mut series = fx.spec().panels[0].series.clone();
-    let row_4 = series.pop().expect("row 4");
-    set_series(&mut fx, series);
+    let shown = fx.spec().panels[0].series[1].clone();
+    assert_eq!(shown.y, row_3);
     save_and_reopen(&mut fx);
     fx.state.dispatch(Action::ExtensionClose(id));
-    let mut series = fx.spec().panels[0].series.clone();
-    series.push(row_4);
-    set_series(&mut fx, series);
-    let shown = fx.spec().panels[0].series[1].clone();
     let again = open_on_row(&mut fx, 3);
-    fx.commit(again, 3.0);
+    fx.commit(again, 4.0);
     let series = fx.spec().panels[0].series.clone();
-    assert_eq!(fx.values(row_3), [60.0, 6.0]);
     assert_eq!(series[1], shown, "the result of row 3 is still shown");
-    assert_eq!(series.len(), 4);
-    assert!(!series[2].visible);
+    assert_eq!(fx.values(row_3), [60.0, 6.0]);
+    assert_eq!(series.len(), 5, "row 4 has a new result in its old place");
+    assert!(!series[3].visible && series[4].visible);
 }
 
 /// #767: a result of a row is an ordinary curve for the next extension.
