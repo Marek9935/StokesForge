@@ -1560,6 +1560,74 @@ fn a_write_on_row_4_after_reopening_leaves_the_result_of_row_3() {
     assert!(!series[3].visible && series[4].visible);
 }
 
+/// The panel closed and opened again, with `column` selected if any.
+fn reopen(fx: &mut Fx, id: ExtensionId, column: Option<NodeId>) -> ExtensionId {
+    fx.state.dispatch(Action::ExtensionClose(id));
+    match column {
+        Some(column) => open_on_column(fx, column),
+        None => {
+            fx.state.dispatch(Action::ExtensionOpen {
+                path: fx.file.clone(),
+                sheet: None,
+            });
+            fx.state.poll_extensions();
+            *fx.state.extension_ids().last().expect("an id")
+        }
+    }
+}
+
+/// What the last commit of the open process read.
+fn job_values(fx: &Fx) -> Vec<f64> {
+    fx.process().left().last().expect("a job").columns[0]
+        .values
+        .to_vec()
+}
+
+/// #767: after a reopening, Attach takes the source of the extension's own
+/// result, even hidden, and lists each curve once, whether nothing or the
+/// result itself was chosen. Witness: know the results of the open instance
+/// only.
+#[test]
+fn attaching_after_a_reopening_takes_the_source_of_the_result_row() {
+    for pick_the_result in [false, true] {
+        let mut fx = row_fixture(&[2, 3]);
+        let id = open_on_row(&mut fx, 2);
+        fx.commit(id, 2.0);
+        fx.commit(id, 1.3);
+        let result = linked_ids(&fx)[2].1;
+        save_and_reopen(&mut fx);
+        let again = reopen(&mut fx, id, pick_the_result.then_some(result));
+        attach(&mut fx, again);
+        fx.state.poll_extensions();
+        assert_eq!(listed(&fx, again), ["Row 3", "Row 4"], "{pick_the_result}");
+        let view = fx.state.extension_view(again).expect("view");
+        assert_eq!(view.inputs[0].text, "Book1 › Row 3");
+        assert_eq!(fx.slider(again), 1.3, "from the notes of the row");
+        fx.commit(again, 3.3);
+        assert_eq!(job_values(&fx), [30.0, 3.0]);
+    }
+}
+
+/// #767: the same for an ordinary column.
+#[test]
+fn attaching_after_a_reopening_takes_the_source_of_the_result_column() {
+    for pick_the_result in [false, true] {
+        let mut fx = fixture();
+        let id = fx.open();
+        fx.commit(id, 1.3);
+        let result = fx.result();
+        save_and_reopen(&mut fx);
+        let again = reopen(&mut fx, id, pick_the_result.then_some(result));
+        attach(&mut fx, again);
+        let view = fx.state.extension_view(again).expect("view");
+        assert_eq!(view.inputs[0].text, "Book1 › Real", "{pick_the_result}");
+        assert!(view.curves.len() <= 1, "{:?}", view.curves);
+        fx.commit(again, 3.3);
+        assert_eq!(job_values(&fx), Y);
+        assert_eq!(fx.values(fx.result()), scaled(3.3));
+    }
+}
+
 /// #767: a result of a row is an ordinary curve for the next extension.
 /// Witness: keep `row` on the copy.
 #[test]
@@ -1787,7 +1855,7 @@ fn without_keep_results_the_next_curve_replaces_the_result() {
     fx.commit(id, 3.0);
     assert_eq!(fx.results(), [first]);
     assert_eq!(fx.values(first), scaled(3.0));
-    assert_eq!(listed(&fx, id), ["Other"]);
+    assert_eq!(listed(&fx, id), ["Curve", "Other"]);
 }
 
 #[test]

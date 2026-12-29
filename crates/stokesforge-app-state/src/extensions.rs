@@ -64,7 +64,7 @@ use serde_json::{Map, Value};
 use stokesforge_commands::{Command, PlotEditKind};
 use stokesforge_core::{
     read_row, CoreError, ExtensionNoteEntry, NodeId, NodeKind, NoteValue, PreviewEntry, PreviewSet,
-    RowPreviewEntry, RowRead, Tree,
+    RowPreviewEntry, RowRead, TransposeLink, Tree,
 };
 use stokesforge_extensions::client::{
     build_write, Declaration, OutputTarget, WriteClient, WriteJob, WriteReport,
@@ -76,7 +76,7 @@ use stokesforge_extensions::launch::LaunchError;
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::process::{ExtensionProcess, ProcessStarter, UvStarter};
 use stokesforge_extensions::ui::{Control, DescribeError, InputDecl, UiDescription};
-use stokesforge_plot::SeriesSpec;
+use stokesforge_plot::{PanelSpec, SeriesSpec};
 use stokesforge_session::{ExtensionRow, ExtensionWrite, FollowUp, SessionHandle};
 
 use crate::errors;
@@ -1007,22 +1007,25 @@ impl Instance {
         stamps(&self.read_now(ctx))
     }
 
-    /// The column whose notes speak of `curve`, for a row its "Row N" column.
-    fn notes_column(ctx: &Ctx<'_>, curve: CurveRef) -> Option<NodeId> {
-        match curve {
-            CurveRef::Column(column) => Some(column),
-            CurveRef::Row { sheet, row } => ctx.row(sheet, row).column,
+    /// The results of this extension plotted on `graph`, as (result, curve it
+    /// stands for, is it visible). Read from the notes and from the graph, so a
+    /// reopened panel knows them too (#767).
+    fn replaced_on(&self, tree: &Tree, graph: NodeId) -> Vec<(CurveRef, CurveRef, bool)> {
+        let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
+            return Vec::new();
+        };
+        let mut replaced = Vec::new();
+        for panel in spec.panels.iter() {
+            for (at, series) in panel.series.iter().enumerate() {
+                let Some((_, source)) = stood_for(tree, &self.name, panel, at) else {
+                    continue;
+                };
+                if let Some(result) = CurveRef::of(tree, series) {
+                    replaced.push((result, source, series.visible));
+                }
+            }
         }
-    }
-
-    fn notes_of(&self, ctx: &Ctx<'_>, curve: CurveRef) -> Option<ExtensionNoteEntry> {
-        ctx.tree
-            .node(Self::notes_column(ctx, curve)?)?
-            .as_column()?
-            .meta()
-            .extension_notes
-            .get(&self.name)
-            .cloned()
+        replaced
     }
 
     /// The notes entry of this extension on the first Data row that has one.
@@ -1030,7 +1033,7 @@ impl Instance {
         self.data
             .iter()
             .flatten()
-            .find_map(|curve| self.notes_of(ctx, *curve))
+            .find_map(|curve| notes_about(ctx.tree, &self.name, *curve).cloned())
     }
 }
 
@@ -1061,11 +1064,9 @@ impl Ctx<'_> {
         }
         let tree = self.tree;
         Arc::clone(cached.rows.entry((sheet, row)).or_insert_with(|| {
-            let linked = tree.transposed_from(sheet).and_then(|(_, link)| {
-                let held = link.rows.iter().find(|r| r.row == row)?;
-                tree.node(held.column)?.as_column()?;
+            let linked = linked_column(tree, sheet, row).map(|(column, link)| {
                 let state = link.state(tree);
-                Some((held.column, state.modified || !state.stale))
+                (column, state.modified || !state.stale)
             });
             Arc::new(RowState {
                 read: read_row(tree, sheet, row).map(Arc::new),
@@ -1381,18 +1382,29 @@ impl ExtensionsState {
         self.instances[at].place = Place::Attached { graph };
         // The first row is the chosen curve; the other rows stay as they are.
         // Attaching keeps the current curve when the graph plots it, else takes
-        // the first one the graph shows. Nothing is written.
+        // the first one the graph shows. A result of this extension is never
+        // taken: the curve it stands for is, even hidden. Nothing is written.
         let instance = &self.instances[at];
         let shown = Self::series_of(ctx.tree, graph);
-        let keep = current.is_some_and(|c| shown.iter().any(|(curve, _)| *curve == c));
-        if !keep {
-            let first = shown
+        let replaced = instance.replaced_on(ctx.tree, graph);
+        let source_of = |curve: CurveRef| {
+            replaced
                 .iter()
-                .find(|(curve, visible)| *visible && !instance.is_own(*curve))
-                .map(|(curve, _)| *curve);
-            if let Some(first) = first {
-                self.choose_curve(id, first, ctx);
-            }
+                .find(|(result, ..)| *result == curve)
+                .map_or(curve, |(_, source, _)| *source)
+        };
+        let chosen = current
+            .map(source_of)
+            .filter(|c| shown.iter().any(|(curve, _)| curve == c))
+            .or_else(|| {
+                shown
+                    .iter()
+                    .filter(|(_, visible)| *visible)
+                    .map(|(curve, _)| source_of(*curve))
+                    .find(|curve| !instance.is_own(*curve))
+            });
+        if let Some(chosen) = chosen.filter(|c| Some(*c) != current) {
+            self.choose_curve(id, chosen, ctx);
         }
         self.touch();
     }
@@ -1424,9 +1436,10 @@ impl ExtensionsState {
     }
 
     /// The curves the attached graph offers, rows first: those of its series,
-    /// but not this instance's own results, and, even when its series is hidden
-    /// (the result stands in for it), the current Data and, unless the panel
-    /// keeps a single result, a curve this extension already worked on.
+    /// but not the results of this extension, and, even when its series is
+    /// hidden, the current Data, a curve a shown result stands for and, unless
+    /// the panel keeps a single result, a curve this extension already worked
+    /// on.
     fn curves(instance: &Instance, ctx: &Ctx<'_>) -> Vec<(CurveRef, String)> {
         let Some(graph) = Self::attached_graph(instance) else {
             return Vec::new();
@@ -1436,6 +1449,7 @@ impl ExtensionsState {
         let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
             return Vec::new();
         };
+        let replaced = instance.replaced_on(tree, graph);
         let mut curves: Vec<(CurveRef, String)> = Vec::new();
         for (panel, series) in spec
             .panels
@@ -1448,8 +1462,17 @@ impl ExtensionsState {
             if curves.iter().any(|(c, _)| *c == curve) {
                 continue;
             }
-            let worked_on = instance.keeps_results() && instance.notes_of(ctx, curve).is_some();
-            if instance.is_own(curve) || !(series.visible || Some(curve) == current || worked_on) {
+            if instance.is_own(curve) || replaced.iter().any(|(result, ..)| *result == curve) {
+                continue;
+            }
+            // The notes are looked up last, and for a hidden curve only.
+            let offered = series.visible
+                || Some(curve) == current
+                || replaced
+                    .iter()
+                    .any(|(_, source, visible)| *visible && *source == curve)
+                || (instance.keeps_results() && notes_about(tree, &instance.name, curve).is_some());
+            if !offered {
                 continue;
             }
             let label = crate::state::series_list_label(tree, series, &panel.legend.text);
@@ -2620,44 +2643,94 @@ struct Planned {
     submitted: Submitted,
 }
 
-/// The columns of `source`'s sheet that a run of the extension `name` wrote
-/// from `source` for the output `output` before: long name, carrying the
-/// extension's notes (a column it only read carries them too, but has another
-/// name), and plotted somewhere in the place of `source` (`stands_for`): the
-/// name alone would take the result of another curve (#767).
-fn earlier_results(tree: &Tree, name: &str, source: CurveRef, output: &str) -> Vec<NodeId> {
-    let sheet = match source {
+/// The "Row N" column the linked sheet of `sheet` holds for `row`, and that
+/// link. A look-up: nothing is read.
+fn linked_column(tree: &Tree, sheet: NodeId, row: usize) -> Option<(NodeId, &TransposeLink)> {
+    let (_, link) = tree.transposed_from(sheet)?;
+    let column = link.rows.iter().find(|held| held.row == row)?.column;
+    tree.node(column)?.as_column()?;
+    Some((column, link))
+}
+
+/// The notes of the extension `name` about `curve`, for a row those of its
+/// "Row N" column.
+fn notes_about<'a>(tree: &'a Tree, name: &str, curve: CurveRef) -> Option<&'a ExtensionNoteEntry> {
+    let column = match curve {
+        CurveRef::Column(column) => column,
+        CurveRef::Row { sheet, row } => linked_column(tree, sheet, row)?.0,
+    };
+    tree.node(column)?
+        .as_column()?
+        .meta()
+        .extension_notes
+        .get(name)
+}
+
+/// The worksheet that receives a result of `source`: its own, or for a row the
+/// linked one (none before the first transposition).
+fn results_sheet(tree: &Tree, source: CurveRef) -> Option<NodeId> {
+    match source {
         CurveRef::Column(column) => tree.parent(column).ok().flatten(),
         CurveRef::Row { sheet, .. } => tree.transposed_from(sheet).map(|(linked, _)| linked),
+    }
+}
+
+/// Is `column` named `output` and does it carry the notes of `name`? A result
+/// does, and so does a column the extension only read, under another name.
+fn is_named_result(tree: &Tree, name: &str, output: &str, column: NodeId) -> bool {
+    tree.node(column)
+        .and_then(|node| node.as_column())
+        .is_some_and(|c| {
+            c.meta().long_name == output && c.meta().extension_notes.contains_key(name)
+        })
+}
+
+/// The curve that the series `at` of `panel`, a result of the extension
+/// `name`, is plotted in the place of, and where its series is: before it in
+/// the layer, hidden, with nothing but older hidden results between them (that
+/// is what a replacement leaves), with the notes of a curve the extension read
+/// and in the sheet its results go to.
+fn stood_for(tree: &Tree, name: &str, panel: &PanelSpec, at: usize) -> Option<(usize, CurveRef)> {
+    let CurveRef::Column(result) = CurveRef::of(tree, panel.series.get(at)?)? else {
+        return None;
     };
-    let Some(sheet) = sheet else {
+    let output = &tree.node(result)?.as_column()?.meta().long_name;
+    if !is_named_result(tree, name, output, result) {
+        return None;
+    }
+    let (source_at, source) = panel.series[..at]
+        .iter()
+        .enumerate()
+        .rev()
+        .take_while(|(_, before)| !before.visible)
+        .filter_map(|(at, before)| Some((at, CurveRef::of(tree, before)?)))
+        .find(|(_, curve)| {
+            !matches!(curve, CurveRef::Column(c) if is_named_result(tree, name, output, *c))
+        })?;
+    (notes_about(tree, name, source).is_some()
+        && results_sheet(tree, source) == tree.parent(result).ok().flatten())
+    .then_some((source_at, source))
+}
+
+/// The results a run of the extension `name` wrote from `source` for the output
+/// `output` before: named so, and plotted somewhere in the place of `source`
+/// (the name alone would take the result of another curve, #767).
+fn earlier_results(tree: &Tree, name: &str, source: CurveRef, output: &str) -> Vec<NodeId> {
+    let Some(sheet) = results_sheet(tree, source) else {
         return Vec::new();
     };
-    let written: Vec<NodeId> = tree
-        .children(sheet)
+    tree.children(sheet)
         .unwrap_or_default()
         .iter()
         .copied()
         .filter(|id| source != CurveRef::Column(*id))
-        .filter(|id| {
-            tree.node(*id)
-                .and_then(|node| node.as_column())
-                .is_some_and(|c| {
-                    c.meta().long_name == output && c.meta().extension_notes.contains_key(name)
-                })
-        })
-        .collect();
-    written
-        .iter()
-        .copied()
-        .filter(|result| stands_for(tree, source, *result, &written))
+        .filter(|id| is_named_result(tree, name, output, *id))
+        .filter(|result| stands_for(tree, name, source, *result))
         .collect()
 }
 
-/// Is a curve of `result` plotted in the place of a curve of `source`: after
-/// it in the same layer, the source hidden, with nothing but older hidden
-/// results (`written`) between them? That is what a replacement leaves.
-fn stands_for(tree: &Tree, source: CurveRef, result: NodeId, written: &[NodeId]) -> bool {
+/// Is a curve of `result` plotted in the place of a curve of `source`?
+fn stands_for(tree: &Tree, name: &str, source: CurveRef, result: NodeId) -> bool {
     tree.walk_all().into_iter().any(|graph| {
         let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
             return false;
@@ -2665,15 +2738,7 @@ fn stands_for(tree: &Tree, source: CurveRef, result: NodeId, written: &[NodeId])
         spec.panels.iter().any(|panel| {
             panel.series.iter().enumerate().any(|(at, series)| {
                 CurveRef::of(tree, series) == Some(CurveRef::Column(result))
-                    && panel.series[..at]
-                        .iter()
-                        .rev()
-                        .take_while(|before| !before.visible)
-                        .find(|before| {
-                            !matches!(CurveRef::of(tree, before),
-                                Some(CurveRef::Column(c)) if written.contains(&c))
-                        })
-                        .is_some_and(|before| CurveRef::of(tree, before) == Some(source))
+                    && stood_for(tree, name, panel, at).is_some_and(|(_, curve)| curve == source)
             })
         })
     })
