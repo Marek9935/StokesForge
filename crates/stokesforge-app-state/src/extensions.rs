@@ -2593,6 +2593,10 @@ impl ExtensionsState {
             .collect()
     }
 
+    pub(crate) fn place_of(&self, id: ExtensionId) -> Option<Place> {
+        self.index(id).map(|at| self.instances[at].place)
+    }
+
     pub(crate) fn file_of(&self, id: ExtensionId) -> Option<PathBuf> {
         self.index(id).map(|at| self.instances[at].file.clone())
     }

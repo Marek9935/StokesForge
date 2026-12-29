@@ -537,11 +537,7 @@ impl Windows {
         state
             .extension_ids()
             .into_iter()
-            .filter(|id| {
-                state
-                    .extension_view(*id)
-                    .is_some_and(|v| v.place == Place::Free)
-            })
+            .filter(|id| state.extension_place(*id) == Some(Place::Free))
             .filter_map(|id| self.geometry.get(&id).map(Geometry::rect))
             .collect()
     }
@@ -589,13 +585,13 @@ impl StokesForgeApp {
             .retain(|id, _| ids.contains(id));
         let front = self.state.take_extension_to_front();
         for id in ids {
-            let Some(view) = self.state.extension_view(id) else {
-                continue;
-            };
-            if view.place != Place::Free {
+            if self.state.extension_place(id) != Some(Place::Free) {
                 self.extension_windows.geometry.remove(&id);
                 continue;
             }
+            let Some(view) = self.state.extension_view(id) else {
+                continue;
+            };
             let attach = self.state.extension_attach_availability(id, graph);
             let windows = &mut self.extension_windows.geometry;
             let rank = windows.len();

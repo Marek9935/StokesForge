@@ -20,7 +20,7 @@ use super::transpose::{index_mode_sheets, row_columns, rows_by_sheet};
 use super::{history_text, series_legend_label, Action, AppState};
 use crate::extensions::{
     confirmation_key, list_folder, Availability, Ctx, DataPreview, Effects, ExtensionId,
-    ExtensionView, ExtensionsMenu, OverwriteQuestion, Transposition, TrustQuestion,
+    ExtensionView, ExtensionsMenu, OverwriteQuestion, Place, Transposition, TrustQuestion,
 };
 use crate::{errors, tr};
 
@@ -60,6 +60,12 @@ impl AppState {
             .file_of(id)
             .and_then(|file| self.extensions.starter.log_path(&file));
         self.extensions.view(id, &ctx, log)
+    }
+
+    /// Where the panel of `id` is, without building its view.
+    #[must_use]
+    pub fn extension_place(&self, id: ExtensionId) -> Option<Place> {
+        self.extensions.place_of(id)
     }
 
     /// Can the panel of `id` be attached to `active_graph` (the graph of the
