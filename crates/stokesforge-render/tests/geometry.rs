@@ -2580,8 +2580,10 @@ fn a_curve_left_out_of_the_legend_has_no_line_there() {
         .map(|row| row.series)
         .collect();
     assert_eq!(ranks, [0, 2]);
+    assert_eq!(drawn.drawn_series, 3);
 
     let drawn = geometry(&columns, build(&[0, 1, 2]));
+    assert_eq!(drawn.drawn_series, 3);
     assert_eq!(drawn.panels[0].legend_entries, 0);
     assert!(drawn.panels[0]
         .texts
