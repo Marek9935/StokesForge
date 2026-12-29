@@ -1571,6 +1571,12 @@ fn picking_a_row_transposes_it_and_the_curve_becomes_the_new_column() {
     assert_eq!(fx.spec(), before);
     assert_eq!(history(&fx), label);
     assert!(linked(&fx).is_empty());
+    // The Data column went with the sheet: no data, not a change. Witness:
+    // take a column that is gone for a changed one.
+    assert_eq!(
+        status(&fx, id),
+        ("Choose the data".into(), StatusTone::Plain)
+    );
     assert!(fx
         .state
         .snapshot()
@@ -1581,6 +1587,7 @@ fn picking_a_row_transposes_it_and_the_curve_becomes_the_new_column() {
     fx.state.poll_extensions();
     assert_eq!(fx.spec(), transposed);
     assert_eq!(linked(&fx)[1].1, [30.0, 3.0]);
+    assert_eq!(status(&fx, id), ("Ready".into(), StatusTone::Plain));
 }
 
 /// #767: without the keyword, picking a row does nothing but say what to do.

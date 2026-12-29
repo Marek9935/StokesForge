@@ -2215,8 +2215,19 @@ impl ExtensionsState {
         true
     }
 
-    /// U10: a Data column written by someone else.
+    /// U10: a Data column written by someone else. One that is gone (an undo
+    /// took the transposition back) is no data, not a change: a redo brings it
+    /// back as it was.
     fn check_stale(instance: &mut Instance, ctx: &Ctx<'_>) -> bool {
+        let gone = instance.data.iter().flatten().any(|id| {
+            ctx.tree
+                .node(*id)
+                .and_then(|node| node.as_column())
+                .is_none()
+        });
+        if gone {
+            return std::mem::take(&mut instance.stale);
+        }
         if instance.stale || instance.seen.is_empty() {
             return false;
         }
