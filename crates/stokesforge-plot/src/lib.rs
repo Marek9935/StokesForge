@@ -102,6 +102,7 @@ pub mod text_anchor;
 pub mod text_font;
 pub mod theme;
 pub mod theme_family;
+mod transform;
 
 pub use annotation::{AnnotationRef, AnnotationSpec, TextAlign};
 pub use axis::{
@@ -148,3 +149,4 @@ pub use theme_family::{
     ThemeFamilies, ThemeFamily, ThemeOrigin, ThemePart, ThemeParts, MAX_THEMES,
     MAX_THEME_NAME_CHARS, STYLE_PARTS, SURPLUS_GAP,
 };
+pub use transform::{forward, inverse};

@@ -632,7 +632,7 @@ A graph saved with version 1.2 or earlier, with curves on the right Y axis, open
 - a right axis whose curves are all hidden stays drawn;
 - a curve whose right axis was hidden uses its own scale again, instead of the left one;
 - a group with curves on both sides shows as two groups with the same name;
-- an axis title, legend or other text that you moved may need **Reset Position**, mainly the title of the right axis.
+- a title of the right axis that you moved keeps its height when both Y axes had a written range; otherwise it goes back to its default place.
 
 Version 1.2 still opens a graph saved by this version.
 

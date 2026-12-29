@@ -1026,6 +1026,7 @@ saved with `Left` everywhere, so 1.2 opens it.
 | a group with members on both sides | two groups with the same name and gradient; the colour bar is copied to the new layer with the moved segments |
 | a group wholly on the right | moves with its segment; a base bar left without segment goes |
 | curves without a stored colour source (before #635) | the source is settled from the old rank before the curves change rank |
+| a moved right axis title stored with `axis: Left` | `y` converted from the left scale to the same height on the right one when both have a written range; else dropped, the title goes back to its place |
 | ordinary layer without a `Right` series | every `Right` shape, text and anchor reads `Left`, where it was drawn; its `right` axis is untouched |
 | overlaid layer, theme (`themes.rs`) | every side reads `Left`; a theme is never split, it counts its layers |
 

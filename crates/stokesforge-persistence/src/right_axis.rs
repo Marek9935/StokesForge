@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use stokesforge_plot::{AxisSpec, OverlaySpec, PanelSpec};
+use stokesforge_plot::{forward, inverse, AxisSpec, OverlaySpec, PanelSpec};
 
 use crate::convert::{color_source_of_an_old_curve, panel_spec_to_record};
 use crate::schema::{
@@ -72,6 +72,17 @@ fn split(base: &mut PanelSpecRecord) -> PanelSpecRecord {
     layer.left = std::mem::replace(&mut base.right, (&AxisSpec::default()).into());
     layer.left.mirror = false;
     layer.left.grid = false;
+    // A title of the right axis dragged by hand was stored against the left
+    // scale: keep its height, or give up its place.
+    if let Some(anchor) = layer.left.title_anchor {
+        if anchor.axis == SeriesAxisRecord::Left {
+            layer.left.title_anchor = same_height(
+                anchor,
+                &AxisSpec::from(base.left.clone()),
+                &AxisSpec::from(layer.left.clone()),
+            );
+        }
+    }
 
     (layer.series, base.series) = std::mem::take(&mut base.series)
         .into_iter()
@@ -84,6 +95,37 @@ fn split(base: &mut PanelSpecRecord) -> PanelSpecRecord {
         .partition(|text| text.axis == SeriesAxisRecord::Right);
     split_groups(base, &mut layer);
     layer
+}
+
+/// `anchor`, placed against `from`, at the same height against `to`; `None`
+/// when an axis has no written range or the point has no value on it.
+fn same_height(
+    anchor: TextAnchorRecord,
+    from: &AxisSpec,
+    to: &AxisSpec,
+) -> Option<TextAnchorRecord> {
+    let (bottom, top) = ends(from)?;
+    let fraction = (forward(from.transform(), anchor.y)? - bottom) / (top - bottom);
+    let (bottom, top) = ends(to)?;
+    let y = inverse(to.transform(), bottom + fraction * (top - bottom));
+    forward(to.transform(), y).map(|_| TextAnchorRecord { y, ..anchor })
+}
+
+/// The bottom and top of an axis with a written range, in its transformed
+/// space, as drawn (`Inverted`, or From above To, turns it over once).
+fn ends(axis: &AxisSpec) -> Option<(f64, f64)> {
+    if !axis.has_explicit_range() {
+        return None;
+    }
+    let (min, max) = (axis.range_min?, axis.range_max?);
+    let transform = axis.transform();
+    if !transform.accepts_range((min, max)) {
+        return None;
+    }
+    let low = forward(transform, min.min(max))?;
+    let high = forward(transform, min.max(max))?;
+    let reversed = axis.inverted || min > max;
+    (low != high).then_some(if reversed { (high, low) } else { (low, high) })
 }
 
 /// Gives `layer` the name, gradient and colour bar segment of every group that
@@ -248,6 +290,8 @@ mod tests {
         assert_eq!(layer.overlay, Some(OverlaySpec::new(false, true)));
         let mut axis = before.right.clone();
         (axis.grid, axis.mirror) = (false, false);
+        // Its moved title needs a written range on the left axis too.
+        axis.title_anchor = None;
         assert_eq!(layer.left, axis);
         assert_eq!(layer.left.range_max, Some(50.0));
         assert!(!layer.bottom.visible && !layer.top.visible && !layer.right.visible);
@@ -376,6 +420,42 @@ mod tests {
         assert_eq!(layer.left.title_anchor, Some(TextAnchor::new(1.0, 2.0)));
         assert_eq!(spec.title_anchor, Some(TextAnchor::new(1.0, 2.0)));
         no_right_left(&spec);
+    }
+
+    /// A moved title of the right axis was stored against the left scale: it
+    /// keeps its height, and goes back to its place when that cannot be told.
+    #[test]
+    fn a_moved_right_title_keeps_its_height() {
+        let axis = |scale, min, max, inverted| AxisSpec {
+            scale,
+            auto_range: false,
+            range_min: Some(min),
+            range_max: Some(max),
+            inverted,
+            ..AxisSpec::default()
+        };
+        let moved = |left: AxisSpec, mut right: AxisSpec, y: f64| {
+            let mut panel = base(&["a", "b"]);
+            right.title_anchor = Some(TextAnchor::new(1.0, y));
+            (panel.left, panel.right) = (left, right);
+            let spec = read(old(&graph(vec![panel]), &["b"]));
+            spec.panels[1].left.title_anchor.map(|a| (a.x, a.y))
+        };
+        let linear = |min, max| axis(AxisScale::Linear, min, max, false);
+        assert_eq!(
+            moved(linear(0.0, 100.0), linear(0.0, 1.0), 25.0),
+            Some((1.0, 0.25))
+        );
+        let log = axis(AxisScale::Log, 1.0, 100.0, false);
+        assert_eq!(moved(linear(0.0, 10.0), log, 5.0), Some((1.0, 10.0)));
+        let inverted = axis(AxisScale::Linear, 0.0, 10.0, true);
+        assert_eq!(moved(inverted, linear(0.0, 100.0), 2.0), Some((1.0, 80.0)));
+        let auto = AxisSpec::default();
+        assert_eq!(moved(auto.clone(), linear(0.0, 1.0), 2.0), None);
+        assert_eq!(moved(linear(0.0, 1.0), auto, 0.5), None);
+        // 0 has no place on a log axis.
+        let log = axis(AxisScale::Log, 1.0, 100.0, false);
+        assert_eq!(moved(log, linear(0.0, 1.0), 0.0), None);
     }
 
     #[test]
