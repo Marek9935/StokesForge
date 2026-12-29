@@ -869,6 +869,9 @@ struct Instance {
     live_stamps: BTreeSet<u64>,
     last_notes: Option<ExtensionNoteEntry>,
     error: Option<String>,
+    /// Why the rows picked were not taken: it stays until the next pick or
+    /// gesture, whatever a write or a preview on its way says.
+    refusal: Option<String>,
     ended_handled: bool,
 }
 
@@ -1214,6 +1217,7 @@ impl ExtensionsState {
             live_stamps: BTreeSet::new(),
             last_notes: None,
             error: None,
+            refusal: None,
             ended_handled: false,
         };
         instance.data = vec![None; instance.inputs().len()];
@@ -1299,6 +1303,7 @@ impl ExtensionsState {
         {
             return effects;
         }
+        self.instances[at].refusal = None;
         match curve {
             CurveRef::Column(column) => self.choose_column(at, column, ctx),
             CurveRef::Row { sheet, row } => {
@@ -1335,7 +1340,7 @@ impl ExtensionsState {
             });
         } else {
             let text = tr!("extension-row-not-taken", number = (first + 1));
-            instance.error = Some(text.clone());
+            instance.refusal = Some(text.clone());
             effects.fail.push(text);
         }
     }
@@ -1343,7 +1348,7 @@ impl ExtensionsState {
     /// Why the rows asked for could not be transposed.
     pub(crate) fn refuse(&mut self, id: ExtensionId, reason: String) {
         if let Some(at) = self.index(id) {
-            self.instances[at].error = Some(reason);
+            self.instances[at].refusal = Some(reason);
             self.touch();
         }
     }
@@ -1364,6 +1369,7 @@ impl ExtensionsState {
         instance.gesture = None;
         instance.previews.clear();
         instance.error = None;
+        instance.refusal = None;
         instance.stale = false;
         instance.seen = instance.data_versions(ctx.tree);
         // The settings come back from the notes of the new Data (U9).
@@ -1516,6 +1522,7 @@ impl ExtensionsState {
         if !self.set_value(at, widget, value) {
             return;
         }
+        self.instances[at].refusal = None;
         self.ensure_gesture(at, ctx);
         self.post_preview(at, ctx, event);
         self.touch();
@@ -1647,6 +1654,7 @@ impl ExtensionsState {
             }
             None => (false, false),
         };
+        self.instances[at].refusal = None;
         let stamp = self.ensure_gesture(at, ctx);
         let gesture = self.instances[at].gesture.take();
         let reads = match gesture {
@@ -1759,6 +1767,7 @@ impl ExtensionsState {
                 instance.process = process;
                 instance.panel = Panel::Pending;
                 instance.error = None;
+                instance.refusal = None;
                 instance.ended_handled = false;
                 self.previews = previews;
             }
@@ -1850,6 +1859,7 @@ impl ExtensionsState {
             instance.last_notes = None;
             instance.place = Place::Free;
             instance.error = None;
+            instance.refusal = None;
             let gone = instance.id;
             self.questions.retain(|q| q.id != gone);
             changed = true;
@@ -2851,8 +2861,8 @@ fn status_view(instance: &Instance, can_run: &Result<(), String>) -> StatusView 
     if matches!(instance.panel, Panel::Pending) {
         return plain(tr!("extension-status-starting"));
     }
-    if let Some(text) = instance.error.clone() {
-        return error(text);
+    if let Some(text) = instance.refusal.as_ref().or(instance.error.as_ref()) {
+        return error(text.clone());
     }
     if instance.stale {
         return StatusView {

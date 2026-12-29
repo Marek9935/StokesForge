@@ -2781,3 +2781,33 @@ fn a_source_only_read_is_never_taken_for_a_result() {
         );
     }
 }
+
+/// #767: a row not taken stays said until the next pick or gesture: neither the
+/// report of the write released before nor a preview that lands late clears it.
+/// Witness: keep the refusal in the error of the last run.
+#[test]
+fn a_refused_row_stays_said_after_a_late_report() {
+    for preview in [false, true] {
+        let (mut fx, id) = open_on_rows(&[2], false);
+        if preview {
+            fx.drag(id, 2.0);
+        } else {
+            fx.state.dispatch(Action::ExtensionSetValue {
+                id,
+                widget: "gain".into(),
+                value: ExtensionValue::Number(2.0),
+            });
+            fx.process().run_pending();
+            fx.state.poll_extensions();
+        }
+        pick_row(&mut fx, id, 2);
+        fx.settle();
+        assert_eq!(
+            status(&fx, id),
+            (NOT_TAKEN.into(), StatusTone::Error),
+            "preview: {preview}"
+        );
+        fx.commit(id, 3.0);
+        assert_eq!(status(&fx, id).0, "Ready", "preview: {preview}");
+    }
+}
