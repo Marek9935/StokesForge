@@ -49,8 +49,10 @@ An empty section disappears with its separators.
   menu. A click elsewhere or Escape closes it. A right-click **beside** an open
   menu moves it there at once, with the content of that point. All of this is
   `menu_sections.rs`: `context_menu` for a right-click menu, `menu_button` for a
-  menu button outside a menu, `menu_config` for the menu bar (guard
-  `menus_go_through_the_helper`); an entry that acts calls `ui.close()` itself.
+  submenu or a menu button, `MenuEntry` for an action entry, `menu_config` for
+  the menu bar (guard `menus_go_through_the_helper`); an entry that acts calls
+  `ui.close()` itself. The **highlight is not the click zone**: it is 18 px tall,
+  centred in a row of 22 px, so that it does not look heavy.
   Known limit: with three levels open (`Layout ▸ Align ▸`), a click on the root
   menu's margin or on its `Layout` row still closes everything.
 - **Submenu** only for an exclusive choice (Type, Role, plot type)

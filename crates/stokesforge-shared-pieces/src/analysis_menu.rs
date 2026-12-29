@@ -23,7 +23,7 @@ use stokesforge_core::NodeId;
 use stokesforge_app_state::analysis::{Category, Preset, RecentTarget};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{menu_button, MenuEntry, MenuSections};
 
 /// The menu target: columns of the workbook, or exact series of the selected
 /// graph and description framed by its view (#210).
@@ -71,7 +71,7 @@ fn open_entry(
     preset: Preset,
 ) {
     let response = ui
-        .add_enabled(enabled, egui::Button::new(label))
+        .add_enabled(enabled, MenuEntry::new(label))
         .on_hover_text(hint)
         .on_disabled_hover_text(tr!("analysis-needs-y"));
     if response.clicked() {
@@ -154,7 +154,7 @@ fn category_menu(
     contents: impl FnOnce(&mut egui::Ui),
 ) {
     ui.add_enabled_ui(enabled, |ui| {
-        ui.menu_button(category.title(), contents)
+        menu_button(ui, category.title(), contents)
             .response
             .on_disabled_hover_text(tr!("analysis-needs-y"));
     });
@@ -199,7 +199,7 @@ fn recent_entries(
             label = recent.label()
         );
         let response = ui
-            .add_enabled(enabled, egui::Button::new(label))
+            .add_enabled(enabled, MenuEntry::new(label))
             .on_hover_text(recent.hint())
             .on_disabled_hover_text(tr!("analysis-needs-y"));
         if response.clicked() {
@@ -329,7 +329,7 @@ pub fn analysis_menu_contents(
         if ui
             .add_enabled(
                 !stale.is_empty(),
-                egui::Button::new(tr!("action-analysis-recalculate-stale")),
+                MenuEntry::new(tr!("action-analysis-recalculate-stale")),
             )
             .on_hover_text(tr!("action-analysis-recalculate-stale", "hint"))
             .on_disabled_hover_text(tr!("action-analysis-recalculate-stale", "disabled"))
@@ -367,7 +367,7 @@ pub fn analysis_open_menu(
     mut open: impl FnMut(Category),
 ) {
     ui.add_enabled_ui(enabled, |ui| {
-        ui.menu_button(tr!("menu-analysis"), |ui| {
+        menu_button(ui, tr!("menu-analysis"), |ui| {
             for (category, label, hint) in [
                 (
                     Category::DataManipulation,
@@ -390,7 +390,7 @@ pub fn analysis_open_menu(
                     tr!("action-analysis-open-integrate", "hint"),
                 ),
             ] {
-                if ui.button(label).on_hover_text(hint).clicked() {
+                if ui.add(MenuEntry::new(label)).on_hover_text(hint).clicked() {
                     open(category);
                     ui.close();
                 }

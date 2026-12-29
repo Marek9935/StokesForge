@@ -61,7 +61,9 @@ use stokesforge_widgets::keys::{
     SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE, SHORTCUT_PASTE_ABSOLUTE,
     SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
 };
-use stokesforge_widgets::menu_sections::{context_menu, menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::{
+    context_menu, menu_button, menu_choice, MenuEntry, MenuSections,
+};
 
 /// Height of a grid row, in points.
 const ROW_HEIGHT: f32 = 20.0;
@@ -1142,7 +1144,7 @@ fn column_properties_menu(
         let response = ui
             .add_enabled(
                 single.is_some(),
-                egui::Button::new(tr!("column-show-metadata")),
+                MenuEntry::new(tr!("column-show-metadata")),
             )
             .on_hover_text(tr!("column-show-metadata", "hint"))
             .on_disabled_hover_text(tr!("column-show-metadata", "disabled"));
@@ -1173,7 +1175,7 @@ fn row_properties_menu(
             plot_rows_menu(ui, actions, payload);
             send_rows_to_graph_menu(ui, pass.inputs.graph_targets, actions, payload);
         } else {
-            ui.add_enabled(false, egui::Button::new(tr!("workbook-plot-menu")))
+            ui.add_enabled(false, MenuEntry::new(tr!("workbook-plot-menu")))
                 .on_disabled_hover_text(tr!("row-plot-needs-x-prime"));
             send_rows_to_graph_disabled(ui, pass.inputs.graph_targets);
         }
@@ -1189,14 +1191,14 @@ fn row_properties_menu(
 /// "Plot" of a selection of rows: the same plot types as [`plot_menu`], pushing
 /// [`Action::PlotRows`].
 pub fn plot_rows_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>, payload: &RowDragPayload) {
-    ui.menu_button(tr!("workbook-plot-menu"), |ui| {
+    menu_button(ui, tr!("workbook-plot-menu"), |ui| {
         for (label, plot_type) in [
             (tr!("plot-type-line"), PlotType::Line),
             (tr!("plot-type-scatter"), PlotType::Scatter),
             (tr!("plot-type-line-symbol"), PlotType::LineScatter),
             (tr!("plot-type-bar"), PlotType::Bar),
         ] {
-            if ui.button(label).clicked() {
+            if ui.add(MenuEntry::new(label)).clicked() {
                 actions.push(Action::PlotRows {
                     sheet: payload.sheet,
                     rows: payload.rows.clone(),
@@ -1249,7 +1251,7 @@ fn selection_context_menu(
 /// Add available even without a selection, shared by the workbook and the empty
 /// part of the grid.
 fn add_column_entry(ui: &mut egui::Ui, sheet: NodeId, actions: &mut Vec<Action>) {
-    if ui.button(tr!("workbook-column-add")).clicked() {
+    if ui.add(MenuEntry::new(tr!("workbook-column-add"))).clicked() {
         actions.push(Action::AddColumn { sheet });
         ui.close();
     }
@@ -1280,7 +1282,7 @@ fn move_columns_menu(
                 .collect()
         })
         .unwrap_or_default();
-    ui.menu_button(tr!("column-move"), |ui| {
+    menu_button(ui, tr!("column-move"), |ui| {
         let entries = [
             (
                 ColumnMove::First,
@@ -1310,7 +1312,7 @@ fn move_columns_menu(
         for (to, label, hint, disabled) in entries {
             let available = target_order(&order, target_columns, to).is_some();
             let clicked = ui
-                .add_enabled(available, egui::Button::new(label))
+                .add_enabled(available, MenuEntry::new(label))
                 .on_hover_text(hint)
                 .on_disabled_hover_text(disabled)
                 .clicked();
@@ -1352,7 +1354,7 @@ fn column_type_role_menus(
         // SetColumnType`, `stokesforge-core::Column::set_column_type`):
         // non-numeric text cleared when switching to `Numeric`, as for any
         // direct entry in a numeric column.
-        ui.menu_button(tr!("column-type"), |ui| {
+        menu_button(ui, tr!("column-type"), |ui| {
             // Greyed, with its reason, only when no targeted column can change
             // type; otherwise the action skips the ones that cannot (#431).
             let lock = state.column_type_lock(target_columns);
@@ -1384,7 +1386,7 @@ fn column_type_role_menus(
         });
         // The role describes the columns, and stays shared with the Workbook menu
         // like the type.
-        ui.menu_button(tr!("column-role"), |ui| {
+        menu_button(ui, tr!("column-role"), |ui| {
             for candidate in ColumnRole::ALL {
                 if menu_choice(ui, role == Some(candidate), role_label(candidate)).clicked() {
                     if Some(candidate) != role {
@@ -1404,7 +1406,7 @@ fn column_type_role_menus(
         if ui
             .add_enabled(
                 resettable,
-                egui::Button::new(tr!("action-reset-column-widths")),
+                MenuEntry::new(tr!("action-reset-column-widths")),
             )
             .on_hover_text(tr!("action-reset-column-widths", "hint"))
             .on_disabled_hover_text(tr!("action-reset-column-widths", "disabled"))
@@ -1433,7 +1435,7 @@ pub fn reset_sheet_widths_entry(
     if ui
         .add_enabled(
             resettable,
-            egui::Button::new(tr!("action-reset-sheet-column-widths")),
+            MenuEntry::new(tr!("action-reset-sheet-column-widths")),
         )
         .on_hover_text(tr!("action-reset-sheet-column-widths", "hint"))
         .on_disabled_hover_text(tr!("action-reset-sheet-column-widths", "disabled"))
@@ -1457,14 +1459,14 @@ pub fn plot_menu(
     target_columns: &[NodeId],
 ) {
     ui.add_enabled_ui(!target_columns.is_empty(), |ui| {
-        ui.menu_button(tr!("workbook-plot-menu"), |ui| {
+        menu_button(ui, tr!("workbook-plot-menu"), |ui| {
             for (label, plot_type) in [
                 (tr!("plot-type-line"), PlotType::Line),
                 (tr!("plot-type-scatter"), PlotType::Scatter),
                 (tr!("plot-type-line-symbol"), PlotType::LineScatter),
                 (tr!("plot-type-bar"), PlotType::Bar),
             ] {
-                if ui.button(label).clicked() {
+                if ui.add(MenuEntry::new(label)).clicked() {
                     actions.push(Action::PlotColumns {
                         sheet,
                         columns: target_columns.to_vec(),
@@ -1494,7 +1496,7 @@ pub fn columns_menu_contents(
         if ui
             .add_enabled(
                 state.any_formula(target_columns),
-                egui::Button::new(tr!("action-remove-formula-keep-data")),
+                MenuEntry::new(tr!("action-remove-formula-keep-data")),
             )
             .on_hover_text(tr!("action-remove-formula-keep-data", "hint"))
             .on_disabled_hover_text(tr!("action-remove-formula-keep-data", "disabled"))
@@ -2112,7 +2114,7 @@ fn static_row_label(ui: &mut egui::Ui, label: &str, hide: &str, on_hide: impl Fn
         );
         // Mirror of the Workbook menu: nothing is reachable by right-click alone.
         context_menu(&response, |ui| {
-            if ui.button(hide).clicked() {
+            if ui.add(MenuEntry::new(hide)).clicked() {
                 on_hide();
                 ui.close();
             }

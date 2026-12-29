@@ -63,7 +63,7 @@ use stokesforge_widgets::list_row::{
     list_row_cuttable, neighbour, raise_to_list_row_height, read_tree_navigation,
     restore_row_height, with_list_row_height, TreeKey, LIST_ROW_HEIGHT,
 };
-use stokesforge_widgets::menu_sections::{context_menu, MenuSections};
+use stokesforge_widgets::menu_sections::{context_menu, MenuEntry, MenuSections};
 
 /// What the Project Manager tree rendering accumulates or reads, through
 /// [`project_manager_contents_from_tree`]/[`project_tree_node_ui`] — one single
@@ -392,7 +392,7 @@ pub(super) fn object_menu(
         if ui
             .add_enabled(
                 enabled,
-                egui::Button::new(tr!("action-cut")).shortcut_text(
+                MenuEntry::new(tr!("action-cut")).shortcut_text(
                     ui.ctx()
                         .format_shortcut(&stokesforge_widgets::keys::SHORTCUT_CUT),
                 ),
@@ -406,7 +406,7 @@ pub(super) fn object_menu(
         if ui
             .add_enabled(
                 enabled,
-                egui::Button::new(tr!("action-copy")).shortcut_text(
+                MenuEntry::new(tr!("action-copy")).shortcut_text(
                     ui.ctx()
                         .format_shortcut(&stokesforge_widgets::keys::SHORTCUT_COPY),
                 ),
@@ -423,7 +423,7 @@ pub(super) fn object_menu(
         if ui
             .add_enabled(
                 enabled,
-                egui::Button::new(tr!("action-rename-project-object"))
+                MenuEntry::new(tr!("action-rename-project-object"))
                     .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_RENAME_OBJECT)),
             )
             .on_disabled_hover_text(tr!("project-manager-selection-needed"))
@@ -445,7 +445,7 @@ pub(super) fn object_menu(
         if ui
             .add_enabled(
                 enabled,
-                egui::Button::new(tr!("action-duplicate-project-object"))
+                MenuEntry::new(tr!("action-duplicate-project-object"))
                     .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_DUPLICATE_OBJECT)),
             )
             .on_disabled_hover_text(copy_reason())
@@ -462,7 +462,7 @@ pub(super) fn object_menu(
         if ui
             .add_enabled(
                 enabled,
-                egui::Button::new(tr!("action-delete-project-object"))
+                MenuEntry::new(tr!("action-delete-project-object"))
                     .shortcut_text(shortcut_text_delete()),
             )
             .on_disabled_hover_text(tr!("project-manager-selection-needed"))
@@ -826,7 +826,7 @@ fn root_entries(ui: &mut egui::Ui, sections: &mut MenuSections, interaction: &mu
 
 fn add_folder_entry(ui: &mut egui::Ui, parent: NodeId, actions: &mut Vec<Action>) {
     if ui
-        .button(tr!("action-add-folder"))
+        .add(MenuEntry::new(tr!("action-add-folder")))
         .on_hover_text(tr!("action-add-folder", "hint"))
         .clicked()
     {
@@ -839,7 +839,7 @@ fn paste_entry(ui: &mut egui::Ui, parent: NodeId) {
     let paste_key = egui::Id::new(("project_paste_parent", ui.ctx().viewport_id()));
     if ui
         .add(
-            egui::Button::new(tr!("action-paste")).shortcut_text(
+            MenuEntry::new(tr!("action-paste")).shortcut_text(
                 ui.ctx()
                     .format_shortcut(&stokesforge_widgets::keys::SHORTCUT_PASTE),
             ),
@@ -857,10 +857,7 @@ fn paste_entry(ui: &mut egui::Ui, parent: NodeId) {
 /// already is (`already_sorted`).
 fn sort_entry(ui: &mut egui::Ui, folder: NodeId, already_sorted: bool, actions: &mut Vec<Action>) {
     let clicked = ui
-        .add_enabled(
-            !already_sorted,
-            egui::Button::new(tr!("action-sort-folder")),
-        )
+        .add_enabled(!already_sorted, MenuEntry::new(tr!("action-sort-folder")))
         .on_hover_text(tr!("action-sort-folder", "hint"))
         .on_disabled_hover_text(tr!("action-sort-folder", "disabled"))
         .clicked();
@@ -1191,7 +1188,7 @@ fn project_tree_node_ui(
                 let mut sections = MenuSections::new();
                 sections.section(ui, true, |ui| {
                     if ui
-                        .button(tr!("project-manager-open"))
+                        .add(MenuEntry::new(tr!("project-manager-open")))
                         .on_hover_text(tr!("project-manager-open", "hint"))
                         .clicked()
                     {
@@ -1203,7 +1200,7 @@ fn project_tree_node_ui(
                         ui.close();
                     }
                     if ui
-                        .button(tr!("project-manager-close"))
+                        .add(MenuEntry::new(tr!("project-manager-close")))
                         .on_hover_text(tr!("project-manager-close", "hint"))
                         .clicked()
                     {
@@ -1237,7 +1234,7 @@ fn project_tree_node_ui(
                 sections.section(ui, *kind == WindowKind::ScriptSettings, |ui| {
                     // Script Settings (#548): written as a `.toml` file, exactly as stored.
                     if ui
-                        .button(tr!("action-export-script-settings"))
+                        .add(MenuEntry::new(tr!("action-export-script-settings")))
                         .on_hover_text(tr!("action-export-script-settings", "hint"))
                         .clicked()
                     {

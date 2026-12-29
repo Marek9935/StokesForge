@@ -28,7 +28,7 @@ use stokesforge_ui_memory::{Key, Slot};
 
 use crate::inplace_edit;
 use crate::keys::SHORTCUT_DUPLICATE_SHEET;
-use crate::menu_sections::MenuSections;
+use crate::menu_sections::{MenuEntry, MenuSections};
 
 /// Fixed height of the sheet tabs panel under the grid. `book_contents`
 /// reserves it before building the table: the table's intrinsic height can no
@@ -366,7 +366,7 @@ struct TabStripContent {
 
 fn tab_strip_add_menu(ui: &mut egui::Ui, add_label: Option<&str>, requested_add: &mut bool) {
     if let Some(label) = add_label {
-        if ui.button(label).clicked() {
+        if ui.add(MenuEntry::new(label)).clicked() {
             *requested_add = true;
             ui.close();
         }
@@ -391,7 +391,7 @@ fn tab_strip_tab_menu<K: Copy + PartialEq>(
     sections.section(ui, true, |ui| {
         let ctx = ui.ctx().clone();
         if ui
-            .add(egui::Button::new(tr!("action-rename-sheet")))
+            .add(MenuEntry::new(tr!("action-rename-sheet")))
             .on_hover_text(tr!("action-rename-sheet", "hint"))
             .clicked()
         {
@@ -400,7 +400,7 @@ fn tab_strip_tab_menu<K: Copy + PartialEq>(
         }
         if ui
             .add(
-                egui::Button::new(tr!("action-duplicate-sheet"))
+                MenuEntry::new(tr!("action-duplicate-sheet"))
                     .shortcut_text(ctx.format_shortcut(&SHORTCUT_DUPLICATE_SHEET)),
             )
             .on_hover_text(tr!("action-duplicate-sheet", "hint"))
@@ -412,7 +412,7 @@ fn tab_strip_tab_menu<K: Copy + PartialEq>(
         if ui
             .add_enabled(
                 ops.resettable.contains(&id),
-                egui::Button::new(tr!("action-reset-sheet-column-widths")),
+                MenuEntry::new(tr!("action-reset-sheet-column-widths")),
             )
             .on_hover_text(tr!("action-reset-sheet-column-widths", "hint"))
             .on_disabled_hover_text(tr!("action-reset-sheet-column-widths", "disabled"))
@@ -424,10 +424,7 @@ fn tab_strip_tab_menu<K: Copy + PartialEq>(
     });
     sections.section(ui, true, |ui| {
         if ui
-            .add_enabled(
-                ops.can_delete,
-                egui::Button::new(tr!("action-delete-sheet")),
-            )
+            .add_enabled(ops.can_delete, MenuEntry::new(tr!("action-delete-sheet")))
             .on_hover_text(tr!("action-delete-sheet", "hint"))
             .on_disabled_hover_text(tr!("action-delete-sheet", "disabled"))
             .clicked()

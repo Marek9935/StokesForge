@@ -1070,7 +1070,7 @@ fn arrange_menu(
     reason: String,
     contents: impl FnOnce(&mut egui::Ui),
 ) {
-    ui.add_enabled_ui(enabled, |ui| menu_button(ui, label, contents))
+    ui.add_enabled_ui(enabled, |ui| menu_button(ui, label, contents).response)
         .inner
         .on_disabled_hover_text(reason);
 }

@@ -14,7 +14,7 @@ use stokesforge_app_state::tr;
 use stokesforge_import::origin::OriginDesignation;
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::Icon;
-use stokesforge_widgets::menu_sections::{caret_button, context_menu};
+use stokesforge_widgets::menu_sections::{caret_button, context_menu, MenuEntry};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_widgets::theme;
 
@@ -615,7 +615,7 @@ fn column_row(
                     ),
                 ),
             ] {
-                if ui.button(text).clicked() {
+                if ui.add(MenuEntry::new(text)).clicked() {
                     requested.push(Action::SetOriginColumnInAllSheets {
                         file: at.file,
                         book: at.book,

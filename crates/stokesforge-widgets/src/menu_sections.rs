@@ -24,15 +24,19 @@
 //! menu, and egui's rows left gaps around every entry and rule. Rows therefore
 //! touch ([`MENU_ROW_HEIGHT`]), only a click *outside* the menu closes it (an
 //! action entry calls `ui.close()` itself), and a second right-click beside an
-//! open menu moves it there. Every right-click menu goes through
-//! [`context_menu`], every menu button outside a menu through [`menu_button`],
-//! and the menu bar takes [`menu_config`] (guard `menus_go_through_the_helper`,
+//! open menu moves it there. The highlight of an entry stays smaller than its
+//! click zone. Every right-click menu goes through [`context_menu`], every
+//! submenu or menu button through [`menu_button`], every action entry is a
+//! [`MenuEntry`], and the menu bar takes [`menu_config`] (guard `menus_go_through_the_helper`,
 //! `tests/guards.rs`).
 
-use egui::containers::menu::{menu_style, MenuButton, MenuConfig};
+use egui::containers::menu::{is_in_menu, menu_style, MenuButton, MenuConfig, SubMenuButton};
 
-/// Height of a menu entry; rows touch each other.
+/// Height of a menu entry, which is its click zone; rows touch each other.
 const MENU_ROW_HEIGHT: f32 = 22.0;
+
+/// Height of the highlight of an entry, centred in its click zone.
+const HIGHLIGHT_HEIGHT: f32 = 18.0;
 
 /// Height of the strip holding the rule between two sections, the only place
 /// of a menu without an entry.
@@ -92,17 +96,74 @@ fn sized_again(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
     );
 }
 
-/// A button that opens a menu, for a place that is neither a menu nor a menu
-/// bar (there, `ui.menu_button` inherits the configuration).
-pub fn menu_button(
+/// The highlight of the entry `response`, of the colour of its state (nothing
+/// at rest). A highlight as tall as the click zone looks heavy and off-centre:
+/// it is a rectangle of its own, [`HIGHLIGHT_HEIGHT`] tall.
+fn highlight(response: &egui::Response, visuals: &egui::style::WidgetVisuals) -> egui::Shape {
+    let inset = ((response.rect.height() - HIGHLIGHT_HEIGHT) / 2.0).max(0.0);
+    egui::Shape::rect_filled(
+        response.rect.shrink2(egui::vec2(0.0, inset)),
+        visuals.corner_radius,
+        visuals.weak_bg_fill,
+    )
+}
+
+/// An action entry of a menu: an egui button whose highlight is painted apart
+/// from its click zone ([`highlight`]). egui paints a button's frame over the
+/// whole zone and has no setting for the height alone.
+#[must_use = "add the entry to a menu with `ui.add`"]
+pub struct MenuEntry<'a>(egui::Button<'a>);
+
+impl<'a> MenuEntry<'a> {
+    pub fn new(label: impl egui::IntoAtoms<'a>) -> Self {
+        Self(egui::Button::new(label))
+    }
+
+    /// The shortcut, in grey on the right.
+    pub fn shortcut_text(self, text: impl egui::IntoAtoms<'a>) -> Self {
+        Self(self.0.shortcut_text(text))
+    }
+}
+
+impl egui::Widget for MenuEntry<'_> {
+    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
+        let behind = ui.painter().add(egui::Shape::Noop);
+        let response = ui.add(self.0.fill(egui::Color32::TRANSPARENT));
+        let shape = highlight(&response, ui.style().interact(&response));
+        ui.painter().set(behind, shape);
+        response
+    }
+}
+
+/// `ui.menu_button` for the menus: in a menu, the entry of a submenu,
+/// highlighted like a [`MenuEntry`]; elsewhere (menu bar, strip), a button that
+/// opens a menu with [`menu_config`].
+pub fn menu_button<'a, R>(
     ui: &mut egui::Ui,
-    label: impl Into<String>,
-    contents: impl FnOnce(&mut egui::Ui),
-) -> egui::Response {
-    MenuButton::new(label.into())
-        .config(menu_config())
-        .ui(ui, contents)
-        .0
+    label: impl egui::IntoAtoms<'a>,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    if !is_in_menu(ui) {
+        let (response, inner) = MenuButton::new(label)
+            .config(menu_config())
+            .ui(ui, contents);
+        return egui::InnerResponse::new(inner.map(|inner| inner.inner), response);
+    }
+    let behind = ui.painter().add(egui::Shape::Noop);
+    let button = egui::Button::new(label)
+        .right_text(SubMenuButton::RIGHT_ARROW)
+        .fill(egui::Color32::TRANSPARENT);
+    let (response, inner) = SubMenuButton::from_button(button).ui(ui, contents);
+    // An open submenu keeps its entry marked while the pointer is in it.
+    let at_rest =
+        !(response.hovered() || response.has_focus() || response.is_pointer_button_down_on());
+    let visuals = if inner.is_some() && at_rest {
+        &ui.visuals().widgets.open
+    } else {
+        ui.style().interact(&response)
+    };
+    ui.painter().set(behind, highlight(&response, visuals));
+    egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
 }
 
 /// Counts the sections already painted in a menu to separate the next one.
@@ -180,8 +241,7 @@ pub fn menu_choice(
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact(&response);
         if response.hovered() || response.has_focus() {
-            ui.painter()
-                .rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+            ui.painter().add(highlight(&response, visuals));
         }
         let box_rect = egui::Rect::from_center_size(
             egui::pos2(rect.left() + padding.x + mark / 2.0, rect.center().y),
@@ -313,10 +373,12 @@ mod tests {
                 let header = ui.weak(self.target).rect;
                 self.rows.push(("header", header));
                 if self.long {
-                    let wide = ui.button("A very, very, very, very long entry of the menu");
+                    let wide = ui.add(MenuEntry::new(
+                        "A very, very, very, very long entry of the menu",
+                    ));
                     self.rows.push(("wide", wide.rect));
                 }
-                let first = ui.button("First");
+                let first = ui.add(MenuEntry::new("First"));
                 if first.clicked() {
                     self.acted.push("first");
                     ui.close();
@@ -331,14 +393,14 @@ mod tests {
                 self.rows.push(("choice", choice.rect));
             });
             sections.section(ui, true, |ui| {
-                let greyed = ui.add_enabled(false, egui::Button::new("Greyed"));
+                let greyed = ui.add_enabled(false, MenuEntry::new("Greyed"));
                 self.rows.push(("greyed", greyed.rect));
-                let sub = ui.menu_button("Submenu", |ui| {
+                let sub = menu_button(ui, "Submenu", |ui| {
                     let mut sections = MenuSections::new();
                     sections.section(ui, true, |ui| {
                         let header = ui.weak("Sub header").rect;
                         self.sub_rows.push(("header", header));
-                        let one = ui.button("Sub one");
+                        let one = ui.add(MenuEntry::new("Sub one"));
                         if one.clicked() {
                             self.acted.push("sub one");
                             ui.close();
@@ -346,16 +408,16 @@ mod tests {
                         self.sub_rows.push(("one", one.rect));
                     });
                     sections.section(ui, true, |ui| {
-                        let greyed = ui.add_enabled(false, egui::Button::new("Sub greyed"));
+                        let greyed = ui.add_enabled(false, MenuEntry::new("Sub greyed"));
                         self.sub_rows.push(("greyed", greyed.rect));
-                        let two = ui.button("Sub two");
+                        let two = ui.add(MenuEntry::new("Sub two"));
                         self.sub_rows.push(("two", two.rect));
                     });
                 });
                 self.rows.push(("submenu", sub.response.rect));
             });
             sections.section(ui, true, |ui| {
-                let last = ui.button("Last");
+                let last = ui.add(MenuEntry::new("Last"));
                 if last.clicked() {
                     self.acted.push("last");
                     ui.close();
@@ -469,6 +531,44 @@ mod tests {
         }
     }
 
+    /// #764: the highlight is a rectangle of its own, 18 px tall, centred in a
+    /// click zone of 22 px and as wide as it; a submenu entry keeps it while the
+    /// pointer is in the submenu. Witness: `highlight` without its inset.
+    #[test]
+    fn the_highlight_is_smaller_than_the_click_zone() {
+        let context = context();
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        let highlights = |bench: &mut Bench, pos: egui::Pos2| -> Vec<egui::Rect> {
+            bench.frame(&context, vec![egui::Event::PointerMoved(pos)]);
+            bench.settle(&context);
+            let widgets = context.global_style().visuals.widgets.clone();
+            image(&context, Vec::new(), |ui| bench.paint(ui))
+                .into_iter()
+                .filter_map(|shape| match shape.shape {
+                    egui::Shape::Rect(rect)
+                        if [widgets.hovered.weak_bg_fill, widgets.open.weak_bg_fill]
+                            .contains(&rect.fill)
+                            && rect.rect.height() <= MENU_ROW_HEIGHT =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let expected = |row: egui::Rect| row.shrink2(egui::vec2(0.0, 2.0));
+        for name in ["first", "choice", "last", "submenu"] {
+            // The very edge of the click zone highlights the entry too.
+            let row = bench.row(name);
+            let edge = egui::pos2(row.center().x, row.top() + 0.5);
+            assert_eq!(highlights(&mut bench, edge), [expected(row)], "{name}");
+        }
+        let (entry, inside) = (bench.row("submenu"), bench.sub_row("one"));
+        let mut both = highlights(&mut bench, inside.center());
+        both.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        assert_eq!(both, [expected(entry), expected(inside)]);
+    }
+
     /// #764: a click that hits no entry does nothing, whichever the button, and
     /// so does a right-click on the menu itself. Witness: `CloseOnClick` in
     /// `context_menu`.
@@ -511,7 +611,7 @@ mod tests {
     }
 
     /// #764: the same in a submenu, which inherits the configuration. Witness:
-    /// a `SubMenuButton` given `MenuConfig::new()` instead of `menu_button`.
+    /// `.config(MenuConfig::new())` on the `SubMenuButton` of `menu_button`.
     #[test]
     fn a_click_beside_the_entries_of_a_submenu_leaves_both_menus_open() {
         let context = context();

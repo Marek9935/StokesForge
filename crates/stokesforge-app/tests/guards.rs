@@ -709,10 +709,11 @@ fn the_separators_guard_sees_a_hand_written_rule_in_a_menu() {
 /// between its entries and closes on a click that hit none. The helper itself
 /// (`widgets/menu_sections.rs`) is the only one to build them. A
 /// `MenuBar::new()` is accepted only with `.config(menu_config())` before its
-/// `.ui(`.
+/// `.ui(`. An egui button in a menu highlights its whole click zone: the entry
+/// is a `MenuEntry`.
 ///
-/// Limit: a raw `ui.menu_button` outside a menu is not seen, since its text is
-/// that of a submenu, which is allowed.
+/// Limit: a raw button in a function that a menu calls is seen only if the name
+/// of the function contains "menu" ([`menu_zones`]).
 fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
@@ -720,8 +721,19 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
             continue;
         }
         let source = file.production();
+        let zones: Vec<(usize, usize)> = if file.path == IMPORT_TEMPLATE_MENU {
+            Vec::new()
+        } else {
+            menu_zones(&source.mask)
+        };
         for i in 0..source.mask.len() {
+            let raw_button = starts_with_at(&source.mask, i, ".button(")
+                || (starts_with_at(&source.mask, i, "Button::new(")
+                    // Not `MenuButton::new(`, seen below.
+                    && (i == 0 || !source.mask[i - 1].is_alphanumeric()));
+            let raw_entry = raw_button && zones.iter().any(|(start, end)| *start < i && i < *end);
             let matched = [
+                ".menu_button(",
                 ".context_menu(",
                 "Response::context_menu(",
                 "Popup::context_menu(",
@@ -733,7 +745,7 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
             ]
             .iter()
             .any(|pattern| starts_with_at(&source.mask, i, pattern));
-            if matched || unconfigured_menu_bar(&source.mask, i) {
+            if raw_entry || matched || unconfigured_menu_bar(&source.mask, i) {
                 found.push(format!(
                     "src/{}:{}",
                     file.path,
@@ -744,6 +756,10 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
     }
     found
 }
+
+/// The template drop-down of the import window, whose menus are not on the
+/// helper yet (#770).
+const IMPORT_TEMPLATE_MENU: &str = "import-wizard/import_body/grid/screen.rs";
 
 /// Is there at `i` a menu bar built without the configuration of the helper?
 fn unconfigured_menu_bar(mask: &[char], i: usize) -> bool {
@@ -758,8 +774,9 @@ fn unconfigured_menu_bar(mask: &[char], i: usize) -> bool {
 }
 
 /// Rule of `docs/menus.md` § Rules: right-click menus go through
-/// `menu_sections::context_menu`, menu buttons outside a menu through
-/// `menu_button`, the menu bar through `menu_config`. No exemption.
+/// `menu_sections::context_menu`, submenus and menu buttons through
+/// `menu_button`, entries through `MenuEntry`, the menu bar through
+/// `menu_config`. One exemption, [`IMPORT_TEMPLATE_MENU`], for its buttons.
 #[test]
 fn menus_go_through_the_helper() {
     let sources = sources::sources();
@@ -767,7 +784,7 @@ fn menus_go_through_the_helper() {
     assert!(
         offenders.is_empty(),
         "a menu is built by hand: go through `menu_sections.rs` (`context_menu`, \
-         `menu_button`, `menu_config`; `docs/menus.md`): {offenders:?}"
+         `menu_button`, `MenuEntry`, `menu_config`; `docs/menus.md`): {offenders:?}"
     );
     unique_function(&sources, "style_of_a_menu");
 }
@@ -785,6 +802,9 @@ fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
         "fn f(r: Response) { egui::Response::context_menu(&r, c); }",
         "fn f(ui: &mut Ui) { egui::containers::menu::MenuButton::new(t).ui(ui, c); }",
         "fn f(ui: &mut Ui) { SubMenuButton::new(t).ui(ui, c); }",
+        "fn f(ui: &mut Ui) { ui.menu_button(t, c); }",
+        "fn f_menu(ui: &mut Ui) { if ui.button(t).clicked() {} }",
+        "fn f(r: Response) { context_menu(&r, |ui| { ui.add(egui::Button::new(t)); }); }",
         "fn f(ui: &mut Ui) { egui::MenuBar::new().ui(ui, |ui| {}); }",
         "fn f(ui: &mut Ui) { MenuBar::new().style(s).ui(ui, c); let x = menu_config(); }",
     ] {
@@ -798,7 +818,7 @@ fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
         "fn f(r: Response) { context_menu(&r, |ui| {}); menu_sections::context_menu(&r, c); }",
         "fn f() { // r.context_menu(c)\n let _ = \"Popup::menu(\"; }",
         "fn f(ui: &mut Ui) { egui::MenuBar::new()\n .config(menu_config())\n .ui(ui, c); }",
-        "fn f(ui: &mut Ui) { menu_button(ui, t, c); ui.menu_button(t, c); }",
+        "fn f(ui: &mut Ui) { menu_button(ui, t, |ui| { ui.add(MenuEntry::new(t)); }); ui.button(t); }",
         "fn f() {}\n#[cfg(test)]\nmod tests { fn g(r: Response) { r.context_menu(|ui| {}); } }",
     ] {
         assert!(
@@ -3918,7 +3938,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 307),
+    ("widgets/", 310),
     ("shared-pieces/", 50),
     ("graph-properties/", 20),
     ("analysis-forms/", 11),

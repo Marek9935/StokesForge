@@ -50,7 +50,7 @@ use stokesforge_widgets::color_picker::SavedColorRequest;
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
 };
-use stokesforge_widgets::menu_sections::{context_menu, MenuSections};
+use stokesforge_widgets::menu_sections::{context_menu, menu_button, MenuEntry, MenuSections};
 
 /// Wraps [`graph_contents`] in a drop zone for dragging a
 /// selection of workbook columns — the counterpart, on the target side, of the
@@ -1195,7 +1195,7 @@ fn legend_entry_menu(
     let legend = legend.zip(spec.as_ref());
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
-        if ui.button(tr!("action-edit-text")).clicked() {
+        if ui.add(MenuEntry::new(tr!("action-edit-text"))).clicked() {
             requests.push(ObjectManagerRequest::EditText(entry));
             ui.close();
         }
@@ -1211,7 +1211,7 @@ fn legend_entry_menu(
     });
     sections.section(ui, legend.is_some(), |ui| {
         if let Some((legend, _)) = legend {
-            if ui.button(tr!("action-hide-content")).clicked() {
+            if ui.add(MenuEntry::new(tr!("action-hide-content"))).clicked() {
                 actions.push(Action::SetPlotVisibility {
                     graph: graph_id,
                     target: VisibilityTarget::Text(legend),
@@ -1223,7 +1223,7 @@ fn legend_entry_menu(
     });
     sections.section(ui, true, |ui| {
         if ui
-            .button(tr!("action-properties"))
+            .add(MenuEntry::new(tr!("action-properties")))
             .on_hover_text(tr!("action-properties", "hint"))
             .clicked()
         {
@@ -1248,10 +1248,7 @@ fn background_menu(
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
         if ui
-            .add_enabled(
-                hit.point.is_some(),
-                egui::Button::new(tr!("action-add-text")),
-            )
+            .add_enabled(hit.point.is_some(), MenuEntry::new(tr!("action-add-text")))
             .on_hover_text(tr!("action-add-text", "hint"))
             .on_disabled_hover_text(tr!("action-add-text", "disabled"))
             .clicked()
@@ -1261,7 +1258,7 @@ fn background_menu(
             }
             ui.close();
         }
-        ui.menu_button(tr!("menu-insert-object"), |ui| {
+        menu_button(ui, tr!("menu-insert-object"), |ui| {
             for (label, kind) in [
                 (
                     tr!("tool-rectangle"),
@@ -1275,7 +1272,7 @@ fn background_menu(
                 (tr!("tool-arrow"), stokesforge_render_egui::ShapeKind::Arrow),
             ] {
                 if ui
-                    .add_enabled(hit.point.is_some(), egui::Button::new(label))
+                    .add_enabled(hit.point.is_some(), MenuEntry::new(label))
                     .on_disabled_hover_text(tr!("action-add-text", "disabled"))
                     .clicked()
                 {
@@ -1301,7 +1298,7 @@ fn background_menu(
             .filter(|layer| !view.layer_in_selection(*layer, spec))
             .unwrap_or_else(|| view.active_panel(spec));
         sections.section(ui, true, |ui| {
-            ui.menu_button(tr!("menu-layout"), |ui| {
+            menu_button(ui, tr!("menu-layout"), |ui| {
                 super::menus::layout_menu_contents(
                     ui, tree, graph_id, spec, active, &extra, actions,
                 );
@@ -1310,10 +1307,10 @@ fn background_menu(
         });
     }
     sections.section(ui, true, |ui| {
-        ui.menu_button(tr!("menu-export"), |ui| {
+        menu_button(ui, tr!("menu-export"), |ui| {
             if ui
                 .add(
-                    egui::Button::new(tr!("action-export-graph"))
+                    MenuEntry::new(tr!("action-export-graph"))
                         .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_EXPORT_GRAPH)),
                 )
                 .on_hover_text(tr!("action-export-graph", "hint"))
@@ -1324,7 +1321,7 @@ fn background_menu(
             }
             if ui
                 .add(
-                    egui::Button::new(tr!("action-copy-graph"))
+                    MenuEntry::new(tr!("action-copy-graph"))
                         .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_COPY)),
                 )
                 .on_hover_text(tr!("action-copy-graph", "hint"))
@@ -1340,7 +1337,7 @@ fn background_menu(
             }
             if ui
                 .add(
-                    egui::Button::new(tr!("action-copy-graph-with-data"))
+                    MenuEntry::new(tr!("action-copy-graph-with-data"))
                         .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_COPY_GRAPH_WITH_DATA)),
                 )
                 .on_hover_text(super::figure_copy::copy_with_data_hint())
@@ -1358,7 +1355,7 @@ fn background_menu(
     });
     sections.section(ui, true, |ui| {
         if ui
-            .button(tr!("action-properties"))
+            .add(MenuEntry::new(tr!("action-properties")))
             .on_hover_text(tr!("action-properties", "hint"))
             .clicked()
         {
@@ -1402,7 +1399,7 @@ pub(super) fn graph_properties_menu(ui: &mut egui::Ui, graph: NodeId, actions: &
             PlotSettingsTab::Theme,
         ),
     ] {
-        if ui.button(label).on_hover_text(hint).clicked() {
+        if ui.add(MenuEntry::new(label)).on_hover_text(hint).clicked() {
             actions.push(Action::OpenPlotSettings {
                 graph,
                 tab,

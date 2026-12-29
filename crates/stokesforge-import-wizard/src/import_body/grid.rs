@@ -2448,7 +2448,10 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
             } else {
                 tr!("import-grid-exclude")
             };
-            if ui.button(label).clicked() {
+            if ui
+                .add(stokesforge_widgets::menu_sections::MenuEntry::new(label))
+                .clicked()
+            {
                 out.cmds.push(GridCmd::Exclude(key.clone(), !is_excluded));
                 ui.close();
             }

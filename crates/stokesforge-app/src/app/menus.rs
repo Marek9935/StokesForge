@@ -56,7 +56,9 @@ use stokesforge_widgets::keys::{
     SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
     SHORTCUT_REDO_Y, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
 };
-use stokesforge_widgets::menu_sections::{menu_choice, menu_config, MenuSections};
+use stokesforge_widgets::menu_sections::{
+    menu_button, menu_choice, menu_config, MenuEntry, MenuSections,
+};
 
 impl StokesForgeApp {
     /// Menu bar: "File", "Edit", "Workbook" (only when a workbook is in the
@@ -119,14 +121,14 @@ impl StokesForgeApp {
         ctx: &egui::Context,
         actions: &mut Vec<Action>,
     ) -> egui::Response {
-        ui.menu_button(tr!("menu-file"), |ui| {
+        menu_button(ui, tr!("menu-file"), |ui| {
             let mut sections = MenuSections::new();
             sections.section(ui, true, |ui| {
-                ui.menu_button(tr!("menu-new"), |ui| {
+                menu_button(ui, tr!("menu-new"), |ui| {
                     if ui
                         .add_enabled(
                             self.state.can_new_project(),
-                            egui::Button::new(tr!("action-new-project"))
+                            MenuEntry::new(tr!("action-new-project"))
                                 .shortcut_text(ctx.format_shortcut(&SHORTCUT_NEW_PROJECT)),
                         )
                         .on_hover_text(tr!("action-new-project", "hint"))
@@ -143,7 +145,7 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .button(tr!("action-add-workbook"))
+                        .add(MenuEntry::new(tr!("action-add-workbook")))
                         .on_hover_text(tr!("action-add-workbook", "hint"))
                         .clicked()
                     {
@@ -151,7 +153,7 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .button(tr!("action-add-graph"))
+                        .add(MenuEntry::new(tr!("action-add-graph")))
                         .on_hover_text(tr!("action-add-graph", "hint"))
                         .clicked()
                     {
@@ -159,7 +161,7 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .button(tr!("action-add-note"))
+                        .add(MenuEntry::new(tr!("action-add-note")))
                         .on_hover_text(tr!("action-add-note", "hint"))
                         .clicked()
                     {
@@ -167,7 +169,7 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .button(tr!("action-add-folder"))
+                        .add(MenuEntry::new(tr!("action-add-folder")))
                         .on_hover_text(tr!("action-add-folder", "hint"))
                         .clicked()
                     {
@@ -177,7 +179,7 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .button(tr!("action-add-script-settings"))
+                        .add(MenuEntry::new(tr!("action-add-script-settings")))
                         .on_hover_text(tr!("action-add-script-settings", "hint"))
                         .clicked()
                     {
@@ -185,10 +187,10 @@ impl StokesForgeApp {
                         ui.close();
                     }
                 });
-                ui.menu_button(tr!("menu-import"), |ui| {
+                menu_button(ui, tr!("menu-import"), |ui| {
                     if ui
                         .add(
-                            egui::Button::new(tr!("action-import"))
+                            MenuEntry::new(tr!("action-import"))
                                 .shortcut_text(SHORTCUT_IMPORT_TEXT),
                         )
                         .on_hover_text(tr!("action-import", "hint"))
@@ -200,7 +202,7 @@ impl StokesForgeApp {
                     if ui
                         .add_enabled(
                             self.state.can_reopen_last_import(),
-                            egui::Button::new(tr!("action-reopen-last-import")),
+                            MenuEntry::new(tr!("action-reopen-last-import")),
                         )
                         .on_hover_text(tr!("action-reopen-last-import", "hint"))
                         .on_disabled_hover_text(tr!("disabled-no-last-import"))
@@ -210,7 +212,7 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .button(tr!("action-import-script-settings"))
+                        .add(MenuEntry::new(tr!("action-import-script-settings")))
                         .on_hover_text(tr!("action-import-script-settings", "hint"))
                         .clicked()
                     {
@@ -224,7 +226,7 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         replace_blocked.is_none(),
-                        egui::Button::new(tr!("action-open"))
+                        MenuEntry::new(tr!("action-open"))
                             .shortcut_text(ctx.format_shortcut(&SHORTCUT_OPEN)),
                     )
                     .on_disabled_hover_text(replace_blocked.unwrap_or_default())
@@ -236,7 +238,7 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         !self.state.script_running(),
-                        egui::Button::new(
+                        MenuEntry::new(
                             self.state
                                 .object_save_label()
                                 .unwrap_or_else(|| tr!("action-save")),
@@ -251,7 +253,7 @@ impl StokesForgeApp {
                 }
                 if ui
                     .add(
-                        egui::Button::new(tr!("action-save-as"))
+                        MenuEntry::new(tr!("action-save-as"))
                             .shortcut_text(ctx.format_shortcut(&SHORTCUT_SAVE_AS)),
                     )
                     .clicked()
@@ -265,7 +267,7 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         run_file_blocked.is_none(),
-                        egui::Button::new(tr!("action-run-script-file")),
+                        MenuEntry::new(tr!("action-run-script-file")),
                     )
                     .on_hover_text(tr!("action-run-script-file", "hint"))
                     .on_disabled_hover_text(run_file_blocked.unwrap_or_default())
@@ -276,7 +278,7 @@ impl StokesForgeApp {
                 }
             });
             sections.section(ui, true, |ui| {
-                ui.menu_button(tr!("menu-language"), |ui| {
+                menu_button(ui, tr!("menu-language"), |ui| {
                     for language in [i18n::Language::English, i18n::Language::French] {
                         let current = i18n::language() == language;
                         if menu_choice(ui, current, language.native_name()).clicked() {
@@ -288,7 +290,7 @@ impl StokesForgeApp {
             });
             sections.section(ui, true, |ui| {
                 if ui
-                    .button(tr!("action-preferences"))
+                    .add(MenuEntry::new(tr!("action-preferences")))
                     .on_hover_text(tr!("action-preferences", "hint"))
                     .clicked()
                 {
@@ -297,7 +299,7 @@ impl StokesForgeApp {
                 }
             });
             sections.section(ui, true, |ui| {
-                if ui.button(tr!("action-quit")).clicked() {
+                if ui.add(MenuEntry::new(tr!("action-quit"))).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     ui.close();
                 }
@@ -312,7 +314,7 @@ impl StokesForgeApp {
         ctx: &egui::Context,
         actions: &mut Vec<Action>,
     ) -> egui::Response {
-        ui.menu_button(tr!("menu-edit"), |ui| {
+        menu_button(ui, tr!("menu-edit"), |ui| {
             // The full label ("Undo Edit Cells in Column A") and the greying
             // are two distinct lines here; Qt kept them together in a single
             // `QAction`.
@@ -325,7 +327,7 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         self.state.can_undo(),
-                        egui::Button::new(undo).shortcut_text(ctx.format_shortcut(&SHORTCUT_UNDO)),
+                        MenuEntry::new(undo).shortcut_text(ctx.format_shortcut(&SHORTCUT_UNDO)),
                     )
                     .on_disabled_hover_text(tr!("disabled-nothing-to-undo"))
                     .clicked()
@@ -340,8 +342,7 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         self.state.can_redo(),
-                        egui::Button::new(redo)
-                            .shortcut_text(ctx.format_shortcut(&SHORTCUT_REDO_Y)),
+                        MenuEntry::new(redo).shortcut_text(ctx.format_shortcut(&SHORTCUT_REDO_Y)),
                     )
                     .on_disabled_hover_text(tr!("disabled-nothing-to-redo"))
                     .clicked()
@@ -357,7 +358,7 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         active_sheet.is_some(),
-                        egui::Button::new(tr!("action-select-all"))
+                        MenuEntry::new(tr!("action-select-all"))
                             .shortcut_text(ctx.format_shortcut(&SHORTCUT_SELECT_ALL)),
                     )
                     .on_hover_text(tr!("action-select-all", "hint"))
@@ -388,7 +389,7 @@ impl StokesForgeApp {
                 &selected,
             );
             sections.section(ui, true, |ui| {
-                ui.menu_button(tr!("menu-selected-content"), |ui| {
+                menu_button(ui, tr!("menu-selected-content"), |ui| {
                     super::project_manager::object_menu(
                         ui,
                         &mut MenuSections::new(),
@@ -413,7 +414,7 @@ impl StokesForgeApp {
         let book = self.active_book()?;
         let sheet = self.state.selected_sheet_in(book)?;
         Some(
-            ui.menu_button(tr!("menu-workbook"), |ui| {
+            menu_button(ui, tr!("menu-workbook"), |ui| {
                 workbook_menu(ui, ctx, &self.state, book, sheet, actions);
             })
             .response,
@@ -456,7 +457,7 @@ impl StokesForgeApp {
                 (graph, sources, view.framed_spec(&spec))
             })
         });
-        ui.menu_button(tr!("menu-analysis"), |ui| {
+        menu_button(ui, tr!("menu-analysis"), |ui| {
             let target = match graph_target.as_ref() {
                 Some((graph, series, spec)) => Some(AnalysisTarget::Graph {
                     graph: *graph,
@@ -487,7 +488,7 @@ impl StokesForgeApp {
         graph: NodeId,
         actions: &mut Vec<Action>,
     ) -> egui::Response {
-        ui.menu_button(tr!("menu-layout"), |ui| {
+        menu_button(ui, tr!("menu-layout"), |ui| {
             let Some(spec) = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
             else {
                 return;
@@ -507,7 +508,7 @@ impl StokesForgeApp {
         actions: &mut Vec<Action>,
         object_requests: &mut Vec<ObjectManagerRequest>,
     ) -> egui::Response {
-        ui.menu_button(tr!("menu-graph"), |ui| {
+        menu_button(ui, tr!("menu-graph"), |ui| {
             let spec = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph);
             let shown = stokesforge_app_state::object_manager::Shown::from(
                 self.state.object_manager_settings(),
@@ -528,7 +529,7 @@ impl StokesForgeApp {
             let mut sections = MenuSections::new();
             sections.section(ui, true, |ui| {
                 if ui
-                    .add_enabled(has_data, egui::Button::new(tr!("action-show-graph-data")))
+                    .add_enabled(has_data, MenuEntry::new(tr!("action-show-graph-data")))
                     .on_disabled_hover_text(tr!("disabled-no-graph-data"))
                     .clicked()
                 {
@@ -540,7 +541,7 @@ impl StokesForgeApp {
             // the right-click on the background.
             sections.section(ui, true, |ui| {
                 if ui
-                    .button(tr!("action-add-text"))
+                    .add(MenuEntry::new(tr!("action-add-text")))
                     .on_hover_text(tr!("action-add-text", "hint"))
                     .clicked()
                 {
@@ -561,7 +562,7 @@ impl StokesForgeApp {
             // the Object Manager; with no selection, the entry is greyed out.
             sections.section(ui, true, |ui| {
                 if let (Some(target), Some(spec)) = (target, spec.as_ref()) {
-                    ui.menu_button(tr!("menu-selected-content"), |ui| {
+                    menu_button(ui, tr!("menu-selected-content"), |ui| {
                         object_node_menu(
                             ui,
                             MenuSurface::Figure,
@@ -575,11 +576,11 @@ impl StokesForgeApp {
                         );
                     });
                 } else {
-                    ui.add_enabled(false, egui::Button::new(tr!("menu-selected-content")))
+                    ui.add_enabled(false, MenuEntry::new(tr!("menu-selected-content")))
                         .on_disabled_hover_text(tr!("menu-selected-content", "disabled"));
                 }
                 if ui
-                    .add_enabled(moved, egui::Button::new(tr!("action-reset-text-positions")))
+                    .add_enabled(moved, MenuEntry::new(tr!("action-reset-text-positions")))
                     .on_hover_text(tr!("action-reset-text-positions", "hint"))
                     .on_disabled_hover_text(tr!("action-reset-text-positions", "disabled"))
                     .clicked()
@@ -645,7 +646,7 @@ impl StokesForgeApp {
             });
             sections.section(ui, true, |ui| {
                 if ui
-                    .button(tr!("action-reset-zoom"))
+                    .add(MenuEntry::new(tr!("action-reset-zoom")))
                     .on_hover_text(tr!("action-reset-zoom", "hint"))
                     .clicked()
                 {
@@ -654,10 +655,10 @@ impl StokesForgeApp {
                 }
             });
             sections.section(ui, true, |ui| {
-                ui.menu_button(tr!("menu-export"), |ui| {
+                menu_button(ui, tr!("menu-export"), |ui| {
                     if ui
                         .add(
-                            egui::Button::new(tr!("action-export-graph"))
+                            MenuEntry::new(tr!("action-export-graph"))
                                 .shortcut_text(ctx.format_shortcut(&SHORTCUT_EXPORT_GRAPH)),
                         )
                         .on_hover_text(tr!("action-export-graph", "hint"))
@@ -668,7 +669,7 @@ impl StokesForgeApp {
                     }
                     if ui
                         .add(
-                            egui::Button::new(tr!("action-copy-graph")).shortcut_text(
+                            MenuEntry::new(tr!("action-copy-graph")).shortcut_text(
                                 ui.ctx()
                                     .format_shortcut(&stokesforge_widgets::keys::SHORTCUT_COPY),
                             ),
@@ -681,7 +682,7 @@ impl StokesForgeApp {
                     }
                     if ui
                         .add(
-                            egui::Button::new(tr!("action-copy-graph-with-data")).shortcut_text(
+                            MenuEntry::new(tr!("action-copy-graph-with-data")).shortcut_text(
                                 ui.ctx().format_shortcut(
                                     &stokesforge_widgets::keys::SHORTCUT_COPY_GRAPH_WITH_DATA,
                                 ),
@@ -693,7 +694,7 @@ impl StokesForgeApp {
                         self.request_graph_copy_with_data(graph, actions);
                         ui.close();
                     }
-                    ui.menu_button(tr!("menu-graph-svg-text"), |ui| {
+                    menu_button(ui, tr!("menu-graph-svg-text"), |ui| {
                         let current = self.state.svg_text_mode();
                         if menu_choice(
                             ui,
@@ -718,7 +719,7 @@ impl StokesForgeApp {
                             ui.close();
                         }
                     });
-                    ui.menu_button(tr!("menu-graph-png-resolution"), |ui| {
+                    menu_button(ui, tr!("menu-graph-png-resolution"), |ui| {
                         let current = self.state.png_export_scale();
                         for scale in stokesforge_app_state::state::PNG_EXPORT_SCALES {
                             let (w, h) = published_figure_size(ui.ctx(), graph)
@@ -743,7 +744,7 @@ impl StokesForgeApp {
             // defaults are the software's current ones.
             sections.section(ui, true, |ui| {
                 if ui
-                    .add_enabled(!base_current, egui::Button::new(tr!("action-update-base")))
+                    .add_enabled(!base_current, MenuEntry::new(tr!("action-update-base")))
                     .on_hover_text(tr!("action-update-base", "hint"))
                     .on_disabled_hover_text(tr!("action-update-base", "disabled"))
                     .clicked()
@@ -753,7 +754,7 @@ impl StokesForgeApp {
                 }
             });
             sections.section(ui, true, |ui| {
-                ui.menu_button(tr!("menu-properties"), |ui| {
+                menu_button(ui, tr!("menu-properties"), |ui| {
                     graph_properties_menu(ui, graph, actions);
                 });
             });
@@ -770,16 +771,16 @@ impl StokesForgeApp {
         let sheet = self
             .active_book()
             .and_then(|book| self.state.selected_sheet_in(book));
-        ui.menu_button(tr!("extension-menu-title"), |ui| {
+        menu_button(ui, tr!("extension-menu-title"), |ui| {
             let mut sections = MenuSections::new();
             sections.section(ui, true, |ui| {
                 if let Some((label, reason)) = &menu.empty {
-                    ui.add_enabled(false, egui::Button::new(label.as_str()))
+                    ui.add_enabled(false, MenuEntry::new(label.as_str()))
                         .on_disabled_hover_text(reason.as_str());
                 }
                 for entry in &menu.entries {
                     if ui
-                        .button(entry.name.as_str())
+                        .add(MenuEntry::new(entry.name.as_str()))
                         .on_hover_text(entry.path.display().to_string())
                         .clicked()
                     {
@@ -793,7 +794,7 @@ impl StokesForgeApp {
             });
             sections.section(ui, true, |ui| {
                 if ui
-                    .button(tr!("extension-menu-open-file"))
+                    .add(MenuEntry::new(tr!("extension-menu-open-file")))
                     .on_hover_text(tr!("extension-menu-open-file", "hint"))
                     .clicked()
                 {
@@ -804,7 +805,7 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         folder.is_some(),
-                        egui::Button::new(tr!("extension-menu-open-folder")),
+                        MenuEntry::new(tr!("extension-menu-open-folder")),
                     )
                     .on_hover_text(tr!("extension-menu-open-folder", "hint"))
                     .on_disabled_hover_text(tr!("extension-menu-folder-unavailable"))
@@ -816,7 +817,7 @@ impl StokesForgeApp {
             });
             sections.section(ui, true, |ui| {
                 if ui
-                    .button(tr!("extension-menu-python"))
+                    .add(MenuEntry::new(tr!("extension-menu-python")))
                     .on_hover_text(tr!("extension-menu-python", "hint"))
                     .clicked()
                 {
@@ -829,11 +830,11 @@ impl StokesForgeApp {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) -> egui::Response {
-        ui.menu_button(tr!("menu-view"), |ui| {
+        menu_button(ui, tr!("menu-view"), |ui| {
             // No panels or toolbars to hide: the menu only carries the
             // settings of each panel (Object Manager, later Project Manager
             // and script console).
-            ui.menu_button(tr!("action-object-manager"), |ui| {
+            menu_button(ui, tr!("action-object-manager"), |ui| {
                 object_manager_settings_menu(ui, self.state.object_manager_settings(), actions);
             });
         })
@@ -841,15 +842,15 @@ impl StokesForgeApp {
     }
 
     fn window_menu(&mut self, ui: &mut egui::Ui) -> egui::Response {
-        ui.menu_button(tr!("menu-window"), |ui| {
+        menu_button(ui, tr!("menu-window"), |ui| {
             let mut sections = MenuSections::new();
             sections.section(ui, true, |ui| {
                 if let Some(tab) = self.maximized_tab {
                     if ui
-                        .button(tr!(
+                        .add(MenuEntry::new(tr!(
                             "action-restore-window",
                             title = tab_title(&self.state, tab)
-                        ))
+                        )))
                         .on_hover_text(tr!("action-restore-window", "hint"))
                         .clicked()
                     {
@@ -865,10 +866,7 @@ impl StokesForgeApp {
                     let active = self.floating_tabs.last().copied();
                     let can_maximize = active.is_some();
                     if ui
-                        .add_enabled(
-                            can_maximize,
-                            egui::Button::new(tr!("action-maximize-window")),
-                        )
+                        .add_enabled(can_maximize, MenuEntry::new(tr!("action-maximize-window")))
                         .on_hover_text(tr!("action-maximize-window", "hint"))
                         .on_disabled_hover_text(tr!("disabled-no-window"))
                         .clicked()
@@ -886,7 +884,7 @@ impl StokesForgeApp {
                     if ui
                         .add_enabled(
                             !picking,
-                            egui::Button::new(tr!("action-reattach-project-manager")),
+                            MenuEntry::new(tr!("action-reattach-project-manager")),
                         )
                         .on_hover_text(tr!("action-reattach-project-manager", "hint"))
                         .on_disabled_hover_text(tr!("action-reattach-project-manager", "disabled"))
@@ -898,7 +896,7 @@ impl StokesForgeApp {
                 } else if ui
                     .add_enabled(
                         !picking,
-                        egui::Button::new(tr!("action-detach-project-manager")),
+                        MenuEntry::new(tr!("action-detach-project-manager")),
                     )
                     .on_hover_text(tr!("action-detach-project-manager", "hint"))
                     .on_disabled_hover_text(tr!("action-detach-project-manager", "disabled"))
@@ -1148,11 +1146,11 @@ fn toggle_on_hover(ctx: &egui::Context, titles: &[egui::Response]) {
 /// Help menu (#231, S-K5): the help generated from the code (keyboard
 /// shortcuts) and About StokesForge (#382). Direct entries.
 fn help_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>) -> egui::Response {
-    ui.menu_button(tr!("menu-help"), |ui| {
+    menu_button(ui, tr!("menu-help"), |ui| {
         let mut sections = MenuSections::new();
         sections.section(ui, true, |ui| {
             if ui
-                .button(tr!("action-keyboard-shortcuts"))
+                .add(MenuEntry::new(tr!("action-keyboard-shortcuts")))
                 .on_hover_text(tr!("action-keyboard-shortcuts", "hint"))
                 .clicked()
             {
@@ -1160,7 +1158,7 @@ fn help_menu(ui: &mut egui::Ui, actions: &mut Vec<Action>) -> egui::Response {
                 ui.close();
             }
             if ui
-                .button(tr!("action-about"))
+                .add(MenuEntry::new(tr!("action-about")))
                 .on_hover_text(tr!("action-about", "hint"))
                 .clicked()
             {
@@ -1182,7 +1180,7 @@ pub(super) fn new_axis_layer_menu(
     panel: usize,
     actions: &mut Vec<Action>,
 ) {
-    ui.menu_button(tr!("menu-new-layer"), |ui| {
+    menu_button(ui, tr!("menu-new-layer"), |ui| {
         for (label, hint, x_top, y_right) in [
             (
                 tr!("action-new-layer-top-x"),
@@ -1206,7 +1204,7 @@ pub(super) fn new_axis_layer_menu(
             // At most three overlaid layers per box (#168).
             let full = spec.is_some_and(|spec| overlays_full(spec, panel));
             if ui
-                .add_enabled(!full, egui::Button::new(label))
+                .add_enabled(!full, MenuEntry::new(label))
                 .on_hover_text(hint)
                 .on_disabled_hover_text(tr!("menu-new-layer", "disabled"))
                 .clicked()
@@ -1261,7 +1259,7 @@ pub(super) fn layout_menu_contents(
     sections.section(ui, true, |ui| {
         let available = fit_page_available(ui.ctx(), tree, graph, spec);
         if ui
-            .add_enabled(available, egui::Button::new(tr!("action-layout-fit-page")))
+            .add_enabled(available, MenuEntry::new(tr!("action-layout-fit-page")))
             .on_hover_text(tr!("action-layout-fit-page", "hint"))
             .on_disabled_hover_text(tr!("action-layout-fit-page", "disabled"))
             .clicked()
@@ -1270,10 +1268,7 @@ pub(super) fn layout_menu_contents(
             ui.close();
         }
         if ui
-            .add_enabled(
-                available,
-                egui::Button::new(tr!("action-layout-fit-layout")),
-            )
+            .add_enabled(available, MenuEntry::new(tr!("action-layout-fit-layout")))
             .on_hover_text(tr!("action-layout-fit-layout", "hint"))
             .on_disabled_hover_text(tr!("action-layout-fit-layout", "disabled"))
             .clicked()
@@ -1283,7 +1278,7 @@ pub(super) fn layout_menu_contents(
         }
     });
     sections.section(ui, true, |ui| {
-        ui.menu_button(tr!("menu-layer-placement"), |ui| {
+        menu_button(ui, tr!("menu-layer-placement"), |ui| {
             for (label, hint, to_free) in [
                 (
                     tr!("action-layer-placement-grid"),
@@ -1315,7 +1310,7 @@ pub(super) fn layout_menu_contents(
     });
     // A new cell in the grid of the graph, next to the active layer's (#357).
     sections.section(ui, true, |ui| {
-        ui.menu_button(tr!("menu-new-layer-beside"), |ui| {
+        menu_button(ui, tr!("menu-new-layer-beside"), |ui| {
             for (label, hint, side) in [
                 (
                     tr!("action-new-layer-beside-left"),
@@ -1340,7 +1335,7 @@ pub(super) fn layout_menu_contents(
             ] {
                 let room = insert_cell(&mut spec.clone(), active, side).is_some();
                 if ui
-                    .add_enabled(room, egui::Button::new(label))
+                    .add_enabled(room, MenuEntry::new(label))
                     .on_hover_text(hint)
                     .on_disabled_hover_text(tr!("menu-new-layer-beside", "disabled"))
                     .clicked()
@@ -1360,7 +1355,7 @@ pub(super) fn layout_menu_contents(
     });
     sections.section(ui, free, |ui| {
         ui.add_enabled_ui(cells >= 2, |ui| {
-            ui.menu_button(tr!("menu-layout-align"), |ui| {
+            menu_button(ui, tr!("menu-layout-align"), |ui| {
                 align_items(ui, graph, active, extra, actions);
             })
             .response
@@ -1380,7 +1375,7 @@ pub(super) fn layout_menu_contents(
         if ui
             .add_enabled(
                 target.removable(spec),
-                egui::Button::new(tr!("action-delete-layer")),
+                MenuEntry::new(tr!("action-delete-layer")),
             )
             .on_hover_text(tr!("action-delete-layer", "hint"))
             .on_disabled_hover_text(tr!("error-last-layer"))
@@ -1478,7 +1473,7 @@ pub(super) fn align_items(
             AlignEdge::HCenter,
         ),
     ] {
-        if ui.button(label).on_hover_text(hint).clicked() {
+        if ui.add(MenuEntry::new(label)).on_hover_text(hint).clicked() {
             arrange(actions, graph, active, extra, LayerArrange::Align(edge));
             ui.close();
         }
@@ -1513,7 +1508,7 @@ pub(super) fn same_size_items(
         ),
     ] {
         if ui
-            .add_enabled(enabled, egui::Button::new(label))
+            .add_enabled(enabled, MenuEntry::new(label))
             .on_hover_text(hint)
             .on_disabled_hover_text(disabled)
             .clicked()
@@ -1552,7 +1547,7 @@ pub(super) fn distribute_items(
         ),
     ] {
         if ui
-            .add_enabled(enabled, egui::Button::new(label))
+            .add_enabled(enabled, MenuEntry::new(label))
             .on_hover_text(hint)
             .on_disabled_hover_text(disabled)
             .clicked()
