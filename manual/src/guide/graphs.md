@@ -340,7 +340,7 @@ Three rows of the **Display** section change how the tick labels are written, ne
 
 The rows are grayed out while **Show tick labels** is off. **Multiply labels by** is never carried by a theme.
 
-**Axis color** sets the line, the ticks and the tick labels. Gridlines use the same color, faded.
+**Axis color** sets the line, the ticks and the tick labels. Gridlines use the same color, faded. An axis of an overlay layer has its own gridlines, at its own ticks.
 
 ### Reference lines
 

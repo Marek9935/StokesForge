@@ -831,6 +831,11 @@ are on its one Y scale. A second Y scale in a plot area is a **right axis layer*
 (`y_right` without `x_top`), never a second scale in a layer (#769): hiding its
 axis (`left.visible` false) removes its band and its title, moved by hand or not,
 and keeps its scale, curves, reference lines, shapes and texts (#754, #768).
+`AxisSpec::grid` of its own axes (`bottom` if `x_top`, `left` if `y_right`) draws
+their grid across the plot area, axis or tick labels hidden or not (#772): `draw_grid` takes the
+key points of Plotters' mesh and projects them by the secondary frame, like the tick
+marks (so up to a pixel off the layer's curves and reference lines, on the main frame). It passes over the curves of the covered
+layer, drawn before. Several grids in one plot area are the user's choice.
 Its axes obey the tick settings of an ordinary axis
 (#763; same mesh passes, `draw_ticks` and `draw_minor_ticks`). Plotters sizes
 tick marks as 5 % of the smaller side of the area it draws in, a thin strip
