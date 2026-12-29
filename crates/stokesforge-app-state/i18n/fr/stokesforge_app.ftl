@@ -1867,10 +1867,10 @@ analysis-kind-peaks = Décomposition en pics
 analysis-kind-reconvolution = Reconvolution
 analysis-kind-direct-deconvolution = Déconvolution directe
 error-model-calculated-column-read-only = Cette colonne est produite par un calcul. La détacher du calcul pour modifier ses valeurs
-error-model-transpose-no-x-prime = La colonne { $letter } ({ $name }) n'a pas de x'. Lui en donner un pour analyser une ligne
+error-model-transpose-no-x-prime = La colonne { $letter } ({ $name }) n'a pas de x'. Lui en donner un pour transposer une ligne
 error-model-transpose-source-reads-it = La colonne { $letter } de { $source } calcule depuis { $sheet }. Retirer cette formule pour suivre
 error-model-calculation-reads-following-sheet = { $sheet } suit { $source } : { $source } ne peut donc rien calculer depuis elle. Décocher d'abord Recalculer automatiquement sur { $sheet }
-error-model-transpose-not-numeric = La colonne { $letter } ({ $name }) contient du texte. Seules des colonnes numériques permettent d'analyser une ligne
+error-model-transpose-not-numeric = La colonne { $letter } ({ $name }) contient du texte, la ligne ne peut donc pas être transposée
 
 ## Analysis — names of the columns an operation produces (#181)
 analysis-output-baseline-corrected = { $name } ({ $column }-corr.)

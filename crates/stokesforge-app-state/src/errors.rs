@@ -213,7 +213,20 @@ pub mod model {
                     letter: "D".into(),
                     name: "Temps".into()
                 }),
-                "Column D (Temps) has no x' value. Set one to analyze a row"
+                "Column D (Temps) has no x' value. Set one to transpose a row"
+            );
+            let text_column = CoreError::TransposeNotNumeric {
+                letter: "C".into(),
+                name: "Notes".into(),
+            };
+            assert_eq!(
+                error_message(&text_column),
+                "Column C (Notes) contains text, so the row cannot be transposed"
+            );
+            crate::i18n::set_language(crate::i18n::Language::French);
+            assert_eq!(
+                error_message(&text_column),
+                "La colonne C (Notes) contient du texte, la ligne ne peut donc pas être transposée" // lang: fr
             );
         }
     }

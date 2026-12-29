@@ -1868,10 +1868,10 @@ analysis-kind-peaks = Peak Decomposition
 analysis-kind-reconvolution = Reconvolution
 analysis-kind-direct-deconvolution = Direct Deconvolution
 error-model-calculated-column-read-only = This column is produced by a calculation. Detach it from the calculation to edit its values
-error-model-transpose-no-x-prime = Column { $letter } ({ $name }) has no x' value. Set one to analyze a row
+error-model-transpose-no-x-prime = Column { $letter } ({ $name }) has no x' value. Set one to transpose a row
 error-model-transpose-source-reads-it = Column { $letter } of { $source } calculates from { $sheet }. Remove that formula to follow
 error-model-calculation-reads-following-sheet = { $sheet } follows { $source }, so { $source } cannot calculate from it. Uncheck Recalculate automatically on { $sheet } first
-error-model-transpose-not-numeric = Column { $letter } ({ $name }) contains text. Only numeric columns allow a row to be analyzed
+error-model-transpose-not-numeric = Column { $letter } ({ $name }) contains text, so the row cannot be transposed
 
 ## Analysis — names of the columns an operation produces (#181)
 analysis-output-baseline-corrected = { $name } ({ $column }-corr)
