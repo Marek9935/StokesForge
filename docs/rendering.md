@@ -361,7 +361,8 @@ learned.
 4. **decimate** (`decimate`), which needs this width;
 5. **paint**, in pixels (`paint`);
 6. **the legend** last, on top, and measured by the same path as the
-   axes.
+   axes (under the colour bar, the moved titles and the free texts; with
+   layers over this one, after the last of them, #172).
 
 None of this knows the type of the plotted columns: the pipeline receives
 `ResolvedValues`, that is `f64`s, and it already discards non-finite points.
@@ -889,7 +890,12 @@ by `draw_panel` with the own scales of each layer). The legend of the
 overlaid layer stays hidden when it is created; showing it produces a
 second one, limited to its curves. The added rows have no rank in the
 ordinary layer: `DrawnPlot::legend_rows` does not designate them (no drag
-or selection through them). Test: `geometry.rs`.
+or selection through them). It is painted after every layer of its cell, so
+no curve of an overlaid layer crosses it (`PendingLegend`, painted by
+`draw_on`; in free placement the cells drawn later still cover it); it then
+also covers the free texts, moved titles and colour bar of its own layer
+where they overlap. With no layer over it, it is painted in its own layer,
+under those. Test: `geometry.rs`, `layers.rs`.
 
 **Mirror axes (#176).** On an ordinary layer, `AxisSpec::mirror` of the top
 (`top`) and the right (`right`) plots

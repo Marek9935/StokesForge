@@ -46,6 +46,7 @@ without a message, see `docs/persistence.md`).
 
 - With a color bar, the axes of an axis layer (**Right Y**, **Top X**) keep to the plot area: their line and numbers no longer run into the room of the bar, so the numbers match the curves (#769).
 - A color bar no longer covers the title of a right Y axis layer, and the X title of a top axis layer no longer pushes a bar below the graph down (#769).
+- The legend of a graph is drawn over the curves of its axis layers, not under them (#769).
 - The automatic range of an axis shared by a plot area and its axis layers (the X of a right Y axis layer, the Y of a top X axis layer) now frames the curves of all of them: a curve on a layer that reaches further is no longer cut (#769).
 - The axes of an overlay layer (**Right Y**, **Top X**) now draw their tick marks and minor ticks, place their numbers like a left or bottom axis, and obey every tick setting of the axis page. Graphs already saved with an axis layer now show its ticks (#763).
 - A series whose name you typed with variables, a condition or formatting (`#c`, `#ln`, `*a*`) is listed with the text the legend shows, not with what you typed, in the Object Manager, the series list of Graph Properties and the curve list of an extension panel; the editors still show what you typed. In that curve list, a curve with no typed name now follows **Text from** like the other lists (#766).

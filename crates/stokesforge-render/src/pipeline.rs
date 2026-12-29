@@ -730,6 +730,10 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
     }
     // Outer rectangles of the cells already drawn, and the cells whose
     // background has been decided.
+    // The legends waiting for the layers over theirs, keyed by the last of
+    // those layers.
+    let mut waiting: std::collections::HashMap<usize, (usize, PendingLegend<'_>)> =
+        std::collections::HashMap::new();
     let mut behind: Vec<(i32, i32, u32, u32)> = Vec::new();
     let mut backed: std::collections::HashSet<usize> = std::collections::HashSet::new();
 
@@ -793,7 +797,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
             }
             behind.push(rect);
         }
-        let (mut panel_drawn, projection, frame) = draw_panel(
+        let (mut panel_drawn, projection, frame, legend) = draw_panel(
             cell,
             &canvas,
             panel,
@@ -825,6 +829,22 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
         drawn.decimated_points += panel_drawn.decimated_points;
         drawn.hidden_points += panel_drawn.hidden_points.total;
         drawn.panels.push(panel_drawn);
+        if let (Some(legend), Some(&last)) = (
+            legend,
+            overlays_of.get(&index).and_then(|layers| layers.last()),
+        ) {
+            waiting.insert(last, (index, legend));
+        }
+        // The legend of an ordinary layer lists the curves of the layers over
+        // it (#172): it is painted after all of them, so none crosses it.
+        if let Some((base, legend)) = waiting.remove(&index) {
+            if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == base) {
+                let at = legend.at;
+                if let Some(text) = legend.paint(&canvas, figure_texts, panel)? {
+                    panel.texts.insert(at.min(panel.texts.len()), text);
+                }
+            }
+        }
     }
 
     if let Some(anchor) = title_anchor {
@@ -3449,12 +3469,89 @@ struct BaseFrame<DB: DrawingBackend> {
     y_side: scale::Side,
 }
 
+/// The legend of a panel, measured and placed but not painted yet.
+struct PendingLegend<'a> {
+    spec: stokesforge_plot::LegendSpec,
+    entries: Vec<Prepared<'a>>,
+    /// The rank in the panel of each leading entry (those of its own series).
+    ranks: Vec<usize>,
+    text: legend::LegendText<'static>,
+    colors: legend::LegendColors,
+    place: legend::LegendPlace,
+    margin: i32,
+    origin: (i32, i32),
+    size: (u32, u32),
+    /// Where the legend's box goes among the texts of its panel.
+    at: usize,
+}
+
+impl PendingLegend<'_> {
+    /// Paints the legend, publishes its rows in `drawn` and returns the text
+    /// of its box, to be listed at `at`.
+    fn paint<DB: DrawingBackend>(
+        self,
+        canvas: &DrawingArea<DB, Shift>,
+        figure_texts: &FigureTexts,
+        drawn: &mut DrawnPanel,
+    ) -> Result<Option<DrawnText>, DrawingAreaErrorKind<DB::ErrorType>> {
+        let entries: Vec<&Prepared<'_>> = self.entries.iter().collect();
+        let inscribed = legend::draw(
+            canvas,
+            self.origin,
+            self.size,
+            &self.spec,
+            &entries,
+            &self.text,
+            figure_texts,
+            self.colors,
+            self.place,
+            self.margin,
+        )?;
+        drawn.legend_entries = inscribed.entries;
+        let mut text = None;
+        if let Some(((left, top), (frame_w, frame_h))) = inscribed.frame {
+            text = Some(DrawnText {
+                target: TextTarget::Legend { panel: drawn.index },
+                center: (
+                    left as f64 + frame_w as f64 / 2.0,
+                    top as f64 + frame_h as f64 / 2.0,
+                ),
+                size: (frame_w, frame_h),
+                rotation: 0.0,
+                anchored: self.place != legend::LegendPlace::Corner,
+            });
+            drawn.legend_rows = inscribed
+                .rows
+                .iter()
+                .zip(&self.ranks)
+                .map(|(cell, &series)| DrawnLegendRow {
+                    series,
+                    center_x: cell.center_x,
+                    width: cell.width,
+                    center_y: cell.center_y,
+                    height: cell.height,
+                })
+                .collect();
+        }
+        Ok(text)
+    }
+}
+
+/// What [`draw_panel`] returns: what it drew, its projection, its frame and,
+/// when other layers cover it, its legend still to paint.
+type DrawnCell<'a, DB> = (
+    DrawnPanel,
+    Projection,
+    BaseFrame<DB>,
+    Option<PendingLegend<'a>>,
+);
+
 /// Draws a panel in its cell.
 #[allow(clippy::too_many_arguments)]
-fn draw_panel<DB: DrawingBackend>(
+fn draw_panel<'a, DB: DrawingBackend>(
     cell: &DrawingArea<DB, Shift>,
     canvas: &DrawingArea<DB, Shift>,
-    panel: &ResolvedPanel<'_>,
+    panel: &ResolvedPanel<'a>,
     index: usize,
     background: (u8, u8, u8, u8),
     plan: CellPlan,
@@ -3462,12 +3559,12 @@ fn draw_panel<DB: DrawingBackend>(
     rank: (u32, u32),
     bar_offset: (u32, u32),
     base: Option<&BaseFrame<DB>>,
-    legend_overlays: &[&ResolvedPanel<'_>],
+    legend_overlays: &[&ResolvedPanel<'a>],
     decimal_comma: bool,
     graph: GraphText<'_>,
     figure_texts: &FigureTexts,
     graph_inks: GraphInks,
-) -> Result<(DrawnPanel, Projection, BaseFrame<DB>), DrawingAreaErrorKind<DB::ErrorType>> {
+) -> Result<DrawnCell<'a, DB>, DrawingAreaErrorKind<DB::ErrorType>> {
     let spec = panel.spec;
     let figure_width = canvas.dim_in_pixel().0;
     // A superimposed layer without a layer to cover is drawn like an ordinary
@@ -4831,21 +4928,19 @@ fn draw_panel<DB: DrawingBackend>(
         .filter(|(_, series)| series.in_legend())
         .map(|(index, _)| source[index])
         .collect();
-    let entries: Vec<&Prepared<'_>> = prepared
-        .iter()
+    let entries: Vec<Prepared<'a>> = prepared
+        .into_iter()
         // The curves of the superimposed layers follow, layer by layer
         // (#172); they have no rank in this panel, hence no pickable row.
-        .chain(layers.iter().flat_map(|(_, series)| series))
+        .chain(layers.into_iter().flat_map(|(_, series)| series))
         .filter(|s| s.in_legend())
         .collect();
     let legend_ink = graph_inks.text(&spec.legend.color, ink);
-    let inscribed = legend::draw(
-        canvas,
-        origin,
-        size,
-        &spec.legend.with_base(graph.base),
-        &entries,
-        &legend::LegendText {
+    let pending = PendingLegend {
+        spec: spec.legend.with_base(graph.base),
+        entries,
+        ranks: entry_ranks,
+        text: legend::LegendText {
             typed: font_style(
                 &spec.legend.font,
                 graph.base_size(TextRole::Label),
@@ -4861,41 +4956,27 @@ fn draw_panel<DB: DrawingBackend>(
                 spec.legend.font.resolved_family(graph),
             ),
         },
-        figure_texts,
-        legend::LegendColors {
+        colors: legend::LegendColors {
             // Automatic background = the panel's (#507).
             background: rgba_or(&spec.legend.background, background),
             ink,
             frame: crate::color::rgb_or(&spec.legend.frame_color, ink),
         },
-        legend_place,
-        stokesforge_plot::LegendSpec::margin_px(graph.base),
-    )?;
-    drawn.legend_entries = inscribed.entries;
-    if let Some(((left, top), (frame_w, frame_h))) = inscribed.frame {
-        texts.push(DrawnText {
-            target: TextTarget::Legend { panel: index },
-            center: (
-                left as f64 + frame_w as f64 / 2.0,
-                top as f64 + frame_h as f64 / 2.0,
-            ),
-            size: (frame_w, frame_h),
-            rotation: 0.0,
-            anchored: legend_place != legend::LegendPlace::Corner,
-        });
-        drawn.legend_rows = inscribed
-            .rows
-            .iter()
-            .zip(&entry_ranks)
-            .map(|(cell, &series)| DrawnLegendRow {
-                series,
-                center_x: cell.center_x,
-                width: cell.width,
-                center_y: cell.center_y,
-                height: cell.height,
-            })
-            .collect();
-    }
+        place: legend_place,
+        margin: stokesforge_plot::LegendSpec::margin_px(graph.base),
+        origin,
+        size,
+        at: texts.len(),
+    };
+    // Without a layer over this one, the legend is painted here, under the
+    // colour bar, the moved titles and the free texts; else [`draw_on`]
+    // paints it after the last of those layers.
+    let pending = if legend_overlays.is_empty() {
+        texts.extend(pending.paint(canvas, figure_texts, &mut drawn)?);
+        None
+    } else {
+        Some(pending)
+    };
 
     // The colour bar (#499), after the legend.
     if let Some(bar) = spec.color_bar_in_order().filter(|bar| bar.visible) {
@@ -5061,7 +5142,7 @@ fn draw_panel<DB: DrawingBackend>(
         x_side,
         y_side,
     };
-    Ok((drawn, projection, frame))
+    Ok((drawn, projection, frame, pending))
 }
 
 /// The framings of a panel, in the transformed space, with their scale —

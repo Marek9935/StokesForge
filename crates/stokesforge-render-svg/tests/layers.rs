@@ -5,7 +5,7 @@ use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{
-    ColorBarPosition, ColorBarSegment, ColorBarSpec, OverlaySpec,
+    ColorBarPosition, ColorBarSegment, ColorBarSpec, FreeFrame, LayerPlacement, OverlaySpec,
     PanelSpec, Panels, PlotSpec, SeriesSpec, TextTarget,
 };
 use stokesforge_render::{DrawnPlot, DrawnText, TextMeasurer};
@@ -761,4 +761,65 @@ fn a_top_axis_title_does_not_move_a_bar_under_the_frame() {
             - f64::from(frame.pixel_origin.1 + frame.pixel_size.1 as i32)
     };
     assert_eq!(gap(""), gap("Wavelength"));
+}
+
+/// Where the line of colour `stroke` through the data (three points or more)
+/// is written.
+fn curve_at(svg: &str, stroke: &str) -> usize {
+    let mut offset = 0;
+    for line in svg.split_inclusive('\n') {
+        let points = line
+            .split("points=\"")
+            .nth(1)
+            .and_then(|p| p.split('"').next())
+            .map_or(0, |p| p.split_whitespace().count());
+        if line.contains(stroke) && points >= 3 {
+            return offset;
+        }
+        offset += line.len();
+    }
+    panic!("no curve {stroke}: {svg}")
+}
+
+/// #769: the legend of an ordinary layer is painted after the curves of the
+/// layers over it, and still under the cells drawn after its own in free
+/// placement. Witness: the legend painted with its own layer.
+#[test]
+fn an_opaque_legend_is_painted_over_the_curves_of_the_layers() {
+    let (project, mut spec) = covered(OverlaySpec::new(false, true), None);
+    spec.panels.get_mut(0).expect("base").legend.background = "#fefefa".to_owned();
+    spec.panels.get_mut(1).expect("layer").series[0].line.color = "#ff00ff".to_owned();
+    let (svg, plot) = drawn(&project, &spec);
+    let legend = svg.find("#FEFEFA").expect("legend background");
+    assert!(legend > curve_at(&svg, "#FF00FF"), "curve over the legend");
+    assert_eq!(plot.panels[0].legend_entries, 2);
+    assert_eq!(plot.panels[0].legend_rows.len(), 1);
+    text_of(&plot, 0, |t| matches!(t, TextTarget::Legend { .. }));
+
+    let frame = |left| FreeFrame {
+        left,
+        top: 40.0,
+        width: 300.0,
+        height: 200.0,
+        stack: 0,
+    };
+    let mut next = spec.panels[0].clone();
+    next.column = 1;
+    next.series[0].line.color = "#00ffff".to_owned();
+    next.legend.visible = false;
+    spec.panels.get_mut(0).expect("base").free_frame = Some(frame(80.0));
+    next.free_frame = Some(frame(480.0));
+    let panels = vec![spec.panels[0].clone(), spec.panels[1].clone(), next];
+    spec = spec.with_panels(Panels::new(panels));
+    spec.layer_placement = LayerPlacement::Free;
+    let measurer = TextMeasurer::default();
+    let size = figure_size(&spec, &measurer, &FontChoice::default());
+    let plot = resolve_spec(project.tree(), &spec);
+    let svg = render_to_string(&plot, size, &measurer).expect("export");
+    let legend = svg.find("#FEFEFA").expect("legend background");
+    assert!(legend > curve_at(&svg, "#FF00FF"), "curve over the legend");
+    assert!(
+        legend < curve_at(&svg, "#00FFFF"),
+        "legend over the next cell"
+    );
 }
