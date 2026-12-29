@@ -19,7 +19,7 @@
 //! These gestures go through the same view in both window types.
 
 use egui::{Color32, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind};
-use stokesforge_plot::{AxisScale, PlotSpec, SeriesAxis, ShapeKind, ShapeRef, ShapeSpec};
+use stokesforge_plot::{AxisScale, PlotSpec, ShapeKind, ShapeRef, ShapeSpec};
 use stokesforge_render::shapes::DrawnShape;
 use stokesforge_render::{PanelTransform, PlotComponent};
 
@@ -286,14 +286,14 @@ impl GraphView {
         }
     }
 
-    fn shape_transform(&self, target: ShapeRef, axis: SeriesAxis) -> Option<PanelTransform> {
+    fn shape_transform(&self, target: ShapeRef) -> Option<PanelTransform> {
         let panel = self
             .last
             .as_ref()?
             .panels
             .iter()
             .find(|panel| panel.index == target.panel)?;
-        PanelTransform::of_axis(panel, axis == SeriesAxis::Right)
+        PanelTransform::of(panel)
     }
 
     /// Carries two figure points into data in a copy of `shape`.
@@ -304,7 +304,7 @@ impl GraphView {
         a: Pos2,
         b: Pos2,
     ) -> Option<ShapeSpec> {
-        let transform = self.shape_transform(target, shape.axis)?;
+        let transform = self.shape_transform(target)?;
         let (x1, y1) = transform.pixel_to_data(a.x as f64, a.y as f64)?;
         let (x2, y2) = transform.pixel_to_data(b.x as f64, b.y as f64)?;
         Some(ShapeSpec {
@@ -337,12 +337,10 @@ impl GraphView {
             .panels
             .iter()
             .find(|panel| panel.index == target.panel)?;
-        let right = original.axis == SeriesAxis::Right;
-        let y_scale = if right { panel.y2_scale } else { panel.y_scale };
-        if panel.x_scale != AxisScale::Linear || y_scale != AxisScale::Linear {
+        if panel.x_scale != AxisScale::Linear || panel.y_scale != AxisScale::Linear {
             return None;
         }
-        let transform = PanelTransform::of_axis(panel, right)?;
+        let transform = PanelTransform::of(panel)?;
         let (x0, y0) = transform.pixel_to_data(press.x as f64, press.y as f64)?;
         let (x1, y1) = transform.pixel_to_data(current.x as f64, current.y as f64)?;
         let (dx, dy) = (x1 - x0, y1 - y0);
@@ -559,7 +557,7 @@ impl GraphView {
             };
             self.select_shape(Some(target));
             let start = (point(drawn.p1), point(drawn.p2));
-            let at = |data, drawn| self.stored_point(target.panel, original.axis, data, drawn);
+            let at = |data, drawn| self.stored_point(target.panel, data, drawn);
             let exact = (
                 at((original.x1, original.y1), start.0),
                 at((original.x2, original.y2), start.1),

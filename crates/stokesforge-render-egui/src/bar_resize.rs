@@ -189,7 +189,7 @@ impl GraphView {
             drag.centre,
         );
         let anchor = stokesforge_render::color_bar::resize_moves_centre(&drag.original)
-            .then(|| self.bar_anchor(drag.panel, &drag.original, result.centre))
+            .then(|| self.bar_anchor(drag.panel, result.centre))
             .flatten();
         self.set_bar_size_preview(Some(BarSize {
             panel: drag.panel,
@@ -201,31 +201,19 @@ impl GraphView {
     }
 
     /// The data anchor of a dragged bar centred on `centre` (figure points).
-    fn bar_anchor(
-        &self,
-        panel: usize,
-        bar: &stokesforge_plot::ColorBarSpec,
-        centre: (f64, f64),
-    ) -> Option<TextAnchor> {
-        let right = bar
-            .anchor
-            .is_some_and(|anchor| anchor.axis == SeriesAxis::Right);
+    fn bar_anchor(&self, panel: usize, centre: (f64, f64)) -> Option<TextAnchor> {
         let (x, y) = self
             .last
             .as_ref()?
             .panels
             .iter()
             .find(|drawn| drawn.index == panel)
-            .and_then(|drawn| PanelTransform::of_axis(drawn, right))?
+            .and_then(PanelTransform::of)?
             .pixel_to_data(centre.0, centre.1)?;
         Some(TextAnchor {
             x,
             y,
-            axis: if right {
-                SeriesAxis::Right
-            } else {
-                SeriesAxis::Left
-            },
+            axis: SeriesAxis::Left,
         })
     }
 

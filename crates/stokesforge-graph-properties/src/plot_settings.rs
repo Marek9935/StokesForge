@@ -103,7 +103,6 @@ pub struct PanelBounds {
     pub index: usize,
     pub bottom: Option<(f64, f64)>,
     pub left: Option<(f64, f64)>,
-    pub right: Option<(f64, f64)>,
     /// The points each axis scale hides because they are outside its domain
     /// (#684): the note under the Type row of the properties window.
     pub hidden: stokesforge_render::HiddenPoints,

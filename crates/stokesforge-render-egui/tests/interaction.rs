@@ -787,7 +787,7 @@ fn series_selection_by_click_and_tree_without_mutation_or_rebuild() {
 #[test]
 fn selection_layer_right_axis_bars_and_hidden_series() {
     use stokesforge_commands::Command;
-    use stokesforge_plot::{PlotType, SeriesAxis, SeriesRef};
+    use stokesforge_plot::{OverlaySpec, PlotType, SeriesRef};
     let (session, graph) = fixture();
     let handle = session.handle();
     let snapshot = handle.snapshot().unwrap();
@@ -800,15 +800,13 @@ fn selection_layer_right_axis_bars_and_hidden_series() {
     let mut second = first.clone();
     second.row = 1;
     second.series[0].visible = false;
-    let mut right = second.series[0].clone();
-    right.visible = true;
-    right.axis = SeriesAxis::Right;
-    second.series.push(right);
-    second.right.visible = true;
-    second.right.auto_range = false;
-    second.right.range_min = Some(0.0);
-    second.right.range_max = Some(1000.0);
-    let mut spec = spec.clone().with_panels(vec![first, second]);
+    let mut right = PanelSpec::overlay_on(&second, OverlaySpec::new(false, true));
+    right.series.push(second.series[0].clone());
+    right.series[0].visible = true;
+    right.left.auto_range = false;
+    right.left.range_min = Some(0.0);
+    right.left.range_max = Some(1000.0);
+    let mut spec = spec.clone().with_panels(vec![first, second, right]);
     handle
         .execute(Command::SetPlotSpec {
             graph,
@@ -819,12 +817,12 @@ fn selection_layer_right_axis_bars_and_hidden_series() {
     let context = new_context();
     let mut view = GraphView::new();
     paint_frame(&context, &mut view, &snapshot, graph, vec![]);
-    let panel = &view.last_drawn().unwrap().panels[1];
+    let panel = &view.last_drawn().unwrap().panels[2];
     assert_eq!(panel.series_geometry.len(), 1);
-    assert_eq!(panel.series_geometry[0].index, 1);
+    assert_eq!(panel.series_geometry[0].index, 0);
     let point = panel.series_geometry[0].paths[0][50];
     let pos = Pos2::new(point.0 as f32, point.1 as f32);
-    assert_eq!(view.series_at(pos, &spec), Some(SeriesRef::new(1, 1)));
+    assert_eq!(view.series_at(pos, &spec), Some(SeriesRef::new(2, 0)));
     paint_frame(
         &context,
         &mut view,
@@ -842,9 +840,9 @@ fn selection_layer_right_axis_bars_and_hidden_series() {
         graph,
         vec![pointer_button(pos, PointerButton::Primary, false)],
     );
-    assert_eq!(view.selected_series(), Some(SeriesRef::new(1, 1)));
+    assert_eq!(view.selected_series(), Some(SeriesRef::new(2, 0)));
     // Bars are also picked inside, not only at the top.
-    spec.series_at_mut(SeriesRef::new(1, 1)).unwrap().plot_type = PlotType::Bar;
+    spec.series_at_mut(SeriesRef::new(2, 0)).unwrap().plot_type = PlotType::Bar;
     handle
         .execute(Command::SetPlotSpec {
             graph,
@@ -853,12 +851,12 @@ fn selection_layer_right_axis_bars_and_hidden_series() {
         .unwrap();
     let snapshot = handle.snapshot().unwrap();
     paint_frame(&context, &mut view, &snapshot, graph, vec![]);
-    let panel = &view.last_drawn().unwrap().panels[1];
+    let panel = &view.last_drawn().unwrap().panels[2];
     let (a, b) = panel.series_geometry[0].bars[50];
     let pos = Pos2::new((a.0 + b.0) as f32 / 2.0, (a.1 + b.1) as f32 / 2.0);
-    assert_eq!(view.series_at(pos, &spec), Some(SeriesRef::new(1, 1)));
+    assert_eq!(view.series_at(pos, &spec), Some(SeriesRef::new(2, 0)));
     // Hiding keeps the tree selection and removes all geometry.
-    spec.series_at_mut(SeriesRef::new(1, 1)).unwrap().visible = false;
+    spec.series_at_mut(SeriesRef::new(2, 0)).unwrap().visible = false;
     handle
         .execute(Command::SetPlotSpec {
             graph,
@@ -867,8 +865,8 @@ fn selection_layer_right_axis_bars_and_hidden_series() {
         .unwrap();
     let snapshot = handle.snapshot().unwrap();
     paint_frame(&context, &mut view, &snapshot, graph, vec![]);
-    assert_eq!(view.selected_series(), Some(SeriesRef::new(1, 1)));
-    assert!(view.last_drawn().unwrap().panels[1]
+    assert_eq!(view.selected_series(), Some(SeriesRef::new(2, 0)));
+    assert!(view.last_drawn().unwrap().panels[2]
         .series_geometry
         .is_empty());
     assert!(view.series_at(pos, &spec).is_none());
@@ -1835,8 +1833,9 @@ fn free_objects_on(log_x: bool) -> (Session, NodeId) {
 }
 
 /// The figure of [`free_objects_on`] with, when `hide_gamma`, the third text
-/// hidden and, when `right_beta`, a right Y axis ranging 0..1000 and the
-/// second text anchored to it (at 850, the height of the left 85).
+/// hidden and, when `right_beta`, a right axis layer (layer 1) ranging
+/// 0..1000 that holds the second text (at 850, the height of the left 85);
+/// the third text is then the second of layer 0.
 fn free_objects_figure(log_x: bool, hide_gamma: bool, right_beta: bool) -> (Session, NodeId) {
     free_objects_build(log_x, hide_gamma, right_beta, false)
 }
@@ -1853,7 +1852,7 @@ fn free_objects_build(
     right_beta: bool,
     rectangle: bool,
 ) -> (Session, NodeId) {
-    use stokesforge_plot::{AnnotationSpec, AxisScale, ShapeKind, ShapeSpec};
+    use stokesforge_plot::{AnnotationSpec, AxisScale, OverlaySpec, Panels, ShapeKind, ShapeSpec};
     let mut project = Project::new("Objects").expect("project");
     let root = project.root();
     let book = project.add_empty_workbook(root, None).expect("workbook");
@@ -1875,19 +1874,10 @@ fn free_objects_build(
     panel
         .annotations
         .push(AnnotationSpec::new("Alpha", 20.0, 85.0));
-    let mut beta = AnnotationSpec::new("Beta", 60.0, 85.0);
-    if right_beta {
-        let mut right = SeriesSpec::new_xy(x, y);
-        right.axis = stokesforge_plot::SeriesAxis::Right;
-        panel.series.push(right);
-        panel.right.visible = true;
-        panel.right.auto_range = false;
-        panel.right.range_min = Some(0.0);
-        panel.right.range_max = Some(1000.0);
-        beta.axis = stokesforge_plot::SeriesAxis::Right;
-        beta.y = 850.0;
+    let beta = AnnotationSpec::new("Beta", 60.0, 85.0);
+    if !right_beta {
+        panel.annotations.push(beta.clone());
     }
-    panel.annotations.push(beta);
     let mut gamma = AnnotationSpec::new("Gamma", 80.0, 35.0);
     gamma.visible = !hide_gamma;
     panel.annotations.push(gamma);
@@ -1899,7 +1889,17 @@ fn free_objects_build(
             .shapes
             .push(ShapeSpec::new(ShapeKind::Rectangle, 45.0, 10.0, 70.0, 25.0));
     }
-    let spec = PlotSpec::empty("Objects").with_panels(panel);
+    let mut panels = vec![panel];
+    if right_beta {
+        let mut right = PanelSpec::overlay_on(&panels[0], OverlaySpec::new(false, true));
+        right.series.push(SeriesSpec::new_xy(x, y));
+        right.left.auto_range = false;
+        right.left.range_min = Some(0.0);
+        right.left.range_max = Some(1000.0);
+        right.annotations.push(AnnotationSpec { y: 850.0, ..beta });
+        panels.push(right);
+    }
+    let spec = PlotSpec::empty("Objects").with_panels(Panels::new(panels));
     let graph = project.add_graph(root, None, spec).expect("graph");
     (Session::spawn(project, None).expect("session"), graph)
 }
@@ -2309,20 +2309,35 @@ fn a_line_in_a_set_is_marked_at_its_endpoints() {
     );
 }
 
-/// A member on the right Y axis moves by the same pixels as one on the left
-/// axis (#705): each goes through its own transform, so the data gaps differ
-/// (the right axis runs 0..1000, the left 0..100) while the pixel gap is the
-/// pointer's. Witness: the left axis's transform used for every member: the
-/// right text moves ten times too little on screen.
+/// Members on a right axis layer move by the same pixels as the pointer
+/// (#705): through the transform of their layer (0..1000), not that of the
+/// layer it covers (0..100). Witness: the first layer's transform used for
+/// every member: the texts move ten times too little on screen.
 #[test]
 fn a_member_on_the_right_axis_moves_by_the_same_pixels() {
     use stokesforge_render_egui::GraphEvent;
     let (session, graph) = free_objects_figure(false, false, true);
+    // Alpha joins Beta on the right axis layer, at the height of the left 85.
+    let handle = session.handle();
+    let mut spec =
+        stokesforge_core::compose::current_plot_spec(&handle.snapshot().unwrap().tree, graph)
+            .unwrap();
+    let mut alpha = spec.panels.get_mut(0).unwrap().annotations.remove(0);
+    alpha.y = 850.0;
+    spec.panels.get_mut(1).unwrap().annotations.insert(0, alpha);
+    handle
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
     let snapshot = session.handle().snapshot().unwrap();
     let context = new_context();
     let mut view = GraphView::new();
     paint_frame(&context, &mut view, &snapshot, graph, vec![]);
-    let (alpha, beta) = (text_centre(&view, 0), text_centre(&view, 1));
+    let right_text = |view: &GraphView, index| {
+        view.annotation_screen_box(stokesforge_plot::AnnotationRef { panel: 1, index })
+            .expect("text drawn")
+            .0
+    };
+    let (alpha, beta) = (right_text(&view, 0), right_text(&view, 1));
     click(&context, &mut view, &snapshot, graph, alpha, false);
     click(&context, &mut view, &snapshot, graph, beta, true);
     settle(&context, &mut view, &snapshot, graph);
@@ -2345,7 +2360,7 @@ fn a_member_on_the_right_axis_moves_by_the_same_pixels() {
     );
     paint_frame(&context, &mut view, &snapshot, graph, vec![]);
     for (index, before) in [(0, alpha), (1, beta)] {
-        let after = text_centre(&view, index);
+        let after = right_text(&view, index);
         assert!(
             (after.x - before.x - 20.0).abs() < 0.6 && (after.y - before.y - 30.0).abs() < 0.6,
             "text {index} moved from {before:?} to {after:?}"
@@ -2666,27 +2681,27 @@ fn a_hidden_member_does_not_break_the_set_drag() {
 // Resizing a set by its box (#731).
 
 /// The figure of [`free_objects`] with `shapes` in place of its line, each
-/// anchored to the right Y axis (0..1000) if its flag says so, and Beta given
-/// a width of 0.2 on the left axis.
+/// on the right axis layer (0..1000) if its flag says so, and Beta given a
+/// width of 0.2 on layer 0.
 fn resize_figure(log_x: bool, shapes: &[(stokesforge_plot::ShapeSpec, bool)]) -> (Session, NodeId) {
     let (session, graph) = free_objects_figure(log_x, false, true);
     let handle = session.handle();
     let snapshot = handle.snapshot().unwrap();
     let mut spec = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
-    let panel = spec.panels.get_mut(0).unwrap();
-    panel.shapes.clear();
+    let mut beta = spec.panels.get_mut(1).unwrap().annotations.remove(0);
+    beta.y = 85.0;
+    beta.width = Some(0.2);
+    spec.panels.get_mut(0).unwrap().annotations.insert(1, beta);
+    spec.panels.get_mut(0).unwrap().shapes.clear();
     for (shape, right) in shapes {
         let mut shape = shape.clone();
         if *right {
-            shape.axis = stokesforge_plot::SeriesAxis::Right;
             shape.y1 *= 10.0;
             shape.y2 *= 10.0;
         }
-        panel.shapes.push(shape);
+        let layer = usize::from(*right);
+        spec.panels.get_mut(layer).unwrap().shapes.push(shape);
     }
-    panel.annotations[1].axis = stokesforge_plot::SeriesAxis::Left;
-    panel.annotations[1].y = 85.0;
-    panel.annotations[1].width = Some(0.2);
     handle
         .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
         .unwrap();
@@ -2705,14 +2720,35 @@ fn two_shapes(log_x: bool, right: bool) -> (Session, NodeId) {
     resize_figure(
         log_x,
         &[
-            (rectangle(20.0, 20.0, 30.0, 30.0), false),
+            (rectangle(20.0, 20.0, 30.0, 30.0), right),
             (line(40.0, 35.0, 50.0, 45.0), right),
         ],
     )
 }
 
+/// The two shapes of a [`resize_figure`], selected on their layer: layer 0,
+/// or the right axis layer if `right`.
+fn set_of_two(figure: (Session, NodeId), right: bool) -> Set {
+    let layer = usize::from(right);
+    let objects = [0, 1].map(|index| {
+        stokesforge_render_egui::ObjectRef::Shape(stokesforge_plot::ShapeRef {
+            panel: layer,
+            index,
+        })
+    });
+    let mut set = Set::new(figure, &objects);
+    set.layer = layer;
+    set
+}
+
+fn two_shapes_set(log_x: bool, right: bool) -> Set {
+    set_of_two(two_shapes(log_x, right), right)
+}
+
 /// A figure painted once, with `objects` selected.
 struct Set {
+    /// The layer of the shapes read back by `ends` and `original`.
+    layer: usize,
     _session: Session,
     graph: NodeId,
     snapshot: Snapshot,
@@ -2734,6 +2770,7 @@ impl Set {
         paint_frame(&context, &mut view, &snapshot, graph, vec![]);
         view.take_events();
         Self {
+            layer: 0,
             _session: session,
             graph,
             snapshot,
@@ -2752,7 +2789,10 @@ impl Set {
         ranks
             .iter()
             .flat_map(|&index| {
-                let target = stokesforge_plot::ShapeRef { panel: 0, index };
+                let target = stokesforge_plot::ShapeRef {
+                    panel: self.layer,
+                    index,
+                };
                 let drawn = self.view.drawn_shape(target).unwrap();
                 [drawn.p1, drawn.p2].map(|p| self.on_screen(p))
             })
@@ -2819,7 +2859,7 @@ impl Set {
     }
 
     fn original(&self, index: usize) -> stokesforge_plot::ShapeSpec {
-        self.spec().panels[0].shapes[index].clone()
+        self.spec().panels[self.layer].shapes[index].clone()
     }
 
     fn white(&mut self) -> usize {
@@ -2847,13 +2887,13 @@ fn assert_scaled(before: &[Pos2], after: &[Pos2], anchor: Pos2, factor: Vec2) {
 
 /// Pulling the bottom-right corner of the box to twice its size doubles the
 /// sizes and the gap, in one event; the same on a log X axis with a member on
-/// the right Y axis, since the mapping is in pixels, each member through its
-/// own axes. Witnesses: the members scaled about their own corner (gap kept);
-/// the left transform used for every member.
+/// the right axis layer, since the mapping is in pixels, through the axes of
+/// that layer. Witnesses: the members scaled about their own corner (gap
+/// kept); the first layer's transform used for the members.
 #[test]
 fn a_corner_of_the_set_box_scales_objects_and_gaps() {
     for (log_x, right) in [(false, false), (true, true)] {
-        let mut set = Set::new(two_shapes(log_x, right), &[shape_ref(0), shape_ref(1)]);
+        let mut set = two_shapes_set(log_x, right);
         assert_eq!(set.white(), 8);
         let before = set.ends(&[0, 1]);
         let bounds = set.bounds(&[0, 1]);
@@ -3189,7 +3229,7 @@ fn the_fixed_edge_does_not_drift() {
     ];
     let mut set = Set::new(resize_figure(false, &shapes), &[shape_ref(0), shape_ref(1)]);
     let drawn = set.view.last_drawn().unwrap();
-    let transform = stokesforge_render::PanelTransform::of_axis(&drawn.panels[0], false).unwrap();
+    let transform = stokesforge_render::PanelTransform::of(&drawn.panels[0]).unwrap();
     // The left and top edges, fixed while the bottom-right corner is pulled.
     let fixed = |x: f64, y: f64| transform.data_to_pixel(x, y).unwrap();
     let before = fixed(20.07, 22.43);
@@ -3419,16 +3459,16 @@ fn a_handle_wins_over_a_text_lying_on_it() {
 }
 
 /// Ctrl on a set of two rectangles of different sizes: each keeps its own
-/// centre and grows by the same factor, also on a log X axis and the right Y
-/// axis, the centres judged in pixels. Witness: scaled about the set's centre.
+/// centre and grows by the same factor, also on a log X axis and the right
+/// axis layer, the centres judged in pixels. Witness: scaled about the set's centre.
 #[test]
 fn ctrl_on_a_set_keeps_each_centre() {
     for (log_x, right) in [(false, false), (true, true)] {
         let shapes = [
-            (rectangle(20.0, 20.0, 30.0, 30.0), false),
+            (rectangle(20.0, 20.0, 30.0, 30.0), right),
             (rectangle(40.0, 35.0, 60.0, 55.0), right),
         ];
-        let mut set = Set::new(resize_figure(log_x, &shapes), &[shape_ref(0), shape_ref(1)]);
+        let mut set = set_of_two(resize_figure(log_x, &shapes), right);
         let before = middles(&set, &[0, 1]);
         let corner = set.bounds(&[0, 1]).max + Vec2::splat(PAD);
         set.drag_with(
@@ -3707,15 +3747,15 @@ fn a_slow_start_grabs_the_width_handle_pressed() {
 }
 
 /// Two layers side by side, each with a curve, a title, axis titles and a
-/// legend, under a graph title. Layer 0 also has a right Y axis (with its
-/// title); layer 1 a colour bar.
+/// legend, under a graph title. Layer 2 is the right axis layer (with its
+/// title) over layer 0; layer 1 has a colour bar.
 fn titled_figure() -> (Session, NodeId) {
     titled_figure_with(|_| {})
 }
 
 /// [`titled_figure`] after `edit`.
 fn titled_figure_with(edit: impl FnOnce(&mut PlotSpec)) -> (Session, NodeId) {
-    use stokesforge_plot::{ColorBarSegment, ColorBarSpec, Panels, SeriesAxis};
+    use stokesforge_plot::{ColorBarSegment, ColorBarSpec, OverlaySpec, Panels};
     let mut project = Project::new("Titles").expect("project");
     let root = project.root();
     let book = project.add_empty_workbook(root, None).expect("workbook");
@@ -3747,16 +3787,18 @@ fn titled_figure_with(edit: impl FnOnce(&mut PlotSpec)) -> (Session, NodeId) {
                 });
             }
             panel.series.push(series);
-            if column == 0 {
-                let mut right = SeriesSpec::new_xy(x, y);
-                right.axis = SeriesAxis::Right;
-                panel.series.push(right);
-                panel.right.visible = true;
-                panel.right.label = "Right".into();
-            }
             panel
         })
         .collect();
+    let mut panels = panels;
+    let mut right = PanelSpec::overlay_on(&panels[0], OverlaySpec::new(false, true));
+    right.left.label = "Right".into();
+    // Another range, so that its curve does not lie on the one below.
+    right.left.auto_range = false;
+    right.left.range_min = Some(-100.0);
+    right.left.range_max = Some(100.0);
+    right.series.push(SeriesSpec::new_xy(x, y));
+    panels.push(right);
     let mut spec = PlotSpec::empty("Graph title").with_panels(Panels::new(panels));
     edit(&mut spec);
     let graph = project.add_graph(root, None, spec).expect("graph");
@@ -3795,8 +3837,8 @@ fn ctrl_click_gathers_titles_and_legends_across_layers() {
     let title = TextTarget::Title;
     let legend = TextTarget::Legend { panel: 1 };
     let right = TextTarget::AxisTitle {
-        panel: 0,
-        side: AxisSide::Right,
+        panel: 2,
+        side: AxisSide::Left,
     };
     let (at_title, at_legend, at_right) = (
         title_centre(&view, title),
@@ -3976,8 +4018,7 @@ fn a_set_of_titles_has_no_resize_handle() {
 }
 
 /// Dragging a member of a set of titles and legends moves them all by the same
-/// pixel gap, in ONE event (#732). The graph title, the right axis title of
-/// layer 0, the title and the legend of layer 1 keep their spacing although
+/// pixel gap, in ONE event (#732). The graph title, the right axis title, the title and the legend of layer 1 keep their spacing although
 /// each has its own frame. Witnesses: one transform shared by every member
 /// (the title of layer 1 moves elsewhere); `pos - drag_delta()` as the press
 /// point (the gap loses the first pixels).
@@ -3993,8 +4034,8 @@ fn dragging_a_set_of_titles_moves_each_by_the_same_pixels() {
     paint_frame(&context, &mut view, &snapshot, graph, vec![]);
     let title = TextTarget::Title;
     let right = TextTarget::AxisTitle {
-        panel: 0,
-        side: AxisSide::Right,
+        panel: 2,
+        side: AxisSide::Left,
     };
     let (other, legend) = (
         TextTarget::PanelTitle { panel: 1 },

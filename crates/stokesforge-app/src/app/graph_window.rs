@@ -701,7 +701,6 @@ fn publish_axis_bounds(ctx: &egui::Context, view: &GraphView, graph: NodeId) {
             index: panel.index,
             bottom: Some(ascending(panel.x_range)),
             left: Some(ascending(panel.y_range)),
-            right: panel.y2_range.map(ascending),
             hidden: panel.hidden_points,
         })
         .collect();

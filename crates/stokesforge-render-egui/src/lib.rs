@@ -642,11 +642,7 @@ pub fn collect_shapes_with_typst_and_texts(
 
 /// A point designated on a curve — task R7.2.
 ///
-/// **Limited to the main axis** (bottom, left): a series of the secondary
-/// axis would live on a second `PanelTransform` (bounds `y2_range`, scale
-/// `right.scale`) that would have to be built alongside, and nothing today
-/// has a use for it (`stokesforge-app` still shows only a test bench, without a
-/// visible secondary axis). An accepted gap, not a silent omission.
+/// Read on the bottom and left scales of its layer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointHit {
     /// Index of the designated panel in [`DrawnPlot::panels`] — thus among
@@ -3154,7 +3150,6 @@ impl GraphView {
             return true;
         }
         let center = drag.start_center + (current - drag.press);
-        let right = drag.original.axis == SeriesAxis::Right;
         let moved = self
             .last
             .as_ref()
@@ -3163,7 +3158,7 @@ impl GraphView {
                     .iter()
                     .find(|panel| panel.index == drag.target.panel)
             })
-            .and_then(|panel| PanelTransform::of_axis(panel, right))
+            .and_then(PanelTransform::of)
             .and_then(|transform| transform.pixel_to_data(center.x as f64, center.y as f64));
         if let Some((x, y)) = moved {
             let annotation = AnnotationSpec {
@@ -3283,11 +3278,7 @@ impl GraphView {
             }
             return true;
         }
-        // The right ordinate if the existing anchor was already on it.
-        let right = drag
-            .original
-            .is_some_and(|anchor| anchor.axis == SeriesAxis::Right);
-        if let Some(anchor) = self.text_anchor_at(drag.target, right, center) {
+        if let Some(anchor) = self.text_anchor_at(drag.target, center) {
             self.set_text_preview(Some((drag.target, anchor)));
         }
         true
@@ -3323,26 +3314,19 @@ impl GraphView {
 
     /// The data anchor of the title `target` centred on `center` (figure
     /// pixels), in the frame of its panel (the first drawn panel for the graph
-    /// title), on the right ordinate if `right`.
-    pub(crate) fn text_anchor_at(
-        &self,
-        target: TextTarget,
-        right: bool,
-        center: Pos2,
-    ) -> Option<TextAnchor> {
+    /// title).
+    pub(crate) fn text_anchor_at(&self, target: TextTarget, center: Pos2) -> Option<TextAnchor> {
         let last = self.last.as_ref()?;
         let panel = match target.panel_index_of() {
             None => last.panels.first(),
             Some(index) => last.panels.iter().find(|panel| panel.index == index),
         }?;
-        let (x, y) = PanelTransform::of_axis(panel, right)?
-            .pixel_to_data(center.x as f64, center.y as f64)?;
-        let axis = if right {
-            SeriesAxis::Right
-        } else {
-            SeriesAxis::Left
-        };
-        Some(TextAnchor { x, y, axis })
+        let (x, y) = PanelTransform::of(panel)?.pixel_to_data(center.x as f64, center.y as f64)?;
+        Some(TextAnchor {
+            x,
+            y,
+            axis: SeriesAxis::Left,
+        })
     }
 
     /// Crosshair, point designation and rubber-band zoom rectangle —

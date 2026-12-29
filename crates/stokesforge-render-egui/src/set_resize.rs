@@ -17,7 +17,7 @@
 //! 1, so that nothing is divided by zero.
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use stokesforge_plot::{AnnotationSpec, PlotSpec, SeriesAxis, ShapeSpec};
+use stokesforge_plot::{AnnotationSpec, PlotSpec, ShapeSpec};
 use stokesforge_render::PanelTransform;
 
 use crate::set_drag::{Member, Moved};
@@ -154,7 +154,7 @@ impl GraphView {
                         })
                         .or_else(|| target.get(spec));
                     let point = stored.map_or(center, |stored| {
-                        self.stored_point(target.panel, stored.axis, (stored.x, stored.y), center)
+                        self.stored_point(target.panel, (stored.x, stored.y), center)
                     });
                     for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                         let (u, v) = (sx * half.x, sy * half.y);
@@ -178,8 +178,7 @@ impl GraphView {
                         .or_else(|| target.get(spec));
                     let ends = [drawn.p1, drawn.p2].map(|p| Pos2::new(p.0 as f32, p.1 as f32));
                     let ends = stored.map_or(ends, |stored| {
-                        let at =
-                            |data, drawn| self.stored_point(target.panel, stored.axis, data, drawn);
+                        let at = |data, drawn| self.stored_point(target.panel, data, drawn);
                         [
                             at((stored.x1, stored.y1), ends[0]),
                             at((stored.x2, stored.y2), ends[1]),
@@ -201,26 +200,20 @@ impl GraphView {
         })
     }
 
-    /// The transform of layer `panel` on `axis`, as last drawn.
-    fn member_transform(&self, panel: usize, axis: SeriesAxis) -> Option<PanelTransform> {
+    /// The transform of layer `panel`, as last drawn.
+    fn member_transform(&self, panel: usize) -> Option<PanelTransform> {
         let drawn = self
             .last
             .as_ref()?
             .panels
             .iter()
             .find(|drawn| drawn.index == panel)?;
-        PanelTransform::of_axis(drawn, axis == SeriesAxis::Right)
+        PanelTransform::of(drawn)
     }
 
     /// The figure pixel of the stored `data`, `drawn` if it has none.
-    pub(crate) fn stored_point(
-        &self,
-        panel: usize,
-        axis: SeriesAxis,
-        data: (f64, f64),
-        drawn: Pos2,
-    ) -> Pos2 {
-        self.member_transform(panel, axis)
+    pub(crate) fn stored_point(&self, panel: usize, data: (f64, f64), drawn: Pos2) -> Pos2 {
+        self.member_transform(panel)
             .and_then(|transform| transform.data_to_pixel(data.0, data.1))
             .map_or(drawn, |(x, y)| Pos2::new(x as f32, y as f32))
     }
@@ -306,7 +299,7 @@ impl GraphView {
     pub(crate) fn resized_member(&self, member: &Member, map: &SetMap) -> Option<Moved> {
         match &member.original {
             Moved::Annotation(target, original) => {
-                let transform = self.member_transform(target.panel, original.axis)?;
+                let transform = self.member_transform(target.panel)?;
                 // A text's own centre is its point: Ctrl leaves it there.
                 let (x, y) =
                     map.data(&transform, (original.x, original.y), member.start.0, None)?;
@@ -323,7 +316,7 @@ impl GraphView {
                 ))
             }
             Moved::Shape(target, original) => {
-                let transform = self.member_transform(target.panel, original.axis)?;
+                let transform = self.member_transform(target.panel)?;
                 let (first, second) = ((original.x1, original.y1), (original.x2, original.y2));
                 let pixel = |(x, y): (f64, f64), drawn: Pos2| {
                     transform
