@@ -340,12 +340,14 @@ enum NoteTarget {
     },
 }
 
+/// A row to transpose, with the values the extension read in it.
+type ReadRow = (usize, Vec<f64>);
+
 /// One checked step of the write.
 enum Op {
     Transpose {
         source: NodeId,
-        /// Each row with the values the extension read.
-        rows: Vec<(usize, Vec<f64>)>,
+        rows: Vec<ReadRow>,
     },
     Add {
         sheet: NewColumnSheet,
@@ -587,7 +589,7 @@ fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWrit
     }
 
     // The rows first: the targets and notes below live in their sheets.
-    let mut transposed: Vec<(NodeId, Vec<(usize, Vec<f64>)>)> = Vec::new();
+    let mut transposed: Vec<(NodeId, Vec<ReadRow>)> = Vec::new();
     for row in &write.rows {
         match transposed
             .iter_mut()
