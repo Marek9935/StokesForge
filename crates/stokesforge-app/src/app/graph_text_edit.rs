@@ -453,13 +453,11 @@ pub(super) fn open_series_name_editor(
         .first()
         .copied()
         .unwrap_or_else(|| shown_legend(&spec, series.panel));
-    let anchor = view
-        .legend_entry_screen_box(series.panel, series)
-        .unwrap_or((
-            view.display_rect()
-                .map_or(ctx.content_rect().center(), |r| r.center()),
-            egui::vec2(180.0, 24.0),
-        ));
+    let anchor = view.legend_entry_screen_box(legend, series).unwrap_or((
+        view.display_rect()
+            .map_or(ctx.content_rect().center(), |r| r.center()),
+        egui::vec2(180.0, 24.0),
+    ));
     start_text_editor(
         ctx,
         view,
@@ -487,11 +485,11 @@ pub(super) fn open_group_name_editor_in_graph(
     let Some(first) = panel.group_members(graph_group.group).first().copied() else {
         return;
     };
+    let first = stokesforge_plot::SeriesRef::new(graph_group.panel, first);
     let anchor = view
-        .legend_entry_screen_box(
-            graph_group.panel,
-            stokesforge_plot::SeriesRef::new(graph_group.panel, first),
-        )
+        .legends_listing(first)
+        .first()
+        .and_then(|&legend| view.legend_entry_screen_box(legend, first))
         .unwrap_or((
             view.display_rect()
                 .map_or(ctx.content_rect().center(), |r| r.center()),
@@ -1344,6 +1342,50 @@ mod tests {
             })
         );
         session.shutdown().unwrap();
+    }
+
+    /// #771: Rename of a right-axis curve, or of a group of them, opens on the
+    /// legend line; a curve listed twice takes the line of its own layer's
+    /// legend. Witnesses: the curve's layer alone searched; the legend under it
+    /// searched first.
+    #[test]
+    fn renaming_a_right_axis_curve_opens_on_its_legend_line() {
+        use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
+        for own_legend in [false, true] {
+            let mut project = stokesforge_core::Project::new("Graph").unwrap();
+            let root = project.root();
+            let (x, y) = stokesforge_ui_testkit::xy_columns(&mut project);
+            let mut base = PanelSpec::at(0, 0);
+            base.series.push(SeriesSpec::new_xy(x, y));
+            let mut right = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+            right.legend.visible = own_legend;
+            right.series = vec![SeriesSpec::new_xy(x, y), SeriesSpec::new_xy(x, y)];
+            for series in &mut right.series {
+                series.group = Some(1);
+            }
+            let spec = PlotSpec::empty("Figure").with_panels(Panels::new(vec![base, right]));
+            let graph = project.add_graph(root, None, spec.clone()).unwrap();
+            let session = stokesforge_session::Session::spawn(project, None).unwrap();
+            let snapshot = session.handle().snapshot().unwrap();
+            let ctx = egui::Context::default();
+            ctx.set_fonts(stokesforge_render_egui::font_definitions());
+            let mut view = GraphView::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
+                view.paint(ui, rect, &snapshot, graph).unwrap();
+            });
+            output.textures_delta.clear();
+
+            let curve = SeriesRef::new(1, 0);
+            let line = view.legend_entry_screen_box(usize::from(own_legend), curve);
+            assert!(line.is_some());
+            open_series_name_editor(&ctx, &view, &snapshot.tree, graph, curve);
+            assert_eq!(text_editor(&ctx, &view).map(|e| e.anchor), line);
+            let group = stokesforge_plot::SeriesGroupRef { panel: 1, group: 1 };
+            open_group_name_editor_in_graph(&ctx, &view, &spec, group);
+            assert_eq!(text_editor(&ctx, &view).map(|e| e.anchor), line);
+            session.shutdown().unwrap();
+        }
     }
 
     /// The in-place editor of a title or a legend name (#53): it stays
