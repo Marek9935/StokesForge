@@ -83,21 +83,6 @@ pub(super) enum ObjectManagerRequest {
     /// Edits the title, the axis title or the legend entry in place.
     EditText(ContextText),
 }
-/// Label of the graph header: a double-click opens its settings, like the other
-/// rows (#113). It is not selectable: it sends no Select and takes no focus
-/// (#726). The layer and group headers are list rows (`header`).
-fn manager_header_label(
-    ui: &mut egui::Ui,
-    text: impl Into<egui::WidgetText>,
-    target: stokesforge_app_state::object_manager::VisibilityTarget,
-    requests: &mut Vec<ObjectManagerRequest>,
-) -> egui::Response {
-    let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
-    if response.double_clicked() {
-        requests.push(ObjectManagerRequest::Properties(target));
-    }
-    response
-}
 
 pub(super) fn selected_manager_target(
     view: &GraphView,
@@ -1068,7 +1053,6 @@ fn object_visibility(
 /// The name of a family in the "Expand by Default" lists (menu and Preferences).
 pub(super) fn object_manager_group_label(group: ObjectManagerGroup) -> String {
     match group {
-        ObjectManagerGroup::Graph => tr!("window-kind-graph"),
         ObjectManagerGroup::Layers => tr!("object-manager-expand-layers"),
         ObjectManagerGroup::Plots => tr!("object-manager-expand-plots"),
         ObjectManagerGroup::Axes => tr!("object-manager-axes"),
@@ -1181,7 +1165,6 @@ pub(super) fn object_manager_contents(
             preview_model = stokesforge_app_state::object_manager::object_tree_of_spec(
                 tree,
                 model.graph,
-                &model.title,
                 preview,
                 item.map(DragItem::target),
                 Shown::from(settings),
@@ -1241,7 +1224,7 @@ pub(super) fn object_manager_contents(
     // RAW-SCROLL(#347): tree: the area under the last row is the drop target of object_dnd::end_of_frame
     egui::ScrollArea::both().show(ui, |ui| {
         stokesforge_widgets::tree_lines::begin_tree(ui);
-        paint.graph(ui, model, actions, &mut requests, &mut selected);
+        paint.roots(ui, model, actions, &mut requests, &mut selected);
     });
     // A grab made while painting the rows takes effect before the end of this
     // frame, as when it was written at once.
@@ -1444,10 +1427,8 @@ impl ObjectManagerPaint<'_> {
             .collect()
     }
 
-    /// A node header of the tree. The graph header is a plain label (never
-    /// selectable, #726); a layer, "Series" or "Axes" header is painted like a
-    /// group header: a list row that shows `selected`, and
-    /// that makes the target the lead (#737). Its checkbox takes the row height,
+    /// A layer, "Series" or "Axes" header, painted like a group header: a list
+    /// row that shows `selected`, and that makes the target the lead (#737). Its checkbox takes the row height,
     /// like that of a curve: egui centers the box in a square of that side, so
     /// another height would put it at another distance from the strip (#760).
     #[allow(clippy::too_many_arguments)]
@@ -1462,38 +1443,6 @@ impl ObjectManagerPaint<'_> {
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
     ) {
-        if !matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_)) {
-            // Lit in place of the selected graph title (#737, #738).
-            composed_list_row(ui, lit, false, |ui| {
-                object_visibility(
-                    ui,
-                    self.graph,
-                    target,
-                    self.spec,
-                    Shown::from(self.settings),
-                    actions,
-                );
-                let response = if lit {
-                    manager_header_label(ui, list_row_text(text, true), target, requests)
-                } else {
-                    manager_header_label(ui, text, target, requests)
-                };
-                context_menu(&response, |ui| {
-                    object_node_menu(
-                        ui,
-                        MenuSurface::ObjectManager,
-                        self.graph,
-                        target,
-                        &self.set,
-                        self.spec,
-                        Shown::from(self.settings),
-                        actions,
-                        requests,
-                    )
-                });
-            });
-            return;
-        }
         // A header is a row the arrows walk through, in reading order (#737).
         self.visible.borrow_mut().push(target);
         if selected {
@@ -1537,7 +1486,10 @@ impl ObjectManagerPaint<'_> {
         });
     }
 
-    fn graph(
+    /// The first level of the tree: the graph title, then the layers. The graph
+    /// itself has no row: everything is in it, so the row would only cost one
+    /// level of indentation (#760).
+    fn roots(
         &self,
         ui: &mut egui::Ui,
         model: &ObjectTree,
@@ -1545,52 +1497,21 @@ impl ObjectManagerPaint<'_> {
         requests: &mut Vec<ObjectManagerRequest>,
         selected: &mut Option<T>,
     ) {
-        let id = ui.make_persistent_id(("object_manager_graph", self.graph));
-        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
-            ui.ctx(),
-            id,
-            self.settings.group_open(ObjectManagerGroup::Graph),
-        );
-        let lit = match &model.graph_title {
-            Some(title) => self.stand_in(ui.ctx(), &state, title.selected, false, false),
-            None => {
-                let unlisted =
-                    model.linked_selection == Some(T::Text(stokesforge_plot::TextTarget::Title));
-                if unlisted {
-                    self.stand.set(Some((0, false)));
-                }
-                unlisted
-            }
-        };
-        // As `layer()`: the row height is raised around the whole header.
-        let compact = raise_to_list_row_height(ui);
-        state
-            .show_header(ui, |ui| {
-                self.header(
-                    ui,
-                    &model.title,
-                    T::Graph,
-                    false,
-                    lit,
-                    &mut None,
-                    actions,
-                    requests,
-                );
-            })
-            .body(|ui| {
-                restore_row_height(ui, compact);
-                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                    if let Some(title) = &model.graph_title {
-                        let title = std::slice::from_ref(title);
-                        self.objects(ui, title, branch, actions, requests, selected);
-                    }
-                    for layer in &model.layers {
-                        let y = self.layer(ui, layer, actions, requests, selected);
-                        branch.mark(y);
-                    }
-                })
+        if let Some(title) = &model.graph_title {
+            // Under no node, so without a connector; set in by the width of the
+            // fold arrow it lacks, level with the layers.
+            ui.indent((self.graph, "graph title"), |ui| {
+                let title = std::slice::from_ref(title);
+                let mut branch = stokesforge_widgets::tree_lines::TreeBranch::default();
+                self.objects(ui, title, &mut branch, actions, requests, selected);
             });
-        restore_row_height(ui, compact);
+        } else if model.linked_selection == Some(T::Text(stokesforge_plot::TextTarget::Title)) {
+            // Selected but not listed: ↑ and ↓ start above the first row.
+            self.stand.set(Some((0, false)));
+        }
+        for layer in &model.layers {
+            self.layer(ui, layer, actions, requests, selected);
+        }
     }
 
     fn layer(
@@ -1600,7 +1521,7 @@ impl ObjectManagerPaint<'_> {
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
         selected: &mut Option<T>,
-    ) -> f32 {
+    ) {
         let id = ui.make_persistent_id((self.graph, layer.index));
         // The toggle is placed before the header's content: the row height is
         // raised around the whole header (#737), the body takes it back.
@@ -1620,7 +1541,7 @@ impl ObjectManagerPaint<'_> {
         } else {
             self.stand_in(ui.ctx(), &state, layer_holds_selection(layer), true, false)
         };
-        let (layer_toggle, _, _) = state
+        state
             .show_header(ui, |ui| {
                 self.header(
                     ui,
@@ -1659,7 +1580,6 @@ impl ObjectManagerPaint<'_> {
             });
 
         restore_row_height(ui, compact);
-        layer_toggle.rect.center().y
     }
 
     fn series(
@@ -3144,10 +3064,10 @@ mod tests {
         }
     }
 
-    /// The background settings stay available without a graph; the six
+    /// The background settings stay available without a graph; the five
     /// toggles keep their chain open, while Reset closes it.
     #[test]
-    fn right_click_without_a_graph_sets_the_six_defaults_then_resets() {
+    fn right_click_without_a_graph_sets_the_five_defaults_then_resets() {
         use stokesforge_ui_testkit::painted;
         let project = Project::new("Settings").unwrap();
         let settings = ObjectManagerSettings::default();
@@ -3169,7 +3089,6 @@ mod tests {
         );
         paint(Vec::new());
         for (group, label) in [
-            (ObjectManagerGroup::Graph, tr!("window-kind-graph")),
             (
                 ObjectManagerGroup::Layers,
                 tr!("object-manager-expand-layers"),
@@ -3368,13 +3287,13 @@ mod tests {
         paint(Vec::new());
         let (output, actions, requests) = paint(Vec::new());
         assert!(actions.is_empty() && requests.is_empty());
-        let mut expected = vec![model.title.clone()];
-        expected.extend([
+        // No row for the graph itself (#760).
+        let mut expected = vec![
             tr!("object-manager-layer", index = 1),
             tr!("object-manager-group"),
             "Curve".into(),
             tr!("object-manager-axes"),
-        ]);
+        ];
         for axis in &model.layers[0].axes {
             assert!(
                 !labels(&output).contains(&axis.label),
@@ -3492,10 +3411,6 @@ mod tests {
             output
         };
         for (group, witness) in [
-            (
-                ObjectManagerGroup::Graph,
-                tr!("object-manager-layer", index = 1),
-            ),
             (ObjectManagerGroup::Layers, tr!("object-manager-group")),
             (ObjectManagerGroup::Plots, "Witness curve".into()),
             (
@@ -5707,9 +5622,8 @@ mod tests {
         );
     }
 
-    /// #737: on a layer, "Series" or "Axes" header, and on the graph header
-    /// lit (#760), the collapse triangle (and so the tree connector) is level
-    /// with the label, in a row of
+    /// #737: on a layer, "Series" or "Axes" header, the collapse triangle (and
+    /// so the tree connector) is level with the label, in a row of
     /// `LIST_ROW_HEIGHT`. Witness: the row height raised inside `show_header`
     /// only: the triangle sits above the label.
     #[test]
@@ -5720,13 +5634,7 @@ mod tests {
             show_scales: true,
             ..ObjectManagerSettings::default()
         };
-        // The graph title, not listed here, lights the graph header.
-        for target in [
-            T::Text(stokesforge_plot::TextTarget::Title),
-            T::Panel(0),
-            T::Group(0),
-            T::Axes(0),
-        ] {
+        for target in [T::Panel(0), T::Group(0), T::Axes(0)] {
             let model = stokesforge_app_state::object_manager::object_tree_with_selection(
                 project.tree(),
                 graph,
@@ -6285,7 +6193,7 @@ mod tests {
 
     /// #737: the row of what is selected, hidden in a folded node, lights the
     /// nearest visible ancestor in its place, and the row again once unfolded.
-    /// A folded graph lights nothing, nor does a row that does not exist.
+    /// A row that does not exist lights nothing.
     /// Witness: `stand_in` answering false.
     #[test]
     fn a_folded_selection_lights_its_nearest_visible_ancestor() {
@@ -6305,9 +6213,6 @@ mod tests {
         assert_eq!(bench.selected(), lit("Curve 0"), "unfolded");
         bench.toggle(&layer_text(1));
         assert_eq!(bench.selected(), lit(&layer_text(1)));
-        let title = bench.project.tree().node(bench.graph).unwrap().name();
-        bench.toggle(title);
-        assert_eq!(bench.selected(), (0, Vec::new()), "folded graph");
 
         // An axis: "Axes" is folded by default.
         let mut bench = ViewBench::new(1);
@@ -6353,8 +6258,9 @@ mod tests {
     }
 
     /// #738: a selected title lights the folded "Titles and Legend" header,
-    /// and the layer or graph row when the titles are not listed. Witness:
-    /// `title_selected` ignored by the layer row.
+    /// and the layer row when the titles are not listed; the graph title, under
+    /// no node, then lights nothing (#760). Witness: `title_selected` ignored by
+    /// the layer row.
     #[test]
     fn a_hidden_selected_title_lights_its_nearest_row() {
         use stokesforge_app_state::object_manager::VisibilityTarget as T;
@@ -6383,12 +6289,38 @@ mod tests {
         assert_eq!(bench.selected(), lit(&layer_text(1)), "layer folded");
 
         select(&bench, TextTarget::Title);
-        let name = bench.project.tree().node(graph).unwrap().name().to_string();
-        assert_eq!(bench.selected(), lit(&name), "graph title not listed");
+        assert_eq!(bench.selected(), (0, Vec::new()), "graph title not listed");
         bench.settings.show_titles = true;
         assert_eq!(bench.selected(), lit(&tr!("object-manager-graph-title")));
-        bench.toggle(&name);
-        assert_eq!(bench.selected(), lit(&name), "graph folded");
+    }
+
+    /// #760: the graph has no row of its own; its title, which has no fold
+    /// arrow, is the first row, level with the layers. Witness: the title
+    /// painted without `indent`.
+    #[test]
+    fn the_tree_starts_with_the_graph_title_level_with_the_layers() {
+        use stokesforge_app_state::object_manager::VisibilityTarget as T;
+        use stokesforge_plot::TextTarget;
+        let (mut project, graph, mut spec, _) = layers(2, None);
+        spec.title = "Big".to_string();
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let bench = ViewBench::of(project, graph, spec);
+        let strip = |target| {
+            select_manager_target(&mut bench.view.borrow_mut(), Some(target), &bench.spec);
+            bench.paint(Vec::new());
+            let output = bench.paint(Vec::new()).0;
+            let name = bench.project.tree().node(graph).unwrap().name();
+            assert!(!stokesforge_ui_testkit::painted(&output, name), "{name}");
+            stokesforge_ui_testkit::selected_row_marks(&output.shapes)[0]
+        };
+        // The layer first: a selected title hides the chosen layer.
+        let layer = strip(T::Panel(0));
+        let title = strip(T::Text(TextTarget::Title));
+        assert!(
+            (title.left() - layer.left()).abs() < 0.1,
+            "{title:?} {layer:?}"
+        );
+        assert!(title.bottom() <= layer.top() + 0.5, "{title:?} {layer:?}");
     }
 
     /// #737: while a node folds, its rows are still painted, so it does not
@@ -6471,9 +6403,8 @@ mod tests {
         let shape = T::Shape(ShapeRef { panel: 0, index: 0 });
         type SetUp<'a> = &'a dyn Fn(&mut ViewBench);
         let cases: [(&str, SetUp<'_>); 11] = [
-            ("graph, lit", &|bench| {
-                bench.settings.show_titles = false;
-                select(bench, T::Text(TextTarget::Title));
+            ("graph title", &|bench| {
+                select(bench, T::Text(TextTarget::Title))
             }),
             ("layer", &|bench| select(bench, T::Panel(0))),
             ("Series", &|bench| select(bench, T::Group(0))),
@@ -6730,17 +6661,6 @@ mod tests {
                 target: T::Series(SeriesRef::new(0, 0)),
             }]
         );
-    }
-
-    /// #726: the graph title header gives no focus and chooses no layer, so the
-    /// layer chosen earlier cannot be removed by Delete from there. Witness:
-    /// focusing for every header (`T::Graph` included) makes Delete remove layer 2.
-    #[test]
-    fn delete_after_the_graph_header_removes_nothing() {
-        let bench = ViewBench::new(2);
-        let title = bench.project.tree().node(bench.graph).unwrap().name();
-        let (_, actions) = click_headers_then_delete(2, &[layer_text(2), title.to_string()]);
-        assert!(actions.is_empty(), "{actions:?}");
     }
 
     /// #726: a click on a group or axes header after a layer header replaces the
@@ -7749,7 +7669,6 @@ mod tests {
         let model = stokesforge_app_state::object_manager::object_tree_of_spec(
             project.tree(),
             graph,
-            "Objects",
             &spec,
             Some(T::Annotation(AnnotationRef { panel: 0, index: 0 })),
             stokesforge_app_state::object_manager::Shown::BASE,
@@ -8495,7 +8414,6 @@ mod tests {
         let mut model = stokesforge_app_state::object_manager::object_tree_of_spec(
             project.tree(),
             graph,
-            "Objects",
             &spec,
             None,
             stokesforge_app_state::object_manager::Shown::BASE,

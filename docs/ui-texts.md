@@ -465,7 +465,7 @@ everywhere, **except Q14 and Q22** where the alternative wins (marked ✔).
 | Layer | Calque | A plot panel (`PlotSpec::panels`) |
 | Series | Séries | The series of a layer, with their series groups indented (formerly « Plot Group », #177) |
 | Titles and Legend | Titres et légende | Category of a layer in the Object Manager: its title, its axis titles, its legend and its colour bar, listed with the "Show Titles and Legend" toggle (#738) |
-| Graph Title | Titre du graphique | Row of the graph title, first child of the graph node in the Object Manager (#738) |
+| Graph Title | Titre du graphique | Row of the graph title, first row of the Object Manager (#738) |
 | Layer Title | Titre du calque | Row of a layer's title in "Titles and Legend" (#738) |
 | Show Axes | Afficher les axes | The axes of a layer (line, ticks, labels), listed in the Object Manager if the "Show Axes" toggle is on (#111, #147); this filter does not change their visibility on the figure; one « Bottom Axis » / « Axe du bas » row per axis, including « Top Axis » / « Axe du haut » |
 | Mirror axis | Axe miroir | Top or right axis of an ordinary layer that repeats the scale of the bottom or left one, without a title (#176) |
