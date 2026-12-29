@@ -60,16 +60,14 @@ impl AppState {
     }
 
     /// Can the panel of `id` be attached to `active_graph` (the graph of the
-    /// active window)? Disabled, with its reason, when there is none or when
-    /// its curves are all "row" curves.
+    /// active window)? Disabled, with its reason, when there is none.
     #[must_use]
     pub fn extension_attach_availability(
         &self,
         id: ExtensionId,
         active_graph: Option<NodeId>,
     ) -> Availability {
-        self.extensions
-            .attach_availability(id, active_graph, &self.snapshot.tree)
+        self.extensions.attach_availability(id, active_graph)
     }
 
     /// What a graph draws in place of the snapshot's tree while a preview is
