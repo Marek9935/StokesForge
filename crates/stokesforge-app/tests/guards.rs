@@ -707,7 +707,12 @@ fn the_separators_guard_sees_a_hand_written_rule_in_a_menu() {
 
 /// The menus built by hand, `path:line`: a raw egui menu keeps the gaps
 /// between its entries and closes on a click that hit none. The helper itself
-/// (`widgets/menu_sections.rs`) is the only one to build them.
+/// (`widgets/menu_sections.rs`) is the only one to build them. A
+/// `MenuBar::new()` is accepted only with `.config(menu_config())` before its
+/// `.ui(`.
+///
+/// Limit: a raw `ui.menu_button` outside a menu is not seen, since its text is
+/// that of a submenu, which is allowed.
 fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
@@ -718,14 +723,17 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
         for i in 0..source.mask.len() {
             let matched = [
                 ".context_menu(",
+                "Response::context_menu(",
                 "Popup::context_menu(",
                 "Popup::menu(",
                 "MenuConfig::new(",
                 "MenuConfig::default(",
+                // Also `SubMenuButton::`.
+                "MenuButton::",
             ]
             .iter()
             .any(|pattern| starts_with_at(&source.mask, i, pattern));
-            if matched {
+            if matched || unconfigured_menu_bar(&source.mask, i) {
                 found.push(format!(
                     "src/{}:{}",
                     file.path,
@@ -735,6 +743,18 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
         }
     }
     found
+}
+
+/// Is there at `i` a menu bar built without the configuration of the helper?
+fn unconfigured_menu_bar(mask: &[char], i: usize) -> bool {
+    if !starts_with_at(mask, i, "MenuBar::new()") {
+        return false;
+    }
+    let end = (i..mask.len())
+        .find(|k| mask[*k] == ';' || starts_with_at(mask, *k, ".ui("))
+        .unwrap_or(mask.len());
+    let chain: String = mask[i..end].iter().filter(|c| !c.is_whitespace()).collect();
+    !chain.contains(".config(menu_config())")
 }
 
 /// Rule of `docs/menus.md` § Rules: right-click menus go through
@@ -762,6 +782,11 @@ fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
         "fn f(r: Response) { egui::Popup::menu(&r).show(c); }",
         "fn f() { let c = MenuConfig::new(); }",
         "fn f() { let c = MenuConfig::default(); }",
+        "fn f(r: Response) { egui::Response::context_menu(&r, c); }",
+        "fn f(ui: &mut Ui) { egui::containers::menu::MenuButton::new(t).ui(ui, c); }",
+        "fn f(ui: &mut Ui) { SubMenuButton::new(t).ui(ui, c); }",
+        "fn f(ui: &mut Ui) { egui::MenuBar::new().ui(ui, |ui| {}); }",
+        "fn f(ui: &mut Ui) { MenuBar::new().style(s).ui(ui, c); let x = menu_config(); }",
     ] {
         assert_eq!(
             menus_built_by_hand(&[file("app/m.rs", code)]).len(),
@@ -772,6 +797,8 @@ fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
     for code in [
         "fn f(r: Response) { context_menu(&r, |ui| {}); menu_sections::context_menu(&r, c); }",
         "fn f() { // r.context_menu(c)\n let _ = \"Popup::menu(\"; }",
+        "fn f(ui: &mut Ui) { egui::MenuBar::new()\n .config(menu_config())\n .ui(ui, c); }",
+        "fn f(ui: &mut Ui) { menu_button(ui, t, c); ui.menu_button(t, c); }",
         "fn f() {}\n#[cfg(test)]\nmod tests { fn g(r: Response) { r.context_menu(|ui| {}); } }",
     ] {
         assert!(
