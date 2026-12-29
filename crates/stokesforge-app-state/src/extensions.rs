@@ -1378,8 +1378,10 @@ impl ExtensionsState {
         instance.refusal = None;
         instance.stale = false;
         instance.seen = instance.data_versions(ctx.tree);
-        // The settings come back from the notes of the new Data (U9).
+        // The settings come back from the notes of the new Data (U9), now: a
+        // widget moved before the instance is idle again starts from them.
         instance.last_notes = None;
+        Self::sync_notes(instance, ctx);
     }
 
     pub(crate) fn attach(&mut self, id: ExtensionId, graph: NodeId, ctx: &Ctx<'_>) {

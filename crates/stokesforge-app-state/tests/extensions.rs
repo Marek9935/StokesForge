@@ -2883,3 +2883,45 @@ fn a_failure_about_another_curve_is_not_said_on_the_one_shown() {
         );
     }
 }
+
+/// #767: the settings of a picked curve are read at the pick, even while
+/// another one is being computed: a widget moved then starts from them. Witness:
+/// read them when the instance is idle only.
+#[test]
+fn a_picked_curve_brings_its_settings_while_another_one_is_computed() {
+    let (mut fx, id) = two_curves(true);
+    fx.state.dispatch(Action::ExtensionClose(id));
+    fx.starter.set_setup(|process| {
+        process.set_ui(Some(Ok(UiDescription::parse(&json!({
+            "version": 1,
+            "title": "Gain",
+            "inputs": [{ "id": "y", "label": "Curve" }],
+            "widgets": [
+                { "type": "slider", "id": "gain", "label": "Gain", "min": 0, "max": 100, "default": 1 },
+                { "type": "number", "id": "offset", "label": "Offset", "default": 0 }
+            ]
+        }))
+        .expect("description"))));
+        process.set_compute(gain_tool);
+    });
+    let id = fx.open();
+    attach(&mut fx, id);
+    let set = |fx: &mut Fx, widget: &str, value: f64| {
+        fx.state.dispatch(Action::ExtensionSetValue {
+            id,
+            widget: widget.into(),
+            value: ExtensionValue::Number(value),
+        });
+    };
+    let (x, y) = (fx.x, fx.y);
+    choose(&mut fx, id, x);
+    set(&mut fx, "offset", 5.0);
+    fx.settle();
+    choose(&mut fx, id, y);
+    set(&mut fx, "offset", 9.0);
+    choose(&mut fx, id, x);
+    set(&mut fx, "gain", 3.0);
+    fx.settle();
+    let job = fx.process().left().pop().expect("a job");
+    assert_eq!(job.settings["offset"], json!(5.0));
+}
