@@ -981,6 +981,12 @@ impl Instance {
         }
     }
 
+    /// Are these columns the Data shown? What comes back for another curve says
+    /// nothing of its sliders nor its status.
+    fn shows(&self, columns: impl IntoIterator<Item = NodeId>) -> bool {
+        self.data.iter().flatten().copied().eq(columns)
+    }
+
     fn data_versions(&self, tree: &Tree) -> Vec<(NodeId, u64)> {
         self.data
             .iter()
@@ -1797,7 +1803,9 @@ impl ExtensionsState {
                 let instance = &mut self.instances[at];
                 instance.live_stamps.remove(&prepared.ctx.stamp);
                 previews.remove_stamp(prepared.ctx.stamp);
-                instance.values = instance.written.clone();
+                if instance.shows(prepared.ctx.data.iter().copied()) {
+                    instance.values = instance.written.clone();
+                }
                 self.previews = previews;
             }
             OverwriteAnswer::Overwrite => {
@@ -1998,14 +2006,18 @@ impl ExtensionsState {
                 kind,
                 ..
             } => {
+                let mut of_shown = true;
                 match (purpose, request_id) {
                     (Some(Purpose::Commit), Some(request)) => {
                         if let Some(commit) = instance.commits.remove(&request) {
                             instance.live_stamps.remove(&commit.stamp);
                             previews.remove_stamp(commit.stamp);
+                            of_shown = instance.shows(commit.data);
                         }
                     }
                     (Some(Purpose::Preview), Some(request)) => {
+                        // Gone from the list: posted for a Data switched since.
+                        of_shown = instance.previews.contains_key(&request);
                         let ids: Vec<u64> = instance
                             .previews
                             .range(..=request)
@@ -2018,7 +2030,9 @@ impl ExtensionsState {
                     _ => {}
                 }
                 let text = sentences::tool_message(&sentences::ToolFailureKind::parse(&kind));
-                instance.error = Some(text.clone());
+                if of_shown {
+                    instance.error = Some(text.clone());
+                }
                 effects.fail.push(text);
             }
         }
@@ -2093,11 +2107,7 @@ impl ExtensionsState {
         };
         // The Data was switched while the write was on its way: the report
         // says nothing of the curve now shown (its stamps, values and status).
-        let same_data = instance
-            .data
-            .iter()
-            .flatten()
-            .eq(submitted.data_reads.iter().map(|(column, _)| column));
+        let same_data = instance.shows(submitted.data_reads.iter().map(|(column, _)| *column));
         match report {
             WriteReport::Applied(outcome) => {
                 let mut created = outcome.created.iter();
@@ -2275,7 +2285,9 @@ impl ExtensionsState {
                 self.previews.remove_stamp(prepared.ctx.stamp);
                 let instance = &mut self.instances[at];
                 instance.live_stamps.remove(&prepared.ctx.stamp);
-                instance.error = Some(text.clone());
+                if instance.shows(prepared.ctx.data.iter().copied()) {
+                    instance.error = Some(text.clone());
+                }
                 effects.fail.push(text);
             }
             Ok(planned) => {

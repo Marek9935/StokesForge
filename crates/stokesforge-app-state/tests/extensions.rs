@@ -2811,3 +2811,75 @@ fn a_refused_row_stays_said_after_a_late_report() {
         assert_eq!(status(&fx, id).0, "Ready", "preview: {preview}");
     }
 }
+
+/// #767: the question about the result of the curve left behind: Cancel puts
+/// back nothing of the curve now shown, whose value is written. Witness: reset
+/// the sliders whatever curve the question is about.
+#[test]
+fn cancel_about_another_curve_leaves_the_sliders_of_the_one_shown() {
+    let (mut fx, id) = two_curves(true);
+    fx.commit(id, 2.0);
+    let first = fx.result();
+    fx.edit_cells(first, &[9.0; 4]);
+    let gain = |fx: &mut Fx, gain: f64| {
+        fx.state.dispatch(Action::ExtensionSetValue {
+            id,
+            widget: "gain".into(),
+            value: ExtensionValue::Number(gain),
+        });
+    };
+    gain(&mut fx, 3.0);
+    let x = fx.x;
+    choose(&mut fx, id, x);
+    gain(&mut fx, 7.0);
+    fx.settle();
+    assert!(fx.state.extension_overwrite_question().is_some());
+    fx.state
+        .dispatch(Action::ExtensionAnswer(OverwriteAnswer::Cancel));
+    fx.settle();
+    assert_eq!(fx.values(fx.result()), scaled(7.0));
+    assert_eq!(fx.slider(id), 7.0);
+}
+
+/// #767: a run or a write of the curve left behind that fails is not said on
+/// the curve now shown. Witness: keep every failure in the panel's error.
+#[test]
+fn a_failure_about_another_curve_is_not_said_on_the_one_shown() {
+    for at_the_write in [false, true] {
+        let (mut fx, id) = two_curves(true);
+        fx.process().set_compute(move |job| {
+            if job.settings["gain"].as_f64() != Some(2.0) {
+                return gain_tool(job);
+            }
+            if at_the_write {
+                FakeReply::Outputs {
+                    outputs: vec![OutputData {
+                        name: "y2".into(),
+                        values: vec![0.0; 4],
+                        replaces: Some("unknown".into()),
+                    }],
+                    notes: None,
+                    rescale: false,
+                }
+            } else {
+                FakeReply::Failure {
+                    kind: "tool_error".into(),
+                    message: "Traceback".into(),
+                }
+            }
+        });
+        fx.state.dispatch(Action::ExtensionSetValue {
+            id,
+            widget: "gain".into(),
+            value: ExtensionValue::Number(2.0),
+        });
+        let x = fx.x;
+        choose(&mut fx, id, x);
+        fx.settle();
+        assert_eq!(
+            status(&fx, id),
+            ("Ready".into(), StatusTone::Plain),
+            "at the write: {at_the_write}"
+        );
+    }
+}
