@@ -102,6 +102,11 @@ def _columns(value, what):
     raise InvalidValueError("%s must be a column handle or a list of them" % what)
 
 
+def _layer(graph, panel, axis):
+    """The wire form of the layer a group function reads."""
+    return {"graph": _ref(graph), "panel": _panel(panel), "axis": _json(axis)}
+
+
 def plot(y, x=None, *, graph=None, name=None, parent=None, **options):
     """Creates a native graph (or adds series to ``graph``) and returns its handle.
 
@@ -111,7 +116,9 @@ def plot(y, x=None, *, graph=None, name=None, parent=None, **options):
     ``symbol_every``, ``label``, ``group_name``, ``title``, ``x_title``,
     ``y_title``, ``x_scale``/``y_scale``, ``x_from``/``x_to``,
     ``y_from``/``y_to``, ``axis``, ``x_error``/``y_error``,
-    ``histogram_bins``. One run is one undoable group.
+    ``histogram_bins``. With ``axis="right"`` the series and the Y options go
+    to the right Y axis layer of the panel, created if missing. One run is one
+    undoable group.
     """
     args = {
         "y": _columns(y, "y"),
@@ -129,7 +136,9 @@ def set_graph(graph, *, panel=(0, 0), axis="left", unit="cm", **options):
 
     A single history entry (``pyst.undo()`` undoes it); keys not given change
     nothing. An unknown key or unit, a value of the wrong type or refused bounds
-    raise ``InvalidValueError`` without writing anything.
+    raise ``InvalidValueError`` without writing anything. With
+    ``axis="right"`` the Y keys set the Y axis of the panel's right Y axis
+    layer, created if missing.
     """
     call(
         "set_graph",
@@ -158,9 +167,13 @@ def _set_graph_options(options):
     return pairs
 
 
-def series(graph, *, panel=(0, 0)):
-    """The panel's series, in drawing order, each with its group."""
-    result = call("series", {"graph": _ref(graph), "panel": _panel(panel)})[0]
+def series(graph, *, panel=(0, 0), axis="left"):
+    """The panel's series, in drawing order, each with its group.
+
+    ``axis="right"`` reads the series of the panel's right Y axis layer, with
+    their ranks in that layer. The group functions take the same ``axis``.
+    """
+    result = call("series", _layer(graph, panel, axis))[0]
     rows = []
     for row in result:
         row = dict(row)
@@ -169,82 +182,82 @@ def series(graph, *, panel=(0, 0)):
     return rows
 
 
-def series_groups(graph, *, panel=(0, 0)):
+def series_groups(graph, *, panel=(0, 0), axis="left"):
     """The panel's groups, in drawing order: ``id``, ``name`` and ``members``."""
-    return call("series_groups", {"graph": _ref(graph), "panel": _panel(panel)})[0]
+    return call("series_groups", _layer(graph, panel, axis))[0]
 
 
-def group_series(graph, indices, *, name=None, panel=(0, 0)):
+def group_series(graph, indices, *, name=None, panel=(0, 0), axis="left"):
     """Gathers the series ``indices`` into a new group and returns its number."""
     if isinstance(indices, (str, bytes)) or not hasattr(indices, "__iter__"):
         raise TypeError("argument 'indices': expected a sequence of integers")
     ranks = [_uint(index, "indices", _USIZE) for index in indices]
-    args = {"graph": _ref(graph), "panel": _panel(panel), "indices": ranks, "name": _json(name)}
+    args = dict(_layer(graph, panel, axis), indices=ranks, name=_json(name))
     return call("group_series", args)[0]
 
 
-def set_series_group(graph, index, group, *, panel=(0, 0)):
+def set_series_group(graph, index, group, *, panel=(0, 0), axis="left"):
     """Puts series ``index`` into ``group`` (or out of its group with ``None``); returns its new rank."""
-    args = {
-        "graph": _ref(graph),
-        "panel": _panel(panel),
-        "index": _uint(index, "index", _USIZE),
-        "group": None if group is None else _uint(group, "group", _U32),
-    }
+    args = dict(
+        _layer(graph, panel, axis),
+        index=_uint(index, "index", _USIZE),
+        group=None if group is None else _uint(group, "group", _U32),
+    )
     return call("set_series_group", args)[0]
 
 
-def rename_group(graph, group, name, *, panel=(0, 0)):
+def rename_group(graph, group, name, *, panel=(0, 0), axis="left"):
     """Names the group; ``""`` makes the name automatic."""
-    args = {
-        "graph": _ref(graph),
-        "panel": _panel(panel),
-        "group": _uint(group, "group", _U32),
-        "name": _json(name),
-    }
+    args = dict(_layer(graph, panel, axis), group=_uint(group, "group", _U32), name=_json(name))
     call("rename_group", args)
 
 
-def ungroup(graph, group, *, panel=(0, 0)):
+def ungroup(graph, group, *, panel=(0, 0), axis="left"):
     """Dissolves the group: the series stay, with their style."""
-    args = {"graph": _ref(graph), "panel": _panel(panel), "group": _uint(group, "group", _U32)}
+    args = dict(_layer(graph, panel, axis), group=_uint(group, "group", _U32))
     call("ungroup", args)
 
 
-def remove_group(graph, group, *, panel=(0, 0)):
+def remove_group(graph, group, *, panel=(0, 0), axis="left"):
     """Removes the group and its series."""
-    args = {"graph": _ref(graph), "panel": _panel(panel), "group": _uint(group, "group", _U32)}
+    args = dict(_layer(graph, panel, axis), group=_uint(group, "group", _U32))
     call("remove_group", args)
 
 
 def set_group_style(
-    graph, group, *, panel=(0, 0), line_style=None, line_width=None, symbol=None, symbol_size=None
+    graph,
+    group,
+    *,
+    panel=(0, 0),
+    axis="left",
+    line_style=None,
+    line_width=None,
+    symbol=None,
+    symbol_size=None,
 ):
     """Common style: each given option is set on all the members of the group."""
-    args = {
-        "graph": _ref(graph),
-        "panel": _panel(panel),
-        "group": _uint(group, "group", _U32),
-        "line_style": _json(line_style),
-        "line_width": _json(line_width),
-        "symbol": _json(symbol),
-        "symbol_size": _json(symbol_size),
-    }
+    args = dict(
+        _layer(graph, panel, axis),
+        group=_uint(group, "group", _U32),
+        line_style=_json(line_style),
+        line_width=_json(line_width),
+        symbol=_json(symbol),
+        symbol_size=_json(symbol_size),
+    )
     call("set_group_style", args)
 
 
-def apply_gradient(graph, group, gradient, *, panel=(0, 0)):
+def apply_gradient(graph, group, gradient, *, panel=(0, 0), axis="left"):
     """Spreads a color gradient over the group's members.
 
     ``gradient``: the id of a built-in gradient, the name of a gradient saved in
     the project, or a list of ``"#RRGGBB"`` stops.
     """
-    args = {
-        "graph": _ref(graph),
-        "panel": _panel(panel),
-        "group": _uint(group, "group", _U32),
-        "gradient": _json(gradient),
-    }
+    args = dict(
+        _layer(graph, panel, axis),
+        group=_uint(group, "group", _U32),
+        gradient=_json(gradient),
+    )
     call("apply_gradient", args)
 
 
@@ -266,6 +279,7 @@ def color_bar(
     thickness=None,
     visible=None,
     panel=(0, 0),
+    axis="left",
 ):
     """Sets the color bar of the panel (#499); an option left out keeps its value.
 
@@ -273,8 +287,7 @@ def color_bar(
     handle sets it. One undo step.
     """
     args = {
-        "graph": _ref(graph),
-        "panel": _panel(panel),
+        **_layer(graph, panel, axis),
         "groups": None if groups is None else [_uint(g, "groups", _U32) for g in groups],
         "value_from": _json(value_from),
         "chain": _json(chain),

@@ -238,8 +238,7 @@ impl PartialEq<AxisScale> for AxisTransform {
     }
 }
 
-/// Side of the panel where an axis lives. All four exist; a series, though,
-/// attaches to only two of them — see [`crate::SeriesAxis`].
+/// Side of the panel where an axis lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AxisSide {
     /// Abscissa, at the bottom.

@@ -5,7 +5,7 @@ use egui::{Color32, Pos2, Rect, Shape};
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::{resolve::resolve_spec, Project};
 use stokesforge_import::{DecimalStyle, HeaderSkip, ImportRecipe, Separator};
-use stokesforge_plot::{AxisScale, PanelSpec, PlotSpec, SeriesAxis, SeriesSpec};
+use stokesforge_plot::{AxisScale, OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
 use stokesforge_render::{PanelTransform, TextMeasurer};
 
 #[test]
@@ -49,16 +49,22 @@ fn jasco_keeps_the_subpixel_variations_at_both_framings() {
         panel.left.range_min = Some(ranges.1 .0);
         panel.left.range_max = Some(ranges.1 .1);
         let mut series = SeriesSpec::new_xy(ids[0], ids[1]);
-        if right {
-            panel.bottom.scale = AxisScale::Log;
-            panel.right = panel.left.clone();
-            series.axis = SeriesAxis::Right;
-        }
         series.line.color = "#4c78a8".into();
-        panel.series.push(series);
+        // The right case: the curve on a right axis layer, sharing a
+        // logarithmic abscissa with the layer it covers.
+        let (panels, drawn_layer) = if right {
+            panel.bottom.scale = AxisScale::Log;
+            let mut layer = PanelSpec::overlay_on(&panel, OverlaySpec::new(false, true));
+            layer.left = panel.left.clone();
+            layer.series.push(series);
+            (vec![panel, layer], 1)
+        } else {
+            panel.series.push(series);
+            (vec![panel], 0)
+        };
         let spec = PlotSpec {
             background: "#ffffff".into(),
-            ..PlotSpec::empty("").with_panels(panel)
+            ..PlotSpec::empty("").with_panels(Panels::new(panels))
         };
         let plot = resolve_spec(project.tree(), &spec);
         let mut shapes = Vec::new();
@@ -74,8 +80,8 @@ fn jasco_keeps_the_subpixel_variations_at_both_framings() {
             stokesforge_render_svg::render_to_string_with_geometry(&plot, (800, 500), &measurer)
                 .unwrap();
         assert_eq!(
-            drawn.panels[0].series_geometry,
-            exported.panels[0].series_geometry
+            drawn.panels[drawn_layer].series_geometry,
+            exported.panels[drawn_layer].series_geometry
         );
         if let Ok(dir) = std::env::var("STOKESFORGE_JASCO_CAPTURE") {
             std::fs::create_dir_all(&dir).unwrap();
@@ -86,7 +92,7 @@ fn jasco_keeps_the_subpixel_variations_at_both_framings() {
             )
             .unwrap();
         }
-        let transform = PanelTransform::of_axis(&drawn.panels[0], right).unwrap();
+        let transform = PanelTransform::of(&drawn.panels[drawn_layer]).unwrap();
         let vertices: Vec<_> = shapes
             .iter()
             .filter_map(|shape| match shape {
@@ -131,21 +137,15 @@ fn jasco_keeps_the_subpixel_variations_at_both_framings() {
         for (&x, &y) in xs.iter().zip(ys) {
             let (px, py) = transform.data_to_pixel(x, y).unwrap();
             // Plotters puts the end on the last included pixel, that is
-            // size - 1 for the main frame. Its secondary frame
-            // uses the rectangle edges, like the navigation.
-            let panel = &drawn.panels[0];
+            // size - 1 for the plot area of a layer.
+            let panel = &drawn.panels[drawn_layer];
             let fx = if right {
                 (x.log10() - ranges.0 .0.log10()) / (ranges.0 .1.log10() - ranges.0 .0.log10())
             } else {
                 (x - ranges.0 .0) / (ranges.0 .1 - ranges.0 .0)
             };
-            let px = px - if right { 0.0 } else { fx };
-            let py = py
-                - if right {
-                    0.0
-                } else {
-                    1.0 - (y - ranges.1 .0) / (ranges.1 .1 - ranges.1 .0)
-                };
+            let px = px - fx;
+            let py = py - (1.0 - (y - ranges.1 .0) / (ranges.1 .1 - ranges.1 .0));
             assert!(panel.pixel_size.0 > 1 && panel.pixel_size.1 > 1);
             if transform.contains(px, py) {
                 let error = vertices

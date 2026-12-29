@@ -256,8 +256,8 @@ mod tests {
     use stokesforge_app_state::state::AxisSection;
     use stokesforge_core::{Column, ColumnMeta, MetaLine, NodeId, Project};
     use stokesforge_plot::{
-        LegendPosition, LineStyle, PanelSpec, PlotSpec, PlotType, RawVariant, SeriesAxis,
-        SeriesSpec, SymbolShape,
+        LegendPosition, LineStyle, PanelSpec, PlotSpec, PlotType, RawVariant, SeriesSpec,
+        SymbolShape,
     };
     use stokesforge_session::Session;
 
@@ -4665,55 +4665,235 @@ mod tests {
         }
     }
 
-    // -- Y axis of a series (#358) ----------------------------------------
+    // -- Y axis of a series (#358, #769) -----------------------------------
 
-    /// A graph whose right axis is hidden (a new panel shows it as a mirror).
-    fn hidden_right(spec: &mut PlotSpec) {
-        first_panel(spec).right.visible = false;
-    }
+    use stokesforge_core::compose::{is_right_axis_layer, AxisTarget};
 
-    fn right_visible(spec: &PlotSpec) -> bool {
-        spec.panels[0].right.visible
-    }
-
-    /// Clicking "Right" attaches the series to the right axis and shows it, in
-    /// one history entry: a single Undo gives back the left axis **and** the
-    /// hidden right axis.
+    /// Clicking "Right" moves the series to a new right axis layer, in one
+    /// history entry: a single Undo gives back the exact graph. The page stays
+    /// on the moved curve.
     #[test]
-    fn choosing_the_right_axis_shows_it_in_one_history_entry() {
-        let mut harness = harness(hidden_right);
+    fn choosing_the_right_axis_moves_the_curve_in_one_history_entry() {
+        let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Series, None);
         let context = stokesforge_ui_testkit::context();
         let original = harness.model();
-        assert!(!right_visible(&original));
-        assert_eq!(original.panels[0].series[0].axis, SeriesAxis::Left);
+        let count = original.panels.len();
         click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
         let after = harness.model();
-        assert_eq!(after.panels[0].series[0].axis, SeriesAxis::Right);
-        assert!(right_visible(&after), "the right axis is shown");
+        assert_eq!(after.panels.len(), count + 1);
+        let layer = &after.panels[count];
+        assert!(is_right_axis_layer(layer));
+        assert_eq!(layer.series, original.panels[0].series[..1]);
+        assert!(after.panels[0].series.is_empty());
+        let edit = harness.state.plot_edit().unwrap();
+        assert_eq!((edit.selected_panel, edit.selected_series), (count, 0));
         harness.state.close_plot_settings();
         harness.state.dispatch(Action::Undo);
         assert_eq!(harness.model(), original, "a single Undo");
-        assert!(!right_visible(&harness.model()));
     }
 
-    /// Going back to "Left" hides nothing.
+    /// Going back to "Left" brings the curve back; the emptied right axis layer
+    /// stays with its title and range.
     #[test]
-    fn going_back_to_left_keeps_the_right_axis_shown() {
+    fn going_back_to_left_keeps_the_right_axis_layer_as_it_was() {
         let mut harness = harness(|spec| {
-            hidden_right(spec);
-            first_panel(spec).set_series_axis(0, SeriesAxis::Right);
+            stokesforge_core::compose::move_series_to_side(spec, 0, 0, AxisTarget::NewRight)
+                .unwrap();
+            let axis = &mut spec.panels.get_mut(1).unwrap().left;
+            axis.label = "Right title".into();
+            axis.auto_range = false;
+            (axis.range_min, axis.range_max) = (Some(-1.0), Some(7.0));
         });
         harness.open(PlotSettingsTab::Series, None);
+        harness.state.plot_edit_mut().unwrap().selected_panel = 1;
         let context = stokesforge_ui_testkit::context();
+        let before = harness.model();
         click_label(&context, &mut harness.state, &tr!("plot-axis-left"));
         let after = harness.model();
-        assert_eq!(after.panels[0].series[0].axis, SeriesAxis::Left);
-        assert!(right_visible(&after));
+        assert_eq!(after.panels.len(), 2);
+        assert_eq!(after.panels[0].series, before.panels[1].series);
+        assert!(after.panels[1].series.is_empty());
+        assert_eq!(after.panels[1].left, before.panels[1].left);
+        assert_eq!(harness.state.plot_edit().unwrap().selected_panel, 0);
     }
 
-    /// An overlaid layer: the field is painted, grayed out, with its reason;
-    /// a click on "Right" changes nothing.
+    /// A graph already written by a command (its ranges frozen, as any graph
+    /// on screen) with what `adjust` puts on its one curve, plus its window.
+    fn side_harness(adjust: impl FnOnce(&mut PanelSpec)) -> (Harness, egui::Context, PlotSpec) {
+        let mut harness = harness(|spec| adjust(first_panel(spec)));
+        let spec = harness.model();
+        let graph = harness.graph;
+        harness.state.dispatch(Action::SetPlotSpec { graph, spec });
+        let original = harness.model();
+        harness.open(PlotSettingsTab::Series, None);
+        (harness, stokesforge_ui_testkit::context(), original)
+    }
+
+    /// Three curves drawing three different data, in a named group or alone.
+    fn three_curves(panel: &mut PanelSpec, grouped: bool) {
+        let a = panel.series[0].clone();
+        let mut b = a.clone();
+        b.y = a.x.expect("an X column");
+        let mut c = a.clone();
+        c.x = None;
+        panel.series.clear();
+        if grouped {
+            panel.push_series_batch(vec![a, b, c]);
+            panel.group_names.insert(1, "Trio".into());
+        } else {
+            panel.series.extend([a, b, c]);
+        }
+    }
+
+    fn select(harness: &mut Harness, layer: usize, rank: usize, group: Option<u32>) {
+        let edit = harness.state.plot_edit_mut().expect("draft");
+        (edit.selected_panel, edit.selected_series) = (layer, rank);
+        edit.selected_group = group;
+        edit.series_click = Default::default();
+        edit.group_click = Default::default();
+    }
+
+    fn choose(harness: &mut Harness, context: &egui::Context, side: &str) {
+        click_label(context, &mut harness.state, side);
+    }
+
+    /// OK, then the graph is `expected`; with `entries` false, no history entry
+    /// was added to the one of the setup.
+    fn confirm(harness: &mut Harness, expected: &PlotSpec, entries: bool) {
+        harness.state.close_plot_settings();
+        assert_eq!(&harness.model(), expected);
+        if !entries {
+            harness.state.dispatch(Action::Undo);
+            assert_eq!(harness.state.undo_label(), None, "no entry added");
+        }
+    }
+
+    /// #769: Right then Left before OK leaves nothing: a curve alone, a grouped
+    /// curve, a whole group with its gradient, a closed frame.
+    #[test]
+    fn going_right_and_back_before_ok_leaves_nothing() {
+        type Setup = fn(&mut PanelSpec);
+        let cases: [(&str, Setup, usize, Option<u32>); 5] = [
+            ("alone", |_| {}, 0, None),
+            ("grouped curve", |p| three_curves(p, true), 1, None),
+            (
+                "group",
+                |p| {
+                    three_curves(p, true);
+                    assert!(p.set_group_gradient(1, &["#000000", "#ff0000"]));
+                },
+                0,
+                Some(1),
+            ),
+            (
+                // Only the draft as it was keeps its number: a move gives a new one.
+                "group before another",
+                |p| {
+                    three_curves(p, true);
+                    let two = p.series[..2].to_vec();
+                    p.push_series_batch(two);
+                },
+                0,
+                Some(1),
+            ),
+            (
+                "closed frame",
+                |p| (p.top.mirror, p.right.mirror) = (true, true),
+                0,
+                None,
+            ),
+        ];
+        for (name, setup, rank, group) in cases {
+            let (mut harness, context, original) = side_harness(setup);
+            select(&mut harness, 0, rank, group);
+            choose(&mut harness, &context, &tr!("plot-axis-right"));
+            assert_eq!(harness.model().panels.len(), 2, "{name}: moved");
+            choose(&mut harness, &context, &tr!("plot-axis-left"));
+            assert_eq!(harness.model(), original, "{name}: before OK");
+            let edit = harness.state.plot_edit().expect("draft");
+            assert_eq!(
+                (
+                    edit.selected_panel,
+                    edit.selected_series,
+                    edit.selected_group
+                ),
+                (0, rank, group),
+                "{name}: the page follows back"
+            );
+            confirm(&mut harness, &original, false);
+        }
+    }
+
+    /// #769: another edit in between: the way back keeps it and nothing else:
+    /// no layer, the curve at its rank and in its group, the mirror back.
+    #[test]
+    fn going_back_after_another_edit_keeps_only_that_edit() {
+        for grouped in [false, true] {
+            let (mut harness, context, original) = side_harness(|p| {
+                three_curves(p, grouped);
+                (p.top.mirror, p.right.mirror) = (true, true);
+            });
+            select(&mut harness, 0, 1, None);
+            choose(&mut harness, &context, &tr!("plot-axis-right"));
+            let edit = harness.state.plot_edit_mut().expect("draft");
+            let layer = edit.spec.panels.get_mut(1).expect("right layer");
+            layer.series[0].line.width = 7.0;
+            layer.left.label = "Typed, then dropped".into();
+            harness.state.commit_plot_edit();
+            choose(&mut harness, &context, &tr!("plot-axis-left"));
+            let mut expected = original.clone();
+            first_panel(&mut expected).series[1].line.width = 7.0;
+            assert_eq!(harness.model(), expected, "grouped: {grouped}");
+            assert_eq!(harness.state.plot_edit().unwrap().selected_series, 1);
+            confirm(&mut harness, &expected, true);
+        }
+    }
+
+    /// #769: two curves sent right and brought back, the first one first.
+    #[test]
+    fn two_curves_brought_back_in_the_other_order_leave_nothing() {
+        let (mut harness, context, original) = side_harness(|p| three_curves(p, false));
+        select(&mut harness, 0, 0, None);
+        choose(&mut harness, &context, &tr!("plot-axis-right"));
+        select(&mut harness, 0, 0, None);
+        choose(&mut harness, &context, &tr!("plot-axis-right"));
+        assert_eq!(harness.model().panels[1].series.len(), 2);
+        for _ in 0..2 {
+            select(&mut harness, 1, 0, None);
+            choose(&mut harness, &context, &tr!("plot-axis-left"));
+        }
+        assert_eq!(harness.model(), original);
+        confirm(&mut harness, &original, false);
+    }
+
+    /// #769: once OK validated the move, going back keeps the emptied layer; a
+    /// layer that was there when the window opened is kept too.
+    #[test]
+    fn a_layer_that_was_there_at_opening_stays() {
+        let (mut harness, context, _) = side_harness(|_| {});
+        choose(&mut harness, &context, &tr!("plot-axis-right"));
+        harness.state.close_plot_settings();
+        let validated = harness.model();
+        // Reopened on the curve of the layer: Left.
+        harness.open(PlotSettingsTab::Series, None);
+        select(&mut harness, 1, 0, None);
+        choose(&mut harness, &context, &tr!("plot-axis-left"));
+        harness.state.close_plot_settings();
+        assert_eq!(harness.model().panels.len(), 2, "the layer stays");
+        assert!(harness.model().panels[1].series.is_empty());
+
+        // And Right then Left into that layer, which was already there.
+        harness.open(PlotSettingsTab::Series, None);
+        select(&mut harness, 0, 0, None);
+        choose(&mut harness, &context, &tr!("plot-axis-right"));
+        assert_eq!(harness.model().panels[1], validated.panels[1]);
+        choose(&mut harness, &context, &tr!("plot-axis-left"));
+        assert_eq!(harness.model().panels.len(), 2);
+    }
+
+    /// An overlaid layer with its own X axis: the field is painted, grayed out,
+    /// with its reason; a click on "Right" changes nothing.
     #[test]
     fn the_axis_field_is_disabled_with_its_reason_on_an_overlaid_layer() {
         let mut harness = harness(|spec| {
@@ -4726,40 +4906,113 @@ mod tests {
         harness.open(PlotSettingsTab::Series, None);
         harness.state.plot_edit_mut().unwrap().selected_panel = 1;
         let context = stokesforge_ui_testkit::context();
-        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         let original = harness.model();
-        let reason = tr!("plot-series-axis", "disabled");
-        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        assert_disabled_with(&context, &mut harness, &tr!("plot-series-axis", "disabled"));
+        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
+        assert_eq!(harness.model(), original, "nothing changes");
+    }
+
+    /// Hovering "Right" shows `reason`, which is not painted without it.
+    fn assert_disabled_with(context: &egui::Context, harness: &mut Harness, reason: &str) {
+        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        let painted = paint_window(context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-series-axis")));
         assert!(
-            !is_painted(&painted, &reason),
+            !is_painted(&painted, reason),
             "witness: without hovering, no explanation"
         );
         let pos = text_exact(&painted, &tr!("plot-axis-right")).center;
         let mut seen = Vec::new();
         for _ in 0..4 {
             seen = texts(&image(
-                &context,
+                context,
                 vec![egui::Event::PointerMoved(pos)],
                 |ui| run_window(ui.ctx(), &mut harness.state, &mut None),
             ));
         }
-        assert!(is_painted(&seen, &reason), "hovering says why");
-        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
-        assert_eq!(harness.model(), original, "nothing changes");
+        assert!(is_painted(&seen, reason), "hovering says why");
     }
 
-    /// #510 D1: on the group page the axis is copied to every member of the
-    /// group (through `set_series_axis`), and the right axis is shown.
-    /// Witness: the axis applied to the first member only.
+    /// Four layers on top, none a right axis layer: "Right" is grayed, and says
+    /// why.
     #[test]
-    fn the_axis_is_copied_to_the_whole_group() {
+    fn right_is_disabled_when_the_cell_takes_no_more_layer() {
         let mut harness = harness(|spec| {
-            hidden_right(spec);
+            for _ in 0..stokesforge_core::compose::MAX_OVERLAYS {
+                stokesforge_core::compose::push_overlay(
+                    spec,
+                    0,
+                    stokesforge_plot::OverlaySpec::new(true, false),
+                )
+                .unwrap();
+            }
+        });
+        harness.open(PlotSettingsTab::Series, None);
+        let context = stokesforge_ui_testkit::context();
+        let original = harness.model();
+        assert_disabled_with(&context, &mut harness, &tr!("plot-series-axis-full"));
+        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
+        assert_eq!(harness.model(), original);
+    }
+
+    /// Several right axis layers: one entry per layer, with its number.
+    #[test]
+    fn several_right_axes_are_listed_by_layer_number() {
+        let mut harness = harness(|spec| {
+            for _ in 0..2 {
+                stokesforge_core::compose::push_overlay(
+                    spec,
+                    0,
+                    stokesforge_plot::OverlaySpec::new(false, true),
+                )
+                .unwrap();
+            }
+        });
+        harness.open(PlotSettingsTab::Series, None);
+        let context = stokesforge_ui_testkit::context();
+        let second = tr!("plot-axis-right-layer", n = "3".to_string());
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        assert!(is_painted(
+            &painted,
+            &tr!("plot-axis-right-layer", n = "2".to_string())
+        ));
+        assert!(!is_painted(&painted, &tr!("plot-axis-right")));
+        click_label(&context, &mut harness.state, &second);
+        let after = harness.model();
+        assert!(after.panels[1].series.is_empty());
+        assert_eq!(after.panels[2].series.len(), 1);
+        assert_eq!(harness.state.plot_edit().unwrap().selected_panel, 2);
+    }
+
+    /// One curve of a group sent to the right leaves its group and moves alone.
+    #[test]
+    fn a_grouped_curve_moves_alone() {
+        let mut harness = harness(|spec| {
             let panel = first_panel(spec);
             let model = panel.series[0].clone();
             panel.series.clear();
             panel.push_series_batch(vec![model.clone(), model.clone(), model]);
+        });
+        harness.open(PlotSettingsTab::Series, None);
+        let context = stokesforge_ui_testkit::context();
+        click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
+        let after = harness.model();
+        assert_eq!(after.panels[0].series.len(), 2);
+        assert!(after.panels[0].series.iter().all(|s| s.group == Some(1)));
+        assert_eq!(after.panels[1].series.len(), 1);
+        assert_eq!(after.panels[1].series[0].group, None);
+    }
+
+    /// #510 D1: on the group page the choice moves the whole group, which stays
+    /// a group and keeps the page. Witness: the first member moved alone.
+    #[test]
+    fn the_group_page_moves_the_whole_group() {
+        let mut harness = harness(|spec| {
+            let panel = first_panel(spec);
+            let model = panel.series[0].clone();
+            panel.series.clear();
+            panel.push_series_batch(vec![model.clone(), model.clone(), model]);
+            panel.group_names.insert(1, "Trio".into());
         });
         harness.open(PlotSettingsTab::Series, None);
         {
@@ -4770,11 +5023,11 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
         let after = harness.model();
-        assert!(after.panels[0]
-            .series
-            .iter()
-            .all(|s| s.axis == SeriesAxis::Right));
-        assert!(right_visible(&after));
+        assert!(after.panels[0].series.is_empty());
+        assert_eq!(after.panels[1].group_members(1).len(), 3);
+        assert_eq!(after.panels[1].group_label(1), Some("Trio"));
+        let edit = harness.state.plot_edit().unwrap();
+        assert_eq!((edit.selected_panel, edit.selected_group), (1, Some(1)));
     }
 
     /// S-F7: the first Escape gives the field its value back (the dialog stays open),

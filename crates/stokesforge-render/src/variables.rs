@@ -16,7 +16,7 @@ use std::borrow::Cow;
 
 use stokesforge_core::resolve::{column_fields, text_context, ColumnFields, TextTarget};
 use stokesforge_core::Tree;
-use stokesforge_plot::{typst_string, AxisSpec, LegendField, PlotSpec};
+use stokesforge_plot::{typst_string, AxisSpec, LegendField, PlotSpec, AXIS_TITLE_TEMPLATE};
 use typst::syntax::{parse, SyntaxKind, SyntaxNode};
 
 use crate::texts::FigureTexts;
@@ -297,7 +297,10 @@ fn any_mention(spec: &PlotSpec) -> bool {
 /// layer titles, the axis titles, the free annotations,
 /// the colour-bar title and its break labels. Each text reads the column
 /// [`text_context`] gives it; a reference with no column makes every variable
-/// the translated « broken reference » of `texts`, like the legend.
+/// the translated « broken reference » of `texts`, like the legend; except an
+/// axis title that is exactly [`AXIS_TITLE_TEMPLATE`] on a layer without
+/// curves, emptied (#769): nobody typed it, and an emptied layer is no broken
+/// reference. A curve whose column was deleted is one, and says so.
 ///
 /// **Every entry point calls this before** `resolve_spec` and `figure_layout`:
 /// the size is then measured on what is drawn, so screen and export agree. The
@@ -346,7 +349,10 @@ pub fn bind_spec<'a>(tree: &Tree, spec: &'a PlotSpec, texts: &FigureTexts) -> Co
             ),
         ];
         for (axis, original, target) in axes {
-            if let Some(text) = bound(&original.label, target) {
+            let emptied = original.label == AXIS_TITLE_TEMPLATE && source.series.is_empty();
+            if emptied && text_context(tree, spec, target).is_none() {
+                axis.label.clear();
+            } else if let Some(text) = bound(&original.label, target) {
                 axis.label = text;
             }
         }
@@ -570,6 +576,53 @@ mod tests {
         let bound = bind_spec(sample.project.tree(), &sample.spec, &texts);
         let shown = plain_text(&bound.title).expect("compiles");
         assert_eq!(shown, "(rompue)|(rompue)|(rompue)|(rompue)|(rompue)");
+    }
+
+    /// #769: the default title of an emptied layer draws nothing, the X title
+    /// and the one of an emptied right axis layer included; a typed variable
+    /// still reads the broken reference; a curve back, the title is back.
+    /// A deleted column still says so. Witnesses: the `emptied` branch
+    /// removed, then its test on the series.
+    #[test]
+    fn the_default_axis_title_of_an_emptied_layer_is_not_drawn() {
+        let texts = FigureTexts::default();
+        let mut sample = crate::sample::minimal().expect("sample");
+        let panel = sample.spec.panels.get_mut(0).expect("panel");
+        panel.bottom.label = AXIS_TITLE_TEMPLATE.to_owned();
+        panel.left.label = AXIS_TITLE_TEMPLATE.to_owned();
+        let mut right = panel.clone();
+        right.overlay = Some(stokesforge_plot::OverlaySpec::new(false, true));
+        right.series.clear();
+        sample.spec.panels.push(right);
+        let tree = sample.project.tree();
+        let drawn = bind_spec(tree, &sample.spec, &texts);
+        let left = |spec: &PlotSpec, index: usize| plain_text(&spec.panels[index].left.label);
+        assert_eq!(left(&drawn, 0).as_deref(), Some("Absorbance"));
+        assert_eq!(drawn.panels[1].left.label, "", "emptied right axis layer");
+
+        let mut emptied = sample.spec.clone();
+        let series = std::mem::take(&mut emptied.panels.get_mut(0).unwrap().series);
+        let drawn = bind_spec(tree, &emptied, &texts);
+        for axis in [&drawn.panels[0].bottom, &drawn.panels[0].left] {
+            assert_eq!(axis.label, "");
+        }
+
+        let mut typed = emptied.clone();
+        typed.panels.get_mut(0).unwrap().left.label = "#ln".to_owned();
+        let drawn = bind_spec(tree, &typed, &texts);
+        assert_eq!(left(&drawn, 0), Some(texts.broken_reference.clone()));
+
+        let mut deleted = sample.spec.clone();
+        for series in &mut deleted.panels.get_mut(0).unwrap().series {
+            series.y = stokesforge_core::NodeId::from_raw(9_999_999);
+        }
+        let drawn = bind_spec(tree, &deleted, &texts);
+        let shown = left(&drawn, 0).unwrap_or_default();
+        assert!(shown.contains(&texts.broken_reference), "{shown}");
+
+        emptied.panels.get_mut(0).unwrap().series = series;
+        let drawn = bind_spec(tree, &emptied, &texts);
+        assert_eq!(left(&drawn, 0).as_deref(), Some("Absorbance"));
     }
 
     #[test]

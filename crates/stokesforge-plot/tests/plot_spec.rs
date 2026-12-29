@@ -13,8 +13,8 @@
 //!
 //! - `test_a_series_must_designate_a_y_column` — `SeriesSpec::y` is a required
 //!   `NodeId`; there is no value to refuse;
-//! - `test_a_series_only_attaches_to_the_left_or_right_axis` — `SeriesAxis`
-//!   has only two variants; the faulty call does not compile;
+//! - `test_a_series_only_attaches_to_the_left_or_right_axis` — a series has no
+//!   axis of its own (#769), it has the Y scale of its layer;
 //! - `test_histogram_bins_and_widths_are_sanitized` — `NonZeroU32` and
 //!   `Option<f64>` replace the `max(1, …)` and the `float(…)`; there is no more
 //!   sanitizing to observe. What remains checkable is checked below
@@ -36,8 +36,8 @@
 use stokesforge_id::NodeId;
 use stokesforge_plot::{
     palette_color, AxisScale, AxisSide, AxisSpec, LegendPosition, LegendSpec, LineSpec, LineStyle,
-    PanelSpec, Panels, PlotSpec, PlotType, SeriesAxis, SeriesRef, SeriesSpec, SymbolShape,
-    SymbolSpec, DEFAULT_HISTOGRAM_BINS, DEFAULT_PALETTE,
+    PanelSpec, Panels, PlotSpec, PlotType, SeriesRef, SeriesSpec, SymbolShape, SymbolSpec,
+    DEFAULT_HISTOGRAM_BINS, DEFAULT_PALETTE,
 };
 
 /// Columns of the fixture. A `NodeId` is built without a tree: the spec does not know
@@ -78,14 +78,6 @@ fn a_series_designates_its_columns_by_identity() {
     assert_eq!(series.x, Some(X));
     assert_eq!(series.x_error, None);
     assert_eq!(series.y_error, None);
-}
-
-#[test]
-fn a_series_attaches_to_the_left_axis_by_default() {
-    let series = SeriesSpec::new(Y1);
-    assert_eq!(series.axis, SeriesAxis::Left);
-    assert_eq!(series.axis.side(), AxisSide::Left);
-    assert_eq!(AxisSide::from(SeriesAxis::Right), AxisSide::Right);
 }
 
 #[test]
@@ -198,17 +190,10 @@ fn palette_cycles() {
 
 /// The fixture of the Python suite (`two_panel_spec`), built by hand: the
 /// editing functions that assembled it there are out of scope for the
-/// phase. Two series on the first panel, one of them on the right axis;
-/// a lone histogram on the second, stacked below.
+/// phase. Two series on the first panel; a lone histogram on the second, stacked below.
 fn two_panel_spec() -> PlotSpec {
     let first = PanelSpec {
-        series: vec![
-            SeriesSpec::new_xy(X, Y1),
-            SeriesSpec {
-                axis: SeriesAxis::Right,
-                ..SeriesSpec::new_xy(X, Y2)
-            },
-        ],
+        series: vec![SeriesSpec::new_xy(X, Y1), SeriesSpec::new_xy(X, Y2)],
         ..PanelSpec::default()
     };
     let second = PanelSpec {
@@ -234,13 +219,6 @@ fn columns_are_deduplicated_and_ordered() {
     let spec = two_panel_spec();
     assert_eq!(spec.referenced_columns(), vec![X, Y1, Y2, Y3]);
     assert_eq!(spec.panels[0].referenced_columns(), vec![X, Y1, Y2]);
-}
-
-#[test]
-fn a_panel_knows_it_uses_the_secondary_axis() {
-    let spec = two_panel_spec();
-    assert!(spec.panels[0].uses_right_axis());
-    assert!(!spec.panels[1].uses_right_axis());
 }
 
 #[test]

@@ -1,6 +1,5 @@
 //! The free texts of a panel — Origin's Text tool (issue #35).
 
-use crate::series::SeriesAxis;
 use crate::spec::PlotSpec;
 use crate::text_font::GraphText;
 
@@ -19,10 +18,8 @@ pub struct AnnotationSpec {
     pub visible: bool,
     /// Abscissa of the center of the text, in data.
     pub x: f64,
-    /// Ordinate of the center of the text, in data of the axis [`Self::axis`].
+    /// Ordinate of the center of the text, in data of the Y axis of its layer.
     pub y: f64,
-    /// Ordinate it is attached to: left or right, like a series.
-    pub axis: SeriesAxis,
     /// `#RRGGBB` or `#RRGGBBAA` color; empty = automatic (contrast with
     /// the background).
     pub color: String,
@@ -75,7 +72,6 @@ impl AnnotationSpec {
             visible: true,
             x,
             y,
-            axis: SeriesAxis::Left,
             color: String::new(),
             size: Self::DEFAULT_SIZE,
             follows_graph_size: true,

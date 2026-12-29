@@ -1009,6 +1009,31 @@ reads `Abs (a.u.)`, a unit alone reads `(s)`, and the unit of the loaded axis is
 empty. An empty title stays empty: nothing is filled at load, so an old graph
 keeps its look. Tests: `convert.rs` and `tests/witness_files.rs`.
 
+## Right axis layers: conversion at load (#769)
+
+An older graph could draw a second Y scale inside an ordinary layer: a series,
+shape, free text or moved text with `axis: Right`. Reading a graph turns it into
+a right axis layer (`src/right_axis.rs`, a pure function on the records, applied
+to graph nodes, hence also to graph payloads and OLE objects). No field, variant
+or version number changes: the `axis` fields stay, and a converted graph is
+saved with `Left` everywhere, so 1.2 opens it.
+
+| Old content | Read as |
+|---|---|
+| ordinary layer with a `Right` series | a right axis layer (`y_right`, not `x_top`) inserted just after it, with its `Right` series, shapes and free texts in order |
+| its `right` axis | the `left` axis of the new layer, whole (title and its anchor, range, scale, ticks, fonts, colours, reference lines, `visible`), without mirror nor grid; the base gets a default `right` axis |
+| its legend | a hidden legend on the new layer with the same "Text from" rules |
+| a group with members on both sides | two groups with the same name and gradient; the colour bar is copied to the new layer with the moved segments; ends left automatic (before 1.2) then follow each side's own curves |
+| a group wholly on the right | moves with its segment; a base bar left without segment goes |
+| curves without a stored colour source (before #635) | the source is settled from the old rank before the curves change rank |
+| a moved right axis title stored with `axis: Left` | `y` converted from the left scale to the same height on the right one when both have a written range; else dropped, the title goes back to its place |
+| ordinary layer without a `Right` series | every `Right` shape, text and anchor reads `Left`, where it was drawn; its `right` axis is untouched |
+| overlaid layer, theme (`themes.rs`) | every side reads `Left`; a theme is never split, it counts its layers |
+
+A cell may end with more than `MAX_OVERLAYS` layers; all are kept. Nothing in
+the file names a layer by its rank, so inserting one remaps nothing. The
+witness from before is `tests/witnesses/v1-before-right-axis-layers/`.
+
 ## Project themes: additive field (#540)
 
 `FileBody::project_themes` (`Vec<ThemeRecord>`, `#[serde(default)]`, placed before

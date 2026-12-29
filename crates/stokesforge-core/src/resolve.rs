@@ -360,7 +360,7 @@ pub enum TextTarget {
     TopAxis(usize),
     /// Title of the left axis of a layer.
     LeftAxis(usize),
-    /// Title of the right axis of a layer.
+    /// Title of the right axis of a layer: a mirror, which reads no column.
     RightAxis(usize),
     /// Break label of a colour bar: the first series of that group.
     Group(usize, u32),
@@ -370,13 +370,12 @@ pub enum TextTarget {
 
 /// The column the variables of a text of `target` read (#501, Origin-like): the
 /// X column of the first series for a bottom or top axis, the Y column of the
-/// first series on that side for a left or right axis, the Y column of the
+/// first series for a left axis (a right axis is the left one of its layer), the Y column of the
 /// first series of the layer for a title or an annotation, the Y column of the
 /// first series of the group for a colour bar. A hidden series counts, a row
 /// series (#166) does not. `None`: no such series, or its column is gone (the
 /// caller shows the broken reference).
 pub fn text_context(tree: &Tree, spec: &PlotSpec, target: TextTarget) -> Option<NodeId> {
-    use stokesforge_plot::SeriesAxis;
     let column_of = |series: &SeriesSpec, x: bool| -> Option<NodeId> {
         let id = if x { series.x } else { Some(series.y) }?;
         column_fields(tree, id).map(|_| id)
@@ -394,14 +393,25 @@ pub fn text_context(tree: &Tree, spec: &PlotSpec, target: TextTarget) -> Option<
             .and_then(|panel| text_context(tree, spec, TextTarget::Layer(panel))),
         TextTarget::Layer(panel) => first(panel, &|_| true).and_then(|s| column_of(s, false)),
         TextTarget::BottomAxis(panel) | TextTarget::TopAxis(panel) => {
-            first(panel, &|_| true).and_then(|s| column_of(s, true))
+            // An ordinary layer with no curve of its own (all of them on a
+            // right Y axis layer, #769) reads the X of the layers that follow
+            // its X axis.
+            let empty = spec
+                .panels
+                .get(panel)
+                .is_some_and(|p| p.overlay.is_none() && p.series.is_empty());
+            let followed = || {
+                crate::compose::right_axis_layers(spec, panel)
+                    .into_iter()
+                    .filter(|index| empty && crate::compose::overlay_base(spec, *index) == panel)
+                    .find_map(|index| first(index, &|_| true))
+            };
+            first(panel, &|_| true)
+                .or_else(followed)
+                .and_then(|s| column_of(s, true))
         }
-        TextTarget::LeftAxis(panel) => {
-            first(panel, &|s| s.axis == SeriesAxis::Left).and_then(|s| column_of(s, false))
-        }
-        TextTarget::RightAxis(panel) => {
-            first(panel, &|s| s.axis == SeriesAxis::Right).and_then(|s| column_of(s, false))
-        }
+        TextTarget::LeftAxis(panel) => first(panel, &|_| true).and_then(|s| column_of(s, false)),
+        TextTarget::RightAxis(_) => None,
         TextTarget::Group(panel, group) => {
             first(panel, &|s| s.group == Some(group)).and_then(|s| column_of(s, false))
         }
@@ -1367,7 +1377,6 @@ mod tests {
         first.visible = false;
         first.group = Some(1);
         let mut second = SeriesSpec::new_xy(f.x, f.text);
-        second.axis = stokesforge_plot::SeriesAxis::Right;
         second.group = Some(2);
         let mut panel = PanelSpec::default();
         panel.series.push(first);
@@ -1375,8 +1384,12 @@ mod tests {
         let mut bar = ColorBarSpec::default();
         bar.segments.push(stokesforge_plot::ColorBarSegment::new(2));
         panel.color_bar = Some(bar);
+        // A right axis layer whose curve reads the text column.
+        let mut right =
+            PanelSpec::overlay_on(&panel, stokesforge_plot::OverlaySpec::new(false, true));
+        right.series.push(SeriesSpec::new_xy(f.x, f.text));
         let spec = PlotSpec {
-            panels: vec![panel].into(),
+            panels: vec![panel, right].into(),
             ..PlotSpec::default()
         };
         (project, spec, [f.x, f.y, f.text])
@@ -1386,7 +1399,8 @@ mod tests {
     fn a_text_context_follows_the_origin_like_rules() {
         let (project, spec, [x, y, t]) = context_fixture();
         let at = |target| text_context(project.tree(), &spec, target);
-        // Axis titles: X of the first series; Y of the first series per side.
+        // Axis titles: X of the first series; Y of the first series of the
+        // layer, a right axis being the left one of its layer.
         assert_eq!(at(TextTarget::BottomAxis(0)), Some(x));
         assert_eq!(at(TextTarget::TopAxis(0)), Some(x));
         assert_eq!(
@@ -1394,7 +1408,8 @@ mod tests {
             Some(y),
             "a hidden series counts"
         );
-        assert_eq!(at(TextTarget::RightAxis(0)), Some(t));
+        assert_eq!(at(TextTarget::LeftAxis(1)), Some(t));
+        assert_eq!(at(TextTarget::RightAxis(0)), None, "a mirror");
         // Titles and annotations: Y of the layer's first series.
         assert_eq!(at(TextTarget::Graph), Some(y));
         assert_eq!(at(TextTarget::Layer(0)), Some(y));

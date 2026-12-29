@@ -10,7 +10,7 @@ use stokesforge_analysis::ops::{Operation, OperationKind};
 use stokesforge_core::{
     compute, resolve_spec, Column, ColumnType, NodeId, NodeKind, Project, Tree,
 };
-use stokesforge_plot::{AxisScale, PlotSpec, PlotType, SeriesAxis};
+use stokesforge_plot::{AxisScale, PlotSpec, PlotType};
 use stokesforge_session::Session;
 
 use super::analysis::{self, Dataset, Expected};
@@ -178,7 +178,7 @@ fn log_series_not_positive(tree: &Tree, name: &str, spec: &PlotSpec) -> Vec<(Str
     for panel in spec.panels.as_slice() {
         for series in &panel.series {
             let (y_axis, x_axis) = (
-                panel.axis(series.axis.side()).scale == AxisScale::Log,
+                panel.left.scale == AxisScale::Log,
                 panel.bottom.scale == AxisScale::Log,
             );
             let mut read_values = Vec::new();
@@ -506,9 +506,7 @@ fn demo_covers_every_plot_type_and_plot_setting() {
     assert!(panels()
         .flat_map(|p| &p.series)
         .any(|s| s.y_error.is_some()));
-    assert!(panels()
-        .flat_map(|p| &p.series)
-        .any(|s| s.axis == SeriesAxis::Right));
+    assert!(panels().any(stokesforge_core::compose::is_right_axis_layer));
     assert!(panels().any(|p| p.overlay == Some(stokesforge_plot::OverlaySpec::SECOND_AXES)));
     assert!(panels().any(|p| !p.group_ids().is_empty() && !p.group_gradients.is_empty()));
     assert!(panels().flat_map(|p| &p.series).any(|s| s.row.is_some()));

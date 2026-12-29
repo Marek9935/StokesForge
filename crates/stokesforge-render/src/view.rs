@@ -66,17 +66,14 @@ pub struct Framing {
     pub x: Option<(f64, f64)>,
     /// Bounds of the main ordinate.
     pub y: Option<(f64, f64)>,
-    /// Bounds of the right-hand ordinate.
-    pub y2: Option<(f64, f64)>,
 }
 
 impl Framing {
-    /// Framing of the main axes only.
+    /// Framing of both scales.
     pub fn xy(x: (f64, f64), y: (f64, f64)) -> Self {
         Self {
             x: Some(x),
             y: Some(y),
-            y2: None,
         }
     }
 }
@@ -123,14 +120,13 @@ impl ViewState {
         let entry = self.framings.entry(panel).or_default();
         entry.x = framing.x.or(entry.x);
         entry.y = framing.y.or(entry.y);
-        entry.y2 = framing.y2.or(entry.y2);
         self.generation += 1;
     }
 
     /// Removes the framing of **one scale** of layer `panel` (#583): the axis
     /// `side` goes back to its stored range while the other scales keep their
-    /// zoom (Bottom and Top share the abscissa framing, Left is the main
-    /// ordinate, Right the secondary one). The panel entry is dropped when no
+    /// zoom (Bottom and Top share the abscissa framing, Left is the ordinate;
+    /// Right is a mirror without a framing of its own). The panel entry is dropped when no
     /// scale is left, so [`Self::is_empty`] keeps the fast path of
     /// [`Self::apply`]. Advances the generation only if something was removed.
     pub fn clear_scale(&mut self, panel: usize, side: stokesforge_plot::AxisSide) {
@@ -140,7 +136,7 @@ impl ViewState {
         let slot = match side {
             stokesforge_plot::AxisSide::Bottom | stokesforge_plot::AxisSide::Top => &mut entry.x,
             stokesforge_plot::AxisSide::Left => &mut entry.y,
-            stokesforge_plot::AxisSide::Right => &mut entry.y2,
+            stokesforge_plot::AxisSide::Right => return,
         };
         if slot.take().is_none() {
             return;
@@ -180,7 +176,7 @@ impl ViewState {
     /// scales of all the layers of the cell** of layer `panel_index` (in
     /// `panels`, the drawn panels — `DrawnPlot::panels`) (#167). The layers
     /// of a cell share the same plot area: the same transformation in pixels
-    /// thus keeps their ticks aligned, including those of a secondary axis.
+    /// thus keeps their ticks aligned.
     /// A scale linked to another layer has no framing of its own and follows
     /// the one it covers.
     ///
@@ -200,11 +196,6 @@ impl ViewState {
             if let Some((x, y)) = PanelTransform::of(panel).and_then(|t| t.apply(&gesture)) {
                 framing.x = own_x.then_some(x);
                 framing.y = own_y.then_some(y);
-            }
-            if panel.overlay.is_none() && panel.y2_range.is_some() {
-                framing.y2 = PanelTransform::of_axis(panel, true)
-                    .and_then(|t| t.apply(&gesture))
-                    .map(|(_, y2)| y2);
             }
             updates.push((panel.index, framing));
         }
@@ -264,11 +255,8 @@ impl ViewState {
                     .and_then(|t| t.apply(&gesture))
                     .map(|(_, y)| y);
             }
-            AxisSide::Right => {
-                framing.y2 = PanelTransform::of_axis(panel, true)
-                    .and_then(|t| t.apply(&gesture))
-                    .map(|(_, y2)| y2);
-            }
+            // A mirror repeats the left axis: it has no scale to move.
+            AxisSide::Right => return,
         }
         self.set_framing(panel.index, framing);
     }
@@ -292,11 +280,7 @@ impl ViewState {
             let Some(framing) = self.framing(index) else {
                 continue;
             };
-            for (axis, range) in [
-                (&mut panel.bottom, framing.x),
-                (&mut panel.left, framing.y),
-                (&mut panel.right, framing.y2),
-            ] {
+            for (axis, range) in [(&mut panel.bottom, framing.x), (&mut panel.left, framing.y)] {
                 if let Some(range) = range {
                     axis.auto_range = false;
                     axis.range_min = Some(range.0);
@@ -439,7 +423,6 @@ mod tests {
         // downward, it goes up in Y (pixel Y grows downward).
         assert!(close(framing.x.expect("x"), (-15.0, 85.0)), "{framing:?}");
         assert!(close(framing.y.expect("y"), (8.0, 108.0)), "{framing:?}");
-        assert_eq!(framing.y2, None);
         assert_eq!(view.generation(), 1);
     }
 
@@ -504,8 +487,7 @@ mod tests {
         let mut overlaid = panel(1, 0, 0);
         overlaid.overlay = Some(OverlaySpec::new(false, true));
         overlaid.y_range = (0.0, 10.0);
-        let mut base = panel(0, 0, 0);
-        base.y2_range = Some((0.0, 1.0));
+        let base = panel(0, 0, 0);
         let neighbor = panel(2, 0, 1);
         let mut own_abscissa = panel(3, 0, 0);
         own_abscissa.overlay = Some(OverlaySpec::new(true, false));
@@ -517,21 +499,16 @@ mod tests {
         let base = view.framing(0).expect("base layer");
         assert!(close(base.x.expect("x"), (-10.0, 90.0)));
         assert!(base.y.is_some());
-        assert!(
-            base.y2.is_some(),
-            "the right-hand ordinate follows the gesture"
-        );
         // The overlaid layer has only its own ordinate: its abscissa is
         // linked to that of the covered layer.
         let top = view.framing(1).expect("overlaid layer");
         assert_eq!(top.x, None);
-        assert!(top.y.is_some());
-        assert_eq!(top.y2, None);
+        assert!(top.y.is_some(), "the right axis follows the gesture");
         assert_eq!(view.framing(2), None, "another cell does not move");
         // The reverse: own abscissa, ordinate linked to the covered layer.
         let own = view.framing(3).expect("layer with its own abscissa");
         assert!(own.x.is_some());
-        assert_eq!((own.y, own.y2), (None, None));
+        assert_eq!(own.y, None);
     }
 
     #[test]
@@ -550,28 +527,38 @@ mod tests {
 
     #[test]
     fn a_gesture_on_an_axis_frames_only_that_scale() {
-        let mut base = panel(0, 0, 0);
-        base.y2_range = Some((0.0, 1.0));
-        let panels = [base];
+        let mut right_layer = panel(1, 0, 0);
+        right_layer.overlay = Some(OverlaySpec::new(false, true));
+        right_layer.y_range = (0.0, 1.0);
+        let panels = [panel(0, 0, 0), right_layer];
         let drag = Gesture::Pan { dx: 10.0, dy: 20.0 };
 
         let mut view = ViewState::new();
         view.commit_axis_gesture(&panels, 0, AxisSide::Bottom, drag);
         let bottom = view.framing(0).expect("framing");
         assert!(close(bottom.x.expect("x"), (-10.0, 90.0)), "{bottom:?}");
-        assert_eq!((bottom.y, bottom.y2), (None, None));
+        assert_eq!(bottom.y, None);
+        assert_eq!(view.framing(1), None);
 
         let mut view = ViewState::new();
         view.commit_axis_gesture(&panels, 0, AxisSide::Left, drag);
         let left = view.framing(0).expect("framing");
         assert!(close(left.y.expect("y"), (20.0, 120.0)), "{left:?}");
-        assert_eq!((left.x, left.y2), (None, None));
+        assert_eq!(left.x, None);
+        assert_eq!(view.framing(1), None);
 
+        // The right axis is the left scale of its layer.
+        let mut view = ViewState::new();
+        view.commit_axis_gesture(&panels, 1, AxisSide::Left, drag);
+        let right = view.framing(1).expect("framing");
+        assert!(close(right.y.expect("y"), (0.2, 1.2)), "{right:?}");
+        assert_eq!(right.x, None);
+        assert_eq!(view.framing(0), None);
+
+        // A right mirror has no scale of its own.
         let mut view = ViewState::new();
         view.commit_axis_gesture(&panels, 0, AxisSide::Right, drag);
-        let right = view.framing(0).expect("framing");
-        assert!(close(right.y2.expect("y2"), (0.2, 1.2)), "{right:?}");
-        assert_eq!((right.x, right.y), (None, None));
+        assert!(view.is_empty());
     }
 
     #[test]

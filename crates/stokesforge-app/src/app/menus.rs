@@ -1201,7 +1201,7 @@ pub(super) fn new_axis_layer_menu(
                 true,
             ),
         ] {
-            // At most three overlaid layers per box (#168).
+            // At most four overlaid layers per box (#168, #769).
             let full = spec.is_some_and(|spec| overlays_full(spec, panel));
             if ui
                 .add_enabled(!full, MenuEntry::new(label))

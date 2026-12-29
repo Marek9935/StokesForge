@@ -4,9 +4,14 @@
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
-use stokesforge_render::TextMeasurer;
-use stokesforge_render_svg::render_to_string;
+use stokesforge_plot::{
+    ColorBarPosition, ColorBarSegment, ColorBarSpec, FreeFrame, LayerPlacement, OverlaySpec,
+    PanelSpec, Panels, PlotSpec, SeriesSpec, TextTarget,
+};
+use stokesforge_render::{DrawnPlot, DrawnText, TextMeasurer};
+use stokesforge_render_svg::{
+    figure_size, render_to_string, render_to_string_with_geometry, FontChoice,
+};
 
 fn export(overlay: Option<OverlaySpec>) -> String {
     export_with(overlay, |_| {})
@@ -226,6 +231,139 @@ fn the_ticks_of_overlaid_layers_stack_up() {
     assert!(ordinate("80000") < ordinate("8000"));
 }
 
+/// #769: four right axis layers in one cell are all drawn, each in its own band
+/// with its numbers, the first declared against the plot area.
+#[test]
+fn four_right_axis_layers_are_each_drawn_in_their_own_band() {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let mut add_column = |name: &str, values: Vec<f64>| -> NodeId {
+        let column = Column::from_block(
+            ColumnType::Numeric,
+            ValueBlock::Float(values),
+            ColumnMeta::default(),
+        )
+        .expect("column");
+        project
+            .add_column(sheet, None, Some(name), column)
+            .expect("column")
+    };
+    let x = add_column("X", vec![0.0, 1.0, 2.0]);
+    let y = add_column("Y", vec![10.0, 20.0, 30.0]);
+    // One decade each, so that the numbers of an axis are its own.
+    let right: Vec<NodeId> = [("A", 100.0), ("B", 1000.0), ("C", 10000.0), ("D", 100000.0)]
+        .into_iter()
+        .map(|(name, unit)| add_column(name, vec![unit, 2.0 * unit, 3.0 * unit]))
+        .collect();
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(SeriesSpec::new_xy(x, y));
+    let mut panels = vec![base.clone()];
+    for column in right {
+        let mut layer = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        layer.series.push(SeriesSpec::new_xy(x, column));
+        panels.push(layer);
+    }
+    let spec = PlotSpec::empty("").with_panels(Panels::new(panels));
+    let plot = resolve_spec(project.tree(), &spec);
+    let svg = render_to_string(&plot, (640, 360), &TextMeasurer::default()).expect("export");
+    let abscissa = |text: &str| -> f64 {
+        let end = svg
+            .find(&format!("\n{text}\n"))
+            .unwrap_or_else(|| panic!("{text} missing: {svg}"));
+        let tag = &svg[svg[..end].rfind("<text").expect("tag")..end];
+        let x = tag.split("x=\"").nth(1).expect("x");
+        x.split('"').next().unwrap().parse().expect("number")
+    };
+    let places = ["200", "2000", "20000", "200000"].map(abscissa);
+    assert!(
+        places.windows(2).all(|pair| pair[0] + 10.0 < pair[1]),
+        "{places:?}"
+    );
+}
+
+/// #769: a graph saved with a right axis inside its layer reads as a right
+/// axis layer. The numbers are those the older drawing gave this data (left Y
+/// 10..30, right Y 0..1 on one scale of the layer): same plot area, same range
+/// on the right, hence every curve at the same height.
+#[test]
+fn a_right_axis_layer_draws_as_the_right_axis_inside_the_layer_did() {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let mut add = |values: Vec<f64>| -> NodeId {
+        let column = Column::from_block(
+            ColumnType::Numeric,
+            ValueBlock::Float(values),
+            ColumnMeta::default(),
+        )
+        .expect("column");
+        project
+            .add_column(sheet, None, None, column)
+            .expect("column")
+    };
+    let x = add(vec![0.0, 1.0, 2.0]);
+    let y = add(vec![10.0, 20.0, 30.0]);
+    let y2 = add(vec![0.0, 0.25, 1.0]);
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(SeriesSpec::new_xy(x, y));
+    let mut layer = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    layer.series.push(SeriesSpec::new_xy(x, y2));
+    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![base, layer]));
+    let plot = resolve_spec(project.tree(), &spec);
+    let (_, drawn) =
+        render_to_string_with_geometry(&plot, (480, 360), &TextMeasurer::default()).expect("drawn");
+
+    let near =
+        |(a, b): (f64, f64), (c, d): (f64, f64)| (a - c).abs() < 1e-9 && (b - d).abs() < 1e-9;
+    for panel in &drawn.panels {
+        assert_eq!(panel.pixel_origin, (76, 12));
+        assert_eq!(panel.pixel_size, (328, 284));
+        assert!(near(panel.x_range, (0.0, 2.0)), "{:?}", panel.x_range);
+    }
+    let y_ranges: Vec<_> = drawn.panels.iter().map(|p| p.y_range).collect();
+    assert!(near(y_ranges[0], (9.8, 31.0)), "{y_ranges:?}");
+    assert!(near(y_ranges[1], (-0.01, 1.05)), "{y_ranges:?}");
+}
+
+/// #754, #769: a hidden right axis leaves no room, so the right Y of the next
+/// layer stacks against the frame. Witness: the band of a layer reserved
+/// whatever `left.visible`.
+#[test]
+fn a_hidden_right_axis_leaves_no_room_beside_the_next_right_axis() {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let x = project
+        .add_column(sheet, None, Some("X"), Column::from_f64(&[0.0, 1.0, 2.0]))
+        .expect("column");
+    let y = project
+        .add_column(sheet, None, Some("Y"), Column::from_f64(&[1.0, 2.0, 3.0]))
+        .expect("column");
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(SeriesSpec::new_xy(x, y));
+    let mut first = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    first.series.push(SeriesSpec::new_xy(x, y));
+    first.left.visible = false;
+    let mut second = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    second.series.push(SeriesSpec::new_xy(x, y));
+    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![base, first, second]));
+    let plot = resolve_spec(project.tree(), &spec);
+    let (_, drawn) = stokesforge_render_svg::render_to_string_with_geometry_and_texts(
+        &plot,
+        (480, 360),
+        &TextMeasurer::default(),
+        &Default::default(),
+    )
+    .expect("export");
+    assert_eq!(drawn.panels[1].axis_areas.right.size, 0);
+    assert!(drawn.panels[2].axis_areas.right.size > 0);
+    assert_eq!(drawn.panels[2].axis_areas.right.offset, 0);
+}
+
 /// A two-point stroke of the export, `(x0, y0, x1, y1)`.
 type Segment = (i32, i32, i32, i32);
 
@@ -430,4 +568,258 @@ fn the_tick_settings_act_on_an_overlaid_layers_axes() {
         assert_eq!(values.len(), plain[side].1.len().div_ceil(2), "side {side}");
         assert_eq!(count(marks, 5), count(&plain[side].0, 5));
     }
+}
+
+/// A base layer (X 0…2, Y 10…30, in the colour bar's group) under one layer
+/// of its own axes (X2 400…800, Y2 0…1), with a colour bar at `bar`.
+fn covered(overlay: OverlaySpec, bar: Option<ColorBarPosition>) -> (Project, PlotSpec) {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let mut add_column = |values: Vec<f64>, x_prime: Option<f64>| -> NodeId {
+        let meta = ColumnMeta {
+            x_prime,
+            ..ColumnMeta::default()
+        };
+        let column = Column::from_block(ColumnType::Numeric, ValueBlock::Float(values), meta)
+            .expect("column");
+        project
+            .add_column(sheet, None, None, column)
+            .expect("column")
+    };
+    let x = add_column(vec![0.0, 1.0, 2.0], None);
+    let y = add_column(vec![10.0, 20.0, 30.0], Some(7000.0));
+    let x2 = add_column(vec![400.0, 600.0, 800.0], None);
+    let y2 = add_column(vec![0.0, 0.5, 1.0], None);
+    let mut base = PanelSpec::at(0, 0);
+    let mut series = SeriesSpec::new_xy(x, y);
+    series.group = Some(1);
+    base.series.push(series);
+    base.color_bar = bar.map(|position| ColorBarSpec {
+        segments: vec![ColorBarSegment::new(1)],
+        position,
+        ..ColorBarSpec::default()
+    });
+    let mut layer = PanelSpec::overlay_on(&base, overlay);
+    layer.series.push(SeriesSpec::new_xy(x2, y2));
+    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![base, layer]));
+    (project, spec)
+}
+
+/// The export of `spec` at its own size, or at 480×360 for a graph without
+/// stored frames.
+fn drawn(project: &Project, spec: &PlotSpec) -> (String, DrawnPlot) {
+    let measurer = TextMeasurer::default();
+    let size = if spec.frame_widths.is_empty() {
+        (480, 360)
+    } else {
+        figure_size(spec, &measurer, &FontChoice::default())
+    };
+    let plot = resolve_spec(project.tree(), spec);
+    render_to_string_with_geometry(&plot, size, &measurer).expect("export")
+}
+
+/// The written numbers of the export: value and anchor point.
+fn written(svg: &str) -> Vec<(f64, f64, f64)> {
+    let lines: Vec<&str> = svg.lines().collect();
+    lines
+        .windows(2)
+        .filter(|w| w[0].starts_with("<text"))
+        .filter_map(|w| {
+            let value: f64 = w[1].trim().parse().ok()?;
+            let attribute = |name: &str| -> f64 {
+                let value = w[0].split(name).nth(1).expect("attribute");
+                value.split('"').next().unwrap().parse().expect("number")
+            };
+            Some((value, attribute(" x=\""), attribute(" y=\"")))
+        })
+        .collect()
+}
+
+/// #769: the numbers and the line of a layer's right axis and top axis follow
+/// the plot area as drawn, whatever band a colour bar takes, with and without
+/// stored frames. Witness: the "axis only" strips built from the axis areas
+/// alone, without the bands of the bar.
+#[test]
+fn a_colour_bar_leaves_the_axes_of_a_layer_on_the_plot_area() {
+    for bar in [ColorBarPosition::Below, ColorBarPosition::Right] {
+        for stored in [false, true] {
+            for overlay in [
+                OverlaySpec::new(false, true),
+                OverlaySpec::new(true, false),
+                OverlaySpec::SECOND_AXES,
+            ] {
+                let case = format!("{bar:?} stored {stored} {overlay:?}");
+                let (project, mut spec) = covered(overlay, Some(bar.clone()));
+                if stored {
+                    spec.frame_widths = vec![300.0];
+                    spec.frame_heights = vec![220.0];
+                }
+                let (svg, plot) = drawn(&project, &spec);
+                let layer = &plot.panels[1];
+                let (left, top) = layer.pixel_origin;
+                let (right, bottom) = (
+                    left + layer.pixel_size.0 as i32,
+                    top + layer.pixel_size.1 as i32,
+                );
+                let at = |value: f64, (min, max): (f64, f64), from: i32, to: i32| {
+                    f64::from(from) + (value - min) / (max - min) * f64::from(to - from)
+                };
+                let near = |a: i32, b: i32| (a - b).abs() <= 2;
+                if overlay.y_right {
+                    let written: Vec<(f64, f64)> = written(&svg)
+                        .into_iter()
+                        .filter(|&(_, x, _)| x > f64::from(right) && x < f64::from(right + 40))
+                        .map(|(value, _, y)| (y, at(value, layer.y_range, bottom, top)))
+                        .collect();
+                    assert!(
+                        written.len() >= 3 && written.iter().all(|(y, at)| (y - at).abs() <= 1.5),
+                        "{case}: right numbers (written, expected) {written:?}"
+                    );
+                    let lines: Vec<(i32, i32)> = segments(&svg)
+                        .into_iter()
+                        .filter(|&(x0, y0, x1, y1)| {
+                            x0 == x1 && near(x0, right) && (y1 - y0).abs() > 50
+                        })
+                        .map(|(_, y0, _, y1)| (y0.min(y1), y0.max(y1)))
+                        .collect();
+                    assert!(!lines.is_empty(), "{case}: no right line at {right}");
+                    assert!(
+                        lines.iter().all(|&(a, b)| near(a, top) && near(b, bottom)),
+                        "{case}: {lines:?} against {top}..{bottom}"
+                    );
+                }
+                if overlay.x_top {
+                    let written: Vec<(f64, f64)> = written(&svg)
+                        .into_iter()
+                        .filter(|&(_, _, y)| y < f64::from(top) && y > f64::from(top - 30))
+                        .map(|(value, x, _)| (x, at(value, layer.x_range, left, right)))
+                        .collect();
+                    assert!(
+                        written.len() >= 3 && written.iter().all(|(x, at)| (x - at).abs() <= 1.5),
+                        "{case}: top numbers (written, expected) {written:?}"
+                    );
+                    let lines: Vec<(i32, i32)> = segments(&svg)
+                        .into_iter()
+                        .filter(|&(x0, y0, x1, y1)| {
+                            y0 == y1 && near(y0, top) && (x1 - x0).abs() > 50
+                        })
+                        .map(|(x0, _, x1, _)| (x0.min(x1), x0.max(x1)))
+                        .collect();
+                    assert!(!lines.is_empty(), "{case}: no top line at {top}");
+                    assert!(
+                        lines.iter().all(|&(a, b)| near(a, left) && near(b, right)),
+                        "{case}: {lines:?} against {left}..{right}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The text of `target` in the layer `panel`.
+fn text_of(plot: &DrawnPlot, panel: usize, wanted: impl Fn(&TextTarget) -> bool) -> &DrawnText {
+    plot.panels[panel]
+        .texts
+        .iter()
+        .find(|text| wanted(&text.target))
+        .expect("text")
+}
+
+/// #769: a bar right of the frame keeps off the title of the right axis of a
+/// layer. Witness: the title read from the ordinary layer's right axis.
+#[test]
+fn a_right_colour_bar_stays_off_the_title_of_a_right_axis_layer() {
+    let (project, mut spec) = covered(OverlaySpec::new(false, true), Some(ColorBarPosition::Right));
+    spec.panels.get_mut(1).expect("layer").left.label = "Pressure".to_owned();
+    let (_, plot) = drawn(&project, &spec);
+    let title = text_of(&plot, 1, |t| matches!(t, TextTarget::AxisTitle { .. }));
+    let bar = text_of(&plot, 0, |t| matches!(t, TextTarget::ColorBar { .. }));
+    // The title is turned: its height is its extent along X.
+    let title_right = title.center.0 + f64::from(title.size.1) / 2.0;
+    let bar_left = bar.center.0 - f64::from(bar.size.0) / 2.0;
+    assert!(
+        bar_left >= title_right,
+        "bar from {bar_left}, title to {title_right}"
+    );
+}
+
+/// #769: the X title of a layer is at the top, so it does not push a bar under
+/// the frame down. Witness: the bottom title read from every layer.
+#[test]
+fn a_top_axis_title_does_not_move_a_bar_under_the_frame() {
+    let gap = |label: &str| {
+        let (project, mut spec) =
+            covered(OverlaySpec::new(true, false), Some(ColorBarPosition::Below));
+        spec.panels.get_mut(1).expect("layer").bottom.label = label.to_owned();
+        let (_, plot) = drawn(&project, &spec);
+        let bar = text_of(&plot, 0, |t| matches!(t, TextTarget::ColorBar { .. }));
+        let frame = &plot.panels[0];
+        bar.center.1
+            - f64::from(bar.size.1) / 2.0
+            - f64::from(frame.pixel_origin.1 + frame.pixel_size.1 as i32)
+    };
+    assert_eq!(gap(""), gap("Wavelength"));
+}
+
+/// Where the line of colour `stroke` through the data (three points or more)
+/// is written.
+fn curve_at(svg: &str, stroke: &str) -> usize {
+    let mut offset = 0;
+    for line in svg.split_inclusive('\n') {
+        let points = line
+            .split("points=\"")
+            .nth(1)
+            .and_then(|p| p.split('"').next())
+            .map_or(0, |p| p.split_whitespace().count());
+        if line.contains(stroke) && points >= 3 {
+            return offset;
+        }
+        offset += line.len();
+    }
+    panic!("no curve {stroke}: {svg}")
+}
+
+/// #769: the legend of an ordinary layer is painted after the curves of the
+/// layers over it, and still under the cells drawn after its own in free
+/// placement. Witness: the legend painted with its own layer.
+#[test]
+fn an_opaque_legend_is_painted_over_the_curves_of_the_layers() {
+    let (project, mut spec) = covered(OverlaySpec::new(false, true), None);
+    spec.panels.get_mut(0).expect("base").legend.background = "#fefefa".to_owned();
+    spec.panels.get_mut(1).expect("layer").series[0].line.color = "#ff00ff".to_owned();
+    let (svg, plot) = drawn(&project, &spec);
+    let legend = svg.find("#FEFEFA").expect("legend background");
+    assert!(legend > curve_at(&svg, "#FF00FF"), "curve over the legend");
+    assert_eq!(plot.panels[0].legend_entries, 2);
+    assert_eq!(plot.panels[0].legend_rows.len(), 1);
+    text_of(&plot, 0, |t| matches!(t, TextTarget::Legend { .. }));
+
+    let frame = |left| FreeFrame {
+        left,
+        top: 40.0,
+        width: 300.0,
+        height: 200.0,
+        stack: 0,
+    };
+    let mut next = spec.panels[0].clone();
+    next.column = 1;
+    next.series[0].line.color = "#00ffff".to_owned();
+    next.legend.visible = false;
+    spec.panels.get_mut(0).expect("base").free_frame = Some(frame(80.0));
+    next.free_frame = Some(frame(480.0));
+    let panels = vec![spec.panels[0].clone(), spec.panels[1].clone(), next];
+    spec = spec.with_panels(Panels::new(panels));
+    spec.layer_placement = LayerPlacement::Free;
+    let measurer = TextMeasurer::default();
+    let size = figure_size(&spec, &measurer, &FontChoice::default());
+    let plot = resolve_spec(project.tree(), &spec);
+    let svg = render_to_string(&plot, size, &measurer).expect("export");
+    let legend = svg.find("#FEFEFA").expect("legend background");
+    assert!(legend > curve_at(&svg, "#FF00FF"), "curve over the legend");
+    assert!(
+        legend < curve_at(&svg, "#00FFFF"),
+        "legend over the next cell"
+    );
 }

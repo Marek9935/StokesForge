@@ -971,7 +971,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a click on a curve inside the axis strip takes the curve, elsewhere on the strip the axis (A4);
   proven mutants (roles swapped, `0.05` back, bottom and top swapped, old hit order)
 - `stokesforge-render/src/{view,interact}.rs` (modules `tests`):
-  interaction without egui (#262): framing of a gesture (zoom, pan, log scale, inverted axis, overlaid layers, axis alone, unknown panel), reset, nearest point (curve, out of range, hidden or right-hand series, layer of the spec);
+  interaction without egui (#262): framing of a gesture (zoom, pan, log scale, inverted axis, overlaid layers, axis alone, unknown panel), reset, nearest point (curve, out of range, hidden series, layer of the spec);
   proven mutants (pan sign, box filter, linked layer, radius, hidden series);
   geometry of the analysis preview (#261): `PanelTransform::new` (fractional origin, inverted log, zoom, rectangle), initial frame (`fit_range`,
   `axis_frame`),
@@ -1005,6 +1005,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   proven mutants (overlay given the base range: the two geometry tests fail;
   reserve removed: the first SVG test fails;
   reserve always applied: the second fails)
+- `stokesforge-render/tests/geometry.rs` (the hidden right axis layer), `figure_layout.rs`, `render-svg/tests/{freeze,layers,mirrors}.rs`, `render-egui/tests/agreement.rs` (#754, #768, #769):
+  a hidden right axis layer axis keeps its scale, curves, reference lines, shapes and texts; no band, no title, moved or not; frozen range written; pan and zoom move its scale; the top mirror stays; a right layer whose curve is hidden keeps its objects.
 - `stokesforge-render/tests/measurement.rs`:
   the single source of text measurement (invariant 4)
 - `stokesforge-render-egui/src/typst_screen.rs` (`two_passes_of_a_label_share_one_environment`, #718):
@@ -1026,7 +1028,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a width handle pressed near the edge of its reach is still grabbed, for a text and a title (press taken as `pos - drag_delta()`);
   a shape drawn begins at the press point, the first move arriving in the frame of the press (same).
 - `stokesforge-render-egui/tests/interaction.rs`, the box of a set of texts and shapes (#731, `src/set_resize.rs`), each with its witness:
-  a corner scales objects and gaps, also on a log X axis and the right Y axis (scale about each member; left transform for all);
+  a corner scales objects and gaps, also on a log X axis and a right axis layer (scale about each member);
   Shift on a corner and on a side (Shift not passed on);
   a side alone (both factors applied);
   the fixed edge does not drift under a strong factor (drawn points as anchor);
@@ -1041,7 +1043,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   click and double-click on a handle keep set and zoom (guard removed);
   a hidden member is left out (fixture `hidden.visible = true`, no code mutation);
   a handle of the selected shape wins over a text lying on it (the text takes the drag); Ctrl on a handle (#731): one rectangle keeps its centre (Ctrl ignored), Ctrl+Shift its ratio, an arrow end its middle;
-  a set keeps every member's own centre (scaled about the set's centre), on a log X and right Y axis too; a text without width stays; Ctrl released mid-gesture gives the plain result; Ctrl+drag beside a handle or on a member still pans (predicate always true);
+  a set keeps every member's own centre (scaled about the set's centre), on a log X and a right axis layer too; a text without width stays; Ctrl released mid-gesture gives the plain result; Ctrl+drag beside a handle or on a member still pans (predicate always true);
   the middle button pans on a handle;
   a whole-box grab fails the tests of the set move
 - `stokesforge-render-egui/tests/typst.rs` (`every_text_of_a_figure_keeps_a_live_texture_at_every_scale`, #521, #508 point 1):

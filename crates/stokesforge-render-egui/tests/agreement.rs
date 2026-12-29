@@ -59,8 +59,7 @@ use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project, Tree};
 use stokesforge_plot::{
-    AxisScale, LegendPosition, LineStyle, PanelSpec, PlotSpec, PlotType, SeriesAxis, SeriesSpec,
-    SymbolShape,
+    AxisScale, LegendPosition, LineStyle, PanelSpec, PlotSpec, PlotType, SeriesSpec, SymbolShape,
 };
 use stokesforge_render::pipeline::{self, DrawnPlot};
 use stokesforge_render::sample::{self, Sample};
@@ -666,7 +665,11 @@ fn the_realistic_graph_really_exercises_what_it_claims_to() {
     let fixture = realistic();
     let (_, drawn) = render_egui(fixture.project.tree(), &fixture.spec, LARGE);
 
-    assert_eq!(drawn.panels.len(), 5, "five panels, in a 2 × 3 grid");
+    assert_eq!(
+        drawn.panels.len(),
+        6,
+        "five panels in a 2 × 3 grid and one right axis layer"
+    );
     assert_eq!(drawn.omitted_panels, 0, "no panel must be omitted");
     assert_eq!(drawn.broken_series, 1, "one broken reference, on purpose");
     assert_eq!(
@@ -682,20 +685,28 @@ fn the_realistic_graph_really_exercises_what_it_claims_to() {
         .expect("a panel with a logarithmic ordinate");
     assert!(calibration.y_range.0 > 0.0, "{:?}", calibration.y_range);
 
+    let right = drawn
+        .panels
+        .iter()
+        .find(|panel| panel.overlay.is_some())
+        .expect("a right axis layer");
     let kinetics = drawn
         .panels
         .iter()
-        .find(|panel| panel.y2_range.is_some())
-        .expect("a panel with a secondary axis");
+        .find(|panel| panel.overlay.is_none() && (panel.row, panel.column) == (0, 1))
+        .expect("the layer it covers");
     assert_ne!(
-        kinetics.y2_range.map(|r| r.0),
-        Some(kinetics.y_range.0),
+        right.y_range.0, kinetics.y_range.0,
         "the right axis has the same framing as the left one: it is not \
          really secondary"
     );
 
     assert!(
-        drawn.panels.iter().all(|panel| panel.legend_entries > 0),
+        drawn
+            .panels
+            .iter()
+            .filter(|panel| panel.overlay.is_none())
+            .all(|panel| panel.legend_entries > 0),
         "each panel must carry a legend"
     );
 }
@@ -929,8 +940,8 @@ fn witness_each_r5_feature_changes_the_figure() {
             }
         }),
         ("marker shape", |spec| {
-            if let Some(panel) = spec.panels.get_mut(1) {
-                panel.series[1].symbol.shape = SymbolShape::Cross;
+            if let Some(panel) = spec.panels.get_mut(5) {
+                panel.series[0].symbol.shape = SymbolShape::Cross;
             }
         }),
         ("logarithmic scale", |spec| {
@@ -939,8 +950,8 @@ fn witness_each_r5_feature_changes_the_figure() {
             }
         }),
         ("secondary axis", |spec| {
-            if let Some(panel) = spec.panels.get_mut(1) {
-                panel.series[1].axis = SeriesAxis::Left;
+            if let Some(panel) = spec.panels.get_mut(5) {
+                panel.overlay = Some(stokesforge_plot::OverlaySpec::new(false, false));
             }
         }),
         ("legend", |spec| {
@@ -2483,4 +2494,31 @@ fn the_two_backends_draw_an_offset_legend_and_a_cut_legend_alike() {
         frame.1 >= area.1 && frame.3 <= area.3,
         "{frame:?} in {area:?}"
     );
+}
+
+/// #754, #769: a right axis layer with a hidden axis, with Plotters' tick
+/// marks and with custom ones: the backends agree, and hiding changes the
+/// figure. Witness: one backend drawing the hidden axis.
+#[test]
+fn the_two_backends_agree_on_a_hidden_right_layer_axis() {
+    use stokesforge_plot::{OverlaySpec, Panels, TickDirection};
+    let fixture = minimal();
+    let tree = fixture.project.tree();
+    for direction in [TickDirection::Out, TickDirection::In] {
+        let mut shown = fixture.spec.clone();
+        let mut panels: Vec<PanelSpec> = shown.panels.iter().cloned().collect();
+        let mut layer = PanelSpec::overlay_on(&panels[0], OverlaySpec::new(false, true));
+        layer.series.push(panels[0].series[0].clone());
+        layer.left.tick_direction = direction;
+        panels[0].top.mirror = true;
+        panels[0].top.tick_direction = direction;
+        panels.push(layer);
+        shown.panels = Panels::new(panels);
+        let mut hidden = shown.clone();
+        hidden.panels.get_mut(1).expect("layer").left.visible = false;
+        let (a, _) = agree(tree, &shown, SIZE, "right axis shown");
+        let (b, drawn) = agree(tree, &hidden, SIZE, "right axis hidden");
+        assert_eq!(drawn.panels[1].axis_areas.right.size, 0, "{direction:?}");
+        assert_ne!(a, b, "{direction:?}: hiding changes the figure");
+    }
 }

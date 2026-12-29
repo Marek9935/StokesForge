@@ -23,8 +23,8 @@
 
 use egui::{PointerButton, Pos2, Response};
 use stokesforge_plot::{
-    AnnotationRef, AnnotationSpec, LegendOffset, PlotSpec, SeriesAxis, ShapeRef, ShapeSpec,
-    TextAnchor, TextTarget,
+    AnnotationRef, AnnotationSpec, LegendOffset, PlotSpec, ShapeRef, ShapeSpec, TextAnchor,
+    TextTarget,
 };
 use stokesforge_render::PanelTransform;
 
@@ -227,12 +227,7 @@ impl GraphView {
                     TextTarget::Legend { panel } => {
                         Moved::Legend(panel, self.legend_offset_at(target, center)?)
                     }
-                    _ => {
-                        let right = target
-                            .anchor(spec)
-                            .is_some_and(|anchor| anchor.axis == SeriesAxis::Right);
-                        Moved::Text(target, self.text_anchor_at(target, right, center)?)
-                    }
+                    _ => Moved::Text(target, self.text_anchor_at(target, center)?),
                 };
                 Some(Member {
                     original,
@@ -247,14 +242,13 @@ impl GraphView {
     fn moved_member(&self, member: &Member, press: Pos2, delta: egui::Vec2) -> Option<Moved> {
         match &member.original {
             Moved::Annotation(target, original) => {
-                let right = original.axis == SeriesAxis::Right;
                 let panel = self
                     .last
                     .as_ref()?
                     .panels
                     .iter()
                     .find(|panel| panel.index == target.panel)?;
-                let transform = PanelTransform::of_axis(panel, right)?;
+                let transform = PanelTransform::of(panel)?;
                 // From the pixel of the stored anchor, not of the rounded drawn
                 // center: the gap is then exactly the pointer's.
                 let (px, py) = transform
@@ -288,9 +282,8 @@ impl GraphView {
             Moved::Text(..) | Moved::Legend(..) if delta == egui::Vec2::ZERO => {
                 Some(member.original.clone())
             }
-            Moved::Text(target, anchor) => {
-                let right = anchor.axis == SeriesAxis::Right;
-                let anchor = self.text_anchor_at(*target, right, member.start.0 + delta)?;
+            Moved::Text(target, _) => {
+                let anchor = self.text_anchor_at(*target, member.start.0 + delta)?;
                 Some(Moved::Text(*target, anchor))
             }
             Moved::Legend(panel, _) => {

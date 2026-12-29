@@ -16,6 +16,7 @@
 //! No UI type here (#263): texts and tabs are built by the callers.
 
 use stokesforge_core::compose::overlay_base;
+pub use stokesforge_core::compose::switch_off_mirrors_under_overlays;
 use stokesforge_plot::{AxisSide, PanelSpec, PlotSpec};
 
 /// The four sides of a cell, in the order of the tabs of Graph Properties.
@@ -179,11 +180,7 @@ pub fn side_use(spec: &PlotSpec, panel: usize, place: AxisSide) -> SideUse {
     };
     let cell = cell_of(layer);
     if layer.overlay.is_none() {
-        let mirror = match place {
-            AxisSide::Top => true,
-            AxisSide::Right => !layer.uses_right_axis(),
-            _ => false,
-        };
+        let mirror = matches!(place, AxisSide::Top | AxisSide::Right);
         let held_by = mirror
             .then(|| overlay_drawn_at(spec, cell, place))
             .flatten()
@@ -254,47 +251,11 @@ pub fn usable_place(spec: &PlotSpec, panel: usize, wanted: AxisSide) -> AxisSide
         .unwrap_or(wanted)
 }
 
-/// An overlay that draws its axis at the top or on the right takes the cell's
-/// mirror there (#396): the mirror is switched off in the same spec, hence in
-/// the same undoable command as the creation of the overlay. Applied to every
-/// overlay of `spec`; a mirror that is not requested stays untouched.
-pub fn switch_off_mirrors_under_overlays(spec: &mut PlotSpec) {
-    let taken: Vec<((usize, usize), AxisSide)> = spec
-        .panels
-        .iter()
-        .flat_map(|panel| {
-            let overlay = panel.overlay?;
-            Some([
-                (overlay.x_top && panel.bottom.visible).then_some((cell_of(panel), AxisSide::Top)),
-                (overlay.y_right && panel.left.visible)
-                    .then_some((cell_of(panel), AxisSide::Right)),
-            ])
-        })
-        .flatten()
-        .flatten()
-        .collect();
-    for (cell, place) in taken {
-        for panel in spec.panels.iter_mut() {
-            if cell_of(panel) != cell || panel.overlay.is_some() {
-                continue;
-            }
-            if place == AxisSide::Top && panel.top.mirror {
-                panel.top.mirror = false;
-                // The unit derived from the bottom axis (#657) goes with its
-                // mirror; Undo gives both back.
-                panel.top.derived = None;
-            } else if place == AxisSide::Right && panel.mirrors_right() {
-                panel.right.mirror = false;
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use stokesforge_core::NodeId;
-    use stokesforge_plot::{OverlaySpec, Panels, SeriesAxis, SeriesSpec};
+    use stokesforge_plot::{OverlaySpec, Panels, SeriesSpec};
 
     fn spec_of(panels: Vec<PanelSpec>) -> PlotSpec {
         PlotSpec::empty("T").with_panels(Panels::new(panels))
@@ -341,7 +302,6 @@ mod tests {
         let mut spec = base_and_overlay(OverlaySpec::new(true, true));
         let layer = &mut spec.panels.get_mut(1).unwrap();
         layer.series.push(SeriesSpec::new(NodeId::from_raw(900)));
-        layer.series[0].axis = SeriesAxis::Right;
         assert_eq!(
             side_use(&spec, 1, AxisSide::Right).field,
             Some(AxisSide::Left)
@@ -364,18 +324,16 @@ mod tests {
     }
 
     #[test]
-    fn a_real_right_axis_is_not_held_by_an_overlay_on_the_right() {
+    fn the_right_of_the_base_is_held_by_a_right_axis_layer() {
         let mut spec = base_and_overlay(OverlaySpec::new(false, true));
-        assert_eq!(
-            side_use(&spec, 0, AxisSide::Right).held_by,
-            Some(SideHolder::Overlay { layer: 1 })
-        );
-        let base = spec.panels.get_mut(0).unwrap();
-        base.series.push(SeriesSpec::new(NodeId::from_raw(900)));
-        base.series[0].axis = SeriesAxis::Right;
+        spec.panels
+            .get_mut(1)
+            .unwrap()
+            .series
+            .push(SeriesSpec::new(NodeId::from_raw(900)));
         let right = side_use(&spec, 0, AxisSide::Right);
-        assert!(!right.mirror);
-        assert_eq!(right.held_by, None, "it stacks with the overlay bands");
+        assert!(right.mirror);
+        assert_eq!(right.held_by, Some(SideHolder::Overlay { layer: 1 }));
     }
 
     #[test]

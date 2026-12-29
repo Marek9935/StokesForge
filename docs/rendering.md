@@ -201,7 +201,9 @@ the copy, `pyst`, `frame_sizes`), so the size is measured on what is drawn. The
 stored spec is never changed; Ctrl+Z restores the text.
 
 Which column a text reads (`core::resolve::text_context`, Origin-like): a
-bottom or top axis title the X column of the first series of the layer; a left
+bottom or top axis title the X column of the first series of the layer (an
+ordinary layer without a series reads its right Y axis layers, which follow its
+X axis, #769); a left
 or right axis title the Y column of the first series on that side; a graph or
 layer title and a free text the Y column of the first series of the layer (the
 graph title: of the first layer that has one); a colour-bar break label the Y
@@ -210,6 +212,9 @@ a legend entry its own series. A hidden series counts, a row series does not.
 `core::resolve::column_fields` gives the fields (the same for the legend). A
 reference with no column (no series, column deleted) makes every variable the
 translated « (broken reference) » of `FigureTexts`, on screen and in export.
+One exception (#769): an axis title that is exactly the untouched default
+`AXIS_TITLE_TEMPLATE`, on a layer without curves and with no column to read, draws nothing and reserves what
+an untitled axis does; the stored text stays, so it comes back with a curve.
 
 Explicit column (#501, lot 4, syntax of lot 5): `col` is a Typst dictionary,
 `#col.A.ln` (any of the ten names: `.long-name`, `.u`, `.xp`…) reads column `A`,
@@ -359,7 +364,8 @@ learned.
 4. **decimate** (`decimate`), which needs this width;
 5. **paint**, in pixels (`paint`);
 6. **the legend** last, on top, and measured by the same path as the
-   axes.
+   axes (under the colour bar, the moved titles and the free texts; with
+   layers over this one, after the last of them, #172).
 
 None of this knows the type of the plotted columns: the pipeline receives
 `ResolvedValues`, that is `f64`s, and it already discards non-finite points.
@@ -422,7 +428,7 @@ knows how to put down.
 
 **Tick label factor (#676).** `AxisSpec::tick_label_factor` multiplies the **displayed** tick values (0.1 reads 10 with 100). Only the scales whose labels are decimal data values read the factor (`AxisScale::takes_label_factor`: Linear, Reciprocal, Offset Reciprocal, Probability, Logit); it is kept but ignored on Log10, Ln, Log2 and Probit, by `AxisSpec::tick_label_multiplier` and again by `scale::effective_multiplier`. Data, framing and `AxisTransform` never read it, but the **ticks do**: they are picked among round **displayed** numbers (form 676-1 card F3), through the `_scaled` twins `key_points_scaled`, `minor_key_points_scaled`, `uneven_ticks_scaled` and `TickedRange::new_scaled` (factor 2.54 gives 0.5, 1, 1.5 on a linear axis: the interval `range * m` goes to Plotters and the points come back divided by `m`; Reciprocal takes `decade_candidates(range * m) / m`; Offset Reciprocal and the narrow fallback take Plotters' values of the displayed interval; Probability and Logit keep their fraction candidates, so with a factor that is not a power of ten the labels are products). `TickFormat::scaled(.., multiplier)` is the funnel (`new` is the factor 1): decimals come from the displayed numbers, `with_label_every` reads its own multiplier. The pipeline gives the same multiplier to the edge reserves, `count_of`, the tick marks, the minor ticks, the grid and the formats; `tick_count_scaled` and `with_collisions` measure the displayed text. A mirror axis uses its source's formatter. The analysis preview (`axis_ticks`) and the colour bar stay in data units. A product that overflows writes an empty label. Witnesses: `scale.rs` tests, `render-svg/tests/tick_density.rs` and `edge_labels.rs`, `render-egui/tests/agreement.rs`, battery `b13`.
 
-**Tick notation (#689).** `AxisSpec::tick_label_notation` (`TickNotation`: Automatic, the default, Decimal, Scientific, Engineering) chooses how an axis writes its labels; nothing is chosen from the numbers, so the fixed label bands (`Y_LABEL_AREA` 64, `X_LABEL_AREA` 52) do not grow and a wide label may overlap the axis title (accepted; "-1234567" still fits the 66 px before the image edge: `MARGIN` + `Y_LABEL_AREA` minus the label gap). **The one exception is the Scientific room (#696):** a Y axis that is visible, writes tick labels and is in Scientific makes its label band wide enough to keep them clear of its rotated title. `CellPlan` keeps, per side, the width needed (`need_left` / `need_right`, the largest of the cell's layers): `scientific_width` (the template label plus `LABEL_GAP`) plus the height of the title of the axis whose band it is (`need`; 0 when that title is hidden or its label empty, a hand-dragged title still counts), measured on a fixed one-line sample ("Hg") at the title's size and family: the room covers a one-line title of that size, never its text, so graphs with the same notation and digits stay aligned whatever their titles (a wrapped or multi-line title is not counted). The template is the widest label the axis's digits setting can write ("-8.", digits - 1 times "8", "×10⁻⁸⁸"), measured through the probe at the axis's label size (graph scale and fonts follow). The room is `max(0, need - the band drawn without it)` (`room_left()` / `room_right()`, the band being `band_left()` / `band_right()`, growth of the text of all the layers included), added in `left_area` / `right_unit` and left out by `tuck_right`, never part of `Grow`. It follows the digits, never the data. The frame keeps its size and the image grows (a Fixed figure reports `fixed_overflow`, a Free cell keeps its stored Left). Which axis decides: left band = `spec.left`, right data axis = `spec.right`, right mirror with labels = its source `spec.left` (a mirror has no title), overlaid right axis = the layer's `spec.left`. Automatic, Decimal and Engineering keep today's bands to the pixel; the X axis is untouched. **Automatic is the code of the scale as it always was** (`TickFormat::automatic_label`); the others go through `TickFormat::notated_label` and the writers `format_positional`, `format_scientific` and `format_engineering` (`scale::write_notation`), set by `TickFormat::with_notation(notation, digits)` at **every** site (edge reserves, `count_of`, `collide`, the secondary axis) and by `scale::LabelForm` in `tick_count_scaled`; the colour bar and the analysis preview (`axis_ticks`) stay Automatic. The value written is the tick times the factor, the decimal comma is applied after ("1,5M"), the minus is ASCII, a tick closer to 0 than 1e-9 of the largest is "0". Scientific: "1.5×10⁶", `AxisSpec::tick_label_digits` significant digits (1 to 10, default `DEFAULT_TICK_LABEL_DIGITS` = 2), a fixed count, zeros kept ("1.0×10⁶"), plain rounding. Engineering: the exponent a multiple of three, the SI prefixes y z a f p n µ (U+00B5) m, none, k M G T P E Z Y (kilo is a lowercase "k"), the integer part never rounded ("250k" at 2 digits, "1.50M" at 3), a carry moves to the next prefix ("1.00M"), beyond the prefixes the ×10ⁿ form. Decimal: positional, twelve significant digits, never an exponent. Per scale: Linear, Reciprocal, Offset Reciprocal, Probability, Logit and the data ticks of Log10, Log2 write the value (0.5 reads "5.0×10⁻¹" or "500m"); the Log10 decades read "10000000", "10⁶", "1M"; Log2 powers read the number in full, or rounded at the digits; **Ln** (powers of e) and **Probit** (probits) ignore the setting. A mirror axis uses its source's; a **derived top axis** (#657) writes its own numbers through `DerivedTicks` with the **top** axis's notation and digits (`DerivedTicks::with_notation`, `derived_tick_count` takes the top's `LabelForm`), never the bottom's, and the bottom's factor never applies. Witnesses: `render-svg/tests/derived_top.rs`, `scale.rs` tests,  `render-svg/tests/tick_notation.rs`, `tick_density.rs`, `edge_labels.rs`, `mirrors.rs`, `render-egui/tests/agreement.rs`, battery `b13`.
+**Tick notation (#689).** `AxisSpec::tick_label_notation` (`TickNotation`: Automatic, the default, Decimal, Scientific, Engineering) chooses how an axis writes its labels; nothing is chosen from the numbers, so the fixed label bands (`Y_LABEL_AREA` 64, `X_LABEL_AREA` 52) do not grow and a wide label may overlap the axis title (accepted; "-1234567" still fits the 66 px before the image edge: `MARGIN` + `Y_LABEL_AREA` minus the label gap). **The one exception is the Scientific room (#696):** a Y axis that is visible, writes tick labels and is in Scientific makes its label band wide enough to keep them clear of its rotated title. `CellPlan` keeps, per side, the width needed (`need_left` / `need_right`, the largest of the cell's layers): `scientific_width` (the template label plus `LABEL_GAP`) plus the height of the title of the axis whose band it is (`need`; 0 when that title is hidden or its label empty, a hand-dragged title still counts), measured on a fixed one-line sample ("Hg") at the title's size and family: the room covers a one-line title of that size, never its text, so graphs with the same notation and digits stay aligned whatever their titles (a wrapped or multi-line title is not counted). The template is the widest label the axis's digits setting can write ("-8.", digits - 1 times "8", "×10⁻⁸⁸"), measured through the probe at the axis's label size (graph scale and fonts follow). The room is `max(0, need - the band drawn without it)` (`room_left()` / `room_right()`, the band being `band_left()` / `band_right()`, growth of the text of all the layers included), added in `left_area` / `right_unit` and left out by `tuck_right`, never part of `Grow`. It follows the digits, never the data. The frame keeps its size and the image grows (a Fixed figure reports `fixed_overflow`, a Free cell keeps its stored Left). Which axis decides: left band = `spec.left`, right mirror with labels = its source `spec.left` (a mirror has no title), overlaid right axis = the layer's `spec.left`. Automatic, Decimal and Engineering keep today's bands to the pixel; the X axis is untouched. **Automatic is the code of the scale as it always was** (`TickFormat::automatic_label`); the others go through `TickFormat::notated_label` and the writers `format_positional`, `format_scientific` and `format_engineering` (`scale::write_notation`), set by `TickFormat::with_notation(notation, digits)` at **every** site (edge reserves, `count_of`, `collide`, the secondary axis) and by `scale::LabelForm` in `tick_count_scaled`; the colour bar and the analysis preview (`axis_ticks`) stay Automatic. The value written is the tick times the factor, the decimal comma is applied after ("1,5M"), the minus is ASCII, a tick closer to 0 than 1e-9 of the largest is "0". Scientific: "1.5×10⁶", `AxisSpec::tick_label_digits` significant digits (1 to 10, default `DEFAULT_TICK_LABEL_DIGITS` = 2), a fixed count, zeros kept ("1.0×10⁶"), plain rounding. Engineering: the exponent a multiple of three, the SI prefixes y z a f p n µ (U+00B5) m, none, k M G T P E Z Y (kilo is a lowercase "k"), the integer part never rounded ("250k" at 2 digits, "1.50M" at 3), a carry moves to the next prefix ("1.00M"), beyond the prefixes the ×10ⁿ form. Decimal: positional, twelve significant digits, never an exponent. Per scale: Linear, Reciprocal, Offset Reciprocal, Probability, Logit and the data ticks of Log10, Log2 write the value (0.5 reads "5.0×10⁻¹" or "500m"); the Log10 decades read "10000000", "10⁶", "1M"; Log2 powers read the number in full, or rounded at the digits; **Ln** (powers of e) and **Probit** (probits) ignore the setting. A mirror axis uses its source's; a **derived top axis** (#657) writes its own numbers through `DerivedTicks` with the **top** axis's notation and digits (`DerivedTicks::with_notation`, `derived_tick_count` takes the top's `LabelForm`), never the bottom's, and the bottom's factor never applies. Witnesses: `render-svg/tests/derived_top.rs`, `scale.rs` tests,  `render-svg/tests/tick_notation.rs`, `tick_density.rs`, `edge_labels.rs`, `mirrors.rs`, `render-egui/tests/agreement.rs`, battery `b13`.
 
 On a log scale, zero and negatives have no image: they are removed from the
 plot, as `NaN`s already are.
@@ -519,10 +525,9 @@ the visible range, whichever order the bounds are in (an inverted axis draws
 it); nothing is drawn on the frame's edge, nothing is ever drawn outside the
 frame, never a panic on a non-finite value. A reference line never takes part in
 the automatic framing (0 does not stretch a 1..5 axis). Which axes: bottom and
-left of an ordinary layer, the **active** right Y (a series attached to it),
-mapped through the secondary plot area with y2's range, and the own axes of an
-overlaid layer (its top and right). A mirror axis (top, inactive right) has no
-list and draws nothing. Themes never set them (`theme_family`: `never`, data
+left of an ordinary layer and the own axes of an overlaid layer (its top and
+right; the lines of its Y axis stay when that axis is hidden, #754). A mirror
+axis (top, right) has no list and draws nothing. Themes never set them (`theme_family`: `never`, data
 values like the range) and `GraphTheme::capture` leaves them behind.
 
 ### Clipping: in pixels, not in data
@@ -744,13 +749,13 @@ result is cached and a frame without change costs one
 
 ### Automatic framing (#529)
 
-An axis without an explicit range takes the extent of the data plus margins, in percent of that extent (`framing::AutoMargins`, `framing::auto_frame`; `pipeline::padded` and `interact::fit_range` both call it, so the graph and the analysis preview agree, #269). The margins are per edge of the frame: defaults left 0, right 0, bottom 1, top 5. The horizontal axis takes left and right, the vertical axes (left and Y2) bottom and top. On an inverted axis (Inverted, or From > To) bottom and top stay the edges of the frame, so `bottom` applies to the high bound. A bound that lands on the zero baseline of positive bars takes no margin (the bars sit on the frame); a constant series or a single point widens by 5 % of its value (1 at zero); a logarithmic axis (any base) snaps to whole units of its transformed space (decades, powers of e or of 2) and ignores the margins; no data gives `0..1`; a margin that would overflow leaves the bound where it is (invariant 10). X error bars and bar edges are part of the horizontal extent, Y error bars of the vertical one. An overlaid layer's own axis (its Y2 or its own top X) takes this same rule on its own data and is never aligned on the covered layer's ticks (#529 form 529-5 replaced the #174 alignment). The margins reach the pipeline in `FigureTexts::margins` (`FigureTexts::with_margins`), never in the `PlotSpec`; `GraphView::set_figure_texts` drops the screen cache when they change, and an export must be given the same ones as the screen.
+An axis without an explicit range takes the extent of the data plus margins, in percent of that extent (`framing::AutoMargins`, `framing::auto_frame`; `pipeline::padded` and `interact::fit_range` both call it, so the graph and the analysis preview agree, #269). The margins are per edge of the frame: defaults left 0, right 0, bottom 1, top 5. The horizontal axis takes left and right, the vertical axes (left and Y2) bottom and top. On an inverted axis (Inverted, or From > To) bottom and top stay the edges of the frame, so `bottom` applies to the high bound. A bound that lands on the zero baseline of positive bars takes no margin (the bars sit on the frame); a constant series or a single point widens by 5 % of its value (1 at zero); a logarithmic axis (any base) snaps to whole units of its transformed space (decades, powers of e or of 2) and ignores the margins; no data gives `0..1`; a margin that would overflow leaves the bound where it is (invariant 10). X error bars and bar edges are part of the horizontal extent, Y error bars of the vertical one. An axis shared by a layer and the layers over it (X without `x_top`, Y without `y_right`) takes the curves of all of them (`pipeline::framed_by`, #769): drawn, frozen, and on a reciprocal scale the side of the pole, which the following layers hide from too. An overlaid layer's own axis (its Y2 or its own top X) takes this same rule on its own data and is never aligned on the covered layer's ticks (#529 form 529-5 replaced the #174 alignment). The margins reach the pipeline in `FigureTexts::margins` (`FigureTexts::with_margins`), never in the `PlotSpec`; `GraphView::set_figure_texts` drops the screen cache when they change, and an export must be given the same ones as the screen.
 
 **Edge numbers (#529, A5).** The first and the last number of a horizontal axis are never cut by the figure edge. `pipeline::edge_reserves` reads the **written** range of each cell's bottom axis (the top one for an overlay with its own X), takes the ticks the draw places (same `tick_count` with the stored frame width as length, so there is no circularity; same `TickFormat` and "Label every"), measures the numbers like the draw does and returns, per column, how far the first and the last overhang the frame edge. `ExplicitGrid::build` takes the larger of that and the usual gutter, so the figure grows its outer margin just enough, only when a tick sits at the edge and its label is wider than `MARGIN`; screen, exports and `figure_layout` share it (invariant 5). An axis still on Auto (no data yet, a file opened by the CLI) asks for nothing and keeps the old margin; a legacy graph (no stored frames) and the free placement are not reserved either.
 
 **Generalised (#634): nothing purely automatic.** The same discipline applies to every default taken from a constant. `PlotSpec::base` (`stokesforge_plot::GraphBase`) holds the built-in text sizes (title, layer title, axis title, label), the font family, the legend metrics, the tick marks in pixels, the colour-bar strip thickness and the automatic ink with its background; it is written at creation and, for an old file, at opening (`pipeline::freeze_base`, called wherever `freeze_ranges` is, plus the load normaliser; it depends on no data, so it also runs during a recalculation, and it rewrites the ink when the background changed). Resolution is `hand-set > graph-level (GraphText: family, scale, colours) > base > constant`: `GraphText::base_size(TextRole)` replaces the role constant as the *starting size* of an Auto text (the scale still multiplies it), `PlotSpec::graph_text()` takes the family from the base when the graph has none, `LegendSpec::with_base` fills the legend metrics and `LegendSpec::margin_px` gives the corner margin (`legend_margin`, #663), `MarkStyle` and `custom_ticks` read the tick pixels (a base equal to what Plotters would draw keeps the default path, so pixels do not move), `color_bar::thick` the strip, and `pipeline::ink_on` the ink (stored ink only while the background is the same). The layout bands keep measuring against `TextRole::built_in`. Absent base = the constants, to the pixel. `freeze_auto_ranges` also writes what is derived from data or layout: colour-bar segment ends and the width of bars (never the place of an automatic legend: it is laid out from its corner and the base margin at each draw, #663; it only converts an old dragged data anchor into an offset). Setting a family other than the embedded default (`GraphBase::DEFAULT_FAMILY`, exact match after trim) makes the tick numbers literal Typst text; the embedded default reads as no family in `graph_text()` (`GraphBase::chosen_family`), so writing the base never changes the drawing (#740). A graph `text_font` always wins, "Noto Sans" included. Not in the base: figure margins (stay computed), title and colour-bar anchors, minor tick count.
 
-**Frozen ranges (#529).** The automatic range is computed once, at creation, and written. `stokesforge_render_svg::freeze_auto_ranges(tree, spec, margins, measurer, choice)` draws the spec once with the export's measurement and copies `DrawnPanel::x_range` / `y_range` / `y2_range` into the `bottom` / `left` / `right` axes still on Auto (`auto_range = false`, From/To in data space, in the axis direction via `AxisSpec::orient`). It draws rather than calling `padded` so that the written range is the single drawn one (the drawing is the one source of `DrawnPanel::x_range` / `y_range` / `y2_range`, on the export's measurement); an axis the layer does not own (`overlay.x_top` / `y_right` unticked) is skipped, and an axis with no data (`DrawnPanel::has_data`) stays on Auto until a command gives it some. The application calls it in `AppState::execute` (new graph, Add Layer, Y2 added by an add, analysis graphs), `pyst` in `bridge::freeze_ranges` (default margins); the Auto button of the Axes page calls it on a copy of the draft. `auto_range = true` stays readable and drawn (old files). Reset Zoom (`ViewState::reset`) falls back on the written range, since it is now the spec's explicit framing.
+**Frozen ranges (#529).** The automatic range is computed once, at creation, and written. `stokesforge_render_svg::freeze_auto_ranges(tree, spec, margins, measurer, choice)` draws the spec once with the export's measurement and copies `DrawnPanel::x_range` / `y_range` into the `bottom` / `left` axes still on Auto (`auto_range = false`, From/To in data space, in the axis direction via `AxisSpec::orient`). It draws rather than calling `padded` so that the written range is the single drawn one (the drawing is the one source of `DrawnPanel::x_range` / `y_range`, on the export's measurement); an axis the layer does not own (`overlay.x_top` / `y_right` unticked) is skipped, and an axis with no data (`DrawnPanel::has_data`) stays on Auto until a command gives it some. The application calls it in `AppState::execute` (new graph, Add Layer, Y2 added by an add, analysis graphs), `pyst` in `bridge::freeze_ranges` (default margins); the Auto button of the Axes page calls it on a copy of the draft. `auto_range = true` stays readable and drawn (old files). Reset Zoom (`ViewState::reset`) falls back on the written range, since it is now the spec's explicit framing.
 
 ### The cache key has exactly four terms
 
@@ -819,9 +824,13 @@ areas requested by its layers (`CellPlan`), so that all of them have the same
 plot area (linked dimension); the overlaid layer inherits the area of the
 covered layer (`BaseFrame`), and has neither title nor background. Its `bottom` axis
 is its X axis, displayed **on top** with its own scale if `x_top` (otherwise the X scale
-is that of the covered layer), likewise `left` / `y_right` for the Y axis on the right.
+is that of the covered layer, framed on the curves of both), likewise `left` / `y_right` for the Y axis on the right.
 Its axes are plotted by Plotters' secondary axes; its series
-have no secondary ordinate. Its axes obey the tick settings of an ordinary axis
+are on its one Y scale. A second Y scale in a plot area is a **right axis layer**
+(`y_right` without `x_top`), never a second scale in a layer (#769): hiding its
+axis (`left.visible` false) removes its band and its title, moved by hand or not,
+and keeps its scale, curves, reference lines, shapes and texts (#754, #768).
+Its axes obey the tick settings of an ordinary axis
 (#763; same mesh passes, `draw_ticks` and `draw_minor_ticks`). Plotters sizes
 tick marks as 5 % of the smaller side of the area it draws in, a thin strip
 here (0 px): `draw_panel` therefore sets `set_all_tick_mark_size` to
@@ -839,7 +848,10 @@ by the number of layers displaying an axis there, `CellPlan::top_levels` /
 level: a layer with no displayed axis, or a deleted one, leaves no empty band.
 Since Plotters sticks the secondary axis to the plot area, each layer axis is
 plotted in an "axis only" area (`area.shrink`) that takes the edges of the
-plot area along the axis direction and is placed at its band.
+plot area along the axis direction and is placed at its band. Those edges are
+read from the plot area as drawn (`frame`), never summed again from the axis
+areas: a colour bar band (#499) is not in that sum, and the numbers would no
+longer match the curves.
 `AxisArea::offset` is the distance from the band to the plot area, which
 `hit::axis_component_at` counts.
 
@@ -859,9 +871,7 @@ On the strip a curve under the pointer beats the axis (#529: double-click
 looks for a shape, then a curve, then the axis; a marker on the frame edge is
 picked from outside the frame too; right-click looks for a curve only on the
 plot area); off the curve the strip picks the axis. Shapes, texts and
-annotations keep their priority. Known limit: a data right axis
-(`SeriesAxis::Right`) of the ordinary layer keeps its title at the outer edge of
-the whole area. Test: `geometry.rs`, `layers.rs`, `hit.rs`.
+annotations keep their priority. Test: `geometry.rs`, `layers.rs`, `hit.rs`.
 
 **No handle outside the Page Layout Mode (#426).** The outer boundary of a cell
 (#394), the left and top edges of the figure (#405) and the edges and the plot
@@ -883,10 +893,15 @@ by `draw_panel` with the own scales of each layer). The legend of the
 overlaid layer stays hidden when it is created; showing it produces a
 second one, limited to its curves. The added rows have no rank in the
 ordinary layer: `DrawnPlot::legend_rows` does not designate them (no drag
-or selection through them). Test: `geometry.rs`.
+or selection through them). It is painted after every layer of its cell, so
+no curve of an overlaid layer crosses it (`PendingLegend`, painted by
+`draw_on`; in free placement the cells drawn later still cover it); it then
+also covers the free texts, moved titles and colour bar of its own layer
+where they overlap. With no layer over it, it is painted in its own layer,
+under those. Test: `geometry.rs`, `layers.rs`.
 
 **Mirror axes (#176).** On an ordinary layer, `AxisSpec::mirror` of the top
-(`top`) and the right (`right`, when no series is attached there) plots
+(`top`) and the right (`right`) plots
 an axis that takes the scale, bounds and ticks of the bottom and
 left, **without a title**, through Plotters' secondary axes. An overlaid
 layer of the cell that occupies this side wins (`CellPlan::mirror_top` /
@@ -924,7 +939,7 @@ edge of the top band and listed as a `TextTarget::AxisTitle` of the top side
 (pickable, draggable). An overlay with its own top hides the derivation
 (`cell_sides::switch_off_mirrors_under_overlays` clears it, Undo restores it).
 Under a closed frame the derived top keeps its numbers, major and minor ticks:
-`PanelSpec::give_top_axis_its_numbers`, the twin of `give_right_axis_its_numbers`,
+`PanelSpec::give_top_axis_its_numbers`
 is called by `set_frame_closed`, by a theme's Axes part, by the Unit list and by
 `pyst.set_graph(x_top_unit=)`; a closed top without a unit stays the plain line.
 Over a short range the round candidates (1, 2, 5, 3...) may leave fewer than four
@@ -932,10 +947,9 @@ majors (1.55 to 3.10 eV holds only 2 and 3): the ticks then take the nice values
 of the unit (`DERIVED_MIN_MAJORS`).
 Tests: `scale.rs`, `render-svg/tests/derived_top.rs`, `agreement.rs`.
 The Light and Dark themes (#649) are a closed frame whose mirrors have no
-tick marks either (`ticks` and `minor_ticks` false): plain lines. A series
-attached to the right axis makes that axis real: `PanelSpec::set_series_axis`
-and a theme's Axes part give it `tick_labels` and `ticks` back
-(`give_right_axis_its_numbers`).
+tick marks either (`ticks` and `minor_ticks` false): plain lines. A right axis
+layer over a closed frame has its own numbers and ticks, those of its own `left`
+axis (#649, #769).
 
 **Tick marks and tick direction (#344).** `AxisSpec::ticks` (plotted tick marks) and
 `AxisSpec::tick_direction` (`TickDirection`: `Out` default, `In`, `Both`)
@@ -1172,7 +1186,7 @@ rows of the same height.
 
 **Free texts** (issue #35): plotted last, on top of the legend,
 centered (`HPos`/`VPos::Center`) on their data point projected like a
-series (`scale::forward`, same secondary axis); a point ≤ 0 on a log axis
+series (`scale::forward`, same plot area); a point ≤ 0 on a log axis
 is not plotted, but a point outside the framing is
 (#163, lifting of the 2026-10-01 decision): the text can be put in the
 margins, title band or tick area, on screen as in the export. A free angle does not
@@ -1732,7 +1746,7 @@ the Y extent of the framing includes them. The `ErrorBar` type keeps its
 meaning (line and markers); it no longer is the only one that shows whiskers.
 
 `DrawnPanel::series_geometry` keeps the pixels of the series after decimation,
-projection onto the left or right axis and clipping (line runs, whiskers,
+projection and clipping (line runs, whiskers,
 markers, bars and free end of each bar). `series_selection` designates
 them; `GraphView` paints the selection there without modifying the figure cache or
 the model. Ranks stay those of the spec, even when a series is hidden.
@@ -1794,7 +1808,10 @@ the gap, its label under the bar after the value label, smaller (`BarStyles::sma
 (`color_bar::band(spec)`, a function of the spec alone, fixed thicknesses) that `CellPlan` adds to the
 gutters on that side: the image grows (and a Fixed figure reports `fixed_overflow`), the frame never
 changes, and `draw_panel` gives the chart `margin_bottom/right(MARGIN + band)` **for every layer of the
-cell** (superimposed layers must keep the same plot area). Those two places force the orientation
+cell** (superimposed layers must keep the same plot area). A bar climbs into the title zone of the bottom
+or right axis area when no title is written there (`CellPlan::tuck_bottom` / `tuck_right`): under the
+frame the title is that of the bottom axis of an ordinary layer (the X title of an overlaid layer is on top),
+on the right that of the Y axis of a right axis layer (a mirror has none). Those two places force the orientation
 (Below horizontal, Right vertical); corners and a dragged bar (`anchor`, wins over the position) are
 inside the frame and ask no band. In the legacy layout (no stored frame, no padding) nothing is reserved
 and an outside place draws at the bottom right corner. `DrawnText { ColorBar }` serves picking and drag

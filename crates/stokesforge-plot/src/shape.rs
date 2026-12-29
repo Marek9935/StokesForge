@@ -20,7 +20,6 @@
 //! automatic for the line (contrast with the background), **no fill**
 //! for the fill.
 
-use crate::series::SeriesAxis;
 use crate::spec::PlotSpec;
 
 /// The kind of a graphic object.
@@ -52,14 +51,12 @@ pub struct ShapeSpec {
     pub visible: bool,
     /// Abscissa of the first point (corner, tail), in data.
     pub x1: f64,
-    /// Ordinate of the first point, in data of the axis [`Self::axis`].
+    /// Ordinate of the first point, in data of the Y axis of its layer.
     pub y1: f64,
     /// Abscissa of the second point (opposite corner, tip), in data.
     pub x2: f64,
-    /// Ordinate of the second point, in data of the axis [`Self::axis`].
+    /// Ordinate of the second point, in data of the Y axis of its layer.
     pub y2: f64,
-    /// Ordinate it is attached to: left or right, like a series.
-    pub axis: SeriesAxis,
     /// Line color; empty = automatic.
     pub line_color: String,
     /// Line thickness, like [`crate::LineSpec::width`].
@@ -84,7 +81,6 @@ impl ShapeSpec {
             y1,
             x2,
             y2,
-            axis: SeriesAxis::Left,
             line_color: String::new(),
             line_width: Self::DEFAULT_WIDTH,
             fill_color: String::new(),

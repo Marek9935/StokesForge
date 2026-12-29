@@ -26,6 +26,13 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- **Y axis: Right** in the series window now moves the curve, or the whole group, to a **right Y axis layer** of the same plot area, created if needed; **Left** brings it back; the layer stays once the change was confirmed with OK, and before OK going back leaves nothing. One curve of a group leaves its group. Curves moved right are drawn above the left ones and listed after them in the legend (#769).
+- A graph saved with an earlier version that has curves on the right Y axis opens with a right Y axis layer that holds them: same curves, values and written ranges. The look can differ: curves on the right are drawn above all the left ones; the legend lists the left curves then the right ones; a legend row of a right curve is no longer selected by a click on the figure; a right axis whose curves are all hidden stays drawn; a curve whose right axis was hidden uses its own scale again; a group on both sides shows as two groups with the same name; a right axis title you moved keeps its height when both Y axes had a written range, and otherwise goes back to its default place. Version 1.2 still opens what this version saves (#769).
+- A plot area takes up to **four** axis layers, instead of three (#769).
+- Hiding a right Y axis no longer moves its curves: its layer keeps its own scale (#754).
+- Shapes, texts and reference lines on a right Y axis stay on that axis when its curves are hidden (#768).
+- Scripts: `axis="right"` in `pyst.plot`, `pyst.set_graph` and `pyst.add_shape` uses a right Y axis layer, created if missing. `pyst.series(g)` no longer lists the curves on the right: use `axis="right"`, which `series`, the group functions, `color_bar` and `remove_shape` accept. A script's first curve on the right no longer takes the color of the first one on the left. `pyst.__api_version__` is 0.22 (#769).
+- A theme numbers the curves over all the layers of a plot area, so a curve on the right no longer takes the color of the first curve on the left (#769).
 - **Graph Properties** opens on a new **Essentials** page: title, figure size, font and text scale, then each axis and the legend, with **More…** to reach the detailed page (#686)
 - The graph title, layer titles, axis titles, legends and color bars can be selected together, across layers: <kbd>Ctrl</kbd>+click in the graph, or <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click on their rows in the Object Manager. Dragging one of them moves them all by the same gap, and **Hide**, <kbd>Del</kbd> (which hides) and **Reset Position** act on all the selected ones at once, in one step of **Undo**. So does the **Text format** toolbar: font, size, color, bold, italic and alignment reach every one that can take them (#732).
 - The Object Manager lists the graph title and, under each layer, a **Titles and Legend** category (layer title, axis titles, legend, color bar), collapsed by default, with a check box per row and on the category; **Show Titles and Legend** turns it off. **Objects** still holds the free texts and shapes only. While they are listed, unticking a layer now hides its titles and legend too (an overlaid layer, whose legend is hidden at creation, shows a partly ticked box) (#738).
@@ -38,6 +45,11 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
+- A plot area whose curves all went to the right Y axis no longer shows "(broken reference)" as the title of its empty axis: a title you did not type draws nothing and comes back with a curve (#769).
+- With a color bar, the axes of an axis layer (**Right Y**, **Top X**) keep to the plot area: their line and numbers no longer run into the room of the bar, so the numbers match the curves (#769).
+- A color bar no longer covers the title of a right Y axis layer, and the X title of a top axis layer no longer pushes a bar below the graph down (#769).
+- The legend of a graph is drawn over the curves of its axis layers, not under them (#769).
+- The automatic range of an axis shared by a plot area and its axis layers (the X of a right Y axis layer, the Y of a top X axis layer) now frames the curves of all of them: a curve on a layer that reaches further is no longer cut (#769).
 - The axes of an overlay layer (**Right Y**, **Top X**) now draw their tick marks and minor ticks, place their numbers like a left or bottom axis, and obey every tick setting of the axis page. Graphs already saved with an axis layer now show its ticks (#763).
 - On a selected row of the Object Manager and of the import templates list, the green accent strip is no longer hidden under the checkbox or the first letter; in Graph Properties, selecting a row no longer makes it taller. Every check box of the Object Manager is at the same distance from the strip (#760).
 - The Object Manager no longer has a row for the graph itself: the layers are its first level, which saves one level of indentation. Untick each layer to hide a whole graph; **Expand by Default** has no **Graph** box any more (#760).

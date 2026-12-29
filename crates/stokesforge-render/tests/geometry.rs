@@ -14,7 +14,7 @@ use plotters_backend::{
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{AxisSpec, PanelSpec, PlotSpec, SeriesSpec};
+use stokesforge_plot::{AxisSpec, OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
 use stokesforge_render::text::{estimate, TextMeasurer};
 use stokesforge_render::{pipeline, DrawnPlot};
 
@@ -861,7 +861,6 @@ fn the_handle_ink_follows_the_figure_background() {
 /// follows that of the covered layer otherwise.
 #[test]
 fn an_overlaid_layer_shares_the_plot_area_and_keeps_its_scale() {
-    use stokesforge_plot::{OverlaySpec, Panels};
     let columns = [
         ("X", vec![0.0, 1.0, 2.0]),
         ("Y", vec![10.0, 20.0, 30.0]),
@@ -910,7 +909,6 @@ fn an_overlaid_layer_shares_the_plot_area_and_keeps_its_scale() {
 /// 5 % above) frames -0.01..1.05.
 #[test]
 fn an_overlaid_layers_own_axis_takes_its_own_tight_range() {
-    use stokesforge_plot::{OverlaySpec, Panels};
     let columns = [
         ("X", vec![0.0, 1.0, 2.0]),
         ("Y", vec![4.0, 5.0, 6.0]),
@@ -933,7 +931,6 @@ fn an_overlaid_layers_own_axis_takes_its_own_tight_range() {
 /// their tick fractions.
 #[test]
 fn the_ticks_of_an_overlaid_layers_own_axes_are_its_own() {
-    use stokesforge_plot::{OverlaySpec, Panels};
     let columns = [
         ("X", vec![0.0, 400.0, 800.0]),
         ("Y", vec![0.0, 5.0, 10.0]),
@@ -968,7 +965,6 @@ fn the_ticks_of_an_overlaid_layers_own_axes_are_its_own() {
 /// make a second one, and showing it limits it to its own curves.
 #[test]
 fn the_ordinary_layer_legend_lists_the_curves_of_the_overlaid_layers() {
-    use stokesforge_plot::{OverlaySpec, Panels};
     let columns = [
         ("X", vec![0.0, 1.0, 2.0]),
         ("Y", vec![10.0, 20.0, 30.0]),
@@ -1014,7 +1010,6 @@ fn an_overlaid_axis_reaches_as_far_as_an_ordinary_one() {
 /// on a common plot area; a layer with no axis shown leaves no empty band.
 #[test]
 fn the_axes_of_several_overlaid_layers_stack_outward() {
-    use stokesforge_plot::{OverlaySpec, Panels};
     let columns = [
         ("X", vec![0.0, 1.0, 2.0]),
         ("Y", vec![10.0, 20.0, 30.0]),
@@ -1965,8 +1960,8 @@ fn a_bottom_reference_line_is_vertical() {
     assert!((s.points[0].0 - (x0 + w / 2)).abs() <= 1);
 }
 
-/// The active right Y maps through its own range, not the left one's.
-/// Witness: mapped through the primary area.
+/// A right axis layer maps its reference lines through its own range, not the
+/// range of the layer it covers. Witness: the base range used.
 #[test]
 fn a_right_reference_line_uses_the_right_range() {
     let (drawn, strokes) = geometry_with_strokes(
@@ -1978,17 +1973,16 @@ fn a_right_reference_line_uses_the_right_range() {
         |ids| {
             let mut panel = PanelSpec::at(0, 0);
             panel.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
-            let mut second = SeriesSpec::new_xy(ids[0], ids[2]);
-            second.axis = stokesforge_plot::SeriesAxis::Right;
-            panel.series.push(second);
             panel.left.auto_range = false;
             panel.left.range_min = Some(0.0);
             panel.left.range_max = Some(10.0);
-            panel.right.auto_range = false;
-            panel.right.range_min = Some(-100.0);
-            panel.right.range_max = Some(300.0);
-            panel.right.reference_lines = lines(&[0.0]);
-            PlotSpec::empty("Test").with_panels(panel)
+            let mut right = PanelSpec::overlay_on(&panel, OverlaySpec::new(false, true));
+            right.series.push(SeriesSpec::new_xy(ids[0], ids[2]));
+            right.left.auto_range = false;
+            right.left.range_min = Some(-100.0);
+            right.left.range_max = Some(300.0);
+            right.left.reference_lines = lines(&[0.0]);
+            PlotSpec::empty("Test").with_panels(Panels::new(vec![panel, right]))
         },
     );
     let found = reference_strokes(&strokes);
@@ -2000,7 +1994,7 @@ fn a_right_reference_line_uses_the_right_range() {
     assert!((found[0].1.points[0].1 as f64 - expected).abs() <= 1.0);
 }
 
-/// Mirror axes and an inactive right axis have no list and draw nothing.
+/// Mirror axes have no list and draw nothing.
 #[test]
 fn a_mirror_or_an_inactive_axis_draws_no_reference_line() {
     let (_, strokes) = with_left_lines(vec![-1.0, 0.0, 1.0], |_| {});
@@ -2021,7 +2015,6 @@ fn a_mirror_or_an_inactive_axis_draws_no_reference_line() {
 /// An added layer with its own axes draws its lines at its own ranges.
 #[test]
 fn an_overlaid_layers_own_axes_draw_their_reference_lines() {
-    use stokesforge_plot::{OverlaySpec, Panels};
     let (drawn, strokes) = geometry_with_strokes(
         &[
             ("X", vec![0.0, 1.0, 2.0]),
@@ -2428,7 +2421,7 @@ fn symbols_beyond_the_range_are_left_out_on_every_scale() {
     }
 }
 
-/// A series attached to the right axis is judged against the right range.
+/// A series of a right axis layer is judged against the range of that layer.
 /// Witness: same as above.
 #[test]
 fn a_right_axis_series_beyond_its_own_range_is_left_out() {
@@ -2443,19 +2436,19 @@ fn a_right_axis_series_beyond_its_own_range_is_left_out() {
             let mut panel = PanelSpec::at(0, 0);
             let mut left = bare_series(ids[0], ids[1]);
             left.plot_type = PlotType::Scatter;
-            let mut right = bare_series(ids[0], ids[2]);
-            right.plot_type = PlotType::Scatter;
-            right.axis = stokesforge_plot::SeriesAxis::Right;
+            let mut second = bare_series(ids[0], ids[2]);
+            second.plot_type = PlotType::Scatter;
             panel.series.push(left);
-            panel.series.push(right);
             fix_range(&mut panel.left, 0.0, 5.0);
-            fix_range(&mut panel.right, 0.0, 25.0);
-            PlotSpec::empty("Test").with_panels(panel)
+            let mut right = PanelSpec::overlay_on(&panel, OverlaySpec::new(false, true));
+            right.series.push(second);
+            fix_range(&mut right.left, 0.0, 25.0);
+            PlotSpec::empty("Test").with_panels(Panels::new(vec![panel, right]))
         },
     );
     // Left: 4 inside; right: only 10 and 20 are.
     assert_eq!(out.circles().len(), 6, "{:?}", out.circles());
-    assert_eq!(out.drawn.panels[0].series_geometry[1].points.len(), 2);
+    assert_eq!(out.drawn.panels[1].series_geometry[0].points.len(), 2);
 }
 
 /// A point exactly at the end of the range is drawn. Witness: a strict
@@ -2570,6 +2563,163 @@ fn a_bar_entirely_beyond_the_range_is_not_painted() {
     );
     // Bar 1 (0.5..1.5) shows; bars 2 and 3 lie beyond 1.4.
     assert_eq!(out.rects().len(), 1, "{:?}", out.rects());
+}
+
+/// Left data 0..10, and a right axis layer with data 0..5000, a reference
+/// line, a shape and a free text.
+fn right_layer_scene(tune: impl Fn(&mut PanelSpec, &mut PanelSpec)) -> (DrawnPlot, Vec<Stroke>) {
+    use stokesforge_plot::{AnnotationSpec, ShapeKind, ShapeSpec};
+    geometry_with_strokes(
+        &[
+            ("X", vec![0.0, 1.0, 2.0]),
+            ("Y", vec![0.0, 5.0, 10.0]),
+            ("Y2", vec![0.0, 4000.0, 5000.0]),
+        ],
+        |ids| {
+            let mut base = PanelSpec::at(0, 0);
+            base.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+            let mut layer = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+            layer.series.push(SeriesSpec::new_xy(ids[0], ids[2]));
+            layer.left.label = "Signal".into();
+            layer.left.reference_lines = lines(&[1000.0]);
+            let shape = ShapeSpec::new(ShapeKind::Rectangle, 0.5, 1500.0, 1.5, 3000.0);
+            layer.shapes.push(shape);
+            layer
+                .annotations
+                .push(AnnotationSpec::new("peak", 1.0, 2000.0));
+            tune(&mut base, &mut layer);
+            PlotSpec::empty("Test").with_panels(Panels::new(vec![base, layer]))
+        },
+    )
+}
+
+/// A pixel ordinate as a fraction of the height of the first plot area.
+fn height_fraction(drawn: &DrawnPlot, y: f64) -> f64 {
+    let panel = &drawn.panels[0];
+    (y - f64::from(panel.pixel_origin.1)) / f64::from(panel.pixel_size.1)
+}
+
+/// The heights of the reference line, the shape and the free text of the
+/// right axis layer.
+fn object_heights(drawn: &DrawnPlot, strokes: &[Stroke]) -> [f64; 3] {
+    let line = reference_strokes(strokes);
+    assert_eq!(line.len(), 1, "{line:?}");
+    [
+        f64::from(line[0].1.points[0].1),
+        drawn.panels[1].shapes[0].p1.1,
+        drawn.panels[1].annotations[0].center.1,
+    ]
+    .map(|y| height_fraction(drawn, y))
+}
+
+fn same_heights(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01)
+}
+
+/// #754, #769: hiding the axis of a right axis layer leaves its curve and its
+/// objects on its scale. Witness: the layer drawn on the scales of its base
+/// when its left axis is hidden.
+#[test]
+fn a_hidden_right_layer_axis_keeps_the_scale_and_the_places() {
+    let (shown, shown_strokes) = right_layer_scene(|_, _| {});
+    let (hidden, hidden_strokes) = right_layer_scene(|_, layer| layer.left.visible = false);
+    assert_eq!(hidden.panels[1].y_range, shown.panels[1].y_range);
+    assert_eq!(hidden.panels[0].y_range, shown.panels[0].y_range);
+    let curve = |drawn: &DrawnPlot| -> Vec<f64> {
+        drawn.panels[1].series_geometry[0].paths[0]
+            .iter()
+            .map(|p| height_fraction(drawn, p.1))
+            .collect()
+    };
+    let (a, b) = (curve(&shown), curve(&hidden));
+    assert!(same_heights(&a, &b), "curve {a:?} {b:?}");
+    let a = object_heights(&shown, &shown_strokes);
+    let b = object_heights(&hidden, &hidden_strokes);
+    assert!(same_heights(&a, &b), "objects {a:?} {b:?}");
+}
+
+/// #754, #769: the hidden axis takes no room and has no title to draw or
+/// pick, moved by hand or not. Witness: the visibility filter of the layer's
+/// title anchor removed, or its band reserved whatever `left.visible`.
+#[test]
+fn a_hidden_right_layer_axis_has_no_band_and_no_title() {
+    use stokesforge_plot::{AxisSide as PlotAxisSide, TextAnchor, TextTarget};
+    let title = |drawn: &DrawnPlot| {
+        drawn.panels[1].texts.iter().any(|t| {
+            matches!(
+                t.target,
+                TextTarget::AxisTitle {
+                    side: PlotAxisSide::Left,
+                    ..
+                }
+            )
+        })
+    };
+    let moved = |layer: &mut PanelSpec| {
+        layer.left.title_anchor = Some(TextAnchor::new(1.0, 2500.0));
+    };
+    let (shown, _) = right_layer_scene(|_, _| {});
+    let (shown_moved, _) = right_layer_scene(|_, layer| moved(layer));
+    assert!(title(&shown) && title(&shown_moved));
+    assert!(shown.panels[1].axis_areas.right.size > 0);
+    for hidden in [
+        right_layer_scene(|_, layer| layer.left.visible = false).0,
+        right_layer_scene(|_, layer| {
+            layer.left.visible = false;
+            moved(layer);
+        })
+        .0,
+    ] {
+        assert_eq!(hidden.panels[1].axis_areas.right.size, 0);
+        assert!(!title(&hidden));
+    }
+}
+
+/// #754, #769: a pan and a zoom move the scale of a hidden right axis with
+/// the curves on it. Witness: hidden layers skipped by
+/// `ViewState::commit_gesture`.
+#[test]
+fn a_pan_and_a_zoom_also_move_the_scale_of_a_hidden_right_layer_axis() {
+    use stokesforge_render::view::ViewState;
+    use stokesforge_render::Gesture;
+    let (hidden, _) = right_layer_scene(|_, layer| layer.left.visible = false);
+    let panel = &hidden.panels[1];
+    let centre = (
+        f64::from(panel.pixel_origin.0) + f64::from(panel.pixel_size.0) / 2.0,
+        f64::from(panel.pixel_origin.1) + f64::from(panel.pixel_size.1) / 2.0,
+    );
+    for gesture in [
+        Gesture::Pan { dx: 0.0, dy: 20.0 },
+        Gesture::Zoom {
+            anchor: centre,
+            factor: 0.5,
+        },
+    ] {
+        let mut view = ViewState::new();
+        view.commit_gesture(&hidden.panels, 0, gesture);
+        let framing = view.framing(1).expect("framing");
+        let y = framing.y.expect("the right scale is framed");
+        assert_ne!(y, hidden.panels[1].y_range, "{gesture:?}");
+    }
+}
+
+/// #768, #769: with the only curve of a right axis layer hidden, its reference
+/// line, shape and free text stay on its scale. Witness: a layer without a
+/// visible curve drawing them on the scales of its base.
+#[test]
+fn a_right_layer_without_a_visible_curve_keeps_its_objects_in_place() {
+    let fixed = |layer: &mut PanelSpec| fix_range(&mut layer.left, 0.0, 6000.0);
+    let (shown, shown_strokes) = right_layer_scene(|_, layer| fixed(layer));
+    let (hidden, hidden_strokes) = right_layer_scene(|_, layer| {
+        fixed(layer);
+        layer.series[0].visible = false;
+    });
+    assert!(hidden.panels[1].series_geometry.is_empty());
+    assert_eq!(hidden.panels[1].y_range, shown.panels[1].y_range);
+    assert!(hidden.panels[1].axis_areas.right.size > 0, "stays drawn");
+    let a = object_heights(&shown, &shown_strokes);
+    let b = object_heights(&hidden, &hidden_strokes);
+    assert!(same_heights(&a, &b), "objects {a:?} {b:?}");
 }
 
 /// #757: a curve with `show_in_legend` off stays drawn and loses its line: the

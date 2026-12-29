@@ -5,7 +5,7 @@
 //! |---|---|
 //! | `Graph1` | one curve, two linear axes |
 //! | `Panels` | a 2×2 grid of panels |
-//! | `Axes` | right Y axis, logarithmic scale, layer with secondary axes |
+//! | `Axes` | right axis layer, logarithmic scale, layer with secondary axes |
 //! | `PlotTypes` | scatter, line and points, bars, histogram, error bars |
 //! | `Annotations` | Typst text, the four graphic objects, placed legend |
 //! | `Groups` | a group of six curves and its color gradient |
@@ -19,10 +19,12 @@
 //! them (`workbooks.rs`).
 
 use anyhow::Context as _;
+use stokesforge_app_state::cell_sides;
+use stokesforge_core::compose::{move_series_to_side, AxisTarget};
 use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{
     AnnotationSpec, AxisScale, AxisSpec, BinCount, LegendPosition, LineSpec, OverlaySpec,
-    PanelSpec, PlotSpec, PlotType, SeriesAxis, SeriesSpec, ShapeKind, ShapeSpec,
+    PanelSpec, PlotSpec, PlotType, SeriesSpec, ShapeKind, ShapeSpec,
 };
 
 use super::workbooks::{Book1, Measures};
@@ -121,8 +123,8 @@ fn panels(book1: &Book1, m: &Measures) -> PlotSpec {
 }
 
 /// Two cells side by side. On the left: the decay on a logarithmic scale (its
-/// data are strictly positive, invariant 10) and the growth on the right
-/// axis. On the right: a layer overlaid with secondary axes, with its own X
+/// data are strictly positive, invariant 10) and the growth on a right axis
+/// layer. On the right: a layer overlaid with secondary axes, with its own X
 /// axis at the top and its own Y axis on the right.
 fn axes(m: &Measures) -> PlotSpec {
     let mut left_panel = panel_with(
@@ -139,10 +141,13 @@ fn axes(m: &Measures) -> PlotSpec {
     );
     left_panel.left.scale = AxisScale::Log;
     left_panel.left.grid = true;
-    let mut right_series = curve(Some(m.time), m.growth, "Growth", 1, PlotType::LineScatter);
-    right_series.axis = SeriesAxis::Right;
-    left_panel.series.push(right_series);
-    left_panel.right = axis("Growth", "mV");
+    left_panel.series.push(curve(
+        Some(m.time),
+        m.growth,
+        "Growth",
+        1,
+        PlotType::LineScatter,
+    ));
 
     let base = panel_with(
         (0, 1),
@@ -160,7 +165,14 @@ fn axes(m: &Measures) -> PlotSpec {
         3,
         PlotType::Line,
     ));
-    PlotSpec::empty("").with_panels(vec![left_panel, base, layer])
+    let mut spec = PlotSpec::empty("").with_panels(vec![left_panel, base, layer]);
+    if let Some((right, _)) = move_series_to_side(&mut spec, 0, 1, AxisTarget::NewRight) {
+        if let Some(right) = spec.panels.get_mut(right) {
+            right.left.label = axis("Growth", "mV").label;
+        }
+        cell_sides::switch_off_mirrors_under_overlays(&mut spec);
+    }
+    spec
 }
 
 /// One panel per plot type.

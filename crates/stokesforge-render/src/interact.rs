@@ -38,7 +38,7 @@ use stokesforge_core::resolve::resolve_panel;
 use stokesforge_core::Tree;
 #[cfg(test)]
 use stokesforge_plot::AxisScale;
-use stokesforge_plot::{AxisSpec, AxisTransform, PlotSpec, SeriesAxis};
+use stokesforge_plot::{AxisSpec, AxisTransform, PlotSpec};
 
 /// The pixel ↔ data mapping of an already drawn panel.
 ///
@@ -139,19 +139,6 @@ impl PanelTransform {
             x_scale,
             y_scale,
         })
-    }
-
-    /// The transformation of a panel for a given ordinate: the right-hand
-    /// one if `right` and the panel has one (`y2_range`), otherwise the
-    /// left-hand one — the rule for series and free texts (issue
-    /// #35).
-    pub fn of_axis(panel: &DrawnPanel, right: bool) -> Option<Self> {
-        let mut transform = Self::of(panel)?;
-        if let (true, Some(range)) = (right, panel.y2_range) {
-            transform.y_range = range;
-            transform.y_scale = panel.y2_scale;
-        }
-        Some(transform)
     }
 
     /// The plot area as `(origin, size)`, in pixels.
@@ -520,7 +507,7 @@ pub fn nearest_point(
     let mut best: Option<NearestPoint> = None;
     for (series_index, resolved_series) in resolved.series.iter().enumerate() {
         let series_spec = resolved_series.spec;
-        if !series_spec.visible || series_spec.axis == SeriesAxis::Right {
+        if !series_spec.visible {
             continue;
         }
         let prepared = series::prepare(
@@ -866,15 +853,6 @@ mod tests {
             .expect("the other curve is in range");
         assert_eq!((hidden.series, hidden.point_index), (1, 1));
         assert_eq!(hidden.data, (50.0, 40.0));
-
-        let right = pick(
-            &columns,
-            two(|s| s.axis = stokesforge_plot::SeriesAxis::Right),
-            cursor,
-            12.0,
-        )
-        .expect("the other curve is in range");
-        assert_eq!(right.series, 1);
 
         // Alone, a hidden series picks nothing.
         let alone = |ids: &[NodeId]| {

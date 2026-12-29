@@ -340,9 +340,6 @@ pub fn freeze_auto_ranges(
         if y_own && panel.has_data.y {
             written |= freeze_axis(&mut target.left, panel.y_range);
         }
-        if let (Some(range), true) = (panel.y2_range, panel.has_data.y2) {
-            written |= freeze_axis(&mut target.right, range);
-        }
     }
     Ok(written)
 }

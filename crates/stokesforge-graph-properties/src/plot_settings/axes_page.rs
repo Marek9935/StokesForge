@@ -74,7 +74,8 @@ pub(super) fn drawn_of(
     let computed = bounds.and_then(|bounds| match field {
         AxisSide::Bottom => bounds.bottom,
         AxisSide::Left => bounds.left,
-        _ => bounds.right,
+        // A mirror has no range of its own.
+        _ => None,
     });
     let hidden = bounds.map_or((0, 0), |bounds| {
         let h = bounds.hidden;

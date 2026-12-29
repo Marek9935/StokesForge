@@ -51,7 +51,7 @@ use crate::{graph_size, settings, sheet_edit};
 /// minor. `scripts/versions-aligned.sh` checks it against the frozen snapshot
 /// `tests/api-witnesses/v<version>.txt` (see docs/python-and-scripting.md). A
 /// test keeps `python/pyst/__init__.py` equal to this.
-pub const PYST_API_VERSION: &str = "0.21";
+pub const PYST_API_VERSION: &str = "0.22";
 
 /// The fields that `set_column_meta` accepts, in one place: the error
 /// message for an unknown field and the surface test (`tests/frozen_api.rs`,
@@ -546,7 +546,10 @@ pub(crate) fn serve(
         "remove_shape" => {
             let (id, epoch) = handle(args)?;
             let panel = pair_arg(args, "panel")?;
-            bridge::remove_shape(context, id, epoch, panel, usize_arg(args, "index")?)?;
+            let side = bridge::Side::from_name(str_arg(args, "axis")?).ok_or_else(|| {
+                bridge::HostError::InvalidValue("unknown axis: use left or right".to_owned())
+            })?;
+            bridge::remove_shape(context, id, epoch, panel, side, usize_arg(args, "index")?)?;
             done()
         }
         "insert_rows" | "delete_rows" => {

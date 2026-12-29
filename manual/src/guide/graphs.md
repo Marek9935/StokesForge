@@ -243,7 +243,7 @@ What you select in the list chooses the page on the right: a curve opens its **c
 - **Name**. If you leave it empty, the series uses the name of its column.
 - **Plot type**: **Scatter**, **Line**, **Line + Symbol**, **Bar**, **Histogram** or **Line + Error Bars**.
 - **Show series** and **Show in legend**.
-- **Y axis**: **Left** or **Right**. **Right** draws the series against the right axis of the layer and shows that axis; going back to **Left** does not hide it. The field is grayed out on a layer drawn on top, which has a single Y axis. The data cursor does not read series on the right axis.
+- **Y axis**: **Left** or **Right**. **Right** moves the series to a right Y axis layer of the same plot area (see [Overlay layers](#overlay-layers)), which is created if there is none; its axis starts with the look of the left axis. **Left** brings the series back. Before you click **OK**, going back leaves nothing: no right axis, the series where it was. Once the change was confirmed with **OK**, the right axis layer stays, with its title and range, and **Delete Layer** removes it. A plot area with several right axis layers lists one entry for each, with its layer number. A series of a group leaves the group when you move it; the other series stay grouped. **Right** is grayed out when the plot area already has four layers on top, and the whole field is grayed out on a layer with its own X axis.
 - **Line**: **Color**, **Line style** and **Line width (pt)**. Line styles are **None**, **Solid**, **Dashed**, **Dotted** and **Dash-dot**.
 - **Symbol**: **Shape**, **Size (pt)**, **Symbol every** and **Symbol color**. Shapes are **None**, **Circle**, **Square**, **Triangle**, **Diamond**, **Plus (+)** and **Cross (×)**. **Symbol every** draws a symbol on only one point out of this many, starting with the first; 1, the default, draws them all. Rows are counted, so an empty cell does not shift the later symbols, and the line still passes through every point. The row is grayed out, with the reason, while the shape is **None**. The section appears only for the plot types that draw symbols (**Scatter**, **Line + Symbol** and **Line + Error Bars**); the values you set are kept when you switch to another type and back.
 
@@ -273,7 +273,7 @@ The **group page** (click the header) has:
 
 - **Group**: the **Name** of the group, **Ungroup** to turn the members back into single series, and **Delete Group** to delete the group and all its series.
 - **Colors**: a **Gradient** (**Blue to Red**, **Viridis**, **Plasma** and others, or **Custom** with your own colors added by **Add Color**), spread over the curves in list order. You can save a custom gradient in the project or for yourself. The color bar is not set here: see [Color bar](#color-bar).
-- **All curves**: the **Y axis**, and **Bins** or **Width (X units)** when every curve of the group is a histogram or a bar; a group that mixes types shows neither. What you change is copied to each member.
+- **All curves**: the **Y axis** (which moves the whole group, with its name, gradient and color bar segment), and **Bins** or **Width (X units)** when every curve of the group is a histogram or a bar; a group that mixes types shows neither. What you change is copied to each member.
 - The **Line** and **Symbol** of every curve of the group: what you change is copied to each member.
 
 The **curve page** (click a curve) has the fields of that curve, then a **Group** row to choose **None**, an existing group or **New group**, and **Leave Group** to detach the curve, which keeps its style. Its line and symbol touch this curve only. Its colors stay editable and override the gradient of the group; they are grayed out only while the color bar gives them.
@@ -427,7 +427,7 @@ The themes are in three groups, in this order:
 - **User**: your themes, kept for every project on this computer.
 - **Default**: **Work**, **Light**, **Dark**, **Article**, **Slides** and **Slides Dark** as StokesForge ships them. A default theme never changes: saving « Light » makes your own **Light** in **User**, next to the default one. A graph made with **Add Graph…** starts with the default theme, **Work** at first (change it with **Set as Default**):
   - **Work** is made to work on data: left and bottom axes only, large texts, thick tick marks and an 18 × 12 cm plot area (3:2), with no grid. It has no dark version.
-  - **Light** and **Dark** have a **closed frame**: the top and right axes are plain lines, with no ticks, no numbers and no title (a curve placed on the right axis keeps that axis's numbers). Their plot area is 8.5 × 6.4 cm, the size of a journal column.
+  - **Light** and **Dark** have a **closed frame**: the top and right axes are plain lines, with no ticks, no numbers and no title (a right Y axis layer keeps its own numbers). Their plot area is 8.5 × 6.4 cm, the size of a journal column.
   - **Article** is a black-and-white closed frame for a journal column: a plot area of 8.5 × 6.4 cm, texts at 60 %, and nine curves that differ by line style (solid, dashed, dotted) and by shade (black, dark grey, light grey).
   - **Slides** keeps the left and bottom axes only, with large texts, thick tick marks and a 24 × 16 cm plot area (3:2). **Slides Dark** is its dark twin. To get a closed slide, close a Slides graph by hand and save it as a theme.
 
@@ -618,11 +618,25 @@ Choose **Graph ▸ New Axis Layer**, or right-click the background or the plot a
 - **Right Y (Linked X)**: a new Y axis on the right. The X scale follows the active layer.
 - **Top X, Right Y**: both new axes.
 
-A graph can hold up to three overlay layers. After that, the three choices are disabled.
+Each plot area can hold up to four overlay layers. After that, the three choices are disabled.
 
 On an overlay layer, the **Top Axis** and **Right Axis** pages of Graph Properties each have an **Own scale** box. Ticked, the layer has its own scale on that side. Unticked, the layer follows the layer it covers, and the scale fields and **Show axis** are grayed out. **Show axis** only hides the axis: the curves stay where they are.
 
 <img src="../images/graphs-properties-overlay-axes.png" alt="The Graph Properties window for an overlay layer: Top Axis is chosen in the tree, with Own scale and Show axis; Bottom and Left are grayed out." width="480">
+
+### Graphs saved with an earlier version
+
+A graph saved with version 1.2 or earlier, with curves on the right Y axis, opens with a right Y axis layer that holds them. The curves, their values and the ranges written in the file are unchanged. The look can differ a little:
+
+- the curves on the right are drawn above all the curves on the left;
+- the legend lists the curves on the left first, then those on the right;
+- clicking a legend row of a curve on the right no longer selects it;
+- a right axis whose curves are all hidden stays drawn;
+- a curve whose right axis was hidden uses its own scale again, instead of the left one;
+- a group with curves on both sides shows as two groups with the same name;
+- a title of the right axis that you moved keeps its height when both Y axes had a written range; otherwise it goes back to its default place.
+
+Version 1.2 still opens a graph saved by this version.
 
 ### The active layer
 

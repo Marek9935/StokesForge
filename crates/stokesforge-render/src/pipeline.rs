@@ -69,8 +69,7 @@ use plotters::prelude::*;
 use stokesforge_core::resolve::{ResolvedPanel, ResolvedPlot};
 use stokesforge_plot::{
     AxisSide as PlotAxisSide, AxisSpec, AxisTransform, FreeFrame, FreePage, LayerPlacement,
-    PanelSpec, PlotSpec, ReferenceLine, SeriesAxis, TextAnchor, TextTarget, TickDirection,
-    TickNotation,
+    PanelSpec, PlotSpec, ReferenceLine, TextAnchor, TextTarget, TickDirection, TickNotation,
 };
 
 use crate::clip::{self, PixelBounds};
@@ -128,7 +127,9 @@ pub const FONT_FAMILY: &str = "sans-serif";
 /// many is impossible; the fallback is described in [`grid_of`].
 pub const MAX_CELLS: usize = 256;
 
-use stokesforge_plot::{GraphBase, GraphText, TextRole, MAX_FRAME_SIZE, MIN_FRAME_SIZE};
+use stokesforge_plot::{
+    GraphBase, GraphText, OverlaySpec, TextRole, MAX_FRAME_SIZE, MIN_FRAME_SIZE,
+};
 pub use stokesforge_plot::{DEFAULT_FIGURE_SIZE, FALLBACK_FRAME, MIN_CELL};
 
 /// Which axes of a drawn layer had data to frame, see [`DrawnPanel::has_data`].
@@ -138,8 +139,6 @@ pub struct AxesWithData {
     pub x: bool,
     /// Left axis.
     pub y: bool,
-    /// Right axis.
-    pub y2: bool,
 }
 
 /// The points the axis scales of a panel hide because they are outside the
@@ -157,8 +156,7 @@ pub struct HiddenPoints {
     pub left: usize,
     /// Those the top axis refuses (the X axis of a superimposed layer).
     pub top: usize,
-    /// Those the right axis refuses (a series attached to it, or the Y axis of
-    /// a superimposed layer).
+    /// Those the right axis refuses (the Y axis of a right axis layer).
     pub right: usize,
     /// Points of the series on the bottom axis that had a finite value to
     /// place, hidden or drawn: the "of M" of the note under Type.
@@ -194,8 +192,6 @@ pub struct DrawnPanel {
     pub x_range: (f64, f64),
     /// Same for the left ordinate.
     pub y_range: (f64, f64),
-    /// Bounds of the right ordinate, if a series is attached to it.
-    pub y2_range: Option<(f64, f64)>,
     /// Top-left corner of the plot area, in backend pixels.
     ///
     /// Added in R7 (task 7.2/7.3): this is what, combined with
@@ -224,9 +220,6 @@ pub struct DrawnPanel {
     pub x_scale: AxisTransform,
     /// Scale of the left ordinate.
     pub y_scale: AxisTransform,
-    /// Scale of the right ordinate (no effect if [`Self::y2_range`]
-    /// is `None`).
-    pub y2_scale: AxisTransform,
     /// Number of series actually drawn.
     pub drawn_series: usize,
     /// Number of series set aside because their reference is broken. Never an
@@ -361,8 +354,8 @@ pub struct AxisAreas {
     pub bottom: AxisArea,
     /// On the left (main ordinate).
     pub left: AxisArea,
-    /// On the right (secondary ordinate), if a series is attached to it, or
-    /// the Y axis of a superimposed layer (#167).
+    /// On the right: the mirror of the left axis, or the Y axis of a
+    /// superimposed layer (#167).
     pub right: AxisArea,
     /// Above the plot area: the X axis of a superimposed layer (#167).
     pub top: AxisArea,
@@ -737,6 +730,10 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
     }
     // Outer rectangles of the cells already drawn, and the cells whose
     // background has been decided.
+    // The legends waiting for the layers over theirs, keyed by the last of
+    // those layers.
+    let mut waiting: std::collections::HashMap<usize, (usize, PendingLegend<'_>)> =
+        std::collections::HashMap::new();
     let mut behind: Vec<(i32, i32, u32, u32)> = Vec::new();
     let mut backed: std::collections::HashSet<usize> = std::collections::HashSet::new();
 
@@ -800,7 +797,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
             }
             behind.push(rect);
         }
-        let (mut panel_drawn, projection, frame) = draw_panel(
+        let (mut panel_drawn, projection, frame, legend) = draw_panel(
             cell,
             &canvas,
             panel,
@@ -832,6 +829,22 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
         drawn.decimated_points += panel_drawn.decimated_points;
         drawn.hidden_points += panel_drawn.hidden_points.total;
         drawn.panels.push(panel_drawn);
+        if let (Some(legend), Some(&last)) = (
+            legend,
+            overlays_of.get(&index).and_then(|layers| layers.last()),
+        ) {
+            waiting.insert(last, (index, legend));
+        }
+        // The legend of an ordinary layer lists the curves of the layers over
+        // it (#172): it is painted after all of them, so none crosses it.
+        if let Some((base, legend)) = waiting.remove(&index) {
+            if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == base) {
+                let at = legend.at;
+                if let Some(text) = legend.paint(&canvas, figure_texts, panel)? {
+                    panel.texts.insert(at.min(panel.texts.len()), text);
+                }
+            }
+        }
     }
 
     if let Some(anchor) = title_anchor {
@@ -2810,7 +2823,6 @@ struct Projection {
     origin: (i32, i32),
     size: (u32, u32),
     ranges: Ranges,
-    right_active: bool,
 }
 
 impl Projection {
@@ -2819,12 +2831,7 @@ impl Projection {
     /// has no image of this value (≤ 0 on a logarithmic axis) or if the
     /// framing is degenerate.
     fn pixel(&self, anchor: TextAnchor) -> Option<(i32, i32)> {
-        let right = anchor.axis == SeriesAxis::Right && self.right_active;
-        let (y_scale, y_range) = if right {
-            self.ranges.y2?
-        } else {
-            self.ranges.y
-        };
+        let (y_scale, y_range) = self.ranges.y;
         let fraction = |scale: AxisTransform, (low, high): (f64, f64), value: f64| {
             let t = scale::forward(scale, value)?;
             (high != low).then_some((t - low) / (high - low))
@@ -2956,15 +2963,14 @@ struct CellPlan {
     /// does a mirror without labels reserve `BARE_LABEL_AREA`.
     top_marks: bool,
     right_marks: bool,
-    /// A series is attached to the right axis: it is a real axis.
-    right_data: bool,
     /// Bands a colour bar of the cell asks under / right of the frame, past
     /// the axis areas (#499); the largest of its layers.
     bar_bottom: u32,
     bar_right: u32,
-    /// A layer of the cell writes a title for its bottom / right axis: the
-    /// title zone of the axis area is then used, else a colour bar is tucked
-    /// right after the tick labels (#499).
+    /// A title is written in the bottom / right axis area of the cell (the
+    /// bottom axis of an ordinary layer, the right axis of a superimposed
+    /// one; a mirror has none): the title zone is then used, else a colour
+    /// bar is tucked right after the tick labels (#499).
     bottom_title: bool,
     right_title: bool,
     /// Room the resolved text sizes add to the axis areas (#545), the largest
@@ -3155,14 +3161,14 @@ impl CellPlan {
         // (a layer draws its bar after the bands of the previous ones).
         self.bar_bottom += bar_bottom;
         self.bar_right += bar_right;
-        self.bottom_title |= spec.bottom.title_visible && !spec.bottom.display_label().is_empty();
-        self.right_title |= spec.right.title_visible && !spec.right.display_label().is_empty();
+        let titled = |axis: &AxisSpec| axis.title_visible && !axis.display_label().is_empty();
         match spec.overlay {
             Some(overlay) => {
                 // The axis of an overlaid layer at the right is its left one.
                 if overlay.y_right && spec.left.visible && spec.left.tick_labels {
                     self.need_right = self.need_right.max(need(widths.left, widths.left_title));
                 }
+                self.right_title |= overlay.y_right && spec.left.visible && titled(&spec.left);
                 self.top_overlay |= overlay.x_top && spec.bottom.visible;
                 self.right_overlay |= overlay.y_right && spec.left.visible;
                 self.top_levels += u32::from(overlay.x_top && spec.bottom.visible);
@@ -3195,18 +3201,9 @@ impl CellPlan {
                 if spec.left.visible && spec.left.tick_labels {
                     self.need_left = self.need_left.max(need(widths.left, widths.left_title));
                 }
+                self.bottom_title |= titled(&spec.bottom);
                 self.bottom |= spec.bottom.visible;
                 self.left |= spec.left.visible;
-                let data = spec.right.visible
-                    && spec
-                        .series
-                        .iter()
-                        .any(|s| s.visible && s.axis == SeriesAxis::Right);
-                self.right |= data;
-                self.right_data |= data;
-                if data && spec.right.tick_labels {
-                    self.need_right = self.need_right.max(need(widths.right, widths.right_title));
-                }
             }
         }
     }
@@ -3217,21 +3214,20 @@ impl CellPlan {
 /// with it).
 const LABEL_GAP: u32 = 10;
 
-/// The width of the Scientific tick labels of the left and of the right axis
+/// The width of the Scientific tick labels of the left axis
 /// of a layer (template label plus [`LABEL_GAP`]), from [`scientific_width`];
 /// the gating (visible, writes labels, which band) is [`CellPlan::add`]'s.
 #[derive(Debug, Clone, Copy, Default)]
 struct ScientificWidths {
     left: u32,
-    right: u32,
-    /// Height of the rotated title of the left / right axis (0 without one),
+    /// Height of the rotated title of the left axis (0 without one),
     /// measured when the axis is Scientific.
     left_title: u32,
-    right_title: u32,
 }
 
 impl ScientificWidths {
-    /// The widths and title heights of the left and right axes of `panel`.
+    /// The width and title height of the left axis of `panel`: the Y axis of
+    /// every layer, also the one a mirror repeats.
     fn of<DB: DrawingBackend>(
         panel: &PanelSpec,
         graph: GraphText<'_>,
@@ -3245,12 +3241,10 @@ impl ScientificWidths {
                 title_height(axis, graph, probe)
             }
         };
-        let (left, right) = (width(&panel.left), width(&panel.right));
+        let left = width(&panel.left);
         Self {
             left,
-            right,
             left_title: title(&panel.left, left),
-            right_title: title(&panel.right, right),
         }
     }
 }
@@ -3414,9 +3408,9 @@ impl CellPlan {
     }
 
     /// Bands of the right area when superimposed layers show an axis there:
-    /// one per layer, plus that of the right data axis (#168).
+    /// one per layer (#168).
     fn right_slots(&self) -> u32 {
-        (self.right_levels + u32::from(self.right_data)).max(1)
+        self.right_levels.max(1)
     }
 
     /// The top mirror is drawn: requested, and no own axis of a
@@ -3444,12 +3438,11 @@ impl CellPlan {
         }
     }
 
-    /// Same for the right area (a real right axis keeps its own there:
-    /// `right` is then already true without a mirror).
+    /// Same for the right area.
     fn right_wanted(&self) -> u32 {
         if self.right_overlay {
             self.right_unit().saturating_mul(self.right_slots())
-        } else if self.right_data || self.right_labels {
+        } else if self.right_labels {
             self.right_unit()
         } else if self.right_marks {
             BARE_LABEL_AREA
@@ -3470,14 +3463,95 @@ struct BaseFrame<DB: DrawingBackend> {
     /// ticks on them.
     x_count: usize,
     y_count: usize,
+    /// Side of their pole the covered axes show: a layer that follows one
+    /// hides the same points.
+    x_side: scale::Side,
+    y_side: scale::Side,
 }
+
+/// The legend of a panel, measured and placed but not painted yet.
+struct PendingLegend<'a> {
+    spec: stokesforge_plot::LegendSpec,
+    entries: Vec<Prepared<'a>>,
+    /// The rank in the panel of each leading entry (those of its own series).
+    ranks: Vec<usize>,
+    text: legend::LegendText<'static>,
+    colors: legend::LegendColors,
+    place: legend::LegendPlace,
+    margin: i32,
+    origin: (i32, i32),
+    size: (u32, u32),
+    /// Where the legend's box goes among the texts of its panel.
+    at: usize,
+}
+
+impl PendingLegend<'_> {
+    /// Paints the legend, publishes its rows in `drawn` and returns the text
+    /// of its box, to be listed at `at`.
+    fn paint<DB: DrawingBackend>(
+        self,
+        canvas: &DrawingArea<DB, Shift>,
+        figure_texts: &FigureTexts,
+        drawn: &mut DrawnPanel,
+    ) -> Result<Option<DrawnText>, DrawingAreaErrorKind<DB::ErrorType>> {
+        let entries: Vec<&Prepared<'_>> = self.entries.iter().collect();
+        let inscribed = legend::draw(
+            canvas,
+            self.origin,
+            self.size,
+            &self.spec,
+            &entries,
+            &self.text,
+            figure_texts,
+            self.colors,
+            self.place,
+            self.margin,
+        )?;
+        drawn.legend_entries = inscribed.entries;
+        let mut text = None;
+        if let Some(((left, top), (frame_w, frame_h))) = inscribed.frame {
+            text = Some(DrawnText {
+                target: TextTarget::Legend { panel: drawn.index },
+                center: (
+                    left as f64 + frame_w as f64 / 2.0,
+                    top as f64 + frame_h as f64 / 2.0,
+                ),
+                size: (frame_w, frame_h),
+                rotation: 0.0,
+                anchored: self.place != legend::LegendPlace::Corner,
+            });
+            drawn.legend_rows = inscribed
+                .rows
+                .iter()
+                .zip(&self.ranks)
+                .map(|(cell, &series)| DrawnLegendRow {
+                    series,
+                    center_x: cell.center_x,
+                    width: cell.width,
+                    center_y: cell.center_y,
+                    height: cell.height,
+                })
+                .collect();
+        }
+        Ok(text)
+    }
+}
+
+/// What [`draw_panel`] returns: what it drew, its projection, its frame and,
+/// when other layers cover it, its legend still to paint.
+type DrawnCell<'a, DB> = (
+    DrawnPanel,
+    Projection,
+    BaseFrame<DB>,
+    Option<PendingLegend<'a>>,
+);
 
 /// Draws a panel in its cell.
 #[allow(clippy::too_many_arguments)]
-fn draw_panel<DB: DrawingBackend>(
+fn draw_panel<'a, DB: DrawingBackend>(
     cell: &DrawingArea<DB, Shift>,
     canvas: &DrawingArea<DB, Shift>,
-    panel: &ResolvedPanel<'_>,
+    panel: &ResolvedPanel<'a>,
     index: usize,
     background: (u8, u8, u8, u8),
     plan: CellPlan,
@@ -3485,12 +3559,12 @@ fn draw_panel<DB: DrawingBackend>(
     rank: (u32, u32),
     bar_offset: (u32, u32),
     base: Option<&BaseFrame<DB>>,
-    legend_overlays: &[&ResolvedPanel<'_>],
+    legend_overlays: &[&ResolvedPanel<'a>],
     decimal_comma: bool,
     graph: GraphText<'_>,
     figure_texts: &FigureTexts,
     graph_inks: GraphInks,
-) -> Result<(DrawnPanel, Projection, BaseFrame<DB>), DrawingAreaErrorKind<DB::ErrorType>> {
+) -> Result<DrawnCell<'a, DB>, DrawingAreaErrorKind<DB::ErrorType>> {
     let spec = panel.spec;
     let figure_width = canvas.dim_in_pixel().0;
     // A superimposed layer without a layer to cover is drawn like an ordinary
@@ -3509,7 +3583,6 @@ fn draw_panel<DB: DrawingBackend>(
         Some(base) if !y_own => base.y_scale,
         _ => spec.left.transform(),
     };
-    let y2_scale = spec.right.transform();
 
     // 1 — preparation. An invisible series appears nowhere: neither drawn,
     // nor framed, nor in the legend.
@@ -3522,77 +3595,67 @@ fn draw_panel<DB: DrawingBackend>(
         .enumerate()
         .filter(|(_, series)| series.spec.visible)
         .map(|(rank, series)| {
-            let scale = if series.spec.axis == SeriesAxis::Right {
-                y2_scale
-            } else {
-                y_scale
-            };
-            let mut prepared = series::prepare(series, x_scale, scale);
+            let mut prepared = series::prepare(series, x_scale, y_scale);
             prepared.value_color.clone_from(&value_colors[rank]);
             (rank, prepared)
         })
         .unzip();
-    // A superimposed layer has no secondary ordinate: everything is drawn on
-    // its Y axis.
-    if overlay.is_some() {
-        for series in &mut prepared {
-            series.axis = SeriesAxis::Left;
-        }
-    }
+    // The curves of the layers over this one: framed by the axes they follow
+    // (below), and listed in the legend after those of this layer.
+    let layers: Vec<(OverlaySpec, Vec<Prepared<'_>>)> = legend_overlays
+        .iter()
+        .map(|layer| {
+            let own = layer.spec.overlay.unwrap_or_default();
+            let x = if own.x_top {
+                layer.spec.bottom.transform()
+            } else {
+                x_scale
+            };
+            let y = if own.y_right {
+                layer.spec.left.transform()
+            } else {
+                y_scale
+            };
+            let colors = crate::color_bar::value_colors(layer);
+            let series = layer
+                .series
+                .iter()
+                .zip(colors)
+                .filter(|(series, _)| series.spec.visible)
+                .map(|(series, color)| {
+                    let mut prepared = series::prepare(series, x, y);
+                    prepared.value_color = color;
+                    prepared
+                })
+                .collect();
+            (own, series)
+        })
+        .collect();
 
     // Mirror axes (#176), except where a superimposed layer has its own axis.
     let mirror_top = overlay.is_none() && plan.mirror_top() && spec.mirrors_top();
     let mirror_right = overlay.is_none() && plan.mirror_right() && spec.mirrors_right();
     // The top mirror shows a unit derived from the bottom axis (#657).
     let derived_top = spec.derived_top().filter(|_| mirror_top);
-    let right_active = overlay.is_none()
-        && spec.right.visible
-        && prepared
-            .iter()
-            .any(|series| series.axis == SeriesAxis::Right);
 
     // 2 — framing, in the transformed space.
     let margins = figure_texts.margins;
-    let x_data = extent_of(&prepared, series::x_extent_on, None, x_scale);
-    let y_data = extent_of(
-        &prepared,
-        series::y_extent_on,
-        Some(SeriesAxis::Left),
-        y_scale,
-    );
-    let y2_data = extent_of(
-        &prepared,
-        series::y_extent_on,
-        Some(SeriesAxis::Right),
-        y2_scale,
-    );
+    let x_framing = framed_by(&prepared, &layers, |overlay| overlay.x_top);
+    let y_framing = framed_by(&prepared, &layers, |overlay| overlay.y_right);
+    let x_data = extent_of(&x_framing, series::x_extent_on, x_scale);
+    let y_data = extent_of(&y_framing, series::y_extent_on, y_scale);
     // Points on the far side of a reciprocal pole are clipped by the framing
     // above: they are hidden like the out-of-domain ones (#684).
-    let x_side = framed_side(
-        &prepared,
-        series::x_extent_on,
-        None,
-        &spec.bottom,
-        x_scale,
-        x_own,
-    );
-    let y_sides = [SeriesAxis::Left, SeriesAxis::Right].map(|axis| {
-        let (axis_spec, axis_scale) = if axis == SeriesAxis::Left {
-            (&spec.left, y_scale)
-        } else {
-            (&spec.right, y2_scale)
-        };
-        framed_side(
-            &prepared,
-            series::y_extent_on,
-            Some(axis),
-            axis_spec,
-            axis_scale,
-            axis == SeriesAxis::Right || y_own,
-        )
-    });
+    let x_side = match base {
+        Some(base) if !x_own => base.x_side,
+        _ => framed_side(&x_framing, series::x_extent_on, &spec.bottom, x_scale),
+    };
+    let y_side = match base {
+        Some(base) if !y_own => base.y_side,
+        _ => framed_side(&y_framing, series::y_extent_on, &spec.left, y_scale),
+    };
+    let y_baseline = needs_baseline(&y_framing);
     for series in &mut prepared {
-        let y_side = y_sides[usize::from(series.axis == SeriesAxis::Right)];
         series::count_far_side(series, x_side, y_side);
     }
     let x_range = match base {
@@ -3612,22 +3675,11 @@ fn draw_panel<DB: DrawingBackend>(
             &spec.left,
             y_scale,
             y_data,
-            needs_baseline(&prepared, SeriesAxis::Left),
+            y_baseline,
             AxisRole::Vertical,
             margins,
         ),
     };
-    let y2_range = right_active.then(|| {
-        axis_range(
-            &spec.right,
-            y2_scale,
-            y2_data,
-            needs_baseline(&prepared, SeriesAxis::Right),
-            AxisRole::Vertical,
-            margins,
-        )
-    });
-
     // 3 — the plot area. The panel title lowers it, as the graph title lowers
     // the whole figure.
     // A moved title (issue #53) keeps its empty band, see `draw_on`.
@@ -3838,27 +3890,11 @@ fn draw_panel<DB: DrawingBackend>(
             &style_of(&spec.left),
         ),
     };
-    let y2_count = y2_range.map_or(y_count, |range| {
-        count_of(
-            y2_scale,
-            range,
-            false,
-            spec.right.tick_label_multiplier(),
-            scale::LabelForm::of(&spec.right),
-            &style_of(&spec.right),
-        )
-    });
     // What the labels of each axis are multiplied by (#676): the ticks, the
     // minor ticks and the grid fall on round displayed numbers. A mirror shows
-    // its source's numbers; a right axis without data of its own repeats the
-    // left one.
+    // its source's numbers.
     let x_mult = spec.bottom.tick_label_multiplier();
     let y_mult = spec.left.tick_label_multiplier();
-    let y2_mult = if y2_range.is_some() {
-        spec.right.tick_label_multiplier()
-    } else {
-        y_mult
-    };
     let chart = builder.build_cartesian_2d(
         scale::TickedRange::new_scaled(
             x_scale,
@@ -3875,12 +3911,6 @@ fn draw_panel<DB: DrawingBackend>(
     // they were not asked for. A single shape of `chart` for both cases,
     // hence a single drawing path — the price of a branch here would be the
     // same series code twice.
-    let secondary = y2_range.unwrap_or(y_range);
-    let secondary_scale = if y2_range.is_some() {
-        y2_scale
-    } else {
-        y_scale
-    };
     let mut chart = chart.set_secondary_coord(
         match &derived_ticks {
             Some(ticks) => scale::TickedRange::with_points(
@@ -3900,17 +3930,7 @@ fn draw_panel<DB: DrawingBackend>(
                 x_mult,
             ),
         },
-        scale::TickedRange::new_scaled(
-            secondary_scale,
-            secondary,
-            if y2_range.is_some() {
-                y2_count
-            } else {
-                y_count
-            },
-            spec.right.minor_ticks,
-            y2_mult,
-        ),
+        scale::TickedRange::new_scaled(y_scale, y_range, y_count, spec.right.minor_ticks, y_mult),
     );
     // The tick areas of this layer alone: an axis has an area only where it
     // is displayed (the cell plan reserves it for the other layers too).
@@ -3920,7 +3940,7 @@ fn draw_panel<DB: DrawingBackend>(
     let top_stride = top_label_area / plan.top_levels.max(1);
     let right_stride = right_label_area / plan.right_slots();
     let top_offset = rank.0 * top_stride;
-    let right_offset = (rank.1 + u32::from(plan.right_data)) * right_stride;
+    let right_offset = rank.1 * right_stride;
     let (x_area, top_area, y_area, right_area) = match overlay {
         Some(o) => (
             0,
@@ -3940,7 +3960,7 @@ fn draw_panel<DB: DrawingBackend>(
             if spec.bottom.visible { x_label_area } else { 0 },
             if mirror_top { top_label_area } else { 0 },
             if spec.left.visible { y_label_area } else { 0 },
-            if right_active || mirror_right {
+            if mirror_right {
                 if plan.right_overlay {
                     right_stride
                 } else {
@@ -3981,24 +4001,20 @@ fn draw_panel<DB: DrawingBackend>(
     .map(|v| {
         chart
             .secondary_plotting_area()
-            .map_coordinate(&(v, secondary.0))
+            .map_coordinate(&(v, y_range.0))
             .0
     })
     .collect();
-    let y2_ticks_px: Vec<i32> = ticks_of(
-        secondary_scale,
-        y2_range.unwrap_or(y_range),
-        y2_count,
-        y2_mult,
-    )
-    .into_iter()
-    .map(|v| {
-        chart
-            .secondary_plotting_area()
-            .map_coordinate(&(x_range.0, v))
-            .1
-    })
-    .collect();
+    // The right mirror: the left ticks, projected by the secondary frame.
+    let y2_ticks_px: Vec<i32> = ticks_of(y_scale, y_range, y_count, y_mult)
+        .into_iter()
+        .map(|v| {
+            chart
+                .secondary_plotting_area()
+                .map_coordinate(&(x_range.0, v))
+                .1
+        })
+        .collect();
 
     // The minor ticks (#344): positions computed as values, then projected
     // like the major ticks (never interpolated between the pixels of those:
@@ -4031,29 +4047,19 @@ fn draw_panel<DB: DrawingBackend>(
     .map(|v| {
         chart
             .secondary_plotting_area()
-            .map_coordinate(&(v, secondary.0))
+            .map_coordinate(&(v, y_range.0))
             .0
     })
     .collect();
-    let y2_minor_px: Vec<i32> = minor_of(
-        &spec.right,
-        if y2_range.is_some() {
-            y2_scale
-        } else {
-            y_scale
-        },
-        y2_range.unwrap_or(y_range),
-        y2_count,
-        y2_mult,
-    )
-    .into_iter()
-    .map(|v| {
-        chart
-            .secondary_plotting_area()
-            .map_coordinate(&(x_range.0, v))
-            .1
-    })
-    .collect();
+    let y2_minor_px: Vec<i32> = minor_of(&spec.right, y_scale, y_range, y_count, y_mult)
+        .into_iter()
+        .map(|v| {
+            chart
+                .secondary_plotting_area()
+                .map_coordinate(&(x_range.0, v))
+                .1
+        })
+        .collect();
 
     // 4 — the axes. Each axis has its own colors (title, scale), and
     // Plotters' `configure_mesh` has only one title style and one axis line
@@ -4067,7 +4073,9 @@ fn draw_panel<DB: DrawingBackend>(
             .filter(|_| axis.title_visible && !axis.display_label().is_empty())
     };
     let bottom_anchor = axis_anchor(&spec.bottom);
-    let left_anchor = axis_anchor(&spec.left);
+    // The hidden Y axis of a superimposed layer has no title, moved by hand or
+    // not (#754): a right axis layer hides its axis as a whole.
+    let left_anchor = axis_anchor(&spec.left).filter(|_| overlay.is_none() || spec.left.visible);
     let right_anchor = axis_anchor(&spec.right);
     let plotters_desc = |axis: &AxisSpec, anchor: Option<TextAnchor>| {
         if !axis.title_visible || anchor.is_some() {
@@ -4249,113 +4257,9 @@ fn draw_panel<DB: DrawingBackend>(
         }
     }
 
-    // The numbers of the data right axis, kept for its reach (#746).
-    let mut y2_numbers: Vec<String> = Vec::new();
-    if let Some(range) = y2_range {
-        let tick_y2 = collide(
-            scale::TickFormat::scaled(
-                y2_scale,
-                range,
-                y2_count,
-                spec.right.tick_label_multiplier(),
-            )
-            .with_notation(
-                spec.right.tick_label_notation,
-                spec.right.tick_label_digits(),
-            )
-            .with_decimal_comma(decimal_comma),
-            false,
-            &style_of(&spec.right),
-        )
-        .with_label_every(spec.right.label_every, range, y2_count);
-        let format_y2 = |value: &f64| {
-            if spec.right.tick_labels {
-                tick_y2.format(*value)
-            } else {
-                String::new()
-            }
-        };
-        y2_numbers = ticks_of(y2_scale, range, y2_count, y2_mult)
-            .iter()
-            .map(format_y2)
-            .collect();
-        let colors = AxisColors::of(&spec.right, ink, &graph_inks, figure_width, graph);
-        // The top tick marks only count if the top mirror is drawn.
-        let top_custom = mirror_top && custom_ticks(&spec.top, graph.base, frame.1);
-        let custom = custom_ticks(&spec.right, graph.base, frame.1) || top_custom;
-        for pass in mesh_passes(
-            custom,
-            spec.right.tick_labels || (mirror_top && spec.top.tick_labels),
-        ) {
-            let mut mesh = chart.configure_secondary_axes();
-            mesh.label_style(colors.tick_style.clone())
-                .axis_desc_style(colors.title_style.clone())
-                .axis_style(rgba(colors.ticks));
-            if pass.rest {
-                mesh.y_desc(plotters_desc(&spec.right, right_anchor));
-            }
-            if !pass.line {
-                mesh.axis_style(NO_INK);
-            }
-            if pass.zero_ticks {
-                mesh.set_all_tick_mark_size(0);
-            }
-            mesh.y_label_formatter(&format_y2)
-                .y_labels(pass.count(y2_count));
-            if mirror_top {
-                mesh.x_label_formatter(&*labels_top)
-                    .x_labels(pass.count(x_count));
-            }
-            mesh.draw()?;
-        }
-        if custom {
-            draw_ticks(
-                canvas,
-                PlotAxisSide::Right,
-                &spec.right,
-                &y2_ticks_px,
-                frame,
-                graph.base,
-                colors.ticks,
-            )?;
-            if mirror_top {
-                draw_ticks(
-                    canvas,
-                    PlotAxisSide::Top,
-                    &spec.top,
-                    &x2_ticks_px,
-                    frame,
-                    graph.base,
-                    colors.ticks,
-                )?;
-            }
-        }
-        draw_minor_ticks(
-            canvas,
-            PlotAxisSide::Right,
-            &spec.right,
-            &y2_minor_px,
-            frame,
-            graph.base,
-            colors.ticks,
-        )?;
-        if mirror_top {
-            draw_minor_ticks(
-                canvas,
-                PlotAxisSide::Top,
-                &spec.top,
-                &x2_minor_px,
-                frame,
-                graph.base,
-                colors.ticks,
-            )?;
-        }
-    }
-
     // The mirror axes (#176): same scale, bounds and ticks as the bottom and
-    // the left, without a title. A right axis with data is already drawn
-    // above; only the top mirror is then added.
-    if (mirror_top || mirror_right) && y2_range.is_none() {
+    // the left, without a title.
+    if mirror_top || mirror_right {
         let colors = AxisColors::of(&spec.bottom, ink, &graph_inks, figure_width, graph);
         let custom_top = mirror_top && custom_ticks(&spec.top, graph.base, frame.1);
         let custom_right = mirror_right && custom_ticks(&spec.right, graph.base, frame.1);
@@ -4445,20 +4349,27 @@ fn draw_panel<DB: DrawingBackend>(
     // in pixels, measured on the real plot area (`frame.1`), and the home-made
     // marks start on the line of the strip, not on the frame.
     if let Some(o) = overlay {
+        // The strips take the edges of the plot area as drawn (`frame`),
+        // whatever bands surround it (axis areas, colour bars, hairlines).
+        let (base_x, base_y) = area.get_base_pixel();
+        let left = (frame.0 .0 - base_x).max(0) as u32;
+        let top = (frame.0 .1 - base_y).max(0) as u32;
+        let right = width.saturating_sub(left + frame.1 .0);
+        let bottom = height.saturating_sub(top + frame.1 .1);
         let show_x = o.x_top && spec.bottom.visible && top_area > 0;
         let show_y = o.y_right && spec.left.visible && right_area > 0;
         let colors_x = AxisColors::of(&spec.bottom, ink, &graph_inks, figure_width, graph);
         let colors_y = AxisColors::of(&spec.left, ink, &graph_inks, figure_width, graph);
         let stub = 4;
         if show_x {
-            let y0 = top_label_area.saturating_sub(top_offset + top_area);
+            let y0 = top.saturating_sub(MARGIN + top_offset + top_area);
             let h = (2 * MARGIN + top_area + stub).min(height.saturating_sub(y0));
             if h > 2 * MARGIN + top_area {
                 let sub = area.clone().shrink((0, y0 as i32), (width, h));
                 let mut b = ChartBuilder::on(&sub);
                 b.margin(MARGIN)
-                    .margin_left(MARGIN + y_label_area)
-                    .margin_right(MARGIN + right_label_area)
+                    .margin_left(left)
+                    .margin_right(right)
                     .top_x_label_area_size(top_area);
                 let mut axis = b
                     .build_cartesian_2d(
@@ -4524,15 +4435,15 @@ fn draw_panel<DB: DrawingBackend>(
         }
         if show_y {
             // The right edge of the "axis only" area is that of the band.
-            let right_edge = width.saturating_sub(right_label_area) + right_offset + right_area;
+            let right_edge = left + frame.1 .0 + right_offset + right_area + MARGIN;
             let x0 = right_edge.saturating_sub(2 * MARGIN + right_area + stub);
             let w = right_edge - x0;
             if w > 2 * MARGIN + right_area {
                 let sub = area.clone().shrink((x0 as i32, 0), (w, height));
                 let mut b = ChartBuilder::on(&sub);
                 b.margin(MARGIN)
-                    .margin_top(MARGIN + top_label_area)
-                    .margin_bottom(MARGIN + x_label_area)
+                    .margin_top(top)
+                    .margin_bottom(bottom)
                     .right_y_label_area_size(right_area);
                 let mut axis = b
                     .build_cartesian_2d(
@@ -4599,17 +4510,14 @@ fn draw_panel<DB: DrawingBackend>(
     }
 
     // The reference lines (#665): under the series, over the grid and the axes
-    // Plotters drew above. Each active axis has its own list: the bottom and
-    // left axes of a layer, the right Y when a series is attached to it, and
-    // the own axes of a superimposed layer; a mirror axis has none. Positions
+    // Plotters drew above. Each scale has its own list: the bottom and left
+    // axes of a layer and the own axes of a superimposed layer, whose Y lines
+    // stay when its axis is hidden (#754); a mirror axis has none. Positions
     // are projected like the minor ticks, by the plot area of the axis.
     {
         let ink_of = |axis: &AxisSpec| graph_inks.axes(&axis.tick_color, ink);
         let (do_x, do_y) = match overlay {
-            Some(o) => (
-                o.x_top && x_own && spec.bottom.visible,
-                o.y_right && y_own && spec.left.visible,
-            ),
+            Some(o) => (o.x_top && x_own && spec.bottom.visible, o.y_right && y_own),
             None => (true, true),
         };
         if do_x {
@@ -4648,25 +4556,6 @@ fn draw_panel<DB: DrawingBackend>(
                 &pixels,
                 frame,
                 ink_of(&spec.left),
-            )?;
-        }
-        if let (true, Some(range)) = (right_active, y2_range) {
-            let pixels: Vec<(i32, &ReferenceLine)> =
-                reference_positions(&spec.right.reference_lines, y2_scale, range)
-                    .into_iter()
-                    .map(|(t, line)| {
-                        let pixel = chart
-                            .secondary_plotting_area()
-                            .map_coordinate(&(x_range.0, t));
-                        (pixel.1, line)
-                    })
-                    .collect();
-            draw_reference_lines(
-                canvas,
-                PlotAxisSide::Right,
-                &pixels,
-                frame,
-                ink_of(&spec.right),
             )?;
         }
     }
@@ -4743,20 +4632,12 @@ fn draw_panel<DB: DrawingBackend>(
             None => {
                 // The mirror axes are written in the style of the axis Plotters
                 // draws with them.
-                let mirror_style = if y2_range.is_some() {
-                    style(&spec.right)
-                } else {
-                    style(&spec.bottom)
-                };
+                let mirror_style = style(&spec.bottom);
                 let top_values = match &derived_ticks {
                     Some(ticks) => ticks.majors(),
                     None => x_values.clone(),
                 };
-                let right_numbers = if y2_range.is_some() {
-                    y2_numbers
-                } else {
-                    numbers(&y_values, &*labels_right)
-                };
+                let right_numbers = numbers(&y_values, &*labels_right);
                 Reaches {
                     bottom: depth(
                         &numbers(&x_values, &*labels_bottom),
@@ -4793,11 +4674,9 @@ fn draw_panel<DB: DrawingBackend>(
         has_data: AxesWithData {
             x: x_data.is_some(),
             y: y_data.is_some(),
-            y2: y2_data.is_some(),
         },
         x_range: data_range(x_scale, x_range),
         y_range: data_range(y_scale, y_range),
-        y2_range: y2_range.map(|range| data_range(y2_scale, range)),
         pixel_origin: origin,
         pixel_size: size,
         cell_rank: 0,
@@ -4805,7 +4684,6 @@ fn draw_panel<DB: DrawingBackend>(
         cell_size: cell.dim_in_pixel(),
         x_scale,
         y_scale,
-        y2_scale,
         drawn_series: 0,
         broken_series: 0,
         unknown_series: 0,
@@ -4855,7 +4733,7 @@ fn draw_panel<DB: DrawingBackend>(
         PlotAxisSide,
         PlotAxisSide,
         u32,
-    ); 3] = match overlay {
+    ); 2] = match overlay {
         Some(_) => [
             (
                 &spec.bottom,
@@ -4870,13 +4748,6 @@ fn draw_panel<DB: DrawingBackend>(
                 PlotAxisSide::Left,
                 PlotAxisSide::Right,
                 right_area,
-            ),
-            (
-                &spec.right,
-                None,
-                PlotAxisSide::Right,
-                PlotAxisSide::Right,
-                0,
             ),
         ],
         None => [
@@ -4893,13 +4764,6 @@ fn draw_panel<DB: DrawingBackend>(
                 PlotAxisSide::Left,
                 PlotAxisSide::Left,
                 y_area,
-            ),
-            (
-                &spec.right,
-                right_anchor,
-                PlotAxisSide::Right,
-                PlotAxisSide::Right,
-                if right_active { right_label_area } else { 0 },
             ),
         ],
     };
@@ -4996,8 +4860,7 @@ fn draw_panel<DB: DrawingBackend>(
         // Counted before the empty-geometry test: a series whose every point
         // is hidden has an empty geometry.
         let horizontal = overlay.is_some_and(|o| o.x_top);
-        let vertical_right =
-            series.spec.axis == SeriesAxis::Right || overlay.is_some_and(|o| o.y_right);
+        let vertical_right = overlay.is_some_and(|o| o.y_right);
         drawn.hidden_points.total += series.hidden;
         if horizontal {
             drawn.hidden_points.top += series.hidden_x;
@@ -5016,19 +4879,12 @@ fn draw_panel<DB: DrawingBackend>(
         if series.geometry.is_empty() {
             continue;
         }
-        let right = series.axis == SeriesAxis::Right && right_active;
         let (removed, mut geometry) = paint_series(
             &screen,
-            |point| {
-                if right {
-                    chart.secondary_plotting_area().map_coordinate(&point)
-                } else {
-                    chart.plotting_area().map_coordinate(&point)
-                }
-            },
+            |point| chart.plotting_area().map_coordinate(&point),
             series,
             threshold,
-            (x_range, if right { secondary } else { y_range }),
+            (x_range, y_range),
             bounds,
             ink,
         )?;
@@ -5046,9 +4902,7 @@ fn draw_panel<DB: DrawingBackend>(
         ranges: Ranges {
             x: (x_scale, x_range),
             y: (y_scale, y_range),
-            y2: y2_range.map(|range| (y2_scale, range)),
         },
-        right_active,
     };
     // A dragged legend hangs on the plot frame (#663); a legend still
     // anchored in data (a file not converted yet, e.g. a plain load for a
@@ -5074,48 +4928,19 @@ fn draw_panel<DB: DrawingBackend>(
         .filter(|(_, series)| series.in_legend())
         .map(|(index, _)| source[index])
         .collect();
-    // The curves of the superimposed layers follow, layer by layer (#172);
-    // they have no rank in this panel, hence no pickable row.
-    let overlay_prepared: Vec<Prepared<'_>> = legend_overlays
-        .iter()
-        .flat_map(|layer| {
-            let own = layer.spec.overlay.unwrap_or_default();
-            let x = if own.x_top {
-                layer.spec.bottom.transform()
-            } else {
-                x_scale
-            };
-            let y = if own.y_right {
-                layer.spec.left.transform()
-            } else {
-                y_scale
-            };
-            let colors = crate::color_bar::value_colors(layer);
-            layer
-                .series
-                .iter()
-                .zip(colors)
-                .filter(|(series, _)| series.spec.visible)
-                .map(move |(series, color)| {
-                    let mut prepared = series::prepare(series, x, y);
-                    prepared.value_color = color;
-                    prepared
-                })
-        })
-        .collect();
-    let entries: Vec<&Prepared<'_>> = prepared
-        .iter()
-        .chain(&overlay_prepared)
+    let entries: Vec<Prepared<'a>> = prepared
+        .into_iter()
+        // The curves of the superimposed layers follow, layer by layer
+        // (#172); they have no rank in this panel, hence no pickable row.
+        .chain(layers.into_iter().flat_map(|(_, series)| series))
         .filter(|s| s.in_legend())
         .collect();
     let legend_ink = graph_inks.text(&spec.legend.color, ink);
-    let inscribed = legend::draw(
-        canvas,
-        origin,
-        size,
-        &spec.legend.with_base(graph.base),
-        &entries,
-        &legend::LegendText {
+    let pending = PendingLegend {
+        spec: spec.legend.with_base(graph.base),
+        entries,
+        ranks: entry_ranks,
+        text: legend::LegendText {
             typed: font_style(
                 &spec.legend.font,
                 graph.base_size(TextRole::Label),
@@ -5131,41 +4956,27 @@ fn draw_panel<DB: DrawingBackend>(
                 spec.legend.font.resolved_family(graph),
             ),
         },
-        figure_texts,
-        legend::LegendColors {
+        colors: legend::LegendColors {
             // Automatic background = the panel's (#507).
             background: rgba_or(&spec.legend.background, background),
             ink,
             frame: crate::color::rgb_or(&spec.legend.frame_color, ink),
         },
-        legend_place,
-        stokesforge_plot::LegendSpec::margin_px(graph.base),
-    )?;
-    drawn.legend_entries = inscribed.entries;
-    if let Some(((left, top), (frame_w, frame_h))) = inscribed.frame {
-        texts.push(DrawnText {
-            target: TextTarget::Legend { panel: index },
-            center: (
-                left as f64 + frame_w as f64 / 2.0,
-                top as f64 + frame_h as f64 / 2.0,
-            ),
-            size: (frame_w, frame_h),
-            rotation: 0.0,
-            anchored: legend_place != legend::LegendPlace::Corner,
-        });
-        drawn.legend_rows = inscribed
-            .rows
-            .iter()
-            .zip(&entry_ranks)
-            .map(|(cell, &series)| DrawnLegendRow {
-                series,
-                center_x: cell.center_x,
-                width: cell.width,
-                center_y: cell.center_y,
-                height: cell.height,
-            })
-            .collect();
-    }
+        place: legend_place,
+        margin: stokesforge_plot::LegendSpec::margin_px(graph.base),
+        origin,
+        size,
+        at: texts.len(),
+    };
+    // Without a layer over this one, the legend is painted here, under the
+    // colour bar, the moved titles and the free texts; else [`draw_on`]
+    // paints it after the last of those layers.
+    let pending = if legend_overlays.is_empty() {
+        texts.extend(pending.paint(canvas, figure_texts, &mut drawn)?);
+        None
+    } else {
+        Some(pending)
+    };
 
     // The colour bar (#499), after the legend.
     if let Some(bar) = spec.color_bar_in_order().filter(|bar| bar.visible) {
@@ -5269,24 +5080,18 @@ fn draw_panel<DB: DrawingBackend>(
     let ranges = Ranges {
         x: (x_scale, x_range),
         y: (y_scale, y_range),
-        y2: y2_range.map(|range| (y2_scale, range)),
     };
 
     // 6 bis — the graphic objects (issue #76), from bottom to top, under the
     // free texts. Projected without a test of membership in the framing: a
     // rectangle that overflows the zoom is clipped, not omitted.
     for (index, shape) in spec.shapes.iter().enumerate() {
-        let right = shape.axis == SeriesAxis::Right && right_active;
         if !shape.visible || !shape.is_finite() {
             continue;
         }
         let pixel_of = |x: f64, y: f64| {
-            let point = ranges.forward(x, y, right)?;
-            Some(if right {
-                chart.secondary_plotting_area().map_coordinate(&point)
-            } else {
-                chart.plotting_area().map_coordinate(&point)
-            })
+            let point = ranges.forward(x, y)?;
+            Some(chart.plotting_area().map_coordinate(&point))
         };
         let (Some(a), Some(b)) = (pixel_of(shape.x1, shape.y1), pixel_of(shape.x2, shape.y2))
         else {
@@ -5311,15 +5116,10 @@ fn draw_panel<DB: DrawingBackend>(
         if !annotation.visible {
             continue;
         }
-        let right = annotation.axis == SeriesAxis::Right && right_active;
-        let Some(point) = ranges.forward(annotation.x, annotation.y, right) else {
+        let Some(point) = ranges.forward(annotation.x, annotation.y) else {
             continue;
         };
-        let pixel = if right {
-            chart.secondary_plotting_area().map_coordinate(&point)
-        } else {
-            chart.plotting_area().map_coordinate(&point)
-        };
+        let pixel = chart.plotting_area().map_coordinate(&point);
         if let Some(drawn_annotation) =
             draw_annotation(canvas, annotation, index, pixel, ink, graph, &graph_inks)?
         {
@@ -5339,8 +5139,10 @@ fn draw_panel<DB: DrawingBackend>(
         y_scale,
         x_count,
         y_count,
+        x_side,
+        y_side,
     };
-    Ok((drawn, projection, frame))
+    Ok((drawn, projection, frame, pending))
 }
 
 /// The framings of a panel, in the transformed space, with their scale —
@@ -5348,16 +5150,14 @@ fn draw_panel<DB: DrawingBackend>(
 struct Ranges {
     x: (AxisTransform, (f64, f64)),
     y: (AxisTransform, (f64, f64)),
-    y2: Option<(AxisTransform, (f64, f64))>,
 }
 
 impl Ranges {
     /// The point `(x, y)` in the transformed space, **without** a test of
     /// membership in the framing (graphic objects #76, free texts #163);
     /// `None` only if the scale cannot represent it (≤ 0 on a log axis).
-    fn forward(&self, x: f64, y: f64, right: bool) -> Option<(f64, f64)> {
-        let (y_scale, _) = if right { self.y2? } else { self.y };
-        Some((scale::forward(self.x.0, x)?, scale::forward(y_scale, y)?))
+    fn forward(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+        Some((scale::forward(self.x.0, x)?, scale::forward(self.y.0, y)?))
     }
 }
 
@@ -5656,62 +5456,66 @@ fn scale_baseline((low, high): (f64, f64)) -> f64 {
     0.0f64.clamp(bottom, top)
 }
 
-/// True if at least one series of this axis rests on a baseline.
-fn needs_baseline(prepared: &[Prepared<'_>], axis: SeriesAxis) -> bool {
+/// The series an axis of a layer frames: those of the layer, then those of the
+/// layers over it that follow this axis, not `has_own` one (#769).
+fn framed_by<'a, 's>(
+    own: &'a [Prepared<'s>],
+    layers: &'a [(OverlaySpec, Vec<Prepared<'s>>)],
+    has_own: fn(OverlaySpec) -> bool,
+) -> Vec<&'a Prepared<'s>> {
+    let followers = layers
+        .iter()
+        .filter(|(overlay, _)| !has_own(*overlay))
+        .flat_map(|(_, series)| series);
+    own.iter().chain(followers).collect()
+}
+
+/// True if at least one series rests on a baseline.
+fn needs_baseline(prepared: &[&Prepared<'_>]) -> bool {
     prepared
         .iter()
-        .filter(|series| series.axis == axis)
         .any(|series| series.geometry.needs_baseline())
 }
 
 /// Extent of a set of prepared series.
-///
-/// `axis` restricts to the series of a given axis (for the ordinates); `None`
-/// takes everything (for the abscissas, common to both vertical axes).
 fn extent_of(
-    prepared: &[Prepared<'_>],
+    prepared: &[&Prepared<'_>],
     extent: impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
-    axis: Option<SeriesAxis>,
     scale: AxisTransform,
 ) -> Option<(f64, f64)> {
-    let all = extent_on(prepared, &extent, axis, scale::Side::Both)?;
+    let all = extent_on(prepared, &extent, scale::Side::Both)?;
     // A reciprocal axis frames one side of its pole: the positive one when
     // some data lies on it, and the rest is hidden (invariant 10, #656).
     match scale::Side::of(scale, all.0) {
         scale::Side::Both => Some(all),
-        side => extent_on(prepared, &extent, axis, side),
+        side => extent_on(prepared, &extent, side),
     }
 }
 
 /// The side of its pole a reciprocal axis shows (#684), `Both` when the scale
-/// has no pole or when the axis follows another layer's (`framed` false). A
+/// has no pole. An axis that follows another layer's takes that layer's side
+/// instead. A
 /// typed or frozen range lies on one side of the pole (a range across it is
 /// refused): that is the side shown, and the points on the other one are
 /// hidden by the pole. Under Auto it is the side [`extent_of`] picks from the
 /// data. A point outside a range on the shown side is not hidden by a pole.
 fn framed_side(
-    prepared: &[Prepared<'_>],
+    prepared: &[&Prepared<'_>],
     extent: impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
-    axis: Option<SeriesAxis>,
     spec: &AxisSpec,
     scale: AxisTransform,
-    framed: bool,
 ) -> scale::Side {
-    if !framed {
-        return scale::Side::Both;
-    }
     if let Some(((low, _), _)) = explicit_range(spec, scale) {
         return scale::Side::of(scale, low);
     }
-    extent_on(prepared, &extent, axis, scale::Side::Both)
+    extent_on(prepared, &extent, scale::Side::Both)
         .map_or(scale::Side::Both, |all| scale::Side::of(scale, all.0))
 }
 
 /// [`extent_of`] on one side of the pole.
 fn extent_on(
-    prepared: &[Prepared<'_>],
+    prepared: &[&Prepared<'_>],
     extent: &impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
-    axis: Option<SeriesAxis>,
     side: scale::Side,
 ) -> Option<(f64, f64)> {
     let mut min = f64::INFINITY;
@@ -5719,9 +5523,6 @@ fn extent_on(
     let mut seen = false;
     for series in prepared {
         if series.broken {
-            continue;
-        }
-        if axis.is_some_and(|wanted| series.axis != wanted) {
             continue;
         }
         if let Some((low, high)) = extent(&series.geometry, side) {

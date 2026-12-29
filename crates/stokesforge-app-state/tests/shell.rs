@@ -7432,10 +7432,10 @@ fn plot_columns_sends_y3_and_y4_to_their_own_numbered_layers() {
     assert_eq!(after.panels[2].series.len(), 1);
 }
 
-/// #168: "New Axis Layer" refuses a fourth overlaid layer; a two-axes layer takes
-/// the first free role number.
+/// #168, #769: "New Axis Layer" refuses a fifth overlaid layer; a two-axes layer
+/// takes the first free role number, 0 once the three are taken.
 #[test]
-fn add_layer_numbers_two_axes_layers_and_stops_at_three_overlays() {
+fn add_layer_numbers_two_axes_layers_and_stops_at_four_overlays() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state) = start_demo(dir.path());
     let sheet1 = sheet_named(state.tree(), "Sheet1");
@@ -7451,7 +7451,7 @@ fn add_layer_numbers_two_axes_layers_and_stops_at_three_overlays() {
         .node(root)
         .and_then(|node| node.children().last().copied())
         .expect("graph created");
-    for _ in 0..4 {
+    for _ in 0..5 {
         state.dispatch(Action::AddLayer {
             graph,
             panel: 0,
@@ -7466,7 +7466,43 @@ fn add_layer_numbers_two_axes_layers_and_stops_at_three_overlays() {
         .skip(1)
         .map(|p| p.overlay.unwrap().layer)
         .collect();
-    assert_eq!(numbers, [2, 3, 4], "the fourth is refused");
+    assert_eq!(numbers, [2, 3, 4, 0], "the fifth is refused");
+}
+
+/// #769: Right Y (Linked X) gives its axis the look of the base left axis, not
+/// its title or range: the same creation as a move to the right.
+#[test]
+fn a_new_right_axis_takes_the_look_of_the_left_one() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state) = start_demo(dir.path());
+    let sheet1 = sheet_named(state.tree(), "Sheet1");
+    let signal = column_id(&state, sheet1, "Signal");
+    let root = state.tree().root();
+    state.dispatch(Action::PlotColumns {
+        sheet: sheet1,
+        columns: vec![signal],
+        plot_type: PlotType::Line,
+    });
+    let graph = state
+        .tree()
+        .node(root)
+        .and_then(|node| node.children().last().copied())
+        .expect("graph created");
+    let mut spec = state.plot_spec(graph).expect("spec");
+    let left = &mut spec.panels.get_mut(0).unwrap().left;
+    left.tick_color = "#ff0000".into();
+    left.label = "Left".into();
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+
+    state.dispatch(Action::AddLayer {
+        graph,
+        panel: 0,
+        x_top: false,
+        y_right: true,
+    });
+    let spec = state.plot_spec(graph).expect("spec");
+    assert_eq!(spec.panels[1].left.tick_color, "#ff0000");
+    assert!(spec.panels[1].left.label.is_empty());
 }
 
 /// #167: `AddLayer` puts an overlaid layer on the base layer of the targeted
@@ -13022,20 +13058,24 @@ fn object_manager_deletes_a_curve_without_touching_the_data() {
 
 /// #344: the closed frame is a toggle in **a single** history entry
 /// (`ClosedFrame` reason) that Undo undoes as a block; the bottom and
-/// left tick marks are copied once; with a series on the right, only the top closes.
+/// left tick marks are copied once; a right axis layer over another layer does
+/// not touch the right side of this one.
 #[test]
 fn the_closed_frame_is_a_single_history_entry_and_spares_the_busy_right_side() {
     use stokesforge_commands::PlotEditKind as K;
-    use stokesforge_plot::{SeriesAxis, TickDirection};
+    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, TickDirection};
     let dir = tempfile::tempdir().unwrap();
     let (mut project, graph, mut spec) = object_manager_project();
     {
         let panel = spec.panels.get_mut(0).unwrap();
         panel.bottom.tick_direction = TickDirection::In;
         panel.left.ticks = false;
-        // The second layer has a series on the right axis: a real axis.
-        let second = spec.panels.get_mut(1).unwrap();
-        second.series[0].axis = SeriesAxis::Right;
+        // The second layer has a right axis layer, with a curve.
+        let mut panels: Vec<PanelSpec> = spec.panels.iter().cloned().collect();
+        let mut right = PanelSpec::overlay_on(&panels[1], OverlaySpec::new(false, true));
+        right.series.push(panels[1].series[0].clone());
+        panels.push(right);
+        spec.panels = Panels::new(panels);
     }
     project.set_plot_spec(graph, spec.clone()).unwrap();
     let (_session, mut state) = start(project, &dir.path().join("cadre.stf"));
@@ -13087,16 +13127,18 @@ fn the_closed_frame_is_a_single_history_entry_and_spares_the_busy_right_side() {
     );
     state.dispatch(Action::Redo);
 
-    // Right occupied by a series: only the top closes, the right stays intact.
+    // Right held by a right axis layer: only the top closes, the right stays
+    // intact, and the frame reads closed.
     state.dispatch(Action::SetClosedFrame {
         graph,
         panel: 1,
         closed: true,
     });
-    let second = &graph_spec(&state, graph).panels[1];
+    let after = graph_spec(&state, graph);
+    let second = &after.panels[1];
     assert!(second.top.mirror && !second.top.tick_labels);
     assert_eq!(second.right, spec.panels[1].right);
-    assert!(second.frame_closed());
+    assert!(stokesforge_core::compose::frame_closed(&after, 1));
 }
 
 /// #197: the gestures of a series group are undoable commands,

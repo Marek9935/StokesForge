@@ -701,7 +701,6 @@ fn publish_axis_bounds(ctx: &egui::Context, view: &GraphView, graph: NodeId) {
             index: panel.index,
             bottom: Some(ascending(panel.x_range)),
             left: Some(ascending(panel.y_range)),
-            right: panel.y2_range.map(ascending),
             hidden: panel.hidden_points,
         })
         .collect();
@@ -3125,11 +3124,11 @@ pub(super) mod tests {
         );
     }
 
-    /// #168, #662: with three overlaid layers the entries of the right-click
+    /// #168, #662, #769: with four overlaid layers the entries of the right-click
     /// are disabled. Witness: enabling them whatever the count.
     #[test]
     fn right_click_disables_the_axis_layers_of_a_full_box() {
-        let (_, actions) = right_click_new_axis_layer(3);
+        let (_, actions) = right_click_new_axis_layer(stokesforge_core::compose::MAX_OVERLAYS);
         assert_eq!(actions, Vec::new());
     }
 
@@ -5370,7 +5369,6 @@ pub(super) mod tests {
                 drawn.y_range.0.max(drawn.y_range.1)
             ))
         );
-        assert_eq!(published.right, None, "no series on the right");
         assert_eq!(published_axis_bounds(&context, graph, 7), None);
         session.shutdown().unwrap();
     }

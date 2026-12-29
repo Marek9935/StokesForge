@@ -385,11 +385,10 @@ PlotSpec
     │   ├── y : NodeId, x / x_error / y_error : Option<NodeId>
     │   ├── row : Option<usize>   ("row" series, #166: see below)
     │   ├── plot_type : PlotType
-    │   ├── line : LineSpec, symbol : SymbolSpec
-    │   └── axis : SeriesAxis    (left or right)
+    │   └── line : LineSpec, symbol : SymbolSpec
     └── annotations : AnnotationSpec   (free texts, issue #35)
         ├── text                  (markup Typst)
-        ├── x, y + axis : SeriesAxis   (center, in data units)
+        ├── x, y                   (center, in data units of the layer)
         └── color, size, rotation (empty = automatic; degrees, counter-clockwise)
 ```
 
@@ -485,8 +484,12 @@ the interface (`AppState::plot_columns`, in `stokesforge-app-state`, `add_series
   `palette_color` written by hand;
 - **layers**: `overlay_base` (the ordinary layer that an overlay layer covers),
   `role_layer_of` (the layer numbered 2 to 4, `OverlaySpec::role_layer`),
-  `overlays_full` / `free_role_layer` (at most three overlay layers per
-  cell for "New Axis Layer", #168);
+  `overlays_full` / `free_role_layer` (at most four overlay layers per
+  cell, `MAX_OVERLAYS`; the role numbers are three, #168, #769);
+- **Y side** (#769): `right_axis_layers`, `move_series_to_side` /
+  `move_group_to_side` (a curve or a group moves between the ordinary layer and
+  a right axis layer), `push_overlay` (the one creation of an overlay),
+  `frame_closed` / `set_frame_closed`;
   the layers are named in `stokesforge-plot` (`OverlaySpec::role_layer`, `SECOND_AXES`,
   `TOP_X`, `new`);
 - **rows** (`row_series`, `x_prime_columns`, `spec_has_x`): the name of the series

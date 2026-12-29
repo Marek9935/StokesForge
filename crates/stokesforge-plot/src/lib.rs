@@ -40,8 +40,7 @@
 //!         ├── plot_type : scatter | line | line+scatter | bar | histogram | error_bar
 //!         ├── group : Option<u32>   (curve group of the panel, #177)
 //!         ├── line : LineSpec      (style, width, color)
-//!         ├── symbol : SymbolSpec  (shape, size, colors, every)
-//!         └── axis : SeriesAxis    (left or right, and nothing else)
+//!         └── symbol : SymbolSpec  (shape, size, colors, every)
 //! ```
 //!
 //! # Three decisions shape this crate
@@ -59,8 +58,8 @@
 //!   trivial: the undo delta is the old spec;
 //!
 //! - **illegal states are not validated, they cannot be written** — a
-//!   series attaches to [`SeriesAxis`] (two variants) and not to
-//!   [`AxisSide`] (four); its Y column is a `NodeId` and not a string
+//!   series has one Y scale, that of its layer (a second one is a right axis
+//!   layer, [`OverlaySpec`]); its Y column is a `NodeId` and not a string
 //!   that could be empty; its bin count is a
 //!   [`std::num::NonZeroU32`] that does not have to be brought back to 1; the position of a
 //!   panel in the grid is a `usize` that does not have to be brought back to 0. Where
@@ -102,6 +101,7 @@ pub mod text_anchor;
 pub mod text_font;
 pub mod theme;
 pub mod theme_family;
+mod transform;
 
 pub use annotation::{AnnotationRef, AnnotationSpec, TextAlign};
 pub use axis::{
@@ -128,8 +128,7 @@ pub use panel::{FreeFrame, FreePage, OverlaySpec, PanelSpec, SeriesSlot};
 pub use raw::RawVariant;
 pub use saved::{ColorUsage, SavedColors, SavedGradient, MAX_SAVED_COLORS};
 pub use series::{
-    BinCount, CurveColorSource, PlotType, SeriesAxis, SeriesSpec, DEFAULT_HISTOGRAM_BINS,
-    MAX_HISTOGRAM_BINS,
+    BinCount, CurveColorSource, PlotType, SeriesSpec, DEFAULT_HISTOGRAM_BINS, MAX_HISTOGRAM_BINS,
 };
 pub use shape::{ShapeKind, ShapeRef, ShapeSpec};
 pub use spec::{
@@ -148,3 +147,4 @@ pub use theme_family::{
     ThemeFamilies, ThemeFamily, ThemeOrigin, ThemePart, ThemeParts, MAX_THEMES,
     MAX_THEME_NAME_CHARS, STYLE_PARTS, SURPLUS_GAP,
 };
+pub use transform::{forward, inverse};

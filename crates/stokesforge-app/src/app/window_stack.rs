@@ -1766,7 +1766,12 @@ mod tests {
         let (before, scale, figure) = (bench.size(), bench.scale(), bench.figure());
         let mut spec = bench.app.state.plot_spec(bench.graph).expect("spec");
         let mut panels: Vec<_> = spec.panels.iter().cloned().collect();
-        panels[0].set_series_axis(0, stokesforge_plot::SeriesAxis::Right);
+        let mut right = stokesforge_plot::PanelSpec::overlay_on(
+            &panels[0],
+            stokesforge_plot::OverlaySpec::new(false, true),
+        );
+        right.series.push(panels[0].series.remove(0));
+        panels.push(right);
         spec.panels = stokesforge_plot::Panels::new(panels);
         bench.app.state.dispatch(Action::SetPlotSpec {
             graph: bench.graph,

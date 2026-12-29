@@ -35,18 +35,20 @@
 //!
 //! [`PlotSettingsTab::Series`]: stokesforge_app_state::state::PlotSettingsTab::Series
 
-use stokesforge_core::Tree;
+use stokesforge_core::compose::{self, AxisTarget};
+use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::{
-    gradient_colors, PanelSpec, SavedColors, SeriesSlot, SeriesSpec, GRADIENT_PRESETS,
+    gradient_colors, PanelSpec, PlotSpec, SavedColors, SeriesSlot, SeriesSpec, GRADIENT_PRESETS,
 };
 
+use stokesforge_app_state::cell_sides;
 use stokesforge_app_state::click_select::{self, Click, ClickState};
 use stokesforge_app_state::object_drag::{
     at_origin, gather_block_panel, group_order, groups_can_move, move_block, step_block_panel,
     step_panel, Block, DragItem, DropOver,
 };
 use stokesforge_app_state::object_manager::group_title;
-use stokesforge_app_state::state::{series_list_entry, Action, SaveTarget};
+use stokesforge_app_state::state::{series_list_entry, Action, SaveTarget, SeriesPage, SideMove};
 use stokesforge_app_state::tr;
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::color_picker::{
@@ -55,7 +57,9 @@ use stokesforge_widgets::color_picker::{
 use stokesforge_widgets::target_page::{Pick, TargetPage};
 use stokesforge_widgets::theme;
 
-use super::plot_settings::{series_curve_editor, series_group_editor, series_style_editor};
+use super::plot_settings::{
+    series_curve_editor, series_group_editor, series_style_editor, LayerSides,
+};
 use stokesforge_shared_pieces::object_dnd::{self, Hover, Live};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::form::{form, ChoiceOption, Form};
@@ -111,6 +115,243 @@ enum GradientChoice {
     Custom,
 }
 
+/// The curve or group a Y axis choice moves (#769).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moved {
+    Curve(usize),
+    Group(u32),
+}
+
+/// The Y side of the shown layer and the move its page asks for: a move
+/// changes the layers of the graph, which the page of one layer cannot do.
+#[derive(Debug, Default)]
+pub(super) struct SideState {
+    sides: LayerSides,
+    layer: usize,
+    asked: Option<(Moved, AxisTarget)>,
+}
+
+impl SideState {
+    pub(super) fn of(spec: &PlotSpec, layer: usize) -> Self {
+        Self {
+            sides: LayerSides::of(spec, layer),
+            layer,
+            asked: None,
+        }
+    }
+
+    /// Moves what the page asked for in the draft, a new right axis taking the
+    /// mirror of its side in the same edit. Going back before OK leaves nothing
+    /// behind: `moves` holds what was done since the window opened. Returns
+    /// where the page and the selection follow to.
+    pub(super) fn apply(
+        self,
+        spec: &mut PlotSpec,
+        moves: &mut Vec<SideMove>,
+    ) -> Option<SeriesPage> {
+        let (moved, target) = self.asked?;
+        // Straight back, nothing edited since: the draft as it was.
+        let back_to = match target {
+            AxisTarget::Left => Some(compose::overlay_base(spec, self.layer)),
+            AxisTarget::Right(layer) => Some(layer),
+            AxisTarget::NewRight => None,
+        };
+        let straight_back = moves.last().is_some_and(|last| {
+            let (layer, lead, group) = last.to;
+            layer == self.layer
+                && moved == group.map_or(Moved::Curve(lead), Moved::Group)
+                && back_to == Some(last.from.0)
+                && last.after == *spec
+        });
+        if straight_back {
+            let last = moves.pop()?;
+            *spec = last.before;
+            return Some(last.from);
+        }
+
+        let before = spec.clone();
+        let panel = spec.panels.get(self.layer)?;
+        let (from, keys) = match moved {
+            Moved::Curve(rank) => (
+                (self.layer, rank, None),
+                vec![series_key(panel.series.get(rank)?)],
+            ),
+            Moved::Group(group) => {
+                let members = panel.group_members(group);
+                let keys = members
+                    .iter()
+                    .filter_map(|m| panel.series.get(*m))
+                    .map(series_key)
+                    .collect();
+                ((self.layer, *members.first()?, Some(group)), keys)
+            }
+        };
+        let to = match moved {
+            Moved::Curve(rank) => {
+                let (layer, rank) = compose::move_series_to_side(spec, self.layer, rank, target)?;
+                (layer, rank, None)
+            }
+            Moved::Group(group) => {
+                let (layer, group) = compose::move_group_to_side(spec, self.layer, group, target)?;
+                let first = spec
+                    .panels
+                    .get(layer)
+                    .and_then(|panel| panel.group_members(group).first().copied());
+                (layer, first.unwrap_or(0), Some(group))
+            }
+        };
+        cell_sides::switch_off_mirrors_under_overlays(spec);
+        let created = (spec.panels.len() > before.panels.len()).then_some(to.0);
+        let mut selection = to;
+        restore_rank(spec, &mut selection, &keys, moves);
+        remove_emptied_layers(spec, &mut selection, moves);
+        moves.push(SideMove {
+            before,
+            after: spec.clone(),
+            from,
+            to: selection,
+            created,
+        });
+        Some(selection)
+    }
+}
+
+/// What tells a curve apart whatever its style: the data it draws.
+type SeriesKey = (NodeId, Option<NodeId>, Option<usize>);
+
+fn series_key(series: &SeriesSpec) -> SeriesKey {
+    (series.y, series.x, series.row)
+}
+
+/// Puts the curve or group just moved to `at` back where it was in that layer,
+/// if it left it since the window opened: its rank among the curves still
+/// there, and its group if that group is still there.
+fn restore_rank(spec: &mut PlotSpec, at: &mut SeriesPage, keys: &[SeriesKey], moves: &[SideMove]) {
+    let (layer, lead, group) = *at;
+    let Some(first) = keys.first() else { return };
+    // The first move out of this layer that still saw it there has the order.
+    let Some(was) = moves.iter().find_map(|m| {
+        let panel = m.before.panels.get(layer)?;
+        (m.from.0 == layer && panel.series.iter().any(|s| series_key(s) == *first)).then_some(panel)
+    }) else {
+        return;
+    };
+    let order: Vec<SeriesKey> = was.series.iter().map(series_key).collect();
+    let place = |key: SeriesKey| order.iter().position(|k| *k == key);
+    let Some(mine) = place(*first) else { return };
+    let Some(panel) = spec.panels.get_mut(layer) else {
+        return;
+    };
+    let precedes = |panel: &PanelSpec, index: usize| {
+        panel
+            .series
+            .get(index)
+            .and_then(|s| place(series_key(s)))
+            .is_some_and(|p| p < mine)
+    };
+    // Slots before it, the moved one not counted.
+    let slot_rank = |panel: &PanelSpec| {
+        panel
+            .slots()
+            .iter()
+            .filter(|slot| match slot {
+                SeriesSlot::Single(i) => precedes(panel, *i),
+                SeriesSlot::Group { members, .. } => {
+                    members.first().is_some_and(|i| precedes(panel, *i))
+                }
+            })
+            .count()
+    };
+    if let Some(group) = group {
+        let rank = slot_rank(panel);
+        panel.place_group(group, rank);
+        at.1 = panel.group_members(group).first().copied().unwrap_or(lead);
+        return;
+    }
+    let former = was.series.get(mine).and_then(|s| s.group).filter(|former| {
+        let theirs: Vec<SeriesKey> = was
+            .group_members(*former)
+            .iter()
+            .filter_map(|m| was.series.get(*m))
+            .map(series_key)
+            .collect();
+        panel.group_members(*former).iter().any(|m| {
+            panel
+                .series
+                .get(*m)
+                .is_some_and(|s| theirs.contains(&series_key(s)))
+        })
+    });
+    let rank = match former {
+        Some(former) => panel
+            .group_members(former)
+            .iter()
+            .filter(|m| precedes(panel, **m))
+            .count(),
+        None => slot_rank(panel),
+    };
+    if let Some(order) = panel.place_series(lead, former, rank) {
+        at.1 = order.iter().position(|old| *old == lead).unwrap_or(lead);
+    }
+}
+
+/// Removes the right axis layers created since the window opened that hold
+/// nothing any more, the right mirror of the cell coming back with the last one.
+fn remove_emptied_layers(spec: &mut PlotSpec, at: &mut SeriesPage, moves: &mut [SideMove]) {
+    let created: Vec<(usize, PlotSpec)> = moves
+        .iter()
+        .filter_map(|m| Some((m.created?, m.before.clone())))
+        .collect();
+    // Highest first: the indices below stay valid.
+    let mut emptied: Vec<usize> = created
+        .iter()
+        .map(|(layer, _)| *layer)
+        .filter(|layer| {
+            spec.panels.get(*layer).is_some_and(|p| {
+                compose::is_right_axis_layer(p)
+                    && p.series.is_empty()
+                    && p.shapes.is_empty()
+                    && p.annotations.is_empty()
+                    && [&p.bottom, &p.left, &p.right, &p.top]
+                        .iter()
+                        .all(|axis| axis.reference_lines.is_empty())
+            })
+        })
+        .collect();
+    emptied.sort_unstable();
+    emptied.dedup();
+    for layer in emptied.into_iter().rev() {
+        let base = compose::overlay_base(spec, layer);
+        if !spec.panels.remove_indices(&[layer]) {
+            continue;
+        }
+        if compose::right_axis_layers(spec, base).is_empty() {
+            let was = created
+                .iter()
+                .find(|(index, _)| *index == layer)
+                .and_then(|(_, before)| before.panels.get(base));
+            if let (Some(was), Some(panel)) = (was, spec.panels.get_mut(base)) {
+                panel.right.mirror = was.right.mirror;
+                panel.right.tick_labels = was.right.tick_labels;
+            }
+        }
+        let shift = |index: &mut usize| {
+            if *index > layer {
+                *index -= 1;
+            }
+        };
+        shift(&mut at.0);
+        for m in moves.iter_mut() {
+            m.created = m.created.filter(|index| *index != layer);
+            if let Some(index) = &mut m.created {
+                shift(index);
+            }
+            shift(&mut m.from.0);
+            shift(&mut m.to.0);
+        }
+    }
+}
+
 /// Series page of the layer `panel`: the list, then the page of what it
 /// selects: the group `selected_group` if any, else the series `selected`.
 /// Returns `true` if the draft must be validated; see the head doc of
@@ -130,6 +371,7 @@ pub(super) fn curve_settings_page(
     pick: &Pick,
     drag: &mut Option<Live>,
     actions: &mut Vec<Action>,
+    side: &mut SideState,
 ) -> bool {
     if panel.series.is_empty() {
         empty_state(ui, tr!("plot-series-empty"));
@@ -186,8 +428,12 @@ pub(super) fn curve_settings_page(
                             env,
                             actions,
                             pick,
+                            side,
                         ),
-                        None => curve_page(ui, panel, layer, tree, (selected, click), env, pick),
+                        None => {
+                            let lead = (&mut *selected, &mut *click);
+                            curve_page(ui, panel, layer, tree, lead, env, pick, side)
+                        }
                     };
                 });
         });
@@ -877,6 +1123,7 @@ fn series_list(
     commit
 }
 
+#[allow(clippy::too_many_arguments)]
 /// The curve page (#510): the fields of the series `index`, its group
 /// membership, then its own line and symbol (this curve only). Its colors are
 /// grayed out, with their reason, while the color bar of the layer gives them.
@@ -888,9 +1135,9 @@ fn curve_page(
     (index, click): (&mut usize, &mut ClickState<usize>),
     env: &mut PickerEnv,
     pick: &Pick,
+    side: &mut SideState,
 ) -> bool {
     let mut commit = false;
-    let before = panel.series[*index].clone();
     // The width "Auto (...)" shows is the one the rendering would deduce.
     let auto_bar_width = {
         let resolved = stokesforge_core::resolve::resolve_series(tree, &panel.series[*index]);
@@ -904,22 +1151,18 @@ fn curve_page(
             [series.x_error, series.y_error],
         )
     };
-    let has_overlay = panel.overlay.is_some();
+    let mut axis = side.sides.row();
+    let shown = axis.side;
     // The key tells a curve page from a group page: group ids can equal ranks.
     commit |= series_curve_editor(
         ui,
         &TargetPage::new((layer, false, *index), pick),
         &mut panel.series[*index],
         auto_bar_width,
-        has_overlay,
+        &mut axis,
         &error_columns,
     );
-    // The Y axis (#358) goes through the panel, which makes the right axis
-    // visible. It is this curve's only (#510 D1: a group page would copy it).
-    let axis = panel.series[*index].axis;
-    if axis != before.axis {
-        panel.set_series_axis(*index, axis);
-    }
+    let chosen = axis.side;
     commit |= membership_editor(ui, panel, index, click);
     // The curves of a group on a visible bar take their color from it (#499).
     let group = panel.series[*index].group;
@@ -946,6 +1189,11 @@ fn curve_page(
         true,
         symbols,
     );
+    // This curve's only (#510 D1: a group page moves the whole group); the
+    // rank is read again, the membership page may have moved it.
+    if chosen != shown {
+        side.asked = Some((Moved::Curve(*index), chosen.target()));
+    }
     commit
 }
 
@@ -964,6 +1212,7 @@ fn group_page(
     env: &mut PickerEnv,
     actions: &mut Vec<Action>,
     pick: &Pick,
+    side: &mut SideState,
 ) -> bool {
     let Some(first) = panel.group_members(group).first().copied() else {
         *selected_group = None;
@@ -995,7 +1244,6 @@ fn group_page(
         let resolved = stokesforge_core::resolve::resolve_series(tree, &panel.series[first]);
         stokesforge_core::resolve::bar_width(resolved.x.as_ref().map(|x| x.as_slice()), None)
     };
-    let has_overlay = panel.overlay.is_some();
     // The Symbol section shows if at least one member draws symbols, with the
     // values of the first of them (#547). The page edits `first`: when `first`
     // draws none, it borrows those values for the time of the page.
@@ -1009,20 +1257,18 @@ fn group_page(
     }
     let before = panel.series[first].clone();
     let page = TargetPage::new((layer, true, group), pick);
+    let mut axis = side.sides.row();
+    let shown = axis.side;
     commit |= series_group_editor(
         ui,
         &page,
         &mut panel.series[first],
         shared,
         auto_bar_width,
-        has_overlay,
+        &mut axis,
     );
-    // The Y axis goes through the panel, which makes the right axis visible.
-    let axis = panel.series[first].axis;
-    if axis != before.axis {
-        for member in panel.group_members(group) {
-            panel.set_series_axis(member, axis);
-        }
+    if axis.side != shown {
+        side.asked = Some((Moved::Group(group), axis.side.target()));
     }
     commit |= series_style_editor(
         ui,
@@ -1673,6 +1919,7 @@ mod tests {
                     &Pick::default(),
                     &mut None,
                     &mut actions,
+                    &mut SideState::default(),
                 );
             });
         (output, commit)
@@ -2642,6 +2889,7 @@ mod tests {
                         &Pick::default(),
                         &mut bench.drag,
                         &mut actions,
+                        &mut SideState::default(),
                     );
                 },
                 Bench {

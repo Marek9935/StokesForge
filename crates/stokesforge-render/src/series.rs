@@ -22,7 +22,7 @@
 use std::num::NonZeroU32;
 
 use stokesforge_core::resolve::{bar_width, histogram, ResolvedSeries, SeriesLabel};
-use stokesforge_plot::{AxisTransform, PlotType, SeriesAxis, SeriesSpec};
+use stokesforge_plot::{AxisTransform, PlotType, SeriesSpec};
 
 use crate::scale::{forward, Side};
 use crate::texts::FigureTexts;
@@ -121,8 +121,6 @@ pub struct Prepared<'s> {
     pub spec: &'s SeriesSpec,
     /// Displayed name, as the resolution established it.
     pub label: SeriesLabel,
-    /// Y axis it is attached to.
-    pub axis: SeriesAxis,
     /// The geometry, in plot space.
     pub geometry: Geometry,
     /// True if the series' reference is broken: nothing to draw, but the
@@ -259,7 +257,6 @@ pub fn prepare<'s>(
     let mut prepared = Prepared {
         spec,
         label: resolved.label.clone(),
-        axis: spec.axis,
         geometry: Geometry::Nothing,
         broken: resolved.broken(),
         unknown_type: matches!(spec.plot_type, PlotType::Unknown(_)),

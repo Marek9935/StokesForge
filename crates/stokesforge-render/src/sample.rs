@@ -38,8 +38,8 @@
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::{CoreResult, NodeId, Project};
 use stokesforge_plot::{
-    AxisScale, AxisSpec, LegendPosition, LegendSpec, LineSpec, LineStyle, PanelSpec, Panels,
-    PlotSpec, PlotType, SeriesAxis, SeriesSpec, SymbolShape, SymbolSpec,
+    AxisScale, AxisSpec, LegendPosition, LegendSpec, LineSpec, LineStyle, OverlaySpec, PanelSpec,
+    Panels, PlotSpec, PlotType, SeriesSpec, SymbolShape, SymbolSpec,
 };
 
 /// A project and the graph it carries.
@@ -130,7 +130,7 @@ pub fn realistic() -> CoreResult<Sample> {
         ..SeriesSpec::new_xy(id_lambda, id_b)
     });
 
-    // -- (0,1) kinetics: a curve on the left, a scatter on the right.
+    // -- (0,1) kinetics: a curve on the left, a scatter on the right axis layer.
     let time: Vec<f64> = (0..=60).map(|i| i as f64 * 0.5).collect();
     let concentration: Vec<f64> = time.iter().map(|t| 1.0 * (-t / 8.0).exp()).collect();
     let temperature: Vec<f64> = time
@@ -145,7 +145,6 @@ pub fn realistic() -> CoreResult<Sample> {
     kinetics.title = "Kinetics".to_string();
     kinetics.bottom = axis("t", "min");
     kinetics.left = axis("c", "mol·L⁻¹");
-    kinetics.right = axis("θ", "°C");
     kinetics.legend = LegendSpec {
         visible: true,
         position: LegendPosition::TopRight,
@@ -156,10 +155,15 @@ pub fn realistic() -> CoreResult<Sample> {
         line: line_spec("#54a24b", LineStyle::Solid, 2.0),
         ..SeriesSpec::new_xy(id_time, id_conc)
     });
-    kinetics.series.push(SeriesSpec {
+    // Temperature is read on a right axis layer of the same cell.
+    let mut temperature_layer = PanelSpec::overlay_on(&kinetics, OverlaySpec::new(false, true));
+    temperature_layer.left = AxisSpec {
+        grid: false,
+        ..axis("θ", "°C")
+    };
+    temperature_layer.series.push(SeriesSpec {
         name: "Temperature".to_string(),
         plot_type: PlotType::Scatter,
-        axis: SeriesAxis::Right,
         symbol: symbol_spec("#e45756", SymbolShape::Diamond, 6.0),
         line: line_spec("#e45756", LineStyle::None, 1.0),
         ..SeriesSpec::new_xy(id_time, id_temp)
@@ -273,6 +277,7 @@ pub fn realistic() -> CoreResult<Sample> {
         calibration,
         distribution,
         yields,
+        temperature_layer,
     ]));
 
     Ok(Sample { project, spec })

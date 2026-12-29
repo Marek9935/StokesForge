@@ -422,7 +422,8 @@ def add_shape(
     ``kind``: ``"rectangle"``, ``"ellipse"``, ``"line"`` or ``"arrow"`` (head at
     ``(x2, y2)``). Points are in the panel's **data coordinates** ``panel = (row,
     column)`` and of the ``axis`` ordinate (``"left"`` or ``"right"``): the object
-    follows the zoom. Colors ``"#RRGGBB"`` or ``"#RRGGBBAA"``; ``line_color=""`` =
+    follows the zoom. ``"right"`` places it in the panel's right Y axis layer,
+    created if missing, and the rank is its rank there. Colors ``"#RRGGBB"`` or ``"#RRGGBBAA"``; ``line_color=""`` =
     automatic, ``fill_color=""`` = no fill. The object is placed above the others.
     A run's writes are grouped: a ``pyst.undo()`` or Ctrl+Z undoes them together."""
     args = handle_json(graph, "graph")
@@ -438,11 +439,16 @@ def add_shape(
     return call("add_shape", args)[0]["index"]
 
 
-def remove_shape(graph, index, *, panel=(0, 0)):
-    """Removes the graphic object of rank ``index`` from panel ``panel``. The
-    objects above it move down one rank. Undoable by ``pyst.undo()``."""
+def remove_shape(graph, index, *, panel=(0, 0), axis="left"):
+    """Removes the graphic object of rank ``index`` from panel ``panel``, or
+    from its right Y axis layer with ``axis="right"``. The objects above it move
+    down one rank. Undoable by ``pyst.undo()``."""
     args = handle_json(graph, "graph")
-    args.update(index=check_usize(index, "index"), panel=check_panel(panel))
+    args.update(
+        index=check_usize(index, "index"),
+        panel=check_panel(panel),
+        axis=check_str(axis, "axis"),
+    )
     call("remove_shape", args)
 
 

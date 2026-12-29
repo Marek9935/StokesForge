@@ -6,8 +6,8 @@ use stokesforge_core::{
     Column, ColumnMeta, ColumnRole, ColumnType, MixedCell, Project, ValueBlock, WindowMeta,
 };
 use stokesforge_plot::{
-    AxisScale, AxisSpec, LegendPosition, LegendSpec, LineSpec, LineStyle, PanelSpec, PlotSpec,
-    PlotType, SeriesAxis, SeriesSpec, SymbolShape, SymbolSpec,
+    AxisScale, AxisSpec, LegendPosition, LegendSpec, LineSpec, LineStyle, OverlaySpec, PanelSpec,
+    PlotSpec, PlotType, SeriesSpec, SymbolShape, SymbolSpec,
 };
 
 /// Builds the fixture project described by criterion 1: nested folders,
@@ -207,7 +207,6 @@ pub fn non_trivial_spec(
             edge_color: "#000000".to_string(),
             every: stokesforge_plot::SymbolEvery::new(3).unwrap(),
         },
-        axis: SeriesAxis::Right,
         visible: false,
         show_in_legend: false,
         bar_width: Some(0.42),
@@ -228,9 +227,8 @@ pub fn non_trivial_spec(
         ..SeriesSpec::new(y2)
     };
 
-    let panel_a = PanelSpec {
+    let mut panel_a = PanelSpec {
         title: "Signal".to_string(),
-        series: vec![scatter],
         bottom: AxisSpec {
             label: "Temps".to_string(),
             unit: "s".to_string(),
@@ -293,13 +291,6 @@ pub fn non_trivial_spec(
             tick_label_digits: 4,
             ..AxisSpec::default()
         },
-        // #656: the scales that carry a parameter or a different domain: the
-        // offset of an Offset Reciprocal axis, and a probability axis.
-        right: AxisSpec {
-            scale: AxisScale::OffsetReciprocal,
-            scale_offset: 273.15,
-            ..AxisSpec::default()
-        },
         top: AxisSpec {
             scale: AxisScale::Probability,
             // #689: a notation, so the witness pins the additive key.
@@ -307,10 +298,7 @@ pub fn non_trivial_spec(
             ..AxisSpec::default()
         },
         title_visible: true,
-        title_anchor: Some(stokesforge_plot::TextAnchor {
-            axis: SeriesAxis::Right,
-            ..stokesforge_plot::TextAnchor::new(0.5, 4.25)
-        }),
+        title_anchor: Some(stokesforge_plot::TextAnchor::new(0.5, 4.25)),
         legend: LegendSpec {
             visible: true,
             position: LegendPosition::BottomLeft,
@@ -339,39 +327,13 @@ pub fn non_trivial_spec(
             swatch_length: Some(41.0),
         },
         title_color: "#aa8811".to_string(),
-        // Issue #35: free texts, all fields non-default.
+        // Issue #35: free texts.
         annotations: vec![
             // #545: this one follows the graph size, the next one has its own.
             stokesforge_plot::AnnotationSpec::new("Pic $lambda_\"max\"$", 1.5, 2.5),
-            stokesforge_plot::AnnotationSpec {
-                follows_graph_size: false,
-                axis: SeriesAxis::Right,
-                color: "#11223344".to_string(),
-                size: 22.0,
-                rotation: -30.0,
-                font: "Fira Sans".to_string(),
-                visible: false,
-                width: Some(0.3),
-                align: stokesforge_plot::TextAlign::Right,
-                ..stokesforge_plot::AnnotationSpec::new("*seuil*", -0.25, 1e-3)
-            },
         ],
-        // Issue #76: graphic objects, one of each kind, in order.
+        // Issue #76: graphic objects, in order.
         shapes: vec![
-            stokesforge_plot::ShapeSpec {
-                visible: false,
-                axis: SeriesAxis::Right,
-                line_color: "#aa221188".to_string(),
-                line_width: 3.0,
-                fill_color: "#33669955".to_string(),
-                ..stokesforge_plot::ShapeSpec::new(
-                    stokesforge_plot::ShapeKind::Rectangle,
-                    0.5,
-                    1.0,
-                    2.5,
-                    3.0,
-                )
-            },
             stokesforge_plot::ShapeSpec::new(
                 stokesforge_plot::ShapeKind::Ellipse,
                 -1.0,
@@ -391,20 +353,10 @@ pub fn non_trivial_spec(
         // Name of group 3 (#197).
         // lang: fr
         group_names: [(3, "Séries d'été".to_string())].into(),
-        // Color gradient kept by group 3 (#213).
-        group_gradients: [(3, vec!["#0000ff".to_string(), "#ff0000".to_string()])].into(),
         // #499: a colour bar, two segments in a chain, a break label, a
         // choice that only a newer version knows.
         color_bar: Some(stokesforge_plot::ColorBarSpec {
-            segments: vec![
-                stokesforge_plot::ColorBarSegment {
-                    group: 3,
-                    from: Some(0.0),
-                    to: Some(57.0),
-                    label: "57 min".to_string(),
-                },
-                stokesforge_plot::ColorBarSegment::new(4),
-            ],
+            segments: vec![stokesforge_plot::ColorBarSegment::new(4)],
             chain: true,
             value: stokesforge_plot::ColorBarValue::Comments,
             row_column: None,
@@ -430,6 +382,57 @@ pub fn non_trivial_spec(
         }),
         ..PanelSpec::at(0, 0)
     };
+    // #769: the right axis layer of the first cell, what a right curve, free
+    // text and shape of an older file read back as.
+    let mut layer = PanelSpec::overlay_on(&panel_a, OverlaySpec::new(false, true));
+    layer.series = vec![scatter];
+    // #656: the scales that carry a parameter or a different domain: the
+    // offset of an Offset Reciprocal axis.
+    layer.left = AxisSpec {
+        scale: AxisScale::OffsetReciprocal,
+        scale_offset: 273.15,
+        ..AxisSpec::default()
+    };
+    layer.legend.text = panel_a.legend.text.clone();
+    layer.annotations = vec![stokesforge_plot::AnnotationSpec {
+        follows_graph_size: false,
+        color: "#11223344".to_string(),
+        size: 22.0,
+        rotation: -30.0,
+        font: "Fira Sans".to_string(),
+        visible: false,
+        width: Some(0.3),
+        align: stokesforge_plot::TextAlign::Right,
+        ..stokesforge_plot::AnnotationSpec::new("*seuil*", -0.25, 1e-3)
+    }];
+    layer.shapes = vec![stokesforge_plot::ShapeSpec {
+        visible: false,
+        line_color: "#aa221188".to_string(),
+        line_width: 3.0,
+        fill_color: "#33669955".to_string(),
+        ..stokesforge_plot::ShapeSpec::new(
+            stokesforge_plot::ShapeKind::Rectangle,
+            0.5,
+            1.0,
+            2.5,
+            3.0,
+        )
+    }];
+    layer.group_names = std::mem::take(&mut panel_a.group_names);
+    // Color gradient kept by group 3 (#213).
+    layer.group_gradients = [(3, vec!["#0000ff".to_string(), "#ff0000".to_string()])].into();
+    layer.color_bar = panel_a
+        .color_bar
+        .clone()
+        .map(|bar| stokesforge_plot::ColorBarSpec {
+            segments: vec![stokesforge_plot::ColorBarSegment {
+                group: 3,
+                from: Some(0.0),
+                to: Some(57.0),
+                label: "57 min".to_string(),
+            }],
+            ..bar
+        });
     let panel_b = PanelSpec {
         title: "Répartition".to_string(),
         series: vec![histogram],
@@ -502,7 +505,7 @@ pub fn non_trivial_spec(
         // #545: the graph font and text scale, neither a default.
         text_font: "Fira Sans".to_string(),
         text_scale: Some(1.25),
-        ..PlotSpec::empty("Mesure du 11/09").with_panels(vec![panel_a, panel_b])
+        ..PlotSpec::empty("Mesure du 11/09").with_panels(vec![panel_a, layer, panel_b])
     }
 }
 

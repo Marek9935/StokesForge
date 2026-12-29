@@ -54,8 +54,8 @@ use std::thread;
 use stokesforge_commands::{Command, HistoryLabel, MacroKind, PlotEditKind};
 use stokesforge_core::compose::{
     current_plot_spec, free_role_layer, insert_cell_at_with, insert_cell_with, overlay_base,
-    overlays_full, panel_plot_type, remove_cell, role_layer_of, row_series, series_from_columns,
-    spec_has_x, x_prime_columns, CellSide, OVERLAY_ROLES,
+    overlays_full, panel_plot_type, push_overlay, remove_cell, role_layer_of, row_series,
+    series_from_columns, spec_has_x, x_prime_columns, CellSide, OVERLAY_ROLES,
 };
 use stokesforge_core::node::NodeKind;
 use stokesforge_core::number_format::{format_exact, format_grid};
@@ -3940,6 +3940,32 @@ pub struct PlotEdit {
     /// it instead of showing stale values — which a following commit
     /// would write back over the undo.
     pub base: PlotSpec,
+    /// The model when the draft was created: what OK compares with after a Y
+    /// side move, to write no history entry for a net change of nothing.
+    pub opened: PlotSpec,
+    /// The Y side moves made since the window opened (#769), so that going back
+    /// before OK leaves nothing behind. UI state, never sent to the model.
+    pub side_moves: Vec<SideMove>,
+    /// True once a Y side move was made in the window, undone or not.
+    pub side_moved: bool,
+}
+
+/// A curve or group page: `(layer, lead series rank, group page)`.
+pub type SeriesPage = (usize, usize, Option<u32>);
+
+/// One Y side move of the draft (#769).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SideMove {
+    /// The draft spec just before the move.
+    pub before: PlotSpec,
+    /// The draft spec just after it, as the model writes it back.
+    pub after: PlotSpec,
+    /// Where the moved curve or group was.
+    pub from: SeriesPage,
+    /// Where it went.
+    pub to: SeriesPage,
+    /// The right axis layer the move created.
+    pub created: Option<usize>,
 }
 
 /// Destination of an import batch. Each file produces a sheet; new
@@ -7083,6 +7109,13 @@ impl AppState {
             // just handed over.
             let snapshot_is_current = self.applied_revision <= self.snapshot.revision;
             if snapshot_is_current && edit.spec == edit.base && edit.base != model {
+                // What the commit added (ranges) is not an edit of the user:
+                // the last side move still counts as untouched.
+                if let Some(last) = edit.side_moves.last_mut() {
+                    if last.after == edit.spec {
+                        last.after = model.clone();
+                    }
+                }
                 edit.spec = model.clone();
                 edit.base = model;
             }
@@ -7097,6 +7130,9 @@ impl AppState {
             group_click: Default::default(),
             selected_panel: 0,
             panel_initialized: false,
+            opened: model.clone(),
+            side_moves: Vec::new(),
+            side_moved: false,
             base: model,
         });
     }
@@ -7140,7 +7176,12 @@ impl AppState {
     /// undoes — then drops the draft.
     pub fn close_plot_settings(&mut self) {
         self.commit_plot_edit();
-        self.end_plot_macro();
+        if self.side_moves_came_back() {
+            // The macro holds the way there and back: no history entry.
+            self.abort_plot_macro();
+        } else {
+            self.end_plot_macro();
+        }
         self.plot_settings = None;
         self.plot_edit = None;
     }
@@ -7154,6 +7195,25 @@ impl AppState {
         self.abort_plot_macro();
         self.plot_settings = None;
         self.plot_edit = None;
+    }
+
+    /// True if Y side moves were made in the window and writing the graph it
+    /// opened on would change nothing (#769).
+    fn side_moves_came_back(&self) -> bool {
+        let Some(edit) = self.plot_edit.as_ref() else {
+            return false;
+        };
+        if !edit.side_moved {
+            return false;
+        }
+        let command = Command::SetPlotSpec {
+            graph: edit.graph,
+            spec: edit.opened.clone(),
+        };
+        matches!(
+            self.with_fixed_frames(command),
+            Command::SetPlotSpec { spec, .. } if self.plot_spec(edit.graph).as_ref() == Some(&spec)
+        )
     }
 
     /// Aborts the properties macro if it is open: the targeted object
@@ -8151,10 +8211,7 @@ impl AppState {
                 panel,
                 closed,
             } => self.edit_plot_object(graph, PlotEditKind::ClosedFrame, |spec| {
-                spec.panels.get_mut(panel).is_some_and(|panel| {
-                    panel.set_frame_closed(closed);
-                    true
-                })
+                stokesforge_core::compose::set_frame_closed(spec, panel, closed)
             }),
             Action::BringLayerToFront { graph, panel } => {
                 self.edit_plot_object(graph, PlotEditKind::BringLayerToFront, |spec| {
@@ -15039,10 +15096,10 @@ impl AppState {
             return;
         };
         let base = overlay_base(&spec, panel);
-        let Some(base_panel) = spec.panels.get(base).cloned() else {
+        if spec.panels.get(base).is_none() {
             self.fail(tr!("error-layer-gone"));
             return;
-        };
+        }
         if overlays_full(&spec, base) {
             self.fail(tr!("error-layers-full"));
             return;
@@ -15053,7 +15110,7 @@ impl AppState {
             Some(layer) if x_top && y_right => OverlaySpec::role_layer(layer),
             _ => OverlaySpec::new(x_top, y_right),
         };
-        spec.panels.push(PanelSpec::overlay_on(&base_panel, axes));
+        push_overlay(&mut spec, base, axes);
         // The new axis takes the mirror of the cell on its side, in the same
         // command: one Undo gives both back (#396).
         cell_sides::switch_off_mirrors_under_overlays(&mut spec);

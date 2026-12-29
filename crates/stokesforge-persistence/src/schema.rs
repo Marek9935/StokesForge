@@ -1700,7 +1700,9 @@ impl Serialize for PlotTypeRecord {
     }
 }
 
-/// [`stokesforge_plot::SeriesAxis`], flat.
+/// The Y side a curve, shape, text or anchor was saved with. A right Y scale
+/// inside a layer no longer exists (#769): `Right` is only read (converted by
+/// `right_axis`), `Left` is always written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum SeriesAxisRecord {
     Left,

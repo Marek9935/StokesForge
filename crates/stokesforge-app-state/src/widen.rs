@@ -31,7 +31,6 @@ use crate::frame_sizes::freeze_ranges;
 enum Side {
     Bottom,
     Left,
-    Right,
 }
 
 /// The axis that was widened, for the sentence that says so.
@@ -68,7 +67,6 @@ fn axis(spec: &PlotSpec, (panel, side): (usize, Side)) -> Option<&AxisSpec> {
     Some(match side {
         Side::Bottom => &panel.bottom,
         Side::Left => &panel.left,
-        Side::Right => &panel.right,
     })
 }
 
@@ -77,7 +75,6 @@ fn axis_mut(spec: &mut PlotSpec, (panel, side): (usize, Side)) -> Option<&mut Ax
     Some(match side {
         Side::Bottom => &mut panel.bottom,
         Side::Left => &mut panel.left,
-        Side::Right => &mut panel.right,
     })
 }
 
@@ -107,7 +104,6 @@ fn probe(
             match side {
                 Side::Bottom => overlay.x_top = true,
                 Side::Left => overlay.y_right = true,
-                Side::Right => {}
             }
         }
         axis_mut(&mut copy, target.at)?.auto_range = true;
@@ -224,7 +220,7 @@ pub fn widen_to_data(
                 }
             }
             _ => {
-                for side in [Side::Bottom, Side::Left, Side::Right] {
+                for side in [Side::Bottom, Side::Left] {
                     base_targets.push(Target {
                         at: (index, side),
                         dest: (index, side),
@@ -267,7 +263,7 @@ pub fn widen_to_data(
             (Side::Bottom, false) => WidenedAxis::X,
             (Side::Bottom, true) => WidenedAxis::TopX,
             (Side::Left, false) => WidenedAxis::Y,
-            (Side::Left, true) | (Side::Right, _) => WidenedAxis::RightY,
+            (Side::Left, true) => WidenedAxis::RightY,
         };
         if !axes.contains(&named) {
             axes.push(named);

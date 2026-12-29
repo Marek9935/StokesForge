@@ -9,7 +9,7 @@ use plotters_backend::{
 use stokesforge_core::column::Column;
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesAxis, SeriesSpec};
+use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
 use stokesforge_render::pipeline::{self, FigureLayout};
 use stokesforge_render::text::{estimate, TextMeasurer};
 use stokesforge_render::DrawnPlot;
@@ -190,22 +190,29 @@ fn the_frame_is_the_stored_size_and_the_bands_come_on_top() {
     assert_eq!(layout.frame_rect(0, 0), Some((76, 12, 300, 200)));
 }
 
+/// `spec` with a right axis layer over cell `cell`, holding `series`; it is the
+/// last layer.
+fn with_right_layer(spec: PlotSpec, cell: usize, series: SeriesSpec) -> PlotSpec {
+    let mut panels: Vec<PanelSpec> = spec.panels.iter().cloned().collect();
+    let mut layer = PanelSpec::overlay_on(&panels[cell], OverlaySpec::new(false, true));
+    layer.series.push(series);
+    panels.push(layer);
+    spec.with_panels(Panels::new(panels))
+}
+
 #[test]
 fn adding_a_right_axis_widens_the_image_and_never_moves_or_resizes_the_frame() {
     let (project, column) = project_with_column();
     let bare = framed(grid("", 1, 1), &[300.0], &[200.0]);
     let (bare_layout, bare_plot) = drawn(&bare);
-    let mut spec = bare.clone();
-    let mut series = SeriesSpec::new(column);
-    series.axis = SeriesAxis::Right;
-    {
-        let panel = spec.panels.get_mut(0).expect("panel");
-        panel.right.visible = true;
-        panel.series.push(series);
-    }
+    let spec = with_right_layer(bare.clone(), 0, SeriesSpec::new(column));
     let layout = layout_of(&spec);
     let plot = draw_in(&project, &spec, layout.size);
-    assert_eq!(frames(&plot), frames(&bare_plot), "same frame, same place");
+    assert_eq!(
+        frames(&plot)[0],
+        frames(&bare_plot)[0],
+        "same frame, same place"
+    );
     assert_eq!(layout.size.0, bare_layout.size.0 + 64);
     assert_eq!(layout.size.1, bare_layout.size.1);
 }
@@ -255,18 +262,16 @@ fn a_top_overlay_axis_adds_one_band_per_level_above_the_unchanged_frame() {
 #[test]
 fn the_frames_of_a_column_share_their_edges_whatever_each_cell_asks_for() {
     let (project, column) = project_with_column();
-    let mut spec = framed(grid("", 2, 1), &[300.0], &[150.0, 150.0]);
-    let mut series = SeriesSpec::new(column);
-    series.axis = SeriesAxis::Right;
-    {
-        let panel = spec.panels.get_mut(0).expect("panel");
-        panel.right.visible = true;
-        panel.series.push(series);
-    }
+    let spec = with_right_layer(
+        framed(grid("", 2, 1), &[300.0], &[150.0, 150.0]),
+        0,
+        SeriesSpec::new(column),
+    );
     let layout = layout_of(&spec);
     let plot = draw_in(&project, &spec, layout.size);
     let f = frames(&plot);
-    assert_eq!(f.len(), 2);
+    assert_eq!(f.len(), 3, "two cells and the right axis layer");
+    assert_eq!(f[2], f[0], "the layer shares the frame it covers");
     assert_eq!(f[0].0 .0, f[1].0 .0, "same left edge");
     assert_eq!(f[0].1 .0, f[1].1 .0, "same width");
     assert_eq!((f[0].1 .0, f[1].1 .0), (300, 300));
@@ -353,14 +358,7 @@ fn legacy_frames_are_the_plot_areas_the_legacy_layout_draws() {
     titled.panels.get_mut(1).expect("panel").title = "Panel".into();
     // A right axis in one cell only: the frames of its column differ.
     let (project, column) = project_with_column();
-    let mut uneven = grid("", 2, 1);
-    {
-        let mut series = SeriesSpec::new(column);
-        series.axis = SeriesAxis::Right;
-        let panel = uneven.panels.get_mut(0).expect("panel");
-        panel.right.visible = true;
-        panel.series.push(series);
-    }
+    let uneven = with_right_layer(grid("", 2, 1), 0, SeriesSpec::new(column));
     for spec in [
         grid("", 1, 1),
         grid("Title", 1, 1),
@@ -421,14 +419,11 @@ fn a_graph_that_stores_its_frames_has_no_legacy_frames() {
 #[test]
 fn a_small_frame_keeps_its_size_whatever_its_bands() {
     let (project, column) = project_with_column();
-    let mut spec = framed(grid("", 1, 1), &[40.0], &[36.0]);
-    let mut series = SeriesSpec::new(column);
-    series.axis = SeriesAxis::Right;
-    {
-        let panel = spec.panels.get_mut(0).expect("panel");
-        panel.right.visible = true;
-        panel.series.push(series);
-    }
+    let spec = with_right_layer(
+        framed(grid("", 1, 1), &[40.0], &[36.0]),
+        0,
+        SeriesSpec::new(column),
+    );
     let layout = layout_of(&spec);
     let plot = draw_in(&project, &spec, layout.size);
     assert_eq!(frames(&plot)[0].1, (40, 36));
@@ -789,13 +784,8 @@ fn the_figure_left_and_top_do_nothing_in_free_placement() {
     assert_eq!(layout_of(&spec), plain);
 }
 
-fn with_right_axis(mut spec: PlotSpec, column: NodeId, cell: usize) -> PlotSpec {
-    let mut series = SeriesSpec::new(column);
-    series.axis = SeriesAxis::Right;
-    let panel = spec.panels.get_mut(cell).expect("panel");
-    panel.right.visible = true;
-    panel.series.push(series);
-    spec
+fn with_right_axis(spec: PlotSpec, column: NodeId, cell: usize) -> PlotSpec {
+    with_right_layer(spec, cell, SeriesSpec::new(column))
 }
 
 /// Fixed (#405) in free placement: each cell reserves one axis on each side, so
@@ -2077,25 +2067,20 @@ fn an_axis_without_tick_labels_gets_no_room() {
     assert_eq!(layout_of(&spec), layout_of(&one_frame()));
 }
 
-fn with_data_on_right(mut spec: PlotSpec, column: NodeId) -> PlotSpec {
-    let mut series = SeriesSpec::new(column);
-    series.axis = SeriesAxis::Right;
-    let panel = spec.panels.get_mut(0).expect("panel");
-    panel.right.visible = true;
-    panel.series.push(series);
-    spec
+fn with_data_on_right(spec: PlotSpec, column: NodeId) -> PlotSpec {
+    with_right_axis(spec, column, 0)
 }
 
-/// The right axis writes a title.
+/// The axis of the right axis layer (layer 1) writes a title.
 fn titled_right(mut spec: PlotSpec) -> PlotSpec {
-    let axis = &mut spec.panels.get_mut(0).expect("panel").right;
+    let axis = &mut spec.panels.get_mut(1).expect("layer").left;
     axis.label = "R".into();
     axis.title_visible = true;
     spec
 }
 
 fn right_scientific(mut spec: PlotSpec, digits: u8) -> PlotSpec {
-    let axis = &mut spec.panels.get_mut(0).expect("panel").right;
+    let axis = &mut spec.panels.get_mut(1).expect("layer").left;
     axis.tick_label_notation = TickNotation::Scientific;
     axis.tick_label_digits = digits;
     spec
@@ -2256,11 +2241,7 @@ fn a_colour_bar_after_scientific_labels_stays_clear_of_them() {
             &ids,
             Some(bar(ColorBarPosition::Right)),
         );
-        let panel = spec.panels.get_mut(0).expect("panel");
-        let mut series = SeriesSpec::new_xy(ids[0], ids[1]);
-        series.axis = SeriesAxis::Right;
-        panel.series.push(series);
-        panel.right.visible = true;
+        spec = with_right_layer(spec, 0, SeriesSpec::new_xy(ids[0], ids[1]));
         if sci {
             spec = right_scientific(spec, 6);
         }
@@ -2269,12 +2250,11 @@ fn a_colour_bar_after_scientific_labels_stays_clear_of_them() {
     let (bare, sci) = (layout_of(&build(false)), layout_of(&build(true)));
     // The room the same axis asks without any bar.
     let no_bar = |sci: bool| {
-        let mut spec = framed(grid("", 1, 1), &[300.0], &[200.0]);
-        let mut series = SeriesSpec::new_xy(ids[0], ids[1]);
-        series.axis = SeriesAxis::Right;
-        let panel = spec.panels.get_mut(0).expect("panel");
-        panel.series.push(series);
-        panel.right.visible = true;
+        let mut spec = with_right_layer(
+            framed(grid("", 1, 1), &[300.0], &[200.0]),
+            0,
+            SeriesSpec::new_xy(ids[0], ids[1]),
+        );
         if sci {
             spec = right_scientific(spec, 6);
         }
@@ -2321,4 +2301,26 @@ fn the_room_is_measured_against_the_band_that_is_drawn() {
         layout_of(&spec)
     };
     assert_eq!(wide_left(true), wide_left(false));
+}
+
+/// #754, #769: the hidden axis of a right axis layer takes no band, curve or
+/// not, and the stored frame stays. Witness: the band of a layer reserved
+/// whatever `left.visible`.
+#[test]
+fn hiding_a_right_layer_axis_narrows_the_image_by_its_band_and_keeps_the_frame() {
+    let (project, column) = project_with_column();
+    let shown = with_right_layer(
+        framed(grid("", 1, 1), &[300.0], &[200.0]),
+        0,
+        SeriesSpec::new(column),
+    );
+    let mut hidden = shown.clone();
+    hidden.panels.get_mut(1).expect("layer").left.visible = false;
+    let (a, b) = (layout_of(&shown), layout_of(&hidden));
+    assert_eq!(a.size.0, b.size.0 + 64);
+    assert_eq!(a.size.1, b.size.1);
+    let shown_plot = draw_in(&project, &shown, a.size);
+    let hidden_plot = draw_in(&project, &hidden, b.size);
+    assert_eq!(frames(&hidden_plot), frames(&shown_plot));
+    assert_eq!(hidden_plot.panels[1].axis_areas.right.size, 0);
 }
