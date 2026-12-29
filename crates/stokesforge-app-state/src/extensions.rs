@@ -552,6 +552,20 @@ pub struct Replacement {
     /// again still knows them). Where the source's curve is already hidden and
     /// one of these is shown, the new result takes its place (#618).
     pub earlier: Vec<NodeId>,
+    /// The one result of a panel that keeps none per curve
+    /// (`keep_results=False`), if it was written before.
+    pub previous: Option<SingleResult>,
+}
+
+/// The single result of a panel, as the write before this one left it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SingleResult {
+    /// The extension, whose notes say which curve the column stands for.
+    pub extension: String,
+    /// Its column.
+    pub column: NodeId,
+    /// The curve it was computed from.
+    pub source: CurveRef,
 }
 
 /// The commands of the follow-up of a write (#617), built from the tree as the
@@ -566,6 +580,11 @@ pub struct Replacement {
 /// - with `rescale`: the axes of the layers that plot a result are put back on
 ///   Auto and frozen again (`frame_sizes::freeze_ranges`, with the user's
 ///   margins). Without it the ranges are never touched.
+///
+/// A single result that moves to another curve ([`Replacement::previous`])
+/// gives up its place first: where it stands for another curve, that curve is
+/// shown again and the result's series removed, and the new source is then
+/// replaced as for a column the write creates, whichever column takes it.
 ///
 /// The copy of a "row" series (#767) is an ordinary curve: its x is the x'
 /// column of the linked sheet, its y the result, with no error column.
@@ -593,6 +612,29 @@ pub fn follow_up_commands(
         let mut changed = false;
         let mut layers_with_result = BTreeSet::new();
         for (layer, panel) in edited.panels.iter_mut().enumerate() {
+            // Which replacements put a curve of the result in this layer: the
+            // new columns, and a single result that moves here.
+            let inserts: Vec<bool> = replacements
+                .iter()
+                .map(|r| {
+                    let restored = r.previous.as_ref().is_some_and(|previous| {
+                        let gave_up = give_up_place(tree, panel, previous, r.source);
+                        changed |= gave_up;
+                        gave_up
+                    });
+                    let moved = r
+                        .previous
+                        .as_ref()
+                        .is_some_and(|previous| previous.source != r.source);
+                    matches!(r.result, ResultRef::Created(_))
+                        || ((restored || moved)
+                            && resolve(r.result).is_some_and(|result| {
+                                !panel.series.iter().any(|series| {
+                                    CurveRef::of(tree, series) == Some(CurveRef::Column(result))
+                                })
+                            }))
+                })
+                .collect();
             // Decided before the loop edits the series: does this layer still
             // show the source itself?
             let source_shown: Vec<bool> = replacements
@@ -606,9 +648,9 @@ pub fn follow_up_commands(
             let mut at = 0;
             while at < panel.series.len() {
                 for (n, replacement) in replacements.iter().enumerate() {
-                    let ResultRef::Created(_) = replacement.result else {
+                    if !inserts[n] {
                         continue;
-                    };
+                    }
                     let Some(result) = resolve(replacement.result) else {
                         continue;
                     };
@@ -679,6 +721,29 @@ pub fn follow_up_commands(
         }
     }
     commands
+}
+
+/// Takes the single result's series out of `panel` where it stands for a curve
+/// other than `source`, and shows that curve again.
+fn give_up_place(
+    tree: &Tree,
+    panel: &mut PanelSpec,
+    previous: &SingleResult,
+    source: CurveRef,
+) -> bool {
+    let column = Some(CurveRef::Column(previous.column));
+    let found = (0..panel.series.len()).find_map(|at| {
+        if CurveRef::of(tree, &panel.series[at]) != column {
+            return None;
+        }
+        let (source_at, stood) = stood_for(tree, &previous.extension, panel, at)?;
+        (stood != source).then_some((source_at, at))
+    });
+    let Some((source_at, at)) = found else {
+        return false;
+    };
+    panel.series[source_at].visible = true;
+    panel.remove_series(at)
 }
 
 // ---------------------------------------------------------------------------
@@ -828,8 +893,9 @@ enum Pipeline {
 struct Submitted {
     stamp: u64,
     data_reads: Vec<(CurveRef, u64)>,
-    /// Which result, fingerprint of what was written, and where.
-    outputs: Vec<(ResultKey, u64, OutputTarget)>,
+    /// Which result, fingerprint of what was written, from which curve, and
+    /// where.
+    outputs: Vec<(ResultKey, u64, CurveRef, OutputTarget)>,
     /// The notes written (the extension's entry), to know when the sync is
     /// pointless; `None` when the write carried no notes.
     entry: Option<ExtensionNoteEntry>,
@@ -866,8 +932,8 @@ struct Instance {
     /// The stamps of the Data at the last read (U10).
     seen: Vec<(CurveRef, u64)>,
     stale: bool,
-    /// The result columns it wrote.
-    result: BTreeMap<ResultKey, NodeId>,
+    /// The result columns it wrote, with the curve each was computed from.
+    result: BTreeMap<ResultKey, (NodeId, CurveRef)>,
     /// Every content this instance wrote to its result columns (T6b).
     fingerprints: HashSet<u64>,
     epoch: u64,
@@ -926,7 +992,7 @@ impl Instance {
 
     /// Is `curve` a result column this instance wrote?
     fn is_own(&self, curve: CurveRef) -> bool {
-        matches!(curve, CurveRef::Column(column) if self.result.values().any(|r| *r == column))
+        matches!(curve, CurveRef::Column(column) if self.result.values().any(|(r, _)| *r == column))
     }
 
     /// The result of `output` computed from the curve `source`.
@@ -1558,7 +1624,7 @@ impl ExtensionsState {
             .iter()
             .filter_map(|slot| Some((slot.column?, slot.version)))
             .collect();
-        for column in instance.result.values() {
+        for (column, _) in instance.result.values() {
             if let Some(node) = ctx.tree.node(*column).and_then(|n| n.as_column()) {
                 versions.insert(*column, node.version());
             }
@@ -2029,10 +2095,12 @@ impl ExtensionsState {
             let Some(source) = instance.data.get(row).copied().flatten() else {
                 continue;
             };
+            // A single result computed from another curve is not this one's.
             let linked = instance
                 .result
                 .get(&instance.result_key(source, &output.name))
-                .copied()
+                .filter(|(_, from)| *from == source)
+                .map(|(column, _)| *column)
                 .filter(|column| ctx.tree.node(*column).and_then(|n| n.as_column()).is_some());
             // Before this instance's first commit, the curve on screen is the
             // source, or, on a project that already holds a result of this
@@ -2124,16 +2192,16 @@ impl ExtensionsState {
         match report {
             WriteReport::Applied(outcome) => {
                 let mut created = outcome.created.iter();
-                for (key, print, target) in &submitted.outputs {
+                for (key, print, from, target) in &submitted.outputs {
                     instance.fingerprints.insert(*print);
                     match target {
                         OutputTarget::NewColumn { .. } | OutputTarget::NewColumnOfRows { .. } => {
                             if let Some(column) = created.next() {
-                                instance.result.insert(key.clone(), *column);
+                                instance.result.insert(key.clone(), (*column, *from));
                             }
                         }
                         OutputTarget::Overwrite { column } => {
-                            instance.result.insert(key.clone(), *column);
+                            instance.result.insert(key.clone(), (*column, *from));
                         }
                     }
                 }
@@ -2294,7 +2362,7 @@ impl ExtensionsState {
             Ok(planned) => {
                 let instance = &mut self.instances[at];
                 if mode == Some(Mode::NewColumn) {
-                    for (key, _, target) in &planned.submitted.outputs {
+                    for (key, _, _, target) in &planned.submitted.outputs {
                         if matches!(
                             target,
                             OutputTarget::NewColumn { .. } | OutputTarget::NewColumnOfRows { .. }
@@ -2323,7 +2391,7 @@ impl ExtensionsState {
         let tree = ctx.tree;
         let mut targets: Vec<(String, OutputTarget)> = Vec::new();
         let mut replacements: Vec<Replacement> = Vec::new();
-        let mut fingerprints: Vec<(ResultKey, u64)> = Vec::new();
+        let mut fingerprints: Vec<(ResultKey, u64, CurveRef)> = Vec::new();
         // What was read: columns by version, source rows by their values.
         let mut reads: Vec<(NodeId, u64)> = Vec::new();
         let mut rows: Vec<ExtensionRow> = Vec::new();
@@ -2372,14 +2440,26 @@ impl ExtensionsState {
                 .ok_or_else(|| Refusal::Failed(tr!("extension-reason-no-data")))?;
             let source = slot.curve;
             let key = instance.result_key(source, &output.name);
-            let existing = instance
+            let written = instance
                 .result
                 .get(&key)
                 .copied()
-                .filter(|column| tree.node(*column).and_then(|n| n.as_column()).is_some())
+                .filter(|(column, _)| tree.node(*column).and_then(|n| n.as_column()).is_some());
+            // A column serves the curves of its own sheet: in another one it
+            // would be shorter or longer, and drawn against the wrong x (#767).
+            let existing = written
+                .map(|(column, _)| column)
+                .filter(|column| tree.parent(*column).ok().flatten() == results_sheet(tree, source))
                 .filter(|_| mode != Some(Mode::NewColumn));
+            let previous = written
+                .filter(|_| !instance.keeps_results())
+                .map(|(column, from)| SingleResult {
+                    extension: instance.name.clone(),
+                    column,
+                    source: from,
+                });
             let print = fingerprint(&output.values);
-            fingerprints.push((key, print));
+            fingerprints.push((key, print, source));
             match existing {
                 Some(column) => {
                     let node = tree
@@ -2404,6 +2484,7 @@ impl ExtensionsState {
                             source,
                             result: ResultRef::Existing(column),
                             earlier: Vec::new(),
+                            previous,
                         });
                     }
                 }
@@ -2432,6 +2513,7 @@ impl ExtensionsState {
                             source,
                             result: ResultRef::Created(created),
                             earlier,
+                            previous,
                         });
                     }
                     created += 1;
@@ -2448,7 +2530,10 @@ impl ExtensionsState {
             .clone()
             .filter(|notes| !notes.is_empty())
             .unwrap_or_else(|| prepared.ctx.values.clone());
-        let follow_up = if replacements.is_empty() || !(creates_any || rescale) {
+        // A single result may have to move, which only the tree as the write
+        // leaves it says (an undo takes the plots back, not what was written).
+        let may_move = replacements.iter().any(|r| r.previous.is_some());
+        let follow_up = if replacements.is_empty() || !(creates_any || rescale || may_move) {
             None
         } else {
             let margins = ctx.margins;
@@ -2484,7 +2569,7 @@ impl ExtensionsState {
         let outputs = targets
             .into_iter()
             .zip(fingerprints)
-            .map(|((_, target), (key, print))| (key, print, target))
+            .map(|((_, target), (key, print, from))| (key, print, from, target))
             .collect();
         Ok(Planned {
             write,

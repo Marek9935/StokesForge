@@ -1927,6 +1927,128 @@ fn a_report_that_arrives_after_another_pick_leaves_the_new_data_alone() {
     }
 }
 
+/// The visible curves of the graph, in order.
+fn visible(fx: &Fx) -> Vec<(NodeId, Option<usize>)> {
+    fx.spec().panels[0]
+        .series
+        .iter()
+        .filter(|s| s.visible)
+        .map(|s| (s.y, s.row))
+        .collect()
+}
+
+/// #767: a single result that moves to another curve gives the previous one
+/// back its curve and takes the place of the new one, in one entry; after an
+/// undo as well. Witness: leave the follow-up to the new columns.
+#[test]
+fn a_single_result_that_moves_shows_the_previous_curve_again() {
+    let (mut fx, id) = two_curves(false);
+    let (x, y) = (fx.x, fx.y);
+    fx.commit(id, 2.0);
+    let result = fx.result();
+    assert_eq!(visible(&fx), [(result, None), (x, None)]);
+    let first = fx.spec();
+    choose(&mut fx, id, x);
+    fx.commit(id, 3.0);
+    assert_eq!(visible(&fx), [(y, None), (result, None)]);
+    assert_eq!(fx.spec().panels[0].series.len(), 3);
+    assert_eq!(listed(&fx, id), ["Curve", "Other"]);
+    fx.undo();
+    assert_eq!(fx.spec(), first);
+    fx.commit(id, 4.0);
+    assert_eq!(visible(&fx), [(y, None), (result, None)]);
+}
+
+/// A column of another workbook, holding `values`.
+fn other_sheet_column(fx: &mut Fx, values: &[f64]) -> (NodeId, NodeId) {
+    let parent = fx.state.snapshot().tree.root();
+    fx.handle()
+        .execute(Command::AddWorkbook {
+            parent,
+            name: Some("Book2".into()),
+        })
+        .expect("book");
+    fx.state.refresh();
+    let tree = fx.state.snapshot().tree.clone();
+    let book = *tree
+        .children(tree.root())
+        .expect("children")
+        .iter()
+        .find(|id| tree.node(**id).is_some_and(|n| n.name() == "Book2"))
+        .expect("Book2");
+    let sheet = tree.children(book).expect("sheets")[0];
+    fx.handle()
+        .execute(Command::AddColumn {
+            sheet,
+            index: None,
+            name: Some("V".into()),
+            column: Column::from_f64(values),
+        })
+        .expect("column");
+    fx.state.refresh();
+    let tree = &fx.state.snapshot().tree;
+    let column = *tree.children(sheet).expect("columns").last().expect("V");
+    (sheet, column)
+}
+
+/// #767: the single result is a new column when the next curve's results go
+/// to another sheet, from a column to a row and back. Witness: reuse the
+/// column whatever its sheet.
+#[test]
+fn a_single_result_takes_a_new_column_in_another_sheet() {
+    for row_first in [false, true] {
+        let mut fx = row_fixture(&[2]);
+        fx.starter.set_setup(|process| {
+            let mut ui = gain_ui("Gain");
+            ui.keep_results = false;
+            process.set_ui(Some(Ok(ui)));
+            process.set_compute(gain_tool);
+        });
+        let (other, v) = other_sheet_column(&mut fx, &Y);
+        let mut series = fx.spec().panels[0].series.clone();
+        series.push(SeriesSpec::new_xy(fx.x, v));
+        set_series(&mut fx, series);
+        let id = fx.open();
+        attach(&mut fx, id);
+        let (row, column) = (row_curve(&fx, 2), CurveRef::Column(v));
+        let (first, second) = if row_first {
+            (row, column)
+        } else {
+            (column, row)
+        };
+        for (curve, gain) in [(first, 2.0), (second, 3.0)] {
+            fx.state
+                .dispatch(Action::ExtensionChooseCurve { id, curve });
+            fx.commit(id, gain);
+            assert_eq!(status(&fx, id).0, "Ready", "row first: {row_first}");
+        }
+        assert!(fx.state.extension_overwrite_question().is_none());
+        let shown = drawn_visible(&fx);
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        if row_first {
+            let tree = &fx.state.snapshot().tree;
+            let result = *tree.children(other).expect("columns").last().expect("y2");
+            assert_eq!(fx.values(result), scaled(3.0));
+            assert_eq!(shown[0], (vec![1.0, 2.0], vec![30.0, 3.0]), "the row");
+            assert_eq!(shown[1].1, scaled(3.0));
+        } else {
+            assert_eq!(shown[0], (vec![1.0, 2.0], vec![90.0, 9.0]));
+            assert_eq!(shown[1].1, Y);
+        }
+    }
+}
+
+/// What the visible curves of the graph draw.
+fn drawn_visible(fx: &Fx) -> Vec<(Vec<f64>, Vec<f64>)> {
+    let tree = &fx.state.snapshot().tree;
+    drawn(tree, fx.graph)
+        .into_iter()
+        .zip(fx.spec().panels[0].series.iter())
+        .filter(|(_, series)| series.visible)
+        .map(|(drawn, _)| drawn)
+        .collect()
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();
