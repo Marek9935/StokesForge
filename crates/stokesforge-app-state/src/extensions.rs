@@ -2095,9 +2095,14 @@ impl ExtensionsState {
                 .filter(|(_, from)| *from == source)
                 .map(|(column, _)| *column)
                 .filter(|column| ctx.tree.node(*column).and_then(|n| n.as_column()).is_some())
+                // A shown source leaves the result standing for no curve: the
+                // release still overwrites it. Only another curve drops it,
+                // as `give_up_place` does.
                 .filter(|column| {
                     instance.keeps_results()
-                        || stands_for(ctx.tree, &instance.name, source, *column)
+                        || !stands_for_a_curve(ctx.tree, &instance.name, *column, |curve| {
+                            curve != source
+                        })
                 });
             // Before this instance's first commit, the curve on screen is the
             // source, or, on a project that already holds a result of this
@@ -2785,6 +2790,16 @@ fn earlier_results(tree: &Tree, name: &str, source: NodeId, output: &str) -> Vec
 
 /// Is a curve of `result` plotted in the place of a curve of `source`?
 fn stands_for(tree: &Tree, name: &str, source: NodeId, result: NodeId) -> bool {
+    stands_for_a_curve(tree, name, result, |curve| curve == source)
+}
+
+/// Is a curve of `result` plotted in the place of a curve `wanted` accepts?
+fn stands_for_a_curve(
+    tree: &Tree,
+    name: &str,
+    result: NodeId,
+    wanted: impl Fn(NodeId) -> bool,
+) -> bool {
     tree.walk_all().into_iter().any(|graph| {
         let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
             return false;
@@ -2792,7 +2807,7 @@ fn stands_for(tree: &Tree, name: &str, source: NodeId, result: NodeId) -> bool {
         spec.panels.iter().any(|panel| {
             panel.series.iter().enumerate().any(|(at, series)| {
                 column_of(series) == Some(result)
-                    && stood_for(tree, name, panel, at).is_some_and(|(_, column)| column == source)
+                    && stood_for(tree, name, panel, at).is_some_and(|(_, column)| wanted(column))
             })
         })
     })

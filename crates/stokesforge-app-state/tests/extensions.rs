@@ -1903,6 +1903,24 @@ fn a_single_result_that_moves_shows_the_previous_curve_again() {
     assert_eq!(visible(&fx), [(y, None), (result, None)]);
 }
 
+/// #767: the source of a single result shown again keeps its curve: the drag
+/// previews on the result, which the release overwrites. Witness: drop the
+/// link whenever the result stands for no curve.
+#[test]
+fn a_single_result_beside_its_source_shown_again_is_still_previewed() {
+    let (mut fx, id) = two_curves(false);
+    let y = fx.y;
+    fx.commit(id, 2.0);
+    let result = fx.result();
+    let mut series = fx.spec().panels[0].series.clone();
+    series.iter_mut().for_each(|s| s.visible = true);
+    set_series(&mut fx, series);
+    fx.drag(id, 5.0);
+    fx.settle();
+    assert_eq!(fx.previewed(result), Some(scaled(5.0)));
+    assert_eq!(fx.previewed(y), Some(Y.to_vec()));
+}
+
 /// A column of another workbook, holding `values`.
 fn other_sheet_column(fx: &mut Fx, values: &[f64]) -> (NodeId, NodeId) {
     let parent = fx.state.snapshot().tree.root();
