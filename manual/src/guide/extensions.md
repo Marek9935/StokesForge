@@ -37,7 +37,7 @@ StokesForge also cleans up by itself: when it starts, an extension file that has
 
 The panel opens as a free window in the main window. It has:
 
-- the **Data** row, which says which column or row the extension works on, and **Use Selection**, which takes the columns, or the whole rows, you selected in the worksheet (an extension with several **Data** rows takes them in order);
+- the **Data** row, which says which columns the extension works on, and **Use Selection**, which takes the columns, or the whole rows (see [Work on a row](#work-on-a-row)), you selected in the worksheet (an extension with several **Data** rows takes them in order);
 - the controls of the extension: sliders with their number field beside them, number fields, lists and static texts;
 - at the bottom, the buttons of the extension on the left and a status on the right: **Ready**, **Computing…**, or **Data changed** in orange when the data moved under the panel.
 
@@ -58,15 +58,18 @@ If you edited a result column by hand, the next write asks "Result Edited": **Ov
 
 ### Saving and opening again
 
-The settings of an extension are kept with the data it read: save the project, open it again, open the extension on the same column (or row), and the sliders are where you left them. **Attach to Graph** takes the data the result was computed from, never the result itself. The first write after that puts its result in place of the result curve already in the graph (that one is hidden, its column stays); **Ctrl+Z** puts both back.
+The settings of an extension are kept with the data it read: save the project, open it again, open the extension on the same column, and the sliders are where you left them. **Attach to Graph** takes the data the result was computed from, never the result itself. The first write after that puts its result in place of the result curve already in the graph (that one is hidden, its column stays); **Ctrl+Z** puts both back.
 
 ### Work on a row
 
-An extension works on a row the way an analysis does. Pick a curve plotted from a row in the **Data** list, or select whole rows by their numbers and press **Use Selection**. Choosing a row changes nothing in the project. The first time the result is written, StokesForge creates the transposed sheet (for example `Sheet1ᵀ`, see [Linked sheets](projects-and-workbooks.md#linked-sheets)) and puts the result and the settings there; in the graph, the curve of the row is hidden and the result takes its place. One **Ctrl+Z** takes all of it back.
+A row can be plotted, but to compute on it, it is transposed first: an extension always works on a column. Curves plotted from rows are listed first in the **Data** list, and you can also select whole rows by their numbers. What happens then depends on the extension.
 
-As for an analysis, only the columns with the role **Y** are read, each needs an x' value (unless none has one) and none may hold text: if not, the status names the column, and you can pick another curve.
+- **The extension asks for the transposition.** As soon as you pick the curve of a row, StokesForge puts the row in a column of the transposed sheet (for example `Sheet1ᵀ`, see [Linked sheets](projects-and-workbooks.md#linked-sheets)). In the graph, the same curve, with the same style, now plots that column, and the extension works on it. One **Ctrl+Z** takes the transposition back. With selected rows and **Use Selection**, the same happens, without a graph. As for an analysis, only the columns with the role **Y** are read, each needs an x' value (unless none has one) and none may hold text: if not, the panel names the column, and you can pick another curve.
+- **The extension does not.** Nothing changes, and the panel says to transpose the row first.
 
-The panel keeps the row number. If you insert or delete rows above it, the panel says "Data changed" and computes nothing until you press **Update**, on the row that now has that number.
+To transpose a row by hand, select its cells in the **Y** columns, copy them (<kbd>Ctrl</kbd>+<kbd>C</kbd>), click the first cell of an empty column and choose **Paste Transposed** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>). Then plot that column, or select it and press **Use Selection**.
+
+**Attach to Graph** never picks a row by itself.
 
 ### One result per curve
 
@@ -78,7 +81,7 @@ Each extension writes its own result column. **Ctrl+Z** undoes the latest write,
 
 ## Attach the panel to a graph
 
-Click **Attach to Graph** to move the panel to the right side of the active graph, in a band inside the graph window. It works in floating, maximised and detached graphs. The **Data** row then lists the curves of the graph when there are several: pick the one to work on. Curves plotted from rows are listed first. Several extensions attached to one graph stack in the same band. The band is hidden while the Page Layout Mode is on. Click **Detach** to make the panel a free window again, or close it with its cross.
+Click **Attach to Graph** to move the panel to the right side of the active graph, in a band inside the graph window. It works in floating, maximised and detached graphs. The **Data** row then lists the curves of the graph when there are several: pick the one to work on. The list also shows when the only curve to pick is a row. Several extensions attached to one graph stack in the same band. The band is hidden while the Page Layout Mode is on. Click **Detach** to make the panel a free window again, or close it with its cross.
 
 **Attach to Graph** is greyed out, with its reason, when no graph is open.
 
@@ -90,7 +93,17 @@ The Python side (the file, the tools, the settings) is described in [The pyst AP
 
 ### Results when the curve changes
 
-`ui(…, keep_results=True)` is the default: each curve the user works on keeps its own result. With `keep_results=False` the panel has one result, which the next curve replaces; the curve it had replaced is shown again. A row of a worksheet reaches your function like a column: there is nothing to write for it.
+`ui(…, keep_results=True)` is the default: each curve the user works on keeps its own result. With `keep_results=False` the panel has one result, which the next curve replaces; the curve it had replaced is shown again.
+
+### Rows
+
+A row can be plotted; to compute on it, it is transposed first. Your function never receives a row. If it makes sense for your extension to work on one, ask StokesForge to transpose it:
+
+```python
+ui(title="Gain", inputs=["y"], widgets=[...], transpose_rows=True)
+```
+
+The user picks the curve of a row, StokesForge transposes it, and your function receives the new column like any other. There is nothing else to write. Without `transpose_rows=True` (the default), a row is never sent to you: the panel tells the user to transpose it by hand.
 
 ### Declare what the extension needs
 

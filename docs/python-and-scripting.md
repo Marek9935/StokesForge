@@ -1822,8 +1822,8 @@ Protocol summary (the detail is the `//!` of `message.rs` and `frame.rs`): each
 side sends `hello` with `protocol` first (a mismatch ends the session); a frame
 is a capped length prefix, a JSON header (no non-finite number) and a raw
 little-endian `f64` block; the host sends a column block once per
-(slot, epoch, version) and per source of the values (a column or a row,
-known to the host alone), then `run` (tool, settings, slots, purpose) one at a
+(slot, epoch, version) and per source column (known to the host alone),
+then `run` (tool, settings, slots, purpose) one at a
 time, and the child answers `result` (named outputs, optional notes) or `error`
 (kind, message, optional request). Slots are opaque numbers chosen by the host.
 
@@ -1888,24 +1888,24 @@ curve, the list shows it once. An earlier result of a
 reopened project is taken over only when a curve of it follows a hidden curve of
 the **same** source in its layer.
 
-**Rows (#767).** The Data is a `CurveRef`: a column, or `(worksheet, row)`. A
-curve plotted from a row ("row" series, `SeriesSpec::row`, its `y` only anchors
-it to its sheet) is listed like any other, before the column curves; whole rows
-selected fill the Data rows in order (opening, Use Selection). There is one way
-in, the linked transposed sheet of Analysis (`Command::TransposeRows`), and
-nothing for the author of an extension to write. Choosing a row writes nothing:
-the run reads its cells (`read_row`, cached by snapshot revision in `RowCache`),
-the preview draws the row curve from a `RowPreviewEntry`, and the first write
-transposes the row inside its own history entry, then writes the result and the
-notes in that sheet. While the sheet holds the row, up to date or edited by
-hand, its "Row N" column is what is read. In every graph the visible curve of
-that row is hidden and an ordinary XY copy follows it (x = the x' column, no
-error column); other row curves are left as they are. Text or a missing x' is
-refused as in Analysis: the status names the column, no job leaves, another
-curve can be picked. "Data changed" compares the **values** of the row, not
-versions. The panel keeps the row **number**, like the linked sheet: after a row
-inserted or deleted above, it reads "Data changed" and computes nothing before
-Update (rows that follow their data belong to the linked sheet, #773).
+**Rows (#767).** A row can be plotted; to compute on it, it is transposed
+first. An extension never works on a row, and neither the actor, the model nor
+the write of a result knows of rows. The curve list (`CurveRef`) shows the rows
+of the graph before its columns, but the Data is always a column. Picking a row,
+or selecting whole rows (opening, Use Selection), goes one of two ways:
+- `ui(…, transpose_rows=True)` (a boolean, `false` when the key is absent):
+  `Command::TransposeRows`, the command of Analysis, creates or completes the
+  linked sheet "Sourceᵀ"; in the graph whose row curve was picked, that curve
+  becomes the ordinary curve of the new column (x = the x' column, y = "Row N",
+  no row, no error column, same style, name, group, layer and place). One
+  history entry (`MacroKind::TransposeRows`), then the column is the Data as any
+  other. The ExtensionsState asks (`Effects::transpose`), the AppState runs the
+  commands. Only as many rows as there are Data rows are transposed; a refusal
+  (text, partial x', another group open) leaves nothing and shows in the panel.
+- without it: nothing is transposed nor sent, and the panel asks the user to
+  transpose the row by hand.
+Attach to Graph never chooses nor transposes a row. A write-back never hides nor
+copies a row curve (`column_of`): its `y` only anchors it to its sheet.
 The columns an extension is opened on are kept until its panel is known, so a
 panel with two Data rows gets both. Two example extensions, not shipped
 (`stokesforge-app/tests/fixtures/extensions/{phase,normalize}.py`), are run end to
