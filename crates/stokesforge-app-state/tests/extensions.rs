@@ -22,6 +22,7 @@ use stokesforge_app_state::preferences::Preferences;
 use stokesforge_app_state::state::open_dialog::OpenDialog;
 use stokesforge_app_state::state::{Action, AppState, StatusLevel, UnsavedChoice};
 use stokesforge_commands::Command;
+use stokesforge_core::resolve::{text_context, TextTarget};
 use stokesforge_core::{
     Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, MixedCell, NodeId, NodeKind,
     NoteValue, Project, Tree, ValueBlock,
@@ -2102,6 +2103,49 @@ fn a_refusal_that_is_undone_is_not_data_changed() {
     fx.undo();
     fx.settle();
     assert_eq!(status(&fx, id), ("Ready".into(), StatusTone::Plain));
+}
+
+/// #767, not fixed: in a layer where a row curve comes before the column
+/// curve, the copy of the row becomes the first ordinary series, and an
+/// automatic axis title (which reads that one) moves to the result.
+#[test]
+#[ignore = "the copy of a row curve becomes the column an automatic axis title reads"]
+fn a_write_on_a_row_leaves_the_automatic_axis_titles_alone() {
+    let mut fx = row_fixture(&[2]);
+    let mut spec = fx.spec();
+    let layer = spec.panels.get_mut(0).expect("layer");
+    layer.series.push(SeriesSpec::new_xy(fx.x, fx.x));
+    layer.bottom.label = stokesforge_plot::AXIS_TITLE_TEMPLATE.to_owned();
+    layer.left.label = stokesforge_plot::AXIS_TITLE_TEMPLATE.to_owned();
+    fx.state.dispatch(Action::SetPlotSpec {
+        graph: fx.graph,
+        spec,
+    });
+    let read = |fx: &Fx| {
+        let spec = fx.spec();
+        let tree = &fx.state.snapshot().tree;
+        [TextTarget::BottomAxis(0), TextTarget::LeftAxis(0)]
+            .map(|target| text_context(tree, &spec, target))
+    };
+    let before = read(&fx);
+    let id = open_on_row(&mut fx, 2);
+    fx.commit(id, 2.0);
+    assert_eq!(read(&fx), before);
+}
+
+/// #767: a "Row N" column edited by hand is what is read, not the source row.
+/// Witness: always read the source.
+#[test]
+fn a_row_column_edited_by_hand_is_what_the_job_reads() {
+    let mut fx = row_fixture(&[2]);
+    let id = open_on_row(&mut fx, 2);
+    fx.commit(id, 2.0);
+    let columns = linked_ids(&fx);
+    fx.edit_cells(columns[1].1, &[7.0, 8.0]);
+    assert_eq!(status(&fx, id).0, "Data changed");
+    fx.commit(id, 3.0);
+    assert_eq!(job_values(&fx), [7.0, 8.0]);
+    assert_eq!(linked(&fx)[2].1, [21.0, 24.0]);
 }
 
 #[test]

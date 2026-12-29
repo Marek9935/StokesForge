@@ -3025,6 +3025,62 @@ mod tests {
         assert_eq!(fingerprint(&[f64::NAN]), fingerprint(&[f64::NAN]));
     }
 
+    /// #767: the curve list reads no row, neither for a hidden curve nor for
+    /// a shown one: a list is drawn at every pass, a row read scans its sheet.
+    /// Witness: look the notes of a row up through `Ctx::row`.
+    #[test]
+    fn the_curve_list_reads_no_row() {
+        use stokesforge_core::{Column, Project};
+        use stokesforge_extensions::fake::FakeStarter;
+        use stokesforge_session::Session;
+
+        let mut project = Project::new("P").unwrap();
+        let root = project.root();
+        let book = project.add_workbook(root, Some("Book1")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let y = project
+            .add_column(sheet, None, Some("Y"), Column::from_f64(&[1.0, 2.0]))
+            .unwrap();
+        let mut hidden = SeriesSpec::new_xy(y, y);
+        hidden.row = Some(0);
+        hidden.visible = false;
+        let mut shown = SeriesSpec::new_xy(y, y);
+        shown.row = Some(1);
+        let mut panel = PanelSpec::default();
+        panel.series = vec![hidden, shown];
+        let spec =
+            stokesforge_plot::PlotSpec::default().with_panels(stokesforge_plot::Panels::one(panel));
+        let graph = project.add_graph(root, Some("Graph1"), spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let snapshot = session.handle().snapshot().unwrap();
+        let ctx = Ctx {
+            tree: &snapshot.tree,
+            epoch: snapshot.epoch,
+            revision: snapshot.revision,
+            margins: stokesforge_render::AutoMargins::default(),
+            rows: Arc::new(RowCache::default()),
+        };
+        let mut state = ExtensionsState::new();
+        state.starter = FakeStarter::new();
+        let file = Path::new("gain.py");
+        let id = state
+            .open(
+                file,
+                None,
+                &ctx,
+                &session.handle(),
+                Arc::new(|| {}),
+                &[CurveRef::Column(y)],
+            )
+            .unwrap();
+        state.instances[0].place = Place::Attached { graph };
+        let listed = ExtensionsState::curves(&state.instances[0], &ctx);
+        assert_eq!(listed.len(), 1, "the shown row only");
+        assert!(ctx.rows.read.lock().unwrap().rows.is_empty());
+        state.close(id);
+        session.shutdown().unwrap();
+    }
+
     #[test]
     fn a_folder_lists_its_python_files_by_name() {
         let dir = tempfile::tempdir().unwrap();
