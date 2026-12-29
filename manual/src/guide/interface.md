@@ -153,7 +153,7 @@ Its display can be adjusted in **View ▸ Object Manager**:
 - **Show Axes** lists the axes of each layer. They are not listed by default.
 - **Show Titles and Legend** lists the graph title as **Graph Title** and, in a **Titles and Legend** category under each layer, its title, axis titles, legend and color bar. Each has a check box to show or hide it, and so does the category. Hover a row to read its text. They are listed by default, and the category starts closed. While they are listed, the check box of a layer or of the graph shows and hides them too.
 - **Show Objects** lists the free texts and shapes. They are listed by default.
-- **Expand by Default** sets whether new groups start open. It has one check box per kind of group: **Graph**, **Layers**, **Plot groups**, **Axes**, **Titles and Legend** and **Objects**. Groups you have already opened or closed keep their state.
+- **Expand by Default** sets whether new groups start open. It has one check box per kind of group: **Layers**, **Plot groups**, **Axes**, **Titles and Legend** and **Objects**. Groups you have already opened or closed keep their state.
 - **Reset Settings** restores the defaults.
 
 You can also right-click the empty background of the Object Manager to reach the same settings.

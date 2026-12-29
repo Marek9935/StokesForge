@@ -27,6 +27,7 @@ use super::StokesForgeApp;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
+use stokesforge_widgets::menu_sections::menu_button;
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
 use stokesforge_widgets::target_page::{DraftFields, TargetPage};
@@ -1069,7 +1070,7 @@ fn arrange_menu(
     reason: String,
     contents: impl FnOnce(&mut egui::Ui),
 ) {
-    ui.add_enabled_ui(enabled, |ui| ui.menu_button(label, contents).response)
+    ui.add_enabled_ui(enabled, |ui| menu_button(ui, label, contents).response)
         .inner
         .on_disabled_hover_text(reason);
 }
@@ -2262,5 +2263,28 @@ mod tests {
             visited, 20,
             "6 fields with an unreadable text, 4 with a number, twice"
         );
+    }
+
+    /// #764: a click on the margin of a menu of the strip leaves it open (none
+    /// of them can show a greyed entry). Witness: a raw `ui.menu_button` in
+    /// `arrange_menu`.
+    #[test]
+    fn a_click_beside_the_entries_of_a_strip_menu_leaves_it_open() {
+        let mut bench = Bench::new(2, true);
+        let entry = tr!("action-layout-same-width");
+        bench.click_text(&tr!("layout-mode-same-size"));
+        let (output, _) = bench.frame(Vec::new());
+        let text = find_text_center(&output.shapes, &entry);
+        let left = output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Text(shape) if shape.galley.job.text == entry => Some(shape.pos.x),
+                _ => None,
+            })
+            .expect("the entry is painted");
+        let actions = bench.click_text_at(egui::pos2(left - 4.0, text.y));
+        assert!(actions.is_empty(), "{actions:?}");
+        assert!(bench.is_painted(&entry), "the menu stays open");
     }
 }

@@ -197,11 +197,12 @@ replacing the clipboard. Pasting a transport that is too large is refused.
 ## Object Manager (#81–85)
 
 The Object Manager panel shows the tree of the
-active graph: graph › layers (`PlotSpec::panels`) › plot group ›
-series, as well as the rare objects, free texts and graphic objects
+active graph: layers (`PlotSpec::panels`) › plot group ›
+series (the graph itself has no row, which would only cost a level of
+indentation, #760), as well as the rare objects, free texts and graphic objects
 (rectangle, ellipse, line, arrow), when there are any. The **linked
-texts** are listed apart from them (#738): one "Graph Title" row, first child of
-the graph node, and under each layer a "Titles and Legend" category
+texts** are listed apart from them (#738): one "Graph Title" row, first row of
+the tree, level with the layers, and under each layer a "Titles and Legend" category
 (`VisibilityTarget::Titles`, `LayerRow::titles`), after "Axes" and before
 "Objects", with a checkbox per row and on its header (the header is not
 selectable), collapsed by default. The rows are one selection kind across layers (#732, `ObjectRef::Text`): Ctrl and Shift build a set, Delete and Hide hide it, Reset Position puts back its moved members, each in one history entry. `object_manager::linked_texts` gives the rows
@@ -249,10 +250,10 @@ mirror "blocked" by an overlay, the name where the axis is drawn) is the rule of
 `stokesforge_app_state::cell_sides`, the same one that greys the axis rows of the tree of
 Graph Properties (#396, #686). The group is **collapsed by
 default** (#138): a click on its arrow expands the axis rows, without touching
-the model. The checkboxes of the graph and of the
-layer count only the **listed children** (#173), gathered in `Shown`:
+the model. The checkbox of the
+layer counts only the **listed children** (#173), gathered in `Shown`:
 the axes without "Show Axes"; an unlisted child keeps its state. When axes are listed, they count
-(layer and graph mixed if a mirror is unchecked); the checkbox of the plot
+(layer mixed if a mirror is unchecked); the checkbox of the plot
 group has only its series (`VisibilityTarget::contents_shown`,
 `visibility_shown`, `set_shown`). Activating a toggle recalculates the parents. `Action::SetPlotVisibility` reads the toggle from the state. The panel is resizable on the right;
 its Detach button opens a system window, Reattach puts it back on the right. It is
@@ -298,19 +299,26 @@ The right-click in the tree or on the figure and Graph › Selection share
 the same menu (`object_node_menu`, #152): Show Data (curve),
 Rename (F2), Move Up/Down (Ctrl+Up/Down), Show/Hide,
 Delete (Delete) and Properties… last, depending on the target. A single click on a row, or on a layer, group or axes header, gives
-keyboard focus to the panel (left or right click, never the graph title header): F2, Ctrl+arrows and Delete act from this click,
+keyboard focus to the panel (left or right click): F2, Ctrl+arrows and Delete act from this click,
 without a prior drag (#126, #726). A click on a layer, group or axes header, or on an axis row, also clears
 the selection in the figure (the layer becomes active, nothing else is selected), so Delete
 removes that layer and Enter, F2 and Ctrl+arrows no longer act on the object selected before. The header is then shown
 selected like a curve row (list-row background, accent strip, bold): the node chosen last lives in
 `GraphView` (`TreeNode`, `choose_tree_node`, `chosen_tree_node`, hidden while an object or a text is selected, cleared by
 `follow_selection` and `remap_layers`), read by the Object Manager through `selected_tree_target` and never by
-`selected_manager_target` (#737). Every pointer gesture in the figure ends on `GraphView::show_active_layer` (end of `handle_navigation`, layout mode included, and the layer badges): the node is the active layer, or none while an object or a text is selected. A plain Pointer click on an axis chooses its row instead (`clicked_axis`, outside layout mode). A folded node holding a selected row is painted as selected without being the lead (`ObjectManagerPaint::stand_in`, read from the model and the folding at paint time, no state), once its body is no longer painted. A selected title that is not listed (Show Titles and Legend off) lights its layer (`LayerRow::title_selected`), the graph title the graph header (#738); it keeps the Delete key without a row (`ObjectTree::linked_selection`). The keyboard target is a visible row only: with the lead of a multi-selection folded away it has none. The figure's context menu then chooses an axis row, kept only if nothing is selected (`drop_node_under_selection`). The figure's Delete reads only texts and shapes, never a layer. The colored line and the name of the series offer
+`selected_manager_target` (#737). Every pointer gesture in the figure ends on `GraphView::show_active_layer` (end of `handle_navigation`, layout mode included, and the layer badges): the node is the active layer, or none while an object or a text is selected. A plain Pointer click on an axis chooses its row instead (`clicked_axis`, outside layout mode). A folded node holding a selected row is painted as selected without being the lead (`ObjectManagerPaint::stand_in`, read from the model and the folding at paint time, no state), once its body is no longer painted. A selected title that is not listed (Show Titles and Legend off) lights its layer (`LayerRow::title_selected`), the graph title nothing (#738, #760); it keeps the Delete key without a row (`ObjectTree::linked_selection`). The keyboard target is a visible row only: with the lead of a multi-selection folded away it has none. The figure's context menu then chooses an axis row, kept only if nothing is selected (`drop_node_under_selection`). The figure's Delete reads only texts and shapes, never a layer. The colored line and the name of the series offer
 the same gestures (selection, right-click, double-click and drag, #151).
 F2 on a group selected in the figure opens the editor of its name in the figure (on the legend), tree hidden or collapsed included (#206).
 Deleting a series deletes no data column and none of the other
 curves; Undo/Redo restores its place and its settings. A click elsewhere
 gives this focus back.
+
+The menu of a curve and of a series group has the tick **Show in Legend** (#757,
+`show_in_legend_entry`, also painted on a legend entry, where it takes the whole
+selection when the line's curve is in it): one
+`Action::SetSeriesLegendShown` over the selected curves, or the members of the
+selected groups; the menu stays open. No Object Manager row marks a curve left
+out of the legend.
 
 Drag and drop of a series changes its rank in the group of its layer, with a before/after marker on the targeted
 row; a drop on another layer is refused. The release sends a

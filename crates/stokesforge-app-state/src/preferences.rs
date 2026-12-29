@@ -31,7 +31,6 @@ use crate::state::{DEFAULT_PNG_EXPORT_SCALE, PNG_EXPORT_SCALES};
 /// Groups families whose initial collapsed state can be set (#139).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectManagerGroup {
-    Graph,
     Layers,
     Plots,
     Axes,
@@ -40,8 +39,7 @@ pub enum ObjectManagerGroup {
 }
 
 impl ObjectManagerGroup {
-    pub const ALL: [Self; 6] = [
-        Self::Graph,
+    pub const ALL: [Self; 5] = [
         Self::Layers,
         Self::Plots,
         Self::Axes,
@@ -58,7 +56,6 @@ pub struct ObjectManagerSettings {
     pub show_scales: bool,
     pub show_titles: bool,
     pub show_objects: bool,
-    pub graph_open: bool,
     pub layers_open: bool,
     pub plots_open: bool,
     pub axes_open: bool,
@@ -72,7 +69,6 @@ impl Default for ObjectManagerSettings {
             show_scales: false,
             show_titles: true,
             show_objects: true,
-            graph_open: true,
             layers_open: true,
             plots_open: true,
             axes_open: false,
@@ -85,7 +81,6 @@ impl Default for ObjectManagerSettings {
 impl ObjectManagerSettings {
     pub fn group_open(self, group: ObjectManagerGroup) -> bool {
         match group {
-            ObjectManagerGroup::Graph => self.graph_open,
             ObjectManagerGroup::Layers => self.layers_open,
             ObjectManagerGroup::Plots => self.plots_open,
             ObjectManagerGroup::Axes => self.axes_open,
@@ -96,7 +91,6 @@ impl ObjectManagerSettings {
 
     pub fn set_group_open(&mut self, group: ObjectManagerGroup, open: bool) {
         *match group {
-            ObjectManagerGroup::Graph => &mut self.graph_open,
             ObjectManagerGroup::Layers => &mut self.layers_open,
             ObjectManagerGroup::Plots => &mut self.plots_open,
             ObjectManagerGroup::Axes => &mut self.axes_open,
@@ -1994,7 +1988,6 @@ mod object_manager_tests {
             show_scales: true,
             show_titles: false,
             show_objects: false,
-            graph_open: false,
             layers_open: false,
             plots_open: false,
             axes_open: true,

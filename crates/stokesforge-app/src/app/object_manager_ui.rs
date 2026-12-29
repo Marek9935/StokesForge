@@ -53,11 +53,10 @@ use stokesforge_widgets::keys::{
     SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT,
 };
 use stokesforge_widgets::list_row::{
-    list_row_grip, list_row_text, list_row_text_color, neighbour, raise_to_list_row_height,
-    read_navigation, restore_row_height, with_list_row_height, ListRowBackground, NavKey,
-    LIST_ROW_PADDING,
+    composed_list_row, list_row_grip, list_row_text, list_row_text_color, neighbour,
+    raise_to_list_row_height, read_navigation, restore_row_height, NavKey,
 };
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{context_menu, menu_button, MenuEntry, MenuSections};
 use stokesforge_widgets::reorder_list::reorder_row_badged;
 
 #[derive(Clone, Copy)]
@@ -83,21 +82,6 @@ pub(super) enum ObjectManagerRequest {
     RenameGroup(stokesforge_plot::SeriesGroupRef),
     /// Edits the title, the axis title or the legend entry in place.
     EditText(ContextText),
-}
-/// Label of the graph header: a double-click opens its settings, like the other
-/// rows (#113). It is not selectable: it sends no Select and takes no focus
-/// (#726). The layer and group headers are list rows (`header`).
-fn manager_header_label(
-    ui: &mut egui::Ui,
-    text: impl Into<egui::WidgetText>,
-    target: stokesforge_app_state::object_manager::VisibilityTarget,
-    requests: &mut Vec<ObjectManagerRequest>,
-) -> egui::Response {
-    let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
-    if response.double_clicked() {
-        requests.push(ObjectManagerRequest::Properties(target));
-    }
-    response
 }
 
 pub(super) fn selected_manager_target(
@@ -535,7 +519,7 @@ pub(super) fn object_node_menu(
         |ui| {
             if matches!(target, T::SeriesGroup(_))
                 && ui
-                    .add_enabled(exists, egui::Button::new(tr!("action-select-group-series")))
+                    .add_enabled(exists, MenuEntry::new(tr!("action-select-group-series")))
                     .on_hover_text(tr!("action-select-group-series", "hint"))
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
@@ -545,7 +529,7 @@ pub(super) fn object_node_menu(
             }
             if let T::Series(series) = target {
                 if ui
-                    .add_enabled(exists, egui::Button::new(tr!("action-show-graph-data")))
+                    .add_enabled(exists, MenuEntry::new(tr!("action-show-graph-data")))
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
                 {
@@ -577,7 +561,7 @@ pub(super) fn object_node_menu(
             }
             if editable_text == Some(true)
                 && ui
-                    .add_enabled(exists, egui::Button::new(tr!("action-edit-text")))
+                    .add_enabled(exists, MenuEntry::new(tr!("action-edit-text")))
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
             {
@@ -620,7 +604,7 @@ pub(super) fn object_node_menu(
                 if ui
                     .add_enabled(
                         exists,
-                        egui::Button::new(tr!("action-rename-series"))
+                        MenuEntry::new(tr!("action-rename-series"))
                             .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_RENAME_OBJECT)),
                     )
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
@@ -647,7 +631,7 @@ pub(super) fn object_node_menu(
                     if ui
                         .add_enabled(
                             movable,
-                            egui::Button::new(label)
+                            MenuEntry::new(label)
                                 .shortcut_text(ui.ctx().format_shortcut(&shortcut)),
                         )
                         .on_disabled_hover_text(move_reason(up))
@@ -672,7 +656,7 @@ pub(super) fn object_node_menu(
                 if many
                     && surface == MenuSurface::ObjectManager
                     && ui
-                        .add_enabled(exists, egui::Button::new(tr!("action-group-series")))
+                        .add_enabled(exists, MenuEntry::new(tr!("action-group-series")))
                         .on_hover_text(tr!("action-group-series", "hint"))
                         .on_disabled_hover_text(tr!("disabled-object-gone"))
                         .clicked()
@@ -689,7 +673,7 @@ pub(super) fn object_node_menu(
                 if ui
                     .add_enabled(
                         exists,
-                        egui::Button::new(tr!("action-rename-group"))
+                        MenuEntry::new(tr!("action-rename-group"))
                             .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_RENAME_OBJECT)),
                     )
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
@@ -716,7 +700,7 @@ pub(super) fn object_node_menu(
                     if ui
                         .add_enabled(
                             movable,
-                            egui::Button::new(label)
+                            MenuEntry::new(label)
                                 .shortcut_text(ui.ctx().format_shortcut(&shortcut)),
                         )
                         .on_disabled_hover_text(move_reason(up))
@@ -736,7 +720,7 @@ pub(super) fn object_node_menu(
                     }
                 }
                 if ui
-                    .add_enabled(exists, egui::Button::new(tr!("action-ungroup-series")))
+                    .add_enabled(exists, MenuEntry::new(tr!("action-ungroup-series")))
                     .on_hover_text(tr!("action-ungroup-series", "hint"))
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
@@ -778,7 +762,7 @@ pub(super) fn object_node_menu(
                         ),
                     };
                     if ui
-                        .add_enabled(exists, egui::Button::new(label))
+                        .add_enabled(exists, MenuEntry::new(label))
                         .on_hover_text(hint)
                         .on_disabled_hover_text(tr!("disabled-object-gone"))
                         .clicked()
@@ -810,7 +794,34 @@ pub(super) fn object_node_menu(
             {
                 layer_stacking_items(ui, graph, spec, layer, actions);
             }
-            let mut hide = egui::Button::new(if visibility.checked {
+            // The curves whose legend lines the tick shows, and its state:
+            // the clicked curve's, or all the members of the clicked group
+            // (#757).
+            let listed = match target {
+                T::Series(series) => {
+                    let checked = spec.series_at(series).is_some_and(|s| s.show_in_legend);
+                    Some((curves.clone(), checked))
+                }
+                T::SeriesGroup(group) => {
+                    let members = |group: stokesforge_plot::SeriesGroupRef| {
+                        T::SeriesGroup(group)
+                            .contents(spec)
+                            .into_iter()
+                            .filter_map(|leaf| match leaf {
+                                T::Series(series) => Some(series),
+                                _ => None,
+                            })
+                    };
+                    let checked =
+                        members(group).all(|s| spec.series_at(s).is_some_and(|s| s.show_in_legend));
+                    Some((groups.iter().copied().flat_map(members).collect(), checked))
+                }
+                _ => None,
+            };
+            if let Some((series, checked)) = listed {
+                show_in_legend_entry(ui, graph, spec, series, checked, false, actions);
+            }
+            let mut hide = MenuEntry::new(if visibility.checked {
                 tr!("action-hide-content")
             } else {
                 tr!("action-show-content")
@@ -855,8 +866,7 @@ pub(super) fn object_node_menu(
         if ui
             .add_enabled(
                 deletable,
-                egui::Button::new(tr!("action-delete-content"))
-                    .shortcut_text(shortcut_text_delete()),
+                MenuEntry::new(tr!("action-delete-content")).shortcut_text(shortcut_text_delete()),
             )
             .on_disabled_hover_text(tr!("error-last-layer"))
             .clicked()
@@ -878,7 +888,7 @@ pub(super) fn object_node_menu(
     });
     sections.section(ui, true, |ui| {
         if ui
-            .add_enabled(exists, egui::Button::new(tr!("action-properties")))
+            .add_enabled(exists, MenuEntry::new(tr!("action-properties")))
             .on_hover_text(tr!("action-properties", "hint"))
             .on_disabled_hover_text(tr!("disabled-object-gone"))
             .clicked()
@@ -887,6 +897,54 @@ pub(super) fn object_node_menu(
             ui.close();
         }
     });
+}
+
+/// The "Show in Legend" tick (#757), shared by the menus of a curve, of a series
+/// group and of a legend line: it lists or unlists the lines of `series`, the
+/// curves staying on the graph. A display toggle: the menu stays open.
+/// `on_legend_line`: the menu was opened on a line, so the colour bar has not
+/// replaced it (a curve of the bar without a value keeps its line).
+pub(super) fn show_in_legend_entry(
+    ui: &mut egui::Ui,
+    graph: NodeId,
+    spec: &stokesforge_plot::PlotSpec,
+    series: Vec<stokesforge_plot::SeriesRef>,
+    checked: bool,
+    on_legend_line: bool,
+    actions: &mut Vec<Action>,
+) {
+    let on_color_bar = series.iter().any(|target| {
+        let panel = spec.panels.get(target.panel);
+        let group = spec.series_at(*target).and_then(|s| s.group);
+        panel
+            .and_then(|panel| panel.color_bar.as_ref())
+            .zip(group)
+            .is_some_and(|(bar, group)| bar.visible && bar.segment_of(group).is_some())
+    });
+    let hint = if on_color_bar && !on_legend_line {
+        tr!("action-show-in-legend", "color-bar")
+    } else {
+        tr!("action-show-in-legend", "hint")
+    };
+    let exists = series
+        .iter()
+        .any(|target| spec.series_at(*target).is_some());
+    let mut shown = checked;
+    if ui
+        .add_enabled(
+            exists,
+            egui::Checkbox::new(&mut shown, tr!("action-show-in-legend")),
+        )
+        .on_hover_text(hint)
+        .on_disabled_hover_text(tr!("disabled-object-gone"))
+        .changed()
+    {
+        actions.push(Action::SetSeriesLegendShown {
+            graph,
+            series,
+            shown,
+        });
+    }
 }
 
 /// Bring to Front / Send to Back of a layer in free placement (#398), greyed
@@ -903,7 +961,7 @@ pub(super) fn layer_stacking_items(
     if ui
         .add_enabled(
             !is_in_front(spec, panel),
-            egui::Button::new(tr!("action-layer-bring-to-front")),
+            MenuEntry::new(tr!("action-layer-bring-to-front")),
         )
         .on_hover_text(tr!("action-layer-bring-to-front", "hint"))
         .on_disabled_hover_text(tr!("action-layer-bring-to-front", "disabled"))
@@ -915,7 +973,7 @@ pub(super) fn layer_stacking_items(
     if ui
         .add_enabled(
             !is_at_back(spec, panel),
-            egui::Button::new(tr!("action-layer-send-to-back")),
+            MenuEntry::new(tr!("action-layer-send-to-back")),
         )
         .on_hover_text(tr!("action-layer-send-to-back", "hint"))
         .on_disabled_hover_text(tr!("action-layer-send-to-back", "disabled"))
@@ -935,7 +993,7 @@ pub(super) fn reset_position_entry(
     action: impl FnOnce() -> Action,
 ) {
     if ui
-        .add_enabled(moved, egui::Button::new(tr!("action-reset-text-position")))
+        .add_enabled(moved, MenuEntry::new(tr!("action-reset-text-position")))
         .on_hover_text(tr!("action-reset-text-position", "hint"))
         .on_disabled_hover_text(tr!("disabled-text-not-moved"))
         .clicked()
@@ -995,7 +1053,6 @@ fn object_visibility(
 /// The name of a family in the "Expand by Default" lists (menu and Preferences).
 pub(super) fn object_manager_group_label(group: ObjectManagerGroup) -> String {
     match group {
-        ObjectManagerGroup::Graph => tr!("window-kind-graph"),
         ObjectManagerGroup::Layers => tr!("object-manager-expand-layers"),
         ObjectManagerGroup::Plots => tr!("object-manager-expand-plots"),
         ObjectManagerGroup::Axes => tr!("object-manager-axes"),
@@ -1013,8 +1070,6 @@ pub(super) fn object_manager_settings_contents(
     settings: ObjectManagerSettings,
     actions: &mut Vec<Action>,
 ) {
-    let config = egui::containers::menu::MenuConfig::new()
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
         let mut show = settings.show_scales;
@@ -1041,23 +1096,21 @@ pub(super) fn object_manager_settings_contents(
         {
             actions.push(Action::SetObjectManagerShowObjects(show));
         }
-        egui::containers::menu::SubMenuButton::new(tr!("object-manager-default-expansion"))
-            .config(config.clone())
-            .ui(ui, |ui| {
-                for group in ObjectManagerGroup::ALL {
-                    let label = object_manager_group_label(group);
-                    let mut open = settings.group_open(group);
-                    if ui.checkbox(&mut open, label).changed() {
-                        actions.push(Action::SetObjectManagerGroupOpen { group, open });
-                    }
+        menu_button(ui, tr!("object-manager-default-expansion"), |ui| {
+            for group in ObjectManagerGroup::ALL {
+                let label = object_manager_group_label(group);
+                let mut open = settings.group_open(group);
+                if ui.checkbox(&mut open, label).changed() {
+                    actions.push(Action::SetObjectManagerGroupOpen { group, open });
                 }
-            })
-            .0
-            .on_hover_text(tr!("object-manager-default-expansion", "hint"));
+            }
+        })
+        .response
+        .on_hover_text(tr!("object-manager-default-expansion", "hint"));
     });
     sections.section(ui, true, |ui| {
         if ui
-            .button(tr!("object-manager-reset"))
+            .add(MenuEntry::new(tr!("object-manager-reset")))
             .on_hover_text(tr!("object-manager-reset", "hint"))
             .clicked()
         {
@@ -1095,9 +1148,9 @@ pub(super) fn object_manager_contents(
         ui.make_persistent_id("object_manager_background"),
         egui::Sense::click(),
     );
-    egui::Popup::context_menu(&background)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| object_manager_settings_contents(ui, settings, actions));
+    context_menu(&background, |ui| {
+        object_manager_settings_contents(ui, settings, actions)
+    });
     let (Some(model), Some(spec)) = (model, spec) else {
         empty_state(ui, tr!("object-manager-no-graph"));
         return requests;
@@ -1112,7 +1165,6 @@ pub(super) fn object_manager_contents(
             preview_model = stokesforge_app_state::object_manager::object_tree_of_spec(
                 tree,
                 model.graph,
-                &model.title,
                 preview,
                 item.map(DragItem::target),
                 Shown::from(settings),
@@ -1172,7 +1224,7 @@ pub(super) fn object_manager_contents(
     // RAW-SCROLL(#347): tree: the area under the last row is the drop target of object_dnd::end_of_frame
     egui::ScrollArea::both().show(ui, |ui| {
         stokesforge_widgets::tree_lines::begin_tree(ui);
-        paint.graph(ui, model, actions, &mut requests, &mut selected);
+        paint.roots(ui, model, actions, &mut requests, &mut selected);
     });
     // A grab made while painting the rows takes effect before the end of this
     // frame, as when it was written at once.
@@ -1375,26 +1427,29 @@ impl ObjectManagerPaint<'_> {
             .collect()
     }
 
-    /// A node header of the tree. The graph header is a plain label (never
-    /// selectable, #726); a layer, "Series" or "Axes" header is painted like a
-    /// group header: a list row that shows `selected`, and
-    /// that makes the target the lead (#737). Its collapsing header is painted
-    /// with the row height raised, `compact` being the height before: the
-    /// checkbox keeps it, so its label stays at the same distance.
+    /// A layer, "Series" or "Axes" header, painted like a group header: a list
+    /// row that shows `selected`, and that makes the target the lead (#737). Its checkbox takes the row height,
+    /// like that of a curve: egui centers the box in a square of that side, so
+    /// another height would put it at another distance from the strip (#760).
     #[allow(clippy::too_many_arguments)]
     fn header(
         &self,
         ui: &mut egui::Ui,
         text: &str,
         target: T,
-        compact: f32,
         selected: bool,
         lit: bool,
         lead: &mut Option<T>,
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
     ) {
-        if !matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_)) {
+        // A header is a row the arrows walk through, in reading order (#737).
+        self.visible.borrow_mut().push(target);
+        if selected {
+            *lead = Some(target);
+        }
+        let selected = selected || lit;
+        composed_list_row(ui, selected, false, |ui| {
             object_visibility(
                 ui,
                 self.graph,
@@ -1403,15 +1458,19 @@ impl ObjectManagerPaint<'_> {
                 Shown::from(self.settings),
                 actions,
             );
-            // Lit in place of the selected graph title (#737, #738).
-            let background = ListRowBackground::reserve(ui);
-            let response = if lit {
-                manager_header_label(ui, list_row_text(text, true), target, requests)
-            } else {
-                manager_header_label(ui, text, target, requests)
-            };
-            background.paint(ui, response.rect, lit, false);
-            response.context_menu(|ui| {
+            let label =
+                list_row_text(text, selected).color(list_row_text_color(ui, selected, false));
+            let response = list_row_grip(ui, label, selected);
+            // A click, or a right click that then opens the menu, chooses the
+            // node and gives the tree the keyboard focus, like a row (#726).
+            if response.clicked() || response.secondary_clicked() {
+                requests.push(ObjectManagerRequest::Select(target));
+                ui.memory_mut(|m| m.request_focus(self.focus));
+            }
+            if response.double_clicked() {
+                requests.push(ObjectManagerRequest::Properties(target));
+            }
+            context_menu(&response, |ui| {
                 object_node_menu(
                     ui,
                     MenuSurface::ObjectManager,
@@ -1424,60 +1483,13 @@ impl ObjectManagerPaint<'_> {
                     requests,
                 )
             });
-            return;
-        }
-        // A header is a row the arrows walk through, in reading order (#737).
-        self.visible.borrow_mut().push(target);
-        if selected {
-            *lead = Some(target);
-        }
-        let selected = selected || lit;
-        let background = ListRowBackground::reserve(ui);
-        let row = with_list_row_height(ui, |ui| {
-            ui.horizontal(|ui| {
-                restore_row_height(ui, compact);
-                object_visibility(
-                    ui,
-                    self.graph,
-                    target,
-                    self.spec,
-                    Shown::from(self.settings),
-                    actions,
-                );
-                raise_to_list_row_height(ui);
-                let label =
-                    list_row_text(text, selected).color(list_row_text_color(ui, selected, false));
-                let response = list_row_grip(ui, label, selected);
-                // A click, or a right click that then opens the menu, chooses the
-                // node and gives the tree the keyboard focus, like a row (#726).
-                if response.clicked() || response.secondary_clicked() {
-                    requests.push(ObjectManagerRequest::Select(target));
-                    ui.memory_mut(|m| m.request_focus(self.focus));
-                }
-                if response.double_clicked() {
-                    requests.push(ObjectManagerRequest::Properties(target));
-                }
-                response.context_menu(|ui| {
-                    object_node_menu(
-                        ui,
-                        MenuSurface::ObjectManager,
-                        self.graph,
-                        target,
-                        &self.set,
-                        self.spec,
-                        Shown::from(self.settings),
-                        actions,
-                        requests,
-                    )
-                });
-            })
-        })
-        .response
-        .rect;
-        background.paint(ui, row, selected, false);
+        });
     }
 
-    fn graph(
+    /// The first level of the tree: the graph title, then the layers. The graph
+    /// itself has no row: everything is in it, so the row would only cost one
+    /// level of indentation (#760).
+    fn roots(
         &self,
         ui: &mut egui::Ui,
         model: &ObjectTree,
@@ -1485,50 +1497,21 @@ impl ObjectManagerPaint<'_> {
         requests: &mut Vec<ObjectManagerRequest>,
         selected: &mut Option<T>,
     ) {
-        let id = ui.make_persistent_id(("object_manager_graph", self.graph));
-        let state = egui::collapsing_header::CollapsingState::load_with_default_open(
-            ui.ctx(),
-            id,
-            self.settings.group_open(ObjectManagerGroup::Graph),
-        );
-        let lit = match &model.graph_title {
-            Some(title) => self.stand_in(ui.ctx(), &state, title.selected, false, false),
-            None => {
-                let unlisted =
-                    model.linked_selection == Some(T::Text(stokesforge_plot::TextTarget::Title));
-                if unlisted {
-                    self.stand.set(Some((0, false)));
-                }
-                unlisted
-            }
-        };
-        state
-            .show_header(ui, |ui| {
-                let compact = ui.spacing().interact_size.y;
-                self.header(
-                    ui,
-                    &model.title,
-                    T::Graph,
-                    compact,
-                    false,
-                    lit,
-                    &mut None,
-                    actions,
-                    requests,
-                );
-            })
-            .body(|ui| {
-                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                    if let Some(title) = &model.graph_title {
-                        let title = std::slice::from_ref(title);
-                        self.objects(ui, title, branch, actions, requests, selected);
-                    }
-                    for layer in &model.layers {
-                        let y = self.layer(ui, layer, actions, requests, selected);
-                        branch.mark(y);
-                    }
-                })
+        if let Some(title) = &model.graph_title {
+            // Under no node, so without a connector; set in by the width of the
+            // fold arrow it lacks, level with the layers.
+            ui.indent((self.graph, "graph title"), |ui| {
+                let title = std::slice::from_ref(title);
+                let mut branch = stokesforge_widgets::tree_lines::TreeBranch::default();
+                self.objects(ui, title, &mut branch, actions, requests, selected);
             });
+        } else if model.linked_selection == Some(T::Text(stokesforge_plot::TextTarget::Title)) {
+            // Selected but not listed: ↑ and ↓ start above the first row.
+            self.stand.set(Some((0, false)));
+        }
+        for layer in &model.layers {
+            self.layer(ui, layer, actions, requests, selected);
+        }
     }
 
     fn layer(
@@ -1538,7 +1521,7 @@ impl ObjectManagerPaint<'_> {
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
         selected: &mut Option<T>,
-    ) -> f32 {
+    ) {
         let id = ui.make_persistent_id((self.graph, layer.index));
         // The toggle is placed before the header's content: the row height is
         // raised around the whole header (#737), the body takes it back.
@@ -1558,13 +1541,12 @@ impl ObjectManagerPaint<'_> {
         } else {
             self.stand_in(ui.ctx(), &state, layer_holds_selection(layer), true, false)
         };
-        let (layer_toggle, _, _) = state
+        state
             .show_header(ui, |ui| {
                 self.header(
                     ui,
                     &tr!("object-manager-layer", index = (layer.index + 1)),
                     T::Panel(layer.index),
-                    compact,
                     layer.selected,
                     lit,
                     selected,
@@ -1598,7 +1580,6 @@ impl ObjectManagerPaint<'_> {
             });
 
         restore_row_height(ui, compact);
-        layer_toggle.rect.center().y
     }
 
     fn series(
@@ -1625,7 +1606,6 @@ impl ObjectManagerPaint<'_> {
                     ui,
                     &tr!("object-manager-group"),
                     T::Group(layer.index),
-                    compact,
                     layer.series_selected,
                     lit,
                     selected,
@@ -1759,11 +1739,26 @@ impl ObjectManagerPaint<'_> {
         let target = T::SeriesGroup(group.target);
         let selected = group.selected || lit;
         self.visible.borrow_mut().push(target);
-        let background = ListRowBackground::reserve(ui);
-        let row = with_list_row_height(ui, |ui| {
-            ui.horizontal(|ui| {
-                let renaming = group_rename_of(ui.ctx(), self.graph, group.target);
-                if let Some(rename) = renaming {
+        composed_list_row(ui, selected, false, |ui| {
+            let renaming = group_rename_of(ui.ctx(), self.graph, group.target);
+            if let Some(rename) = renaming {
+                object_visibility(
+                    ui,
+                    self.graph,
+                    target,
+                    self.spec,
+                    Shown::from(self.settings),
+                    actions,
+                );
+                group_name_editor(ui, self.graph, group, rename, actions);
+                return;
+            }
+            let outcome = reorder_row_badged(
+                ui,
+                ui.id().with("row"),
+                self.item.is_some_and(|item| item.target() == target),
+                self.badge.as_deref(),
+                |ui| {
                     object_visibility(
                         ui,
                         self.graph,
@@ -1772,88 +1767,63 @@ impl ObjectManagerPaint<'_> {
                         Shown::from(self.settings),
                         actions,
                     );
-                    group_name_editor(ui, self.graph, group, rename, actions);
-                    return;
-                }
-                let outcome = reorder_row_badged(
-                    ui,
-                    ui.id().with("row"),
-                    self.item.is_some_and(|item| item.target() == target),
-                    self.badge.as_deref(),
-                    |ui| {
-                        object_visibility(
+                    let text = list_row_text(&group.name, selected)
+                        .color(list_row_text_color(ui, selected, false));
+                    let response = list_row_grip(ui, text, selected);
+                    if response.clicked() || response.secondary_clicked() {
+                        requests.push(click_request(&self.set, target, click_of(ui, &response)));
+                        ui.memory_mut(|memory| memory.request_focus(self.focus));
+                    }
+                    if response.double_clicked() {
+                        requests.push(ObjectManagerRequest::Properties(target));
+                    }
+                    context_menu(&response, |ui| {
+                        object_node_menu(
                             ui,
+                            MenuSurface::ObjectManager,
                             self.graph,
                             target,
+                            &self.set,
                             self.spec,
                             Shown::from(self.settings),
                             actions,
-                        );
-                        let text = list_row_text(&group.name, selected)
-                            .color(list_row_text_color(ui, selected, false));
-                        let response = list_row_grip(ui, text, selected);
-                        if response.clicked() || response.secondary_clicked() {
-                            requests.push(click_request(
-                                &self.set,
-                                target,
-                                click_of(ui, &response),
-                            ));
-                            ui.memory_mut(|memory| memory.request_focus(self.focus));
-                        }
-                        if response.double_clicked() {
-                            requests.push(ObjectManagerRequest::Properties(target));
-                        }
-                        response.context_menu(|ui| {
-                            object_node_menu(
-                                ui,
-                                MenuSurface::ObjectManager,
-                                self.graph,
-                                target,
-                                &self.set,
-                                self.spec,
-                                Shown::from(self.settings),
-                                actions,
-                                requests,
-                            )
-                        });
-                        Some(response)
-                    },
-                );
-                if outcome.grabbed {
-                    self.grabbed.set(Some(DragItem::Group {
-                        panel: group.target.panel,
-                        group: group.target.group,
-                    }));
-                    // A selected header takes the whole selection of groups
-                    // with it, an unselected one goes alone and becomes the
-                    // selection (#705).
-                    let block = group_targets(&self.set, group.target);
-                    if block.len() > 1 {
-                        self.grabbed_block
-                            .replace(stokesforge_app_state::object_drag::Block::new(
-                                block
-                                    .iter()
-                                    .filter(|g| **g != group.target)
-                                    .map(|g| g.group as usize)
-                                    .collect(),
-                            ));
-                    } else {
-                        requests.push(ObjectManagerRequest::Select(target));
-                    }
-                    ui.memory_mut(|memory| memory.request_focus(self.focus));
-                }
-                if let Some(rect) = outcome.hover {
-                    self.hover.offer(DropOver::Header {
-                        panel: group.target.panel,
-                        group: group.target.group,
-                        after: object_dnd::pointer_after(ui, rect),
+                            requests,
+                        )
                     });
+                    Some(response)
+                },
+            );
+            if outcome.grabbed {
+                self.grabbed.set(Some(DragItem::Group {
+                    panel: group.target.panel,
+                    group: group.target.group,
+                }));
+                // A selected header takes the whole selection of groups
+                // with it, an unselected one goes alone and becomes the
+                // selection (#705).
+                let block = group_targets(&self.set, group.target);
+                if block.len() > 1 {
+                    self.grabbed_block
+                        .replace(stokesforge_app_state::object_drag::Block::new(
+                            block
+                                .iter()
+                                .filter(|g| **g != group.target)
+                                .map(|g| g.group as usize)
+                                .collect(),
+                        ));
+                } else {
+                    requests.push(ObjectManagerRequest::Select(target));
                 }
-            })
-        })
-        .response
-        .rect;
-        background.paint(ui, row, selected, false);
+                ui.memory_mut(|memory| memory.request_focus(self.focus));
+            }
+            if let Some(rect) = outcome.hover {
+                self.hover.offer(DropOver::Header {
+                    panel: group.target.panel,
+                    group: group.target.group,
+                    after: object_dnd::pointer_after(ui, rect),
+                });
+            }
+        });
     }
 
     fn axes(
@@ -1887,7 +1857,6 @@ impl ObjectManagerPaint<'_> {
                     ui,
                     &tr!("object-manager-axes"),
                     T::Axes(layer.index),
-                    compact,
                     layer.axes_selected,
                     lit,
                     selected,
@@ -1928,25 +1897,17 @@ impl ObjectManagerPaint<'_> {
         let lit = self.stand_in(ui.ctx(), &state, holds, false, false);
         let (toggle, _, _) = state
             .show_header(ui, |ui| {
-                let background = ListRowBackground::reserve(ui);
-                let row = with_list_row_height(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        restore_row_height(ui, compact);
-                        object_visibility(
-                            ui,
-                            self.graph,
-                            T::Titles(layer.index),
-                            self.spec,
-                            Shown::from(self.settings),
-                            actions,
-                        );
-                        raise_to_list_row_height(ui);
-                        ui.label(list_row_text(&tr!("object-manager-titles"), lit))
-                    })
-                })
-                .response
-                .rect;
-                background.paint(ui, row, lit, false);
+                composed_list_row(ui, lit, false, |ui| {
+                    object_visibility(
+                        ui,
+                        self.graph,
+                        T::Titles(layer.index),
+                        self.spec,
+                        Shown::from(self.settings),
+                        actions,
+                    );
+                    ui.label(list_row_text(&tr!("object-manager-titles"), lit));
+                });
             })
             .body(|ui| {
                 restore_row_height(ui, compact);
@@ -1983,18 +1944,9 @@ impl ObjectManagerPaint<'_> {
         let lit = self.stand_in(ui.ctx(), &state, holds, false, false);
         let (toggle, _, _) = state
             .show_header(ui, |ui| {
-                let background = ListRowBackground::reserve(ui);
-                let row = with_list_row_height(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        // No checkbox: the label keeps the padding of a list
-                        // row, clear of the accent strip.
-                        ui.add_space(LIST_ROW_PADDING.x);
-                        ui.label(list_row_text(&tr!("object-manager-objects"), lit))
-                    })
-                })
-                .response
-                .rect;
-                background.paint(ui, row, lit, false);
+                composed_list_row(ui, lit, false, |ui| {
+                    ui.label(list_row_text(&tr!("object-manager-objects"), lit));
+                });
             })
             .body(|ui| {
                 restore_row_height(ui, compact);
@@ -2039,118 +1991,111 @@ impl ObjectManagerPaint<'_> {
         self.visible.borrow_mut().push(T::Series(series.target));
         ui.push_id(series.target, |ui| {
             // #169: a list row, background placed under the checkbox and the swatch.
-            let background = ListRowBackground::reserve(ui);
             let target = series.target;
-            let row = with_list_row_height(ui, |ui| {
-                ui.horizontal(|ui| {
-                    // The handle first (like the copy formats of the
-                    // preferences): the row is dragged, the others move aside.
-                    let outcome = reorder_row_badged(
-                        ui,
-                        ui.id().with("row"),
-                        self.item
-                            .is_some_and(|item| item.target() == T::Series(target)),
-                        self.badge.as_deref(),
-                        |ui| {
-                            object_visibility(
+            let row = composed_list_row(ui, series.selected, false, |ui| {
+                // The handle first (like the copy formats of the
+                // preferences): the row is dragged, the others move aside.
+                let outcome = reorder_row_badged(
+                    ui,
+                    ui.id().with("row"),
+                    self.item
+                        .is_some_and(|item| item.target() == T::Series(target)),
+                    self.badge.as_deref(),
+                    |ui| {
+                        object_visibility(
+                            ui,
+                            self.graph,
+                            T::Series(target),
+                            self.spec,
+                            Shown::from(self.settings),
+                            actions,
+                        );
+                        let (rect, swatch) = ui.allocate_exact_size(
+                            egui::vec2(28.0, 18.0),
+                            egui::Sense::click_and_drag(),
+                        );
+                        ui.painter().extend(stokesforge_render_egui::series_swatch(
+                            self.tree,
+                            &series.spec,
+                            rect,
+                        ));
+                        if series.stale {
+                            let image = stokesforge_widgets::icons::icon_image(
+                                stokesforge_widgets::icons::Icon::Stale,
+                                stokesforge_widgets::icons::IconRole::Neutral,
+                            )
+                            .sense(egui::Sense::hover());
+                            ui.add(image).on_hover_text(tr!("stale-series-hint"));
+                        }
+                        let text = list_row_text(&series.label, series.selected).color(
+                            list_row_text_color(ui, series.selected, series.label_fallback),
+                        );
+                        // #151: the legend swatch is part of the target,
+                        // like the name. The whole row, checkbox aside, grabs
+                        // and clicks: we join the gestures before handling
+                        // selection and properties.
+                        let response = list_row_grip(ui, text, series.selected).union(swatch);
+                        if response.clicked() || response.secondary_clicked() {
+                            // A right click outside a selection of several
+                            // replaces it, as a plain click does.
+                            requests.push(click_request(
+                                &self.set,
+                                T::Series(target),
+                                click_of(ui, &response),
+                            ));
+                            ui.memory_mut(|memory| memory.request_focus(self.focus));
+                        }
+                        if response.double_clicked() {
+                            requests.push(ObjectManagerRequest::OpenSeries(target));
+                        }
+                        context_menu(&response, |ui| {
+                            object_node_menu(
                                 ui,
+                                MenuSurface::ObjectManager,
                                 self.graph,
                                 T::Series(target),
+                                &self.set,
                                 self.spec,
                                 Shown::from(self.settings),
                                 actions,
-                            );
-                            let (rect, swatch) = ui.allocate_exact_size(
-                                egui::vec2(28.0, 18.0),
-                                egui::Sense::click_and_drag(),
-                            );
-                            ui.painter().extend(stokesforge_render_egui::series_swatch(
-                                self.tree,
-                                &series.spec,
-                                rect,
-                            ));
-                            if series.stale {
-                                let image = stokesforge_widgets::icons::icon_image(
-                                    stokesforge_widgets::icons::Icon::Stale,
-                                    stokesforge_widgets::icons::IconRole::Neutral,
-                                )
-                                .sense(egui::Sense::hover());
-                                ui.add(image).on_hover_text(tr!("stale-series-hint"));
-                            }
-                            let text = list_row_text(&series.label, series.selected).color(
-                                list_row_text_color(ui, series.selected, series.label_fallback),
-                            );
-                            // #151: the legend swatch is part of the target,
-                            // like the name. The whole row, checkbox aside, grabs
-                            // and clicks: we join the gestures before handling
-                            // selection and properties.
-                            let response = list_row_grip(ui, text, series.selected).union(swatch);
-                            if response.clicked() || response.secondary_clicked() {
-                                // A right click outside a selection of several
-                                // replaces it, as a plain click does.
-                                requests.push(click_request(
-                                    &self.set,
-                                    T::Series(target),
-                                    click_of(ui, &response),
-                                ));
-                                ui.memory_mut(|memory| memory.request_focus(self.focus));
-                            }
-                            if response.double_clicked() {
-                                requests.push(ObjectManagerRequest::OpenSeries(target));
-                            }
-                            response.context_menu(|ui| {
-                                object_node_menu(
-                                    ui,
-                                    MenuSurface::ObjectManager,
-                                    self.graph,
-                                    T::Series(target),
-                                    &self.set,
-                                    self.spec,
-                                    Shown::from(self.settings),
-                                    actions,
-                                    requests,
-                                )
-                            });
-                            Some(response)
-                        },
-                    );
-                    if outcome.grabbed {
-                        self.grabbed.set(Some(DragItem::Series {
-                            panel: target.panel,
-                            origin: target.index,
-                            current: target.index,
-                        }));
-                        // A selected row takes the whole selection with it, an
-                        // unselected one goes alone and becomes the selection
-                        // (#705).
-                        let block = series_targets(&self.curves(), target);
-                        if block.len() > 1 {
-                            self.grabbed_block.replace(
-                                stokesforge_app_state::object_drag::Block::new(
-                                    block
-                                        .iter()
-                                        .filter(|s| **s != target)
-                                        .map(|s| s.index)
-                                        .collect(),
-                                ),
-                            );
-                        } else {
-                            requests.push(ObjectManagerRequest::Select(T::Series(target)));
-                        }
-                        ui.memory_mut(|memory| memory.request_focus(self.focus));
-                    }
-                    if let Some(rect) = outcome.hover {
-                        self.hover.offer(DropOver::Series {
-                            panel: target.panel,
-                            index: target.index,
-                            after: object_dnd::pointer_after(ui, rect),
+                                requests,
+                            )
                         });
+                        Some(response)
+                    },
+                );
+                if outcome.grabbed {
+                    self.grabbed.set(Some(DragItem::Series {
+                        panel: target.panel,
+                        origin: target.index,
+                        current: target.index,
+                    }));
+                    // A selected row takes the whole selection with it, an
+                    // unselected one goes alone and becomes the selection
+                    // (#705).
+                    let block = series_targets(&self.curves(), target);
+                    if block.len() > 1 {
+                        self.grabbed_block
+                            .replace(stokesforge_app_state::object_drag::Block::new(
+                                block
+                                    .iter()
+                                    .filter(|s| **s != target)
+                                    .map(|s| s.index)
+                                    .collect(),
+                            ));
+                    } else {
+                        requests.push(ObjectManagerRequest::Select(T::Series(target)));
                     }
-                })
-            })
-            .response
-            .rect;
-            background.paint(ui, row, series.selected, false);
+                    ui.memory_mut(|memory| memory.request_focus(self.focus));
+                }
+                if let Some(rect) = outcome.hover {
+                    self.hover.offer(DropOver::Series {
+                        panel: target.panel,
+                        index: target.index,
+                        after: object_dnd::pointer_after(ui, rect),
+                    });
+                }
+            });
             row.center().y
         })
         .inner
@@ -2351,7 +2296,6 @@ fn object_manager_object_row(
     dnd.visible.borrow_mut().push(object.target);
     ui.push_id(object.target, |ui| {
         // #169: a list row, background placed under the checkbox and the icon.
-        let background = ListRowBackground::reserve(ui);
         // A free text or a shape is reordered **within its category**; the
         // axes do not move.
         let draggable = match object.target {
@@ -2379,116 +2323,104 @@ fn object_manager_object_row(
             )),
             _ => None,
         };
-        let row = with_list_row_height(ui, |ui| {
-            ui.horizontal(|ui| {
-                let mut body = |ui: &mut egui::Ui| {
-                    object_visibility(ui, graph, object.target, spec, Shown::BASE, actions);
-                    let icon = match object.kind {
-                        stokesforge_app_state::object_manager::ObjectKind::Text
-                        | stokesforge_app_state::object_manager::ObjectKind::Linked => {
-                            Icon::TextTool
-                        }
-                        stokesforge_app_state::object_manager::ObjectKind::Axis => Icon::Axis,
-                        stokesforge_app_state::object_manager::ObjectKind::Shape(kind) => {
-                            match kind {
-                                stokesforge_plot::ShapeKind::Rectangle => Icon::ShapeRectangle,
-                                stokesforge_plot::ShapeKind::Ellipse => Icon::ShapeEllipse,
-                                stokesforge_plot::ShapeKind::Line => Icon::ShapeLine,
-                                stokesforge_plot::ShapeKind::Arrow => Icon::ShapeArrow,
-                            }
-                        }
-                    };
-                    // A linked text is labelled by its role: the tooltip gives
-                    // the text itself, the legend and the colour bar have none.
-                    let hint = match object.target {
-                        T::Text(t) => t.text(spec).unwrap_or_else(|| object.label.clone()),
-                        _ => object.label.clone(),
-                    };
-                    let icon = ui
-                        .add(
-                            icon_image(icon, IconRole::Neutral)
-                                .sense(egui::Sense::click_and_drag()),
-                        )
-                        .on_hover_text(&hint);
-                    let text = list_row_text(&object.label, object.selected)
-                        .color(list_row_text_color(ui, object.selected, false));
-                    let mut grip = list_row_grip(ui, text, object.selected);
-                    if matches!(object.target, T::Text(_)) {
-                        grip = grip.on_hover_text(&hint);
-                    }
-                    let response = grip.union(icon);
-                    if response.clicked() || response.secondary_clicked() {
-                        requests.push(click_request(
-                            &dnd.set,
-                            object.target,
-                            click_of(ui, &response),
-                        ));
-                        ui.memory_mut(|m| m.request_focus(focus));
-                    }
-                    if response.double_clicked() {
-                        requests.push(ObjectManagerRequest::Properties(object.target));
-                    }
-                    response.context_menu(|ui| {
-                        object_node_menu(
-                            ui,
-                            MenuSurface::ObjectManager,
-                            graph,
-                            object.target,
-                            &dnd.set,
-                            spec,
-                            Shown::BASE,
-                            actions,
-                            requests,
-                        )
-                    });
-                    response
+        let row = composed_list_row(ui, object.selected, false, |ui| {
+            let mut body = |ui: &mut egui::Ui| {
+                object_visibility(ui, graph, object.target, spec, Shown::BASE, actions);
+                let icon = match object.kind {
+                    stokesforge_app_state::object_manager::ObjectKind::Text
+                    | stokesforge_app_state::object_manager::ObjectKind::Linked => Icon::TextTool,
+                    stokesforge_app_state::object_manager::ObjectKind::Axis => Icon::Axis,
+                    stokesforge_app_state::object_manager::ObjectKind::Shape(kind) => match kind {
+                        stokesforge_plot::ShapeKind::Rectangle => Icon::ShapeRectangle,
+                        stokesforge_plot::ShapeKind::Ellipse => Icon::ShapeEllipse,
+                        stokesforge_plot::ShapeKind::Line => Icon::ShapeLine,
+                        stokesforge_plot::ShapeKind::Arrow => Icon::ShapeArrow,
+                    },
                 };
-                let Some((item, over)) = draggable else {
-                    body(ui);
-                    return;
+                // A linked text is labelled by its role: the tooltip gives
+                // the text itself, the legend and the colour bar have none.
+                let hint = match object.target {
+                    T::Text(t) => t.text(spec).unwrap_or_else(|| object.label.clone()),
+                    _ => object.label.clone(),
                 };
-                let outcome = reorder_row_badged(
-                    ui,
-                    ui.id().with("row"),
-                    dnd.item
-                        .is_some_and(|dragged| dragged.target() == object.target),
-                    dnd.badge.as_deref(),
-                    |ui| Some(body(ui)),
-                );
-                if outcome.grabbed {
-                    dnd.grabbed.set(Some(item));
-                    // A selected row takes the selected rows of its category
-                    // with it (texts among texts, shapes among shapes), in the
-                    // order of the list at the drop; an unselected row goes
-                    // alone and becomes the selection (#705).
-                    let block =
-                        stokesforge_app_state::click_select::grab_block(&dnd.set, object.target);
-                    let others: Vec<usize> = block
-                        .iter()
-                        .filter(|t| **t != object.target)
-                        .filter_map(|t| match (t, object.target) {
-                            (T::Annotation(a), T::Annotation(_)) => Some(a.index),
-                            (T::Shape(s), T::Shape(_)) => Some(s.index),
-                            _ => None,
-                        })
-                        .collect();
-                    if !others.is_empty() {
-                        dnd.grabbed_block
-                            .replace(stokesforge_app_state::object_drag::Block::new(others));
-                    }
-                    if block.len() == 1 {
-                        requests.push(ObjectManagerRequest::Select(object.target));
-                    }
+                let icon = ui
+                    .add(icon_image(icon, IconRole::Neutral).sense(egui::Sense::click_and_drag()))
+                    .on_hover_text(&hint);
+                let text = list_row_text(&object.label, object.selected)
+                    .color(list_row_text_color(ui, object.selected, false));
+                let mut grip = list_row_grip(ui, text, object.selected);
+                if matches!(object.target, T::Text(_)) {
+                    grip = grip.on_hover_text(&hint);
+                }
+                let response = grip.union(icon);
+                if response.clicked() || response.secondary_clicked() {
+                    requests.push(click_request(
+                        &dnd.set,
+                        object.target,
+                        click_of(ui, &response),
+                    ));
                     ui.memory_mut(|m| m.request_focus(focus));
                 }
-                if outcome.hover.is_some() {
-                    dnd.hover.offer(over);
+                if response.double_clicked() {
+                    requests.push(ObjectManagerRequest::Properties(object.target));
                 }
-            })
-        })
-        .response
-        .rect;
-        background.paint(ui, row, object.selected, false);
+                context_menu(&response, |ui| {
+                    object_node_menu(
+                        ui,
+                        MenuSurface::ObjectManager,
+                        graph,
+                        object.target,
+                        &dnd.set,
+                        spec,
+                        Shown::BASE,
+                        actions,
+                        requests,
+                    )
+                });
+                response
+            };
+            let Some((item, over)) = draggable else {
+                body(ui);
+                return;
+            };
+            let outcome = reorder_row_badged(
+                ui,
+                ui.id().with("row"),
+                dnd.item
+                    .is_some_and(|dragged| dragged.target() == object.target),
+                dnd.badge.as_deref(),
+                |ui| Some(body(ui)),
+            );
+            if outcome.grabbed {
+                dnd.grabbed.set(Some(item));
+                // A selected row takes the selected rows of its category
+                // with it (texts among texts, shapes among shapes), in the
+                // order of the list at the drop; an unselected row goes
+                // alone and becomes the selection (#705).
+                let block =
+                    stokesforge_app_state::click_select::grab_block(&dnd.set, object.target);
+                let others: Vec<usize> = block
+                    .iter()
+                    .filter(|t| **t != object.target)
+                    .filter_map(|t| match (t, object.target) {
+                        (T::Annotation(a), T::Annotation(_)) => Some(a.index),
+                        (T::Shape(s), T::Shape(_)) => Some(s.index),
+                        _ => None,
+                    })
+                    .collect();
+                if !others.is_empty() {
+                    dnd.grabbed_block
+                        .replace(stokesforge_app_state::object_drag::Block::new(others));
+                }
+                if block.len() == 1 {
+                    requests.push(ObjectManagerRequest::Select(object.target));
+                }
+                ui.memory_mut(|m| m.request_focus(focus));
+            }
+            if outcome.hover.is_some() {
+                dnd.hover.offer(over);
+            }
+        });
         row.center().y
     })
     .inner
@@ -3132,10 +3064,10 @@ mod tests {
         }
     }
 
-    /// The background settings stay available without a graph; the six
+    /// The background settings stay available without a graph; the five
     /// toggles keep their chain open, while Reset closes it.
     #[test]
-    fn right_click_without_a_graph_sets_the_six_defaults_then_resets() {
+    fn right_click_without_a_graph_sets_the_five_defaults_then_resets() {
         use stokesforge_ui_testkit::painted;
         let project = Project::new("Settings").unwrap();
         let settings = ObjectManagerSettings::default();
@@ -3157,7 +3089,6 @@ mod tests {
         );
         paint(Vec::new());
         for (group, label) in [
-            (ObjectManagerGroup::Graph, tr!("window-kind-graph")),
             (
                 ObjectManagerGroup::Layers,
                 tr!("object-manager-expand-layers"),
@@ -3257,16 +3188,10 @@ mod tests {
                 actions.is_empty() && requests.is_empty(),
                 "the forbidden move produces nothing"
             );
-            // A click on a grayed-out item can close egui's popup; the useful
-            // gesture is tested after reopening the same series.
-            if !egui::Popup::is_any_open(&ctx) {
-                let output = paint(Vec::new()).0;
-                click_menu(
-                    &paint,
-                    text_center(&output, row),
-                    egui::PointerButton::Secondary,
-                );
-            }
+            assert!(
+                egui::Popup::is_any_open(&ctx),
+                "a click on a grayed-out item leaves the menu open (#764)"
+            );
             let output = paint(Vec::new()).0;
             let (_, actions, requests) = click_menu(
                 &paint,
@@ -3362,13 +3287,13 @@ mod tests {
         paint(Vec::new());
         let (output, actions, requests) = paint(Vec::new());
         assert!(actions.is_empty() && requests.is_empty());
-        let mut expected = vec![model.title.clone()];
-        expected.extend([
+        // No row for the graph itself (#760).
+        let mut expected = vec![
             tr!("object-manager-layer", index = 1),
             tr!("object-manager-group"),
             "Curve".into(),
             tr!("object-manager-axes"),
-        ]);
+        ];
         for axis in &model.layers[0].axes {
             assert!(
                 !labels(&output).contains(&axis.label),
@@ -3486,10 +3411,6 @@ mod tests {
             output
         };
         for (group, witness) in [
-            (
-                ObjectManagerGroup::Graph,
-                tr!("object-manager-layer", index = 1),
-            ),
             (ObjectManagerGroup::Layers, tr!("object-manager-group")),
             (ObjectManagerGroup::Plots, "Witness curve".into()),
             (
@@ -4973,6 +4894,87 @@ mod tests {
         );
     }
 
+    /// #757: the Show in Legend tick inside a selection of two acts on both,
+    /// with the clicked curve's inverse, and leaves the menu open. Witnesses:
+    /// `curves` cut to the clicked one; each curve toggled on its own.
+    #[test]
+    fn the_legend_tick_of_a_selected_curve_gives_all_the_inverse_of_the_clicked_one() {
+        let (project, graph, mut spec, mut model) = three_series();
+        spec.panels.get_mut(0).unwrap().series[0].show_in_legend = false;
+        let set = [
+            T::Series(SeriesRef::new(0, 0)),
+            T::Series(SeriesRef::new(0, 1)),
+        ];
+        model.mark(set[0], &set);
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        // "Second" is listed, so the tick gives `false` to both; "First" is
+        // not, so it gives `true` to both.
+        for (name, shown) in [("Second", false), ("First", true)] {
+            let (output, _, _) = paint(Vec::new());
+            let row = text_center(&output, name);
+            click_menu(&paint, row, egui::PointerButton::Secondary);
+            let (output, _, _) = paint(Vec::new());
+            let at = text_center(&output, &tr!("action-show-in-legend"));
+            let (_, actions, _) = click_menu(&paint, at, egui::PointerButton::Primary);
+            assert_eq!(
+                actions,
+                vec![Action::SetSeriesLegendShown {
+                    graph,
+                    series: vec![SeriesRef::new(0, 0), SeriesRef::new(0, 1)],
+                    shown,
+                }],
+                "{name}"
+            );
+            let (output, _, _) = paint(Vec::new());
+            assert!(
+                stokesforge_ui_testkit::painted(&output, &tr!("action-show-in-legend")),
+                "a display toggle keeps the menu open"
+            );
+        }
+    }
+
+    /// #757: the tick of a series group is on only when all its members are
+    /// listed, and acts on all of them. Witness: the first member only.
+    #[test]
+    fn the_legend_tick_of_a_group_acts_on_all_its_members() {
+        let (project, graph, mut spec, _) = three_series();
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.series[0].group = Some(1);
+        panel.series[1].group = Some(1);
+        panel.series[1].show_in_legend = false;
+        panel.group_names.insert(1, "Mine".into());
+        let mut project = project;
+        let graph_with_group = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        assert_ne!(graph, graph_with_group);
+        let model = stokesforge_app_state::object_manager::object_tree(
+            project.tree(),
+            graph_with_group,
+            None,
+        )
+        .unwrap();
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        let row = text_center(&output, "Mine");
+        click_menu(&paint, row, egui::PointerButton::Secondary);
+        let (output, _, _) = paint(Vec::new());
+        let at = text_center(&output, &tr!("action-show-in-legend"));
+        let (_, actions, _) = click_menu(&paint, at, egui::PointerButton::Primary);
+        assert_eq!(
+            actions,
+            vec![Action::SetSeriesLegendShown {
+                graph: graph_with_group,
+                series: vec![SeriesRef::new(0, 0), SeriesRef::new(0, 1)],
+                shown: true,
+            }]
+        );
+    }
+
     /// Group in the menu of two selected curves (#720): one `GroupSeries` with
     /// both ranks; with one curve the entry is absent. Witness: the `many`
     /// gate removed (the single curve would show the entry).
@@ -5620,7 +5622,7 @@ mod tests {
         );
     }
 
-    /// #737: on a layer, "Series" or "Axes" header the collapse triangle (and
+    /// #737: on a layer, "Series" or "Axes" header, the collapse triangle (and
     /// so the tree connector) is level with the label, in a row of
     /// `LIST_ROW_HEIGHT`. Witness: the row height raised inside `show_header`
     /// only: the triangle sits above the label.
@@ -5855,8 +5857,18 @@ mod tests {
         let target = stokesforge_plot::SeriesGroupRef::new(0, 1);
         let state = T::SeriesGroup(target).visibility(&spec);
         assert!(state.mixed && !state.checked, "mixed checkbox: {state:?}");
-        // The collapse triangle is left of the checkbox, in the header's row.
-        let arrow = egui::pos2(header.x - 46.0, header.y);
+        // The collapse triangle of the header's row, where it is painted.
+        let arrow = output
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::Path(path) if path.closed && path.points.len() == 3 => {
+                    Some(item.shape.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .find(|triangle| (triangle.y - header.y).abs() < 6.0)
+            .expect("triangle of the group header");
         click_menu(&paint, arrow, egui::PointerButton::Primary);
         paint(Vec::new());
         let (output, _, _) = paint(Vec::new());
@@ -6181,7 +6193,7 @@ mod tests {
 
     /// #737: the row of what is selected, hidden in a folded node, lights the
     /// nearest visible ancestor in its place, and the row again once unfolded.
-    /// A folded graph lights nothing, nor does a row that does not exist.
+    /// A row that does not exist lights nothing.
     /// Witness: `stand_in` answering false.
     #[test]
     fn a_folded_selection_lights_its_nearest_visible_ancestor() {
@@ -6201,9 +6213,6 @@ mod tests {
         assert_eq!(bench.selected(), lit("Curve 0"), "unfolded");
         bench.toggle(&layer_text(1));
         assert_eq!(bench.selected(), lit(&layer_text(1)));
-        let title = bench.project.tree().node(bench.graph).unwrap().name();
-        bench.toggle(title);
-        assert_eq!(bench.selected(), (0, Vec::new()), "folded graph");
 
         // An axis: "Axes" is folded by default.
         let mut bench = ViewBench::new(1);
@@ -6249,8 +6258,9 @@ mod tests {
     }
 
     /// #738: a selected title lights the folded "Titles and Legend" header,
-    /// and the layer or graph row when the titles are not listed. Witness:
-    /// `title_selected` ignored by the layer row.
+    /// and the layer row when the titles are not listed; the graph title, under
+    /// no node, then lights nothing (#760). Witness: `title_selected` ignored by
+    /// the layer row.
     #[test]
     fn a_hidden_selected_title_lights_its_nearest_row() {
         use stokesforge_app_state::object_manager::VisibilityTarget as T;
@@ -6279,12 +6289,38 @@ mod tests {
         assert_eq!(bench.selected(), lit(&layer_text(1)), "layer folded");
 
         select(&bench, TextTarget::Title);
-        let name = bench.project.tree().node(graph).unwrap().name().to_string();
-        assert_eq!(bench.selected(), lit(&name), "graph title not listed");
+        assert_eq!(bench.selected(), (0, Vec::new()), "graph title not listed");
         bench.settings.show_titles = true;
         assert_eq!(bench.selected(), lit(&tr!("object-manager-graph-title")));
-        bench.toggle(&name);
-        assert_eq!(bench.selected(), lit(&name), "graph folded");
+    }
+
+    /// #760: the graph has no row of its own; its title, which has no fold
+    /// arrow, is the first row, level with the layers. Witness: the title
+    /// painted without `indent`.
+    #[test]
+    fn the_tree_starts_with_the_graph_title_level_with_the_layers() {
+        use stokesforge_app_state::object_manager::VisibilityTarget as T;
+        use stokesforge_plot::TextTarget;
+        let (mut project, graph, mut spec, _) = layers(2, None);
+        spec.title = "Big".to_string();
+        project.set_plot_spec(graph, spec.clone()).unwrap();
+        let bench = ViewBench::of(project, graph, spec);
+        let strip = |target| {
+            select_manager_target(&mut bench.view.borrow_mut(), Some(target), &bench.spec);
+            bench.paint(Vec::new());
+            let output = bench.paint(Vec::new()).0;
+            let name = bench.project.tree().node(graph).unwrap().name();
+            assert!(!stokesforge_ui_testkit::painted(&output, name), "{name}");
+            stokesforge_ui_testkit::selected_row_marks(&output.shapes)[0]
+        };
+        // The layer first: a selected title hides the chosen layer.
+        let layer = strip(T::Panel(0));
+        let title = strip(T::Text(TextTarget::Title));
+        assert!(
+            (title.left() - layer.left()).abs() < 0.1,
+            "{title:?} {layer:?}"
+        );
+        assert!(title.bottom() <= layer.top() + 0.5, "{title:?} {layer:?}");
     }
 
     /// #737: while a node folds, its rows are still painted, so it does not
@@ -6306,37 +6342,115 @@ mod tests {
         assert_eq!(frames.last(), Some(&lit(&series)));
     }
 
-    /// #737: the "Objects" row has no checkbox; its label stays clear of the
-    /// accent strip. Witness: drop its `add_space`.
-    #[test]
-    fn the_lit_objects_label_is_clear_of_the_accent_strip() {
-        let (mut project, graph, mut spec, _) = layers(1, None);
-        spec.panels
-            .get_mut(0)
-            .unwrap()
-            .annotations
-            .push(stokesforge_plot::AnnotationSpec::new("Peak", 0.0, 0.0));
-        project.set_plot_spec(graph, spec.clone()).unwrap();
-        let bench = ViewBench::of(project, graph, spec);
-        bench.view.borrow_mut().select_annotation(
-            Some(stokesforge_render_egui::AnnotationRef { panel: 0, index: 0 }),
-            &bench.spec,
-        );
-        let output = bench.paint(Vec::new()).0;
+    /// The accent bar of the one selected row of `output`, and where the
+    /// content of that row starts: the leftmost thing painted in its height,
+    /// the bar and the background aside.
+    fn row_content_left(output: &egui::FullOutput) -> (egui::Rect, f32) {
         let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
-        let label = output
+        assert_eq!(marks.len(), 1, "one selected row");
+        let mark = marks[0];
+        let background = stokesforge_ui_testkit::selected_row_backgrounds(&output.shapes)[0].0;
+        let left = output
             .shapes
             .iter()
-            .find_map(|item| match &item.shape {
-                egui::Shape::Text(text) if text.galley.text() == tr!("object-manager-objects") => {
-                    Some(item.shape.visual_bounding_rect())
-                }
-                _ => None,
+            .enumerate()
+            .filter(|(index, _)| *index != background && *index != background + 1)
+            .filter(|(_, item)| match &item.shape {
+                egui::Shape::Text(text) => !text.galley.text().is_empty(),
+                _ => true,
             })
-            .expect("Objects");
+            .map(|(_, item)| item.shape.visual_bounding_rect())
+            // The panel's own frame is taller than the row, the collapse
+            // triangle and the tree lines are left of it.
+            .filter(|rect| mark.y_range().contains(rect.center().y))
+            .filter(|rect| rect.height() <= mark.height() && rect.left() >= mark.left() - 0.5)
+            .map(|rect| rect.left())
+            .fold(f32::INFINITY, f32::min);
+        (mark, left)
+    }
+
+    /// #737, #760: on every selected row the content starts clear of the
+    /// accent strip, by the padding of a list row and no more, and every checkbox
+    /// is at the same distance from it, with or without a fold arrow. Witness: one
+    /// row back to a bare `horizontal`; the "Objects" label padded twice; the
+    /// checkbox of a header at the height before the row's.
+    #[test]
+    fn every_selected_row_is_clear_of_the_accent_strip() {
+        use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget as T};
+        use stokesforge_plot::{AxisSide, SeriesGroupRef, ShapeKind, ShapeSpec, TextTarget};
+        let fresh = || {
+            let (mut project, graph, mut spec, _) = three_series();
+            spec.title = "Big".to_string();
+            let panel = spec.panels.get_mut(0).unwrap();
+            panel.title = "Top".to_string();
+            panel.series[1].group = Some(1);
+            panel.series[2].group = Some(1);
+            assert!(panel.rename_group(1, "Sets"));
+            panel
+                .shapes
+                .push(ShapeSpec::new(ShapeKind::Rectangle, 0.0, 0.0, 1.0, 1.0));
+            project.set_plot_spec(graph, spec.clone()).unwrap();
+            ViewBench::of(project, graph, spec)
+        };
+        let select = |bench: &ViewBench, target: T| {
+            select_manager_target(&mut bench.view.borrow_mut(), Some(target), &bench.spec);
+        };
+        let group = SeriesGroupRef::new(0, 1);
+        let axis = AxisRef {
+            panel: 0,
+            side: AxisSide::Bottom,
+        };
+        let shape = T::Shape(ShapeRef { panel: 0, index: 0 });
+        type SetUp<'a> = &'a dyn Fn(&mut ViewBench);
+        let cases: [(&str, SetUp<'_>); 11] = [
+            ("graph title", &|bench| {
+                select(bench, T::Text(TextTarget::Title))
+            }),
+            ("layer", &|bench| select(bench, T::Panel(0))),
+            ("Series", &|bench| select(bench, T::Group(0))),
+            ("Axes", &|bench| select(bench, T::Axes(0))),
+            ("Titles, lit", &|bench| {
+                select(bench, T::Text(TextTarget::PanelTitle { panel: 0 }));
+                bench.toggle(&tr!("object-manager-titles"));
+            }),
+            ("Objects, lit", &|bench| select(bench, shape)),
+            ("group", &|bench| select(bench, T::SeriesGroup(group))),
+            ("group renaming", &|bench| {
+                select(bench, T::SeriesGroup(group));
+                open_group_name_editor(&bench.ctx, &bench.spec, bench.graph, group);
+            }),
+            ("curve", &|bench| {
+                select(bench, T::Series(SeriesRef::new(0, 0)))
+            }),
+            ("axis", &|bench| {
+                bench.toggle(&tr!("object-manager-axes"));
+                select(bench, T::Axis(axis));
+            }),
+            ("shape", &|bench| {
+                bench.toggle(&tr!("object-manager-objects"));
+                select(bench, shape);
+            }),
+        ];
+        let mut boxes = Vec::new();
+        for (name, set_up) in cases {
+            let mut bench = fresh();
+            set_up(&mut bench);
+            bench.paint(Vec::new());
+            let (mark, left) = row_content_left(&bench.paint(Vec::new()).0);
+            assert!(left >= mark.right() + 2.0, "{name}: {left} {mark:?}");
+            assert!(
+                left < mark.left() + 11.0,
+                "{name}: padded once, {left} {mark:?}"
+            );
+            // "Objects" is the one row without a checkbox.
+            if name != "Objects, lit" {
+                boxes.push((name, left - mark.right()));
+            }
+        }
+        let (_, gap) = boxes[0];
         assert!(
-            label.left() >= marks[0].right() + 2.0,
-            "{label:?} {marks:?}"
+            boxes.iter().all(|(_, at)| (at - gap).abs() < 0.1),
+            "{boxes:?}"
         );
     }
 
@@ -6547,17 +6661,6 @@ mod tests {
                 target: T::Series(SeriesRef::new(0, 0)),
             }]
         );
-    }
-
-    /// #726: the graph title header gives no focus and chooses no layer, so the
-    /// layer chosen earlier cannot be removed by Delete from there. Witness:
-    /// focusing for every header (`T::Graph` included) makes Delete remove layer 2.
-    #[test]
-    fn delete_after_the_graph_header_removes_nothing() {
-        let bench = ViewBench::new(2);
-        let title = bench.project.tree().node(bench.graph).unwrap().name();
-        let (_, actions) = click_headers_then_delete(2, &[layer_text(2), title.to_string()]);
-        assert!(actions.is_empty(), "{actions:?}");
     }
 
     /// #726: a click on a group or axes header after a layer header replaces the
@@ -7566,7 +7669,6 @@ mod tests {
         let model = stokesforge_app_state::object_manager::object_tree_of_spec(
             project.tree(),
             graph,
-            "Objects",
             &spec,
             Some(T::Annotation(AnnotationRef { panel: 0, index: 0 })),
             stokesforge_app_state::object_manager::Shown::BASE,
@@ -8312,7 +8414,6 @@ mod tests {
         let mut model = stokesforge_app_state::object_manager::object_tree_of_spec(
             project.tree(),
             graph,
-            "Objects",
             &spec,
             None,
             stokesforge_app_state::object_manager::Shown::BASE,

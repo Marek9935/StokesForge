@@ -1978,6 +1978,11 @@ fn whole_rows_without_x_prime_offer_analysis_and_a_grayed_out_plot() {
         "{:?}",
         bench.actions
     );
+    bench.image(Vec::new());
+    assert!(
+        bench.texts().contains(&tr!("workbook-plot-menu")),
+        "a greyed entry leaves the menu open (#764)"
+    );
     assert!(!bench.texts().contains(&tr!("column-type")));
 }
 

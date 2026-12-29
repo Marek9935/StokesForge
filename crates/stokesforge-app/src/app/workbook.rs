@@ -28,7 +28,7 @@ use stokesforge_grid::grid::{
 use stokesforge_grid::send_to_graph::{send_rows_to_graph_menu, send_to_graph_menu};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::keys::SHORTCUT_DUPLICATE_SHEET;
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{menu_button, MenuEntry, MenuSections};
 use stokesforge_widgets::tab_strip::{
     tab_strip_with, TabEvent, TabOps, TabStripOutput, TabStripSide, TAB_STRIP_HEIGHT,
 };
@@ -52,10 +52,10 @@ pub(super) fn workbook_menu(
         .unwrap_or_default();
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
-        ui.menu_button(tr!("menu-sheet"), |ui| {
+        menu_button(ui, tr!("menu-sheet"), |ui| {
             sheet_menu(ui, ctx, state, book, sheet, actions);
         });
-        ui.menu_button(tr!("menu-columns"), |ui| {
+        menu_button(ui, tr!("menu-columns"), |ui| {
             columns_menu_contents(ui, state, actions, sheet, &columns);
         });
         // Whole rows on an x' sheet are plotted as rows (#166), not as the columns
@@ -138,14 +138,17 @@ fn sheet_menu(
 ) {
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
-        if ui.button(tr!("workbook-worksheet-add")).clicked() {
+        if ui
+            .add(MenuEntry::new(tr!("workbook-worksheet-add")))
+            .clicked()
+        {
             actions.push(Action::AddWorksheet { book });
             ui.close();
         }
     });
     sections.section(ui, true, |ui| {
         if ui
-            .add(egui::Button::new(tr!("action-rename-sheet")))
+            .add(MenuEntry::new(tr!("action-rename-sheet")))
             .on_hover_text(tr!("action-rename-sheet", "hint"))
             .clicked()
         {
@@ -154,7 +157,7 @@ fn sheet_menu(
         }
         if ui
             .add(
-                egui::Button::new(tr!("action-duplicate-sheet"))
+                MenuEntry::new(tr!("action-duplicate-sheet"))
                     .shortcut_text(ctx.format_shortcut(&SHORTCUT_DUPLICATE_SHEET)),
             )
             .on_hover_text(tr!("action-duplicate-sheet", "hint"))
@@ -168,7 +171,7 @@ fn sheet_menu(
     sections.section(ui, true, |ui| {
         let can_delete = state.can_delete_sheet(sheet);
         let delete = ui
-            .add_enabled(can_delete, egui::Button::new(tr!("action-delete-sheet")))
+            .add_enabled(can_delete, MenuEntry::new(tr!("action-delete-sheet")))
             .on_hover_text(tr!("action-delete-sheet", "hint"))
             .on_disabled_hover_text(tr!("action-delete-sheet", "disabled"));
         if delete.clicked() {

@@ -17,6 +17,7 @@ use stokesforge_app_state::state::{
 };
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
+use stokesforge_widgets::menu_sections::{menu_button, MenuEntry};
 
 use super::grid::GraphTarget;
 
@@ -41,7 +42,10 @@ pub fn send_to_graph_menu(
     };
     let mut entry = |ui: &mut egui::Ui, target: &GraphTarget| {
         if ui
-            .button(tr!("workbook-send-to-graph", graph = target.title.clone()))
+            .add(MenuEntry::new(tr!(
+                "workbook-send-to-graph",
+                graph = target.title.clone()
+            )))
             .clicked()
         {
             actions.push(drop_payload_action(&payload, target.graph, target.panel));
@@ -53,9 +57,9 @@ pub fn send_to_graph_menu(
             entry(ui, target);
         }
     } else {
-        ui.menu_button(tr!("workbook-send-to-graph-menu"), |ui| {
+        menu_button(ui, tr!("workbook-send-to-graph-menu"), |ui| {
             for target in targets {
-                if ui.button(target.title.clone()).clicked() {
+                if ui.add(MenuEntry::new(target.title.clone())).clicked() {
                     actions.push(drop_payload_action(&payload, target.graph, target.panel));
                     ui.close();
                 }
@@ -77,7 +81,7 @@ pub fn send_rows_to_graph_menu(
         return;
     }
     let mut send = |ui: &mut egui::Ui, target: &GraphTarget, label: String| {
-        if ui.button(label).clicked() {
+        if ui.add(MenuEntry::new(label)).clicked() {
             actions.push(drop_rows_action(payload, target.graph, target.panel));
             ui.close();
         }
@@ -91,7 +95,7 @@ pub fn send_rows_to_graph_menu(
             );
         }
     } else {
-        ui.menu_button(tr!("workbook-send-to-graph-menu"), |ui| {
+        menu_button(ui, tr!("workbook-send-to-graph-menu"), |ui| {
             for target in targets {
                 send(ui, target, target.title.clone());
             }

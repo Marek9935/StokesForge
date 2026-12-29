@@ -2760,3 +2760,41 @@ fn the_column_window_of_the_previous_frame_is_kept_while_a_handle_is_dragged() {
         );
     });
 }
+
+/// #764: a header-row checkbox of the "#" menu toggles and leaves it open.
+/// Witness: `CloseOnClick` in `menu_sections::context_menu`.
+#[test]
+fn a_header_row_checkbox_leaves_the_hash_menu_open() {
+    let mut bench = Bench::new();
+    bench.click_button("#", egui::PointerButton::Secondary);
+    bench.image(Vec::new());
+    let entry = tr!("menu-window-show-metadata-row");
+    let ctx = bench.context.clone();
+    let metadata = |bench: &Bench| header_rows(&ctx, &bench.state, Some(bench.book)).metadata;
+    let before = metadata(&bench);
+    bench.click_on(&entry);
+    bench.image(Vec::new());
+    assert_ne!(metadata(&bench), before, "toggled");
+    assert!(bench.center_of(&entry).is_some(), "the menu stays open");
+}
+
+/// #764: an entry that acts closes the grid's menu. Witness: remove the
+/// `ui.close()` of `add_column_entry`.
+#[test]
+fn an_action_of_the_grid_menu_closes_it() {
+    let mut bench = Bench::new();
+    bench.context.enable_accesskit();
+    bench.image(Vec::new());
+    bench.click_button(&visible_letter(&bench, 1), egui::PointerButton::Secondary);
+    bench.image(Vec::new());
+    let entry = tr!("workbook-column-add");
+    bench.click_on(&entry);
+    bench.image(Vec::new());
+    let sheet = bench.sheet;
+    assert!(
+        bench.seen.contains(&Action::AddColumn { sheet }),
+        "{:?}",
+        bench.seen
+    );
+    assert!(bench.center_of(&entry).is_none(), "the menu closed");
+}

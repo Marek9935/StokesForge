@@ -1737,6 +1737,15 @@ markers, bars and free end of each bar). `series_selection` designates
 them; `GraphView` paints the selection there without modifying the figure cache or
 the model. Ranks stay those of the spec, even when a series is hidden.
 
+**Aimed legend line (#757).** While the menu of a legend line is open,
+`GraphView::paint_legend_marks` outlines, in the selection blue and slightly
+inside its entry cell, the line of every curve the **Show in Legend** tick acts
+on. `graph_context_menu` calls it with the list given to the tick, read in the
+menu's own painting, so the mark lasts exactly as long as the menu. Screen
+only: nothing in the cache key, the pipeline or the export, and no selection (a
+selected curve would take Del from a selected legend). An axis-layer line of the
+ordinary layer's legend has no rank and gets no mark (#771).
+
 A selected series is **not highlighted** (#98): its plot stays
 intact, and small filled squares mark it, as in OriginLab —
 `HANDLE_SIDE` (5 px side) every `HANDLE_SPACING` (50 px), measured **along

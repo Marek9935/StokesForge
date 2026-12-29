@@ -960,6 +960,8 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
     // ---- right click: pick the target, the menu is drawn by the caller ----
     if resp.secondary_clicked() {
         if let Some(p) = ui.input(|i| i.pointer.interact_pos()).or(pointer) {
+            // Only an info line sets it again: any other target has none.
+            gs.menu_info_line = None;
             match hit_test(p, gs) {
                 Hit::Num(i) | Hit::Cell(i, _) => {
                     let n = i + 1;
@@ -967,6 +969,13 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
                     if !inside {
                         gs.anchor = n;
                         gs.sel = Sel::Lines(std::iter::once(n).collect());
+                    }
+                    // Remember the key for « do not keep this info ».
+                    if let Sel::Lines(set) = &gs.sel {
+                        gs.menu_info_line = set.iter().next().and_then(|n| {
+                            let i = n - 1;
+                            kv_of(map, v.recipe, i).map(|kv| (i, kv.key))
+                        });
                     }
                 }
                 Hit::Value(i) | Hit::Tag(i) => {
@@ -989,13 +998,6 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
                     }
                 }
                 _ => {}
-            }
-            // Info lines: remember the key for « do not keep this info ».
-            if let Sel::Lines(set) = &gs.sel {
-                gs.menu_info_line = set.iter().next().and_then(|n| {
-                    let i = n - 1;
-                    kv_of(map, v.recipe, i).map(|kv| (i, kv.key))
-                });
             }
         }
     }
@@ -2417,7 +2419,7 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
         .iter()
         .map(|k| norm_key(k))
         .collect();
-    resp.context_menu(|ui| {
+    stokesforge_widgets::menu_sections::context_menu(resp, |ui| {
         ui.set_min_width(220.0);
         let mut sections = stokesforge_widgets::menu_sections::MenuSections::new();
         sections.section(ui, true, |ui| {
@@ -2425,8 +2427,15 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
         });
         sections.section(ui, true, |ui| {
             ui.vertical(|ui| {
+                // Framed buttons, unlike menu entries, must not touch.
+                ui.spacing_mut().item_spacing.y = 3.0;
                 let mut note = String::new();
+                let before = out.cmds.len();
                 selection_buttons(ui, &sel, &sc, &mut out.cmds, &mut note);
+                // The buttons are shared with the floating bar: close here.
+                if out.cmds.len() > before {
+                    ui.close();
+                }
             });
         });
         sections.section(ui, info_line.is_some(), |ui| {
@@ -2439,7 +2448,10 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
             } else {
                 tr!("import-grid-exclude")
             };
-            if ui.button(label).clicked() {
+            if ui
+                .add(stokesforge_widgets::menu_sections::MenuEntry::new(label))
+                .clicked()
+            {
                 out.cmds.push(GridCmd::Exclude(key.clone(), !is_excluded));
                 ui.close();
             }
@@ -2693,5 +2705,124 @@ mod tests {
         assert!(open(&on_popup), "kept between the chip and the popup");
         let away = move_to(&mut bench, &ctx, &mut actions, pos2(4.0, 4.0));
         assert!(!open(&away), "gone away from both");
+    }
+
+    /// #764: a role chosen in the right-click menu of the grid is applied and
+    /// closes the menu; the menu's buttons do not touch. Witness: remove the
+    /// close after `selection_buttons` in `context_menu`.
+    #[test]
+    fn a_role_chosen_in_the_grid_menu_closes_it() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        let shown = settle(&ctx, &mut bench.state, &mut actions);
+        let cell = shown.iter().find(|t| t.text == "799").unwrap().center;
+        let recipe = |state: &stokesforge_app_state::state::AppState| {
+            format!("{:?}", state.import_state().unwrap().recipe)
+        };
+        let button = |pos, button, pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |ctx: &egui::Context,
+                     state: &mut stokesforge_app_state::state::AppState,
+                     actions: &mut Vec<stokesforge_app_state::state::Action>,
+                     pos,
+                     which| {
+            paint(ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(ctx, state, actions, vec![button(pos, which, pressed)]);
+            }
+            settle(ctx, state, actions)
+        };
+        let before = recipe(&bench.state);
+        let opened = click(
+            &ctx,
+            &mut bench.state,
+            &mut actions,
+            cell,
+            egui::PointerButton::Secondary,
+        );
+        assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
+        // The floating bar paints the same names: take the menu's, by the pointer.
+        let name = super::LineRoleCmd::DataStart.name();
+        let entry = opened
+            .iter()
+            .filter(|t| t.text == name && t.center.x >= cell.x && t.center.y >= cell.y)
+            .min_by(|a, b| a.center.distance(cell).total_cmp(&b.center.distance(cell)))
+            .unwrap_or_else(|| panic!("no {name} in the menu"))
+            .center;
+        click(
+            &ctx,
+            &mut bench.state,
+            &mut actions,
+            entry,
+            egui::PointerButton::Primary,
+        );
+        assert_ne!(recipe(&bench.state), before, "the role is applied");
+        assert!(!egui::Popup::is_any_open(&ctx), "the menu closed");
+    }
+
+    /// #764: the menu of a column, opened after the one of an info line, offers
+    /// nothing about that line. Witness: keep `menu_info_line` across
+    /// right-clicks.
+    #[test]
+    fn the_menu_of_a_column_forgets_the_info_line_clicked_before() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let exclude = stokesforge_app_state::tr!("import-grid-exclude");
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        let shown = settle(&ctx, &mut bench.state, &mut actions);
+        // In the grid (the panel on its left repeats the values).
+        let find = |needle: &str| {
+            shown
+                .iter()
+                .find(|t| t.text == needle && t.center.x > 500.0)
+                .unwrap()
+                .center
+        };
+        let (info, letter) = (find("S13"), find("B"));
+        let mut right_click = |pos| {
+            paint(
+                &ctx,
+                &mut bench.state,
+                &mut actions,
+                vec![egui::Event::PointerMoved(pos)],
+            );
+            for pressed in [true, false] {
+                let event = egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                paint(&ctx, &mut bench.state, &mut actions, vec![event]);
+            }
+            let menu = settle(&ctx, &mut bench.state, &mut actions);
+            assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
+            egui::Popup::close_all(&ctx);
+            settle(&ctx, &mut bench.state, &mut actions);
+            menu
+        };
+        let offered =
+            |menu: &[stokesforge_ui_testkit::Text]| menu.iter().any(|t| t.text == exclude);
+        assert!(offered(&right_click(info)), "offered on the info line");
+        assert!(!offered(&right_click(letter)), "not on a column");
     }
 }

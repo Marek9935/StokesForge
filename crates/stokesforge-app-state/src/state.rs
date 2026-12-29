@@ -1501,6 +1501,14 @@ pub enum Action {
         sources: Vec<usize>,
         visible: bool,
     },
+    /// Lists or unlists the lines of several curves in the legend (#757), the
+    /// curves staying on the graph: one history entry, every curve gets the
+    /// same state.
+    SetSeriesLegendShown {
+        graph: NodeId,
+        series: Vec<stokesforge_plot::SeriesRef>,
+        shown: bool,
+    },
     /// Moves a series up or down one step (#197): it stays in its
     /// group, or jumps over a whole group.
     MoveSeries {
@@ -8273,6 +8281,20 @@ impl AppState {
                     changed
                 })
             }
+            Action::SetSeriesLegendShown {
+                graph,
+                series,
+                shown,
+            } => self.edit_plot_object(graph, PlotEditKind::Visibility, |spec| {
+                let mut changed = false;
+                for target in series {
+                    if let Some(curve) = spec.series_at_mut(target) {
+                        changed |= curve.show_in_legend != shown;
+                        curve.show_in_legend = shown;
+                    }
+                }
+                changed
+            }),
             Action::PlaceSeriesGroup {
                 graph,
                 group,

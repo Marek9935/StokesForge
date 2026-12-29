@@ -50,7 +50,7 @@ use stokesforge_widgets::color_picker::SavedColorRequest;
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
 };
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{context_menu, menu_button, MenuEntry, MenuSections};
 
 /// Wraps [`graph_contents`] in a drop zone for dragging a
 /// selection of workbook columns — the counterpart, on the target side, of the
@@ -1127,7 +1127,9 @@ fn graph_context_menu(
     }
     let mut requests = Vec::new();
     let mut insert = None;
-    response.context_menu(|ui| {
+    // The legend lines the open menu aims at (#757); empty without one.
+    let mut aimed = Vec::new();
+    context_menu(&response, |ui| {
         let hit: ContextHit = Slot::<ContextHitKey>::get(ui.ctx(), hit_id).unwrap_or(ContextHit {
             target: PlotTarget::Background,
             object: None,
@@ -1150,18 +1152,22 @@ fn graph_context_menu(
                 actions,
                 &mut requests,
             ),
-            (None, Some(entry), _) => legend_entry_menu(
-                ui,
-                tree,
-                graph_id,
-                entry,
-                hit.target,
-                actions,
-                &mut requests,
-            ),
+            (None, Some(entry), _) => {
+                aimed = legend_entry_menu(
+                    ui,
+                    tree,
+                    graph_id,
+                    entry,
+                    hit.target,
+                    &selected_manager_set(view),
+                    actions,
+                    &mut requests,
+                );
+            }
             _ => background_menu(ui, view, tree, graph_id, &hit, actions, &mut insert),
         }
     });
+    view.paint_legend_marks(ui.painter(), &aimed);
     let ctx = ui.ctx().clone();
     for request in requests {
         apply_object_request(&ctx, view, tree, graph_id, request, actions);
@@ -1173,17 +1179,21 @@ fn graph_context_menu(
     }
 }
 
-/// Legend entry: edit its text, Reset Position and Hide of the whole legend,
-/// then `Properties…` (Legend page).
+/// Legend entry: edit its text, Reset Position, the Show in Legend tick of its
+/// curve (#757) and Hide of the whole legend, then `Properties…` (Legend page).
+#[allow(clippy::too_many_arguments)]
 fn legend_entry_menu(
     ui: &mut egui::Ui,
     tree: &Tree,
     graph_id: NodeId,
     entry: ContextText,
     target: PlotTarget,
+    set: &[VisibilityTarget],
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
-) {
+) -> Vec<stokesforge_plot::SeriesRef> {
+    // The curves of the tick, handed back to be marked in the legend (#757).
+    let mut aimed = Vec::new();
     // The legend of the entry's layer (#746).
     let legend = match entry {
         ContextText::LegendEntry { panel, .. } => {
@@ -1195,7 +1205,7 @@ fn legend_entry_menu(
     let legend = legend.zip(spec.as_ref());
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
-        if ui.button(tr!("action-edit-text")).clicked() {
+        if ui.add(MenuEntry::new(tr!("action-edit-text"))).clicked() {
             requests.push(ObjectManagerRequest::EditText(entry));
             ui.close();
         }
@@ -1210,8 +1220,30 @@ fn legend_entry_menu(
         }
     });
     sections.section(ui, legend.is_some(), |ui| {
-        if let Some((legend, _)) = legend {
-            if ui.button(tr!("action-hide-content")).clicked() {
+        if let Some((legend, spec)) = legend {
+            // The line of its curve, or of every selected curve when its curve
+            // is one of them (#757).
+            if let ContextText::LegendEntry { panel, series } = entry {
+                let curve = stokesforge_plot::SeriesRef::new(panel, series);
+                let checked = spec.series_at(curve).is_some_and(|s| s.show_in_legend);
+                aimed = super::object_manager_ui::set_targets(set, VisibilityTarget::Series(curve))
+                    .into_iter()
+                    .filter_map(|target| match target {
+                        VisibilityTarget::Series(series) => Some(series),
+                        _ => None,
+                    })
+                    .collect();
+                super::object_manager_ui::show_in_legend_entry(
+                    ui,
+                    graph_id,
+                    spec,
+                    aimed.clone(),
+                    checked,
+                    true,
+                    actions,
+                );
+            }
+            if ui.add(MenuEntry::new(tr!("action-hide-legend"))).clicked() {
                 actions.push(Action::SetPlotVisibility {
                     graph: graph_id,
                     target: VisibilityTarget::Text(legend),
@@ -1223,7 +1255,7 @@ fn legend_entry_menu(
     });
     sections.section(ui, true, |ui| {
         if ui
-            .button(tr!("action-properties"))
+            .add(MenuEntry::new(tr!("action-properties")))
             .on_hover_text(tr!("action-properties", "hint"))
             .clicked()
         {
@@ -1231,6 +1263,7 @@ fn legend_entry_menu(
             ui.close();
         }
     });
+    aimed
 }
 
 /// Figure background and plot area: Add Text, Insert Object ▸, the themes,
@@ -1248,10 +1281,7 @@ fn background_menu(
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
         if ui
-            .add_enabled(
-                hit.point.is_some(),
-                egui::Button::new(tr!("action-add-text")),
-            )
+            .add_enabled(hit.point.is_some(), MenuEntry::new(tr!("action-add-text")))
             .on_hover_text(tr!("action-add-text", "hint"))
             .on_disabled_hover_text(tr!("action-add-text", "disabled"))
             .clicked()
@@ -1261,7 +1291,7 @@ fn background_menu(
             }
             ui.close();
         }
-        ui.menu_button(tr!("menu-insert-object"), |ui| {
+        menu_button(ui, tr!("menu-insert-object"), |ui| {
             for (label, kind) in [
                 (
                     tr!("tool-rectangle"),
@@ -1275,7 +1305,7 @@ fn background_menu(
                 (tr!("tool-arrow"), stokesforge_render_egui::ShapeKind::Arrow),
             ] {
                 if ui
-                    .add_enabled(hit.point.is_some(), egui::Button::new(label))
+                    .add_enabled(hit.point.is_some(), MenuEntry::new(label))
                     .on_disabled_hover_text(tr!("action-add-text", "disabled"))
                     .clicked()
                 {
@@ -1301,7 +1331,7 @@ fn background_menu(
             .filter(|layer| !view.layer_in_selection(*layer, spec))
             .unwrap_or_else(|| view.active_panel(spec));
         sections.section(ui, true, |ui| {
-            ui.menu_button(tr!("menu-layout"), |ui| {
+            menu_button(ui, tr!("menu-layout"), |ui| {
                 super::menus::layout_menu_contents(
                     ui, tree, graph_id, spec, active, &extra, actions,
                 );
@@ -1310,10 +1340,10 @@ fn background_menu(
         });
     }
     sections.section(ui, true, |ui| {
-        ui.menu_button(tr!("menu-export"), |ui| {
+        menu_button(ui, tr!("menu-export"), |ui| {
             if ui
                 .add(
-                    egui::Button::new(tr!("action-export-graph"))
+                    MenuEntry::new(tr!("action-export-graph"))
                         .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_EXPORT_GRAPH)),
                 )
                 .on_hover_text(tr!("action-export-graph", "hint"))
@@ -1324,7 +1354,7 @@ fn background_menu(
             }
             if ui
                 .add(
-                    egui::Button::new(tr!("action-copy-graph"))
+                    MenuEntry::new(tr!("action-copy-graph"))
                         .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_COPY)),
                 )
                 .on_hover_text(tr!("action-copy-graph", "hint"))
@@ -1340,7 +1370,7 @@ fn background_menu(
             }
             if ui
                 .add(
-                    egui::Button::new(tr!("action-copy-graph-with-data"))
+                    MenuEntry::new(tr!("action-copy-graph-with-data"))
                         .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_COPY_GRAPH_WITH_DATA)),
                 )
                 .on_hover_text(super::figure_copy::copy_with_data_hint())
@@ -1358,7 +1388,7 @@ fn background_menu(
     });
     sections.section(ui, true, |ui| {
         if ui
-            .button(tr!("action-properties"))
+            .add(MenuEntry::new(tr!("action-properties")))
             .on_hover_text(tr!("action-properties", "hint"))
             .clicked()
         {
@@ -1402,7 +1432,7 @@ pub(super) fn graph_properties_menu(ui: &mut egui::Ui, graph: NodeId, actions: &
             PlotSettingsTab::Theme,
         ),
     ] {
-        if ui.button(label).on_hover_text(hint).clicked() {
+        if ui.add(MenuEntry::new(label)).on_hover_text(hint).clicked() {
             actions.push(Action::OpenPlotSettings {
                 graph,
                 tab,
@@ -2351,6 +2381,22 @@ pub(super) mod tests {
             &dyn Fn(&egui::FullOutput, &str) -> egui::FullOutput,
         ),
     ) -> Vec<Action> {
+        with_selected_figure_menu(session, graph, &[], pick, then)
+    }
+
+    /// [`with_figure_menu`] with `selected` curves selected before the right
+    /// click, the first one leading.
+    fn with_selected_figure_menu(
+        session: &Session,
+        graph: NodeId,
+        selected: &[stokesforge_plot::SeriesRef],
+        pick: impl Fn(&GraphView, &PlotSpec, egui::Pos2) -> bool,
+        then: impl FnOnce(
+            &egui::FullOutput,
+            &dyn Fn(&egui::FullOutput, &str) -> egui::FullOutput,
+            &dyn Fn(&egui::FullOutput, &str) -> egui::FullOutput,
+        ),
+    ) -> Vec<Action> {
         use stokesforge_ui_testkit::{context as new_context, frame_of};
         let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
         let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
@@ -2373,6 +2419,10 @@ pub(super) mod tests {
             })
         };
         paint(Vec::new());
+        if let Some((lead, others)) = selected.split_first() {
+            view.borrow_mut()
+                .select_series_set(*lead, others, None, &spec);
+        }
         paint(Vec::new());
         let pos = {
             let view = view.borrow();
@@ -2418,6 +2468,100 @@ pub(super) mod tests {
         actions
     }
 
+    /// #764: the menu open on a curve moves to an axis at once, and a click
+    /// just above Properties… (the strip of its rule) does nothing. Witness: a
+    /// raw `response.context_menu` in `graph_context_menu`.
+    #[test]
+    fn the_figure_menu_moves_at_once_and_ignores_the_rule_above_properties() {
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let (session, graph) = plotted_graph();
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let context = new_context();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(Vec::new());
+        paint(Vec::new());
+        let find = |pick: &dyn Fn(&GraphView, egui::Pos2) -> bool| {
+            let view = view.borrow();
+            let display = view.display_rect().unwrap();
+            (0..240 * 320)
+                .map(|i| {
+                    display.min
+                        + egui::vec2(
+                            display.width() * (i % 320) as f32 / 320.0,
+                            display.height() * (i / 320) as f32 / 240.0,
+                        )
+                })
+                .find(|pos| pick(&view, *pos))
+                .expect("a pixel of the targeted case")
+        };
+        // The rightmost part of the curve, so that the menu leaves the left axis clear.
+        let curve = find(&|view, pos| {
+            pos.x > view.display_rect().unwrap().center().x
+                && view.series_at(pos, &spec) == Some(stokesforge_plot::SeriesRef::new(0, 0))
+        });
+        let axis = find(&|view, pos| {
+            matches!(
+                view.component_at(pos),
+                Some(PlotComponent::Axis {
+                    side: stokesforge_render::AxisSide::Left,
+                    ..
+                })
+            )
+        });
+        let right_click = |pos| {
+            paint(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            paint(Vec::new());
+            paint(Vec::new())
+        };
+        let left_click = |pos| {
+            click_at(&context, pos, egui::Modifiers::NONE, |_, events| {
+                paint(events)
+            });
+            paint(Vec::new())
+        };
+        let output = right_click(curve);
+        assert!(painted_text(&output, &tr!("action-show-graph-data")));
+        let output = right_click(axis);
+        assert!(
+            !painted_text(&output, &tr!("action-show-graph-data"))
+                && painted_text(&output, &tr!("action-properties")),
+            "the axis's menu, after one right-click"
+        );
+        let properties = find_text_center(&output.shapes, &tr!("action-properties"));
+        let output = left_click(properties - egui::vec2(0.0, 12.5));
+        assert!(
+            painted_text(&output, &tr!("action-properties")),
+            "still open"
+        );
+        assert_eq!(*actions.borrow(), Vec::new(), "no action");
+        let output = left_click(properties);
+        assert_eq!(actions.borrow().len(), 1, "one action");
+        assert!(!painted_text(&output, &tr!("action-properties")), "closed");
+        session.shutdown().unwrap();
+    }
+
     fn painted_text(output: &egui::FullOutput, label: &str) -> bool {
         output.shapes.iter().any(|painted| match &painted.shape {
             egui::Shape::Text(shape) => shape.galley.job.text == label,
@@ -2441,7 +2585,7 @@ pub(super) mod tests {
             let heights: Vec<f32> = [
                 tr!("action-edit-text"),
                 tr!("action-reset-text-position"),
-                tr!("action-hide-content"),
+                tr!("action-hide-legend"),
                 tr!("action-properties"),
             ]
             .iter()
@@ -2458,7 +2602,7 @@ pub(super) mod tests {
     fn hide_on_a_legend_entry_hides_the_legend_and_keeps_the_curve() {
         let (session, graph) = titled_graph();
         let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, _| {
-            click(output, &tr!("action-hide-content"));
+            click(output, &tr!("action-hide-legend"));
         });
         let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
         let spec = |state: &AppState| {
@@ -2473,6 +2617,294 @@ pub(super) mod tests {
         assert!(curve.visibility(&spec(&state)).checked);
         state.dispatch(Action::Undo);
         assert_eq!(legend.visible(&spec(&state)), Some(true));
+        session.shutdown().unwrap();
+    }
+
+    /// #757: the Show in Legend tick of a legend line takes its own curve out
+    /// of the legend, the legend staying, in one undo step. The first curve is
+    /// already out, so the line clicked has row 0 and rank 1. Witnesses: the
+    /// row number used as the rank; the legend targeted instead.
+    #[test]
+    fn show_in_legend_on_a_legend_entry_acts_on_its_own_curve() {
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        panel.series[0].show_in_legend = false;
+        let spec = PlotSpec::empty("Figure").with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, _| {
+            click(output, &tr!("action-show-in-legend"));
+        });
+        assert_eq!(
+            actions,
+            vec![Action::SetSeriesLegendShown {
+                graph,
+                series: vec![stokesforge_plot::SeriesRef::new(0, 1)],
+                shown: false,
+            }]
+        );
+        session.shutdown().unwrap();
+    }
+
+    /// #757: on the line of a selected curve the tick acts on every selected
+    /// curve; outside the selection, on the line's curve alone. Witnesses: the
+    /// line's curve alone in the first case; the selection always in the second.
+    #[test]
+    fn show_in_legend_on_a_selected_legend_line_acts_on_the_selection() {
+        use stokesforge_plot::SeriesRef;
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        for _ in 0..3 {
+            panel.series.push(SeriesSpec::new_xy(x, y));
+        }
+        let spec = PlotSpec::empty("Figure").with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        // The line aimed at is the first one.
+        for (selected, expected) in [([0, 1], vec![0, 1]), ([1, 2], vec![0])] {
+            let actions = with_selected_figure_menu(
+                &session,
+                graph,
+                &selected.map(|i| SeriesRef::new(0, i)),
+                |view, _, pos| {
+                    matches!(
+                        view.component_at(pos),
+                        Some(PlotComponent::LegendEntry { series: 0, .. })
+                    )
+                },
+                |output, click, _| {
+                    click(output, &tr!("action-show-in-legend"));
+                },
+            );
+            assert_eq!(
+                actions,
+                vec![Action::SetSeriesLegendShown {
+                    graph,
+                    series: expected.into_iter().map(|i| SeriesRef::new(0, i)).collect(),
+                    shown: false,
+                }]
+            );
+        }
+        session.shutdown().unwrap();
+    }
+
+    /// #757: a curve of a group on the colour bar with no value there keeps its
+    /// line, so the tick of that line has the ordinary tooltip. Witness:
+    /// `on_legend_line` ignored.
+    #[test]
+    fn the_tick_of_a_legend_line_never_says_the_colour_bar_replaces_it() {
+        use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        let mut series = SeriesSpec::new_xy(x, y);
+        series.group = Some(1);
+        panel.series.push(series);
+        panel.color_bar = Some(ColorBarSpec {
+            segments: vec![ColorBarSegment::new(1)],
+            ..ColorBarSpec::default()
+        });
+        let spec = PlotSpec::empty("Figure").with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        with_figure_menu(&session, graph, on_legend_entry, |output, _, hover| {
+            let hovered = hover(output, &tr!("action-show-in-legend"));
+            let ordinary = tr!("action-show-in-legend", "hint");
+            assert!(painted_text(&hovered, &ordinary), "{ordinary}");
+        });
+        session.shutdown().unwrap();
+    }
+
+    /// #757: while the menu of a legend line is open, the lines its tick acts on
+    /// are outlined; nothing else is, and nothing is selected. Witnesses: the row
+    /// number used as the rank; the mark painted from `ContextHit` alone; the
+    /// clicked line only; the box kept from the click; `select_text(None)` in the
+    /// menu; the curve selected by the right click; a mark on every menu.
+    #[test]
+    fn the_menu_of_a_legend_line_outlines_the_lines_it_acts_on() {
+        use stokesforge_plot::{SeriesRef, TextTarget};
+        use stokesforge_render_egui::ObjectRef;
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        for _ in 0..3 {
+            panel.series.push(SeriesSpec::new_xy(x, y));
+        }
+        // Rank 1 has no line: rank 2 is the second row.
+        panel.series[1].show_in_legend = false;
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        let spec = PlotSpec::empty("Figure").with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let context = new_context();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |state: &AppState, events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(&state, Vec::new());
+        paint(&state, Vec::new());
+        let pixel = |pick: &dyn Fn(&GraphView, egui::Pos2) -> bool| {
+            let view = view.borrow();
+            let display = view.display_rect().unwrap();
+            (0..240 * 320)
+                .map(|i| {
+                    display.min
+                        + egui::vec2(
+                            display.width() * (i % 320) as f32 / 320.0,
+                            display.height() * (i / 320) as f32 / 240.0,
+                        )
+                })
+                .find(|pos| pick(&view, *pos))
+                .expect("a pixel of the targeted case")
+        };
+        let line = |rank: usize| {
+            pixel(&|view, pos| {
+                matches!(
+                    view.component_at(pos),
+                    Some(PlotComponent::LegendEntry { series, .. }) if series == rank
+                )
+            })
+        };
+        // The curves whose line is outlined, and the number of outlines.
+        let marked = |output: &egui::FullOutput| {
+            let outlines: Vec<egui::Rect> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.fill == egui::Color32::TRANSPARENT
+                            && rect.stroke.color == egui::Color32::from_rgb(90, 150, 255) =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let ranks: Vec<usize> = (0..4)
+                .filter(|rank| {
+                    view.borrow()
+                        .legend_entry_screen_box(0, *rank)
+                        .is_some_and(|(center, size)| {
+                            let inside = egui::Rect::from_center_size(center, size).shrink(1.0);
+                            outlines.contains(&inside)
+                        })
+                })
+                .collect();
+            (ranks, outlines.len())
+        };
+        let press = |state: &AppState, pos: egui::Pos2, button| {
+            paint(state, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(
+                    state,
+                    vec![egui::Event::PointerButton {
+                        pos,
+                        button,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+            paint(state, Vec::new())
+        };
+        let escape = |state: &AppState| {
+            paint(
+                state,
+                vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            paint(state, Vec::new())
+        };
+        let secondary = egui::PointerButton::Secondary;
+
+        // One line, its own; closing takes the mark away and selects nothing.
+        let output = press(&state, line(2), secondary);
+        assert_eq!(marked(&output), (vec![2], 1));
+        assert_eq!(marked(&escape(&state)), (vec![], 0));
+        assert_eq!(view.borrow().selected_object_set(), Vec::new());
+        assert_eq!(*actions.borrow(), Vec::new());
+
+        // A curve of a selection: every selected curve.
+        view.borrow_mut().select_series_set(
+            SeriesRef::new(0, 0),
+            &[SeriesRef::new(0, 2)],
+            None,
+            &spec,
+        );
+        let output = press(&state, line(2), secondary);
+        assert_eq!(marked(&output), (vec![0, 2], 2));
+
+        // Unticked: the marked lines leave the legend with their outlines, the
+        // menu staying open.
+        let at = find_text_center(&output.shapes, &tr!("action-show-in-legend"));
+        press(&state, at, egui::PointerButton::Primary);
+        let taken: Vec<Action> = actions.borrow_mut().drain(..).collect();
+        assert_eq!(
+            taken,
+            vec![Action::SetSeriesLegendShown {
+                graph,
+                series: vec![SeriesRef::new(0, 0), SeriesRef::new(0, 2)],
+                shown: false,
+            }]
+        );
+        for action in taken {
+            state.dispatch(action);
+        }
+        paint(&state, Vec::new());
+        let output = paint(&state, Vec::new());
+        assert_eq!(marked(&output), (vec![], 0));
+        find_text_center(&output.shapes, &tr!("action-show-in-legend"));
+        escape(&state);
+
+        // The selected legend keeps its outline under the line's.
+        let legend = TextTarget::Legend { panel: 0 };
+        view.borrow_mut().select_text(Some(legend), &spec);
+        let output = press(&state, line(3), secondary);
+        assert_eq!(marked(&output), (vec![3], 1));
+        assert_eq!(
+            view.borrow().selected_object_set(),
+            vec![ObjectRef::Text(legend)]
+        );
+        escape(&state);
+
+        // Neither the legend frame nor a curve marks a line.
+        let frame = pixel(
+            &|view, pos| matches!(view.component_at(pos), Some(PlotComponent::Text(t)) if t == legend),
+        );
+        let output = press(&state, frame, secondary);
+        find_text_center(&output.shapes, &tr!("action-properties"));
+        assert_eq!(marked(&output), (vec![], 0));
+        escape(&state);
+        let curve = pixel(&|view, pos| view.series_at(pos, &spec).is_some());
+        let output = press(&state, curve, secondary);
+        find_text_center(&output.shapes, &tr!("action-show-in-legend"));
+        assert_eq!(marked(&output), (vec![], 0));
         session.shutdown().unwrap();
     }
 
