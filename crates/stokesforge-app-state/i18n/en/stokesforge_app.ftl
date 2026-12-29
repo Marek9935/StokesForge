@@ -705,6 +705,11 @@ extension-use-selection = Use Selection
     .hint = Takes the columns or rows selected in the worksheet as the data
 extension-use-selection-none = Select columns or rows in a worksheet first
 extension-row-not-taken = This extension does not read rows. Transpose row { $number } first, then choose its new column
+extension-rows-numbered =
+    { $count ->
+        [one] { $sheets } has no x' values. Its transposed sheet uses the column numbers 1, 2, 3… as x'.
+       *[other] { $sheets } have no x' values. Their transposed sheets use the column numbers 1, 2, 3… as x'.
+    }
 extension-attach = Attach to Graph
     .hint = Shows this panel at the right of the active graph
 extension-detach = Detach

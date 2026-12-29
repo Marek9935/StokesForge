@@ -16,7 +16,7 @@
 //! link has been edited (the edited values would be overwritten).
 
 use stokesforge_commands::{Command, HistoryLabel, MacroKind};
-use stokesforge_core::{CoreError, NodeId, SeriesRef};
+use stokesforge_core::{CoreError, NodeId, SeriesRef, Tree};
 
 use super::{history_text, AppState};
 use crate::analysis::{AnalysisForm, Preset};
@@ -42,6 +42,43 @@ pub struct TransposeInfo {
     /// Why a followed sheet is out of date and cannot catch up (a source
     /// column has text or no x'): the sentence that names the column.
     pub stuck: Option<String>,
+}
+
+/// The rows of each source sheet, one `TransposeRows` each, in the order the
+/// sheets first appear.
+pub(super) fn rows_by_sheet(rows: &[(NodeId, usize)]) -> Vec<(NodeId, Vec<usize>)> {
+    let mut sheets: Vec<(NodeId, Vec<usize>)> = Vec::new();
+    for (sheet, row) in rows {
+        match sheets.iter_mut().find(|(s, _)| s == sheet) {
+            Some((_, wanted)) => wanted.push(*row),
+            None => sheets.push((*sheet, vec![*row])),
+        }
+    }
+    sheets
+}
+
+/// Once transposed: (x' column, "Row N" column) of each row, in order; `None`
+/// if one is missing.
+pub(super) fn row_columns(tree: &Tree, rows: &[(NodeId, usize)]) -> Option<Vec<(NodeId, NodeId)>> {
+    rows.iter()
+        .map(|(sheet, row)| {
+            let (_, link) = tree.transposed_from(*sheet)?;
+            let column = link.rows.iter().find(|r| r.row == *row)?.column;
+            Some((link.x_column, column))
+        })
+        .collect()
+}
+
+/// The names of the source sheets read without any x' (#493).
+pub(super) fn index_mode_sheets(tree: &Tree, rows: &[(NodeId, usize)]) -> Vec<String> {
+    rows_by_sheet(rows)
+        .into_iter()
+        .filter(|(sheet, _)| {
+            tree.transposed_from(*sheet)
+                .is_some_and(|(_, link)| link.is_index_mode())
+        })
+        .filter_map(|(sheet, _)| tree.node(sheet).map(|n| n.name().to_string()))
+        .collect()
 }
 
 impl AppState {
@@ -123,22 +160,8 @@ impl AppState {
         if self.handle.begin_macro(MacroKind::AnalyzeRows).is_err() {
             return;
         }
-        let mut sheets: Vec<NodeId> = Vec::new();
-        for (sheet, _) in rows {
-            if !sheets.contains(sheet) {
-                sheets.push(*sheet);
-            }
-        }
-        for sheet in &sheets {
-            let wanted: Vec<usize> = rows
-                .iter()
-                .filter(|(s, _)| s == sheet)
-                .map(|(_, row)| *row)
-                .collect();
-            self.execute(Command::TransposeRows {
-                source: *sheet,
-                rows: wanted,
-            });
+        for (source, rows) in rows_by_sheet(rows) {
+            self.execute(Command::TransposeRows { source, rows });
             if self.gesture_failed() {
                 let _ = self.handle.abort_macro();
                 self.refresh();
@@ -148,26 +171,17 @@ impl AppState {
         self.refresh();
         let tree = &self.snapshot.tree;
         // #493: the sheets read without any x' warn once, after the success.
-        let index_sheets: Vec<String> = sheets
-            .iter()
-            .filter(|sheet| {
-                tree.transposed_from(**sheet)
-                    .is_some_and(|(_, link)| link.is_index_mode())
-            })
-            .filter_map(|sheet| tree.node(*sheet).map(|n| n.name().to_string()))
-            .collect();
-        let series: Option<Vec<SeriesRef>> = rows
-            .iter()
-            .map(|(sheet, row)| {
-                let (_, link) = tree.transposed_from(*sheet)?;
-                let column = link.rows.iter().find(|r| r.row == *row)?.column;
-                Some(SeriesRef {
-                    x: Some(link.x_column),
-                    y: column,
+        let index_sheets = index_mode_sheets(tree, rows);
+        let series: Option<Vec<SeriesRef>> = row_columns(tree, rows).map(|columns| {
+            columns
+                .into_iter()
+                .map(|(x, y)| SeriesRef {
+                    x: Some(x),
+                    y,
                     sigma: None,
                 })
-            })
-            .collect();
+                .collect()
+        });
         let Some(series) = series else {
             let _ = self.handle.abort_macro();
             self.refresh();

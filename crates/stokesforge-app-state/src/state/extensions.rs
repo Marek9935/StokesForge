@@ -14,9 +14,10 @@ use stokesforge_commands::{Command, CommandError, HistoryLabel, MacroKind};
 use stokesforge_core::{NodeId, NodeKind};
 use stokesforge_extensions::host::Wake;
 use stokesforge_extensions::process::ProcessStarter;
-use stokesforge_session::{SessionError, SessionResult};
+use stokesforge_session::SessionError;
 
-use super::{history_text, Action, AppState};
+use super::transpose::{index_mode_sheets, row_columns, rows_by_sheet};
+use super::{history_text, series_legend_label, Action, AppState};
 use crate::extensions::{
     confirmation_key, list_folder, Availability, Ctx, DataPreview, Effects, ExtensionId,
     ExtensionView, ExtensionsMenu, OverwriteQuestion, Transposition, TrustQuestion,
@@ -209,7 +210,7 @@ impl AppState {
             Err(_) => self.handle.abort_macro(),
         };
         self.refresh();
-        let columns = columns.map_err(text)?;
+        let columns = columns?;
         closed.map_err(text)?;
         self.notice(history_text(&HistoryLabel::Macro(MacroKind::TransposeRows)));
         self.warn_numbered_rows(rows);
@@ -220,73 +221,59 @@ impl AppState {
         &mut self,
         rows: &[(NodeId, usize)],
         graph: Option<NodeId>,
-    ) -> SessionResult<Vec<NodeId>> {
-        for (at, (sheet, _)) in rows.iter().enumerate() {
-            if rows[..at].iter().any(|(s, _)| s == sheet) {
-                continue;
-            }
-            self.handle.execute(Command::TransposeRows {
-                source: *sheet,
-                rows: rows
-                    .iter()
-                    .filter(|(s, _)| s == sheet)
-                    .map(|(_, row)| *row)
-                    .collect(),
-            })?;
+    ) -> Result<Vec<NodeId>, String> {
+        let text = |error: SessionError| errors::session::error_message(&error);
+        for (source, rows) in rows_by_sheet(rows) {
+            self.handle
+                .execute(Command::TransposeRows { source, rows })
+                .map_err(text)?;
         }
-        let tree = self.handle.snapshot()?.tree;
-        // (sheet, row, x' column, "Row N" column).
-        let made: Vec<(NodeId, usize, NodeId, NodeId)> = rows
-            .iter()
-            .filter_map(|(sheet, row)| {
-                let (_, link) = tree.transposed_from(*sheet)?;
-                let column = link.rows.iter().find(|r| r.row == *row)?.column;
-                Some((*sheet, *row, link.x_column, column))
-            })
-            .collect();
+        let tree = self.handle.snapshot().map_err(text)?.tree;
+        let made = row_columns(&tree, rows).ok_or_else(|| tr!("status-analysis-no-series"))?;
         if let Some(graph) = graph {
             if let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) {
                 let mut edited = spec.clone();
                 for panel in edited.panels.iter_mut() {
+                    let legend = panel.legend.text.clone();
                     for series in &mut panel.series {
                         let sheet = tree.parent(series.y).ok().flatten();
-                        let Some((.., x, y)) = made
+                        let Some((x, y)) = rows
                             .iter()
-                            .find(|(s, row, ..)| Some(*s) == sheet && series.row == Some(*row))
+                            .zip(&made)
+                            .find(|((s, row), _)| Some(*s) == sheet && series.row == Some(*row))
+                            .map(|(_, columns)| *columns)
                         else {
                             continue;
                         };
+                        // An unnamed curve takes its name from the row it drew:
+                        // the legend keeps it.
+                        if series.name.is_empty() {
+                            series.name = series_legend_label(&tree, series, &legend);
+                        }
                         series.row = None;
-                        series.x = Some(*x);
-                        series.y = *y;
+                        series.x = Some(x);
+                        series.y = y;
                         series.x_error = None;
                         series.y_error = None;
                     }
                 }
-                self.handle.execute(Command::SetPlotSpec {
-                    graph,
-                    spec: edited,
-                })?;
+                self.handle
+                    .execute(Command::SetPlotSpec {
+                        graph,
+                        spec: edited,
+                    })
+                    .map_err(text)?;
             }
         }
-        Ok(made.into_iter().map(|(.., column)| column).collect())
+        Ok(made.into_iter().map(|(_, column)| column).collect())
     }
 
-    /// #493: says which source sheets had no x', as Analysis does.
+    /// #493: says which source sheets had no x'.
     fn warn_numbered_rows(&mut self, rows: &[(NodeId, usize)]) {
-        let tree = &self.snapshot.tree;
-        let mut names: Vec<String> = rows
-            .iter()
-            .filter(|(sheet, _)| {
-                tree.transposed_from(*sheet)
-                    .is_some_and(|(_, link)| link.is_index_mode())
-            })
-            .filter_map(|(sheet, _)| tree.node(*sheet).map(|n| n.name().to_string()))
-            .collect();
-        names.dedup();
+        let names = index_mode_sheets(&self.snapshot.tree, rows);
         if !names.is_empty() {
             self.warn(tr!(
-                "alert-no-x-prime",
+                "extension-rows-numbered",
                 count = names.len(),
                 sheets = names.join(", ")
             ));

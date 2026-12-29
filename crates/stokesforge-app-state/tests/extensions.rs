@@ -20,7 +20,9 @@ use stokesforge_app_state::extensions::{
 use stokesforge_app_state::i18n::{self, Language};
 use stokesforge_app_state::preferences::Preferences;
 use stokesforge_app_state::state::open_dialog::OpenDialog;
-use stokesforge_app_state::state::{Action, AppState, PlotSettingsTab, StatusLevel, UnsavedChoice};
+use stokesforge_app_state::state::{
+    series_list_label, Action, AppState, PlotSettingsTab, StatusLevel, UnsavedChoice,
+};
 use stokesforge_commands::{Command, HistoryLabel, MacroKind};
 use stokesforge_core::{
     Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, MixedCell, NodeId, NodeKind,
@@ -2931,4 +2933,42 @@ fn a_picked_curve_brings_its_settings_while_another_one_is_computed() {
     fx.settle();
     let job = fx.process().left().pop().expect("a job");
     assert_eq!(job.settings["offset"], json!(5.0));
+}
+
+/// #767: an unnamed row curve keeps the name the legend showed when it becomes
+/// the curve of the new column. Witness: leave its name empty.
+#[test]
+fn an_unnamed_row_curve_keeps_its_legend_name() {
+    let (mut fx, id) = open_on_rows(&[2], true);
+    let mut series = fx.spec().panels[0].series.clone();
+    series[0].name.clear();
+    set_series(&mut fx, series);
+    let shown = |fx: &Fx| {
+        let panel = fx.spec().panels[0].clone();
+        series_list_label(
+            &fx.state.snapshot().tree,
+            &panel.series[0],
+            &panel.legend.text,
+        )
+    };
+    assert_eq!(shown(&fx), "Row 3");
+    pick_row(&mut fx, id, 2);
+    assert_eq!(fx.spec().panels[0].series[0].row, None);
+    assert_eq!(shown(&fx), "Row 3");
+}
+
+/// #767: a sheet without x' is transposed with column numbers, and the warning
+/// speaks of the sheet, not of an analysis. Witness: reuse the analysis text.
+#[test]
+fn rows_of_a_sheet_without_x_primes_warn_without_speaking_of_an_analysis() {
+    let mut fx = fixture();
+    declare_rows(&fx, true);
+    fx.state.select_row(fx.sheet, 2);
+    open_on_selection(&mut fx);
+    let message = fx.state.status().expect("a message");
+    assert_eq!(message.level, StatusLevel::Warning);
+    assert_eq!(
+        message.text,
+        "Sheet1 has no x' values. Its transposed sheet uses the column numbers 1, 2, 3… as x'."
+    );
 }
