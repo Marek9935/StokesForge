@@ -212,6 +212,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Sheet | Feuille |
 | Show | Afficher |
 | Show Data | Afficher les données |
+| Show in Legend | Afficher dans la légende |
 | Show Metadata Row | Afficher la ligne Métadonnées |
 | Show Results Row | Afficher la ligne Résultats |
 | Show x' Row | Afficher la ligne x' |

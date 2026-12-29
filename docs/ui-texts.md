@@ -241,6 +241,7 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Legend | Légende | List of the series with their style | — | G |
 | Broken reference | Référence rompue | A series whose Y column no longer exists; kept in the legend, annotated « (broken reference) » / « (référence rompue) » (`graph-series-broken-reference*`, #369) | Lien cassé, Référence invalide | G |
 | Legend entry | Entrée de légende | One line of the legend | Libellé de légende | G |
+| Show in Legend | Afficher dans la légende | Menu tick of a curve, a series group or a legend line (#757, key `action-show-in-legend`): lists the curve's line in the legend; unticked, the curve stays on the graph. The check box of Series Properties is « Show in legend » (field case) | — | — |
 | Position | Position | Corner of the legend: Top left…; Reset Position / «Réinitialiser la position»: puts a title or the legend back at its default place | Emplacement | G |
 | Series | Série | Plotted data of a Y column | Courbe, Trace, Plot, Jeu de données | G (Q3) |
 | Series Group | Groupe de séries | Series added together (or gathered by hand) that are set together; collapsible node of the Object Manager and of the series list, named "Group n" until it is renamed (#177, #197) | Groupe de courbes | G |

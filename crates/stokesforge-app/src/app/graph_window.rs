@@ -1173,8 +1173,8 @@ fn graph_context_menu(
     }
 }
 
-/// Legend entry: edit its text, Reset Position and Hide of the whole legend,
-/// then `Properties…` (Legend page).
+/// Legend entry: edit its text, Reset Position, the Show in Legend tick of its
+/// curve (#757) and Hide of the whole legend, then `Properties…` (Legend page).
 fn legend_entry_menu(
     ui: &mut egui::Ui,
     tree: &Tree,
@@ -1210,7 +1210,20 @@ fn legend_entry_menu(
         }
     });
     sections.section(ui, legend.is_some(), |ui| {
-        if let Some((legend, _)) = legend {
+        if let Some((legend, spec)) = legend {
+            // The line of its own curve (#757).
+            if let ContextText::LegendEntry { panel, series } = entry {
+                let curve = stokesforge_plot::SeriesRef::new(panel, series);
+                let checked = spec.series_at(curve).is_some_and(|s| s.show_in_legend);
+                super::object_manager_ui::show_in_legend_entry(
+                    ui,
+                    graph_id,
+                    spec,
+                    vec![curve],
+                    checked,
+                    actions,
+                );
+            }
             if ui.add(MenuEntry::new(tr!("action-hide-content"))).clicked() {
                 actions.push(Action::SetPlotVisibility {
                     graph: graph_id,
@@ -2564,6 +2577,36 @@ pub(super) mod tests {
         assert!(curve.visibility(&spec(&state)).checked);
         state.dispatch(Action::Undo);
         assert_eq!(legend.visible(&spec(&state)), Some(true));
+        session.shutdown().unwrap();
+    }
+
+    /// #757: the Show in Legend tick of a legend line takes its own curve out
+    /// of the legend, the legend staying, in one undo step. The first curve is
+    /// already out, so the line clicked has row 0 and rank 1. Witnesses: the
+    /// row number used as the rank; the legend targeted instead.
+    #[test]
+    fn show_in_legend_on_a_legend_entry_acts_on_its_own_curve() {
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        panel.series[0].show_in_legend = false;
+        let spec = PlotSpec::empty("Figure").with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, _| {
+            click(output, &tr!("action-show-in-legend"));
+        });
+        assert_eq!(
+            actions,
+            vec![Action::SetSeriesLegendShown {
+                graph,
+                series: vec![stokesforge_plot::SeriesRef::new(0, 1)],
+                shown: false,
+            }]
+        );
         session.shutdown().unwrap();
     }
 
