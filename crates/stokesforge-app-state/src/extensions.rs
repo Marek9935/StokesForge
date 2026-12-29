@@ -1837,6 +1837,8 @@ impl ExtensionsState {
             Self::clear_work(instance, &mut previews);
             instance.pipeline = Pipeline::Idle;
             instance.data = vec![None; instance.inputs().len()];
+            instance.opened_on.clear();
+            instance.opened_on_rows.clear();
             instance.seen.clear();
             instance.stale = false;
             instance.result.clear();

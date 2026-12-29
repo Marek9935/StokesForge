@@ -2702,3 +2702,33 @@ fn a_picked_interpreter_is_remembered_per_file_and_used_by_the_next_start() {
     assert_eq!(fx.starter.interpreters().len(), 2, "no interpreter given");
     assert_eq!(fx.starter.starts(), 3);
 }
+
+// -- what a new project, a refusal and an undo leave behind (#767) -------------
+
+/// #767: what an extension was opened on belongs to the project it was opened
+/// in: a hello that comes after another one was loaded takes neither the rows
+/// nor the columns. Witness: keep `opened_on_rows` / `opened_on` when the epoch
+/// changes.
+#[test]
+fn a_project_loaded_before_the_hello_forgets_what_the_extension_was_opened_on() {
+    for rows in [true, false] {
+        let mut fx = row_fixture(&[]);
+        fx.starter.set_setup(|process| {
+            let mut ui = gain_ui("Gain");
+            ui.transpose_rows = true;
+            process.set_ui(Some(Ok(ui)));
+            process.set_starting();
+        });
+        if rows {
+            fx.state.select_row(fx.sheet, 2);
+        } else {
+            fx.state.select_column(fx.sheet, fx.y);
+        }
+        let id = open_on_selection(&mut fx);
+        save_and_reopen(&mut fx);
+        fx.process().hello();
+        fx.state.poll_extensions();
+        assert_eq!(data(&fx, id), [""], "rows: {rows}");
+        assert!(linked(&fx).is_empty(), "rows: {rows}");
+    }
+}
