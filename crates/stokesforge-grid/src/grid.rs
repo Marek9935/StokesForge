@@ -2701,13 +2701,16 @@ fn visible_column_window(
     let mut window = column_window(widths, spacing, gutter, view);
     if let (Some((start, ids)), Some(dragged)) = (previous, ui.ctx().dragged_id()) {
         let end = start + ids.len();
+        // The bounds first: a column painted last time may be gone (#778).
         let same = end <= column_ids.len() && column_ids[start..end] == ids[..];
-        let previous_window = ColumnWindow::spanning(widths, spacing, start, end);
-        let state_id = table_state_id(ui);
-        let on_a_handle = (0..previous_window.table_columns())
-            .any(|rank| resize_handle_id(state_id, rank) == dragged);
-        if same && !ids.is_empty() && on_a_handle {
-            window = previous_window;
+        if same && !ids.is_empty() {
+            let previous_window = ColumnWindow::spanning(widths, spacing, start, end);
+            let state_id = table_state_id(ui);
+            let on_a_handle = (0..previous_window.table_columns())
+                .any(|rank| resize_handle_id(state_id, rank) == dragged);
+            if on_a_handle {
+                window = previous_window;
+            }
         }
     }
     Slot::<ColumnWindowKey>::set(
