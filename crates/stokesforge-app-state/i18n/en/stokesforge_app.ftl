@@ -702,8 +702,8 @@ error-extension-panicked = The extension's result could not be applied
 # Extensions (#617)
 extension-data-label = Data
 extension-use-selection = Use Selection
-    .hint = Takes the columns selected in the worksheet as the data
-extension-use-selection-none = Select the columns in a worksheet first
+    .hint = Takes the columns or rows selected in the worksheet as the data
+extension-use-selection-none = Select columns or rows in a worksheet first
 extension-attach = Attach to Graph
     .hint = Shows this panel at the right of the active graph
 extension-detach = Detach

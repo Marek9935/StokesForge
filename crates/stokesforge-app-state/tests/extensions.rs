@@ -2174,6 +2174,46 @@ fn an_extension_with_two_data_rows_opened_on_two_columns_gets_both() {
     );
 }
 
+/// #767: whole rows selected fill the Data rows in order, when the extension is
+/// opened and with Use Selection; an extra row is left out. Witness: take the
+/// columns of the selection.
+#[test]
+fn whole_rows_selected_fill_the_data_rows_in_order() {
+    let mut fx = row_fixture(&[]);
+    fx.starter.set_setup(|process| {
+        process.set_ui(Some(Ok(UiDescription::parse(&json!({
+            "version": 1,
+            "title": "Pair",
+            "inputs": [{ "id": "a", "label": "First" }, { "id": "b", "label": "Second" }],
+            "widgets": []
+        }))
+        .expect("description"))));
+    });
+    let texts = |fx: &Fx, id| {
+        let view = fx.state.extension_view(id).expect("view");
+        let inputs = view.inputs.iter().map(|i| i.text.clone());
+        inputs.collect::<Vec<_>>()
+    };
+    fx.state.select_row(fx.sheet, 2);
+    fx.state.toggle_row_selection(fx.sheet, 3);
+    fx.state.toggle_row_selection(fx.sheet, 1);
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fx.file.clone(),
+        sheet: Some(fx.sheet),
+    });
+    fx.state.dispatch(Action::ExtensionTrust(true));
+    fx.state.poll_extensions();
+    let id = *fx.state.extension_ids().last().expect("an id");
+    assert_eq!(texts(&fx, id), ["Book1 › Row 2", "Book1 › Row 3"]);
+    fx.state.select_row(fx.sheet, 3);
+    fx.state.toggle_row_selection(fx.sheet, 0);
+    fx.state.dispatch(Action::ExtensionUseSelection {
+        id,
+        sheet: fx.sheet,
+    });
+    assert_eq!(texts(&fx, id), ["Book1 › Row 1", "Book1 › Row 4"]);
+}
+
 #[test]
 fn the_first_drag_after_opening_shows_a_preview_on_the_replaced_source_column() {
     let mut fx = fixture();

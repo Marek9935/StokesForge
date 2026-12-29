@@ -160,11 +160,21 @@ impl AppState {
         })
     }
 
-    /// What a selection of `sheet` puts in the Data rows, in order.
+    /// What a selection of `sheet` puts in the Data rows, in order: its whole
+    /// rows if it holds some (#767), else its columns.
     fn selected_curves_of(&self, sheet: NodeId) -> Vec<CurveRef> {
         let Some(selection) = self.selection.get(&sheet) else {
             return Vec::new();
         };
+        if selection.is_full_rows() {
+            let count = self.row_count(sheet);
+            return selection
+                .full_row_indices()
+                .into_iter()
+                .filter(|row| *row < count)
+                .map(|row| CurveRef::Row { sheet, row })
+                .collect();
+        }
         selection
             .columns(&self.snapshot.tree, sheet)
             .into_iter()
