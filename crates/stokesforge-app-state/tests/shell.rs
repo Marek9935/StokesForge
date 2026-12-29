@@ -13058,20 +13058,24 @@ fn object_manager_deletes_a_curve_without_touching_the_data() {
 
 /// #344: the closed frame is a toggle in **a single** history entry
 /// (`ClosedFrame` reason) that Undo undoes as a block; the bottom and
-/// left tick marks are copied once; with a series on the right, only the top closes.
+/// left tick marks are copied once; a right axis layer over another layer does
+/// not touch the right side of this one.
 #[test]
 fn the_closed_frame_is_a_single_history_entry_and_spares_the_busy_right_side() {
     use stokesforge_commands::PlotEditKind as K;
-    use stokesforge_plot::{SeriesAxis, TickDirection};
+    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, TickDirection};
     let dir = tempfile::tempdir().unwrap();
     let (mut project, graph, mut spec) = object_manager_project();
     {
         let panel = spec.panels.get_mut(0).unwrap();
         panel.bottom.tick_direction = TickDirection::In;
         panel.left.ticks = false;
-        // The second layer has a series on the right axis: a real axis.
-        let second = spec.panels.get_mut(1).unwrap();
-        second.series[0].axis = SeriesAxis::Right;
+        // The second layer has a right axis layer, with a curve.
+        let mut panels: Vec<PanelSpec> = spec.panels.iter().cloned().collect();
+        let mut right = PanelSpec::overlay_on(&panels[1], OverlaySpec::new(false, true));
+        right.series.push(panels[1].series[0].clone());
+        panels.push(right);
+        spec.panels = Panels::new(panels);
     }
     project.set_plot_spec(graph, spec.clone()).unwrap();
     let (_session, mut state) = start(project, &dir.path().join("cadre.stf"));
@@ -13123,16 +13127,18 @@ fn the_closed_frame_is_a_single_history_entry_and_spares_the_busy_right_side() {
     );
     state.dispatch(Action::Redo);
 
-    // Right occupied by a series: only the top closes, the right stays intact.
+    // Right held by a right axis layer: only the top closes, the right stays
+    // intact, and the frame reads closed.
     state.dispatch(Action::SetClosedFrame {
         graph,
         panel: 1,
         closed: true,
     });
-    let second = &graph_spec(&state, graph).panels[1];
+    let after = graph_spec(&state, graph);
+    let second = &after.panels[1];
     assert!(second.top.mirror && !second.top.tick_labels);
     assert_eq!(second.right, spec.panels[1].right);
-    assert!(second.frame_closed());
+    assert!(stokesforge_core::compose::frame_closed(&after, 1));
 }
 
 /// #197: the gestures of a series group are undoable commands,

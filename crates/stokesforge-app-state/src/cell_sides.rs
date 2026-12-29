@@ -180,11 +180,7 @@ pub fn side_use(spec: &PlotSpec, panel: usize, place: AxisSide) -> SideUse {
     };
     let cell = cell_of(layer);
     if layer.overlay.is_none() {
-        let mirror = match place {
-            AxisSide::Top => true,
-            AxisSide::Right => !layer.uses_right_axis(),
-            _ => false,
-        };
+        let mirror = matches!(place, AxisSide::Top | AxisSide::Right);
         let held_by = mirror
             .then(|| overlay_drawn_at(spec, cell, place))
             .flatten()
@@ -259,7 +255,7 @@ pub fn usable_place(spec: &PlotSpec, panel: usize, wanted: AxisSide) -> AxisSide
 mod tests {
     use super::*;
     use stokesforge_core::NodeId;
-    use stokesforge_plot::{OverlaySpec, Panels, SeriesAxis, SeriesSpec};
+    use stokesforge_plot::{OverlaySpec, Panels, SeriesSpec};
 
     fn spec_of(panels: Vec<PanelSpec>) -> PlotSpec {
         PlotSpec::empty("T").with_panels(Panels::new(panels))
@@ -306,7 +302,6 @@ mod tests {
         let mut spec = base_and_overlay(OverlaySpec::new(true, true));
         let layer = &mut spec.panels.get_mut(1).unwrap();
         layer.series.push(SeriesSpec::new(NodeId::from_raw(900)));
-        layer.series[0].axis = SeriesAxis::Right;
         assert_eq!(
             side_use(&spec, 1, AxisSide::Right).field,
             Some(AxisSide::Left)
@@ -329,18 +324,16 @@ mod tests {
     }
 
     #[test]
-    fn a_real_right_axis_is_not_held_by_an_overlay_on_the_right() {
+    fn the_right_of_the_base_is_held_by_a_right_axis_layer() {
         let mut spec = base_and_overlay(OverlaySpec::new(false, true));
-        assert_eq!(
-            side_use(&spec, 0, AxisSide::Right).held_by,
-            Some(SideHolder::Overlay { layer: 1 })
-        );
-        let base = spec.panels.get_mut(0).unwrap();
-        base.series.push(SeriesSpec::new(NodeId::from_raw(900)));
-        base.series[0].axis = SeriesAxis::Right;
+        spec.panels
+            .get_mut(1)
+            .unwrap()
+            .series
+            .push(SeriesSpec::new(NodeId::from_raw(900)));
         let right = side_use(&spec, 0, AxisSide::Right);
-        assert!(!right.mirror);
-        assert_eq!(right.held_by, None, "it stacks with the overlay bands");
+        assert!(right.mirror);
+        assert_eq!(right.held_by, Some(SideHolder::Overlay { layer: 1 }));
     }
 
     #[test]

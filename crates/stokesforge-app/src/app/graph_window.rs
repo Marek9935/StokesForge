@@ -4937,7 +4937,6 @@ pub(super) mod tests {
                 drawn.y_range.0.max(drawn.y_range.1)
             ))
         );
-        assert_eq!(published.right, None, "no series on the right");
         assert_eq!(published_axis_bounds(&context, graph, 7), None);
         session.shutdown().unwrap();
     }

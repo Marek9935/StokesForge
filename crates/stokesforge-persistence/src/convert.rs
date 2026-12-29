@@ -13,8 +13,8 @@ use stokesforge_plot::{
     AnnotationSpec, AxisDerivation, AxisScale, AxisSpec, ColorBarOrientation, ColorBarPosition,
     ColorBarScale, ColorBarSegment, ColorBarSpec, ColorBarTicks, ColorBarValue, CurveColorSource,
     FreeFrame, FreePage, GridSlack, LayerPlacement, LegendPosition, LegendSpec, LegendText,
-    LegendTextFrom, LineSpec, LineStyle, PanelSpec, PlotSpec, PlotType, SeriesAxis, SeriesSpec,
-    ShapeKind, ShapeSpec, SymbolShape, SymbolSpec, TickDirection, TickNotation,
+    LegendTextFrom, LineSpec, LineStyle, PanelSpec, PlotSpec, PlotType, SeriesSpec, ShapeKind,
+    ShapeSpec, SymbolShape, SymbolSpec, TickDirection, TickNotation,
 };
 
 use crate::right_axis;
@@ -349,24 +349,6 @@ impl From<TextAlignRecord> for stokesforge_plot::TextAlign {
             TextAlignRecord::Left => Self::Left,
             TextAlignRecord::Center => Self::Center,
             TextAlignRecord::Right => Self::Right,
-        }
-    }
-}
-
-impl From<SeriesAxis> for SeriesAxisRecord {
-    fn from(value: SeriesAxis) -> Self {
-        match value {
-            SeriesAxis::Left => SeriesAxisRecord::Left,
-            SeriesAxis::Right => SeriesAxisRecord::Right,
-        }
-    }
-}
-
-impl From<SeriesAxisRecord> for SeriesAxis {
-    fn from(value: SeriesAxisRecord) -> Self {
-        match value {
-            SeriesAxisRecord::Left => SeriesAxis::Left,
-            SeriesAxisRecord::Right => SeriesAxis::Right,
         }
     }
 }
@@ -721,7 +703,7 @@ fn series_spec_to_record(series: &SeriesSpec) -> SeriesSpecRecord {
         name: series.name.clone(),
         line: (&series.line).into(),
         symbol: (&series.symbol).into(),
-        axis: series.axis.into(),
+        axis: SeriesAxisRecord::Left,
         visible: series.visible,
         show_in_legend: series.show_in_legend,
         bar_width: series.bar_width,
@@ -773,7 +755,6 @@ fn record_to_series_spec(
         name: record.name,
         line: record.line.into(),
         symbol: record.symbol.into(),
-        axis: record.axis.into(),
         visible: record.visible,
         show_in_legend: record.show_in_legend,
         bar_width: record.bar_width,
@@ -800,7 +781,7 @@ fn anchor_to_record(anchor: stokesforge_plot::TextAnchor) -> TextAnchorRecord {
     TextAnchorRecord {
         x: anchor.x,
         y: anchor.y,
-        axis: anchor.axis.into(),
+        axis: SeriesAxisRecord::Left,
     }
 }
 
@@ -810,7 +791,6 @@ fn record_to_anchor(record: TextAnchorRecord) -> stokesforge_plot::TextAnchor {
     stokesforge_plot::TextAnchor {
         x: record.x,
         y: record.y,
-        axis: record.axis.into(),
     }
 }
 
@@ -908,7 +888,7 @@ pub(crate) fn panel_spec_to_record(panel: &PanelSpec) -> PanelSpecRecord {
                 visible: annotation.visible,
                 x: annotation.x,
                 y: annotation.y,
-                axis: annotation.axis.into(),
+                axis: SeriesAxisRecord::Left,
                 color: annotation.color.clone(),
                 size: annotation.size,
                 rotation: annotation.rotation,
@@ -959,7 +939,7 @@ fn shape_to_record(shape: &ShapeSpec) -> ShapeSpecRecord {
         y1: shape.y1,
         x2: shape.x2,
         y2: shape.y2,
-        axis: shape.axis.into(),
+        axis: SeriesAxisRecord::Left,
         line_color: shape.line_color.clone(),
         line_width: shape.line_width,
         fill_color: shape.fill_color.clone(),
@@ -979,7 +959,6 @@ fn record_to_shape(record: ShapeSpecRecord) -> ShapeSpec {
         y1: record.y1,
         x2: record.x2,
         y2: record.y2,
-        axis: record.axis.into(),
         line_color: record.line_color,
         line_width: record.line_width,
         fill_color: record.fill_color,
@@ -1032,7 +1011,6 @@ fn record_to_panel_spec(record: PanelSpecRecord) -> Result<PanelSpec, ConvertErr
                 visible: annotation.visible,
                 x: annotation.x,
                 y: annotation.y,
-                axis: annotation.axis.into(),
                 color: annotation.color,
                 size: annotation.size,
                 rotation: annotation.rotation,

@@ -3813,7 +3813,7 @@ const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
     ("widgets/", 304),
     ("shared-pieces/", 50),
-    ("graph-properties/", 20),
+    ("graph-properties/", 19),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
     ("grid/", 25),

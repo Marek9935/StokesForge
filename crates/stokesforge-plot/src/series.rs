@@ -8,7 +8,6 @@ use std::num::NonZeroU32;
 
 use stokesforge_id::NodeId;
 
-use crate::axis::AxisSide;
 use crate::raw::RawVariant;
 use crate::style::{LineSpec, SymbolSpec};
 
@@ -67,36 +66,6 @@ impl PlotType {
     /// the abscissa than lose it.
     pub fn needs_x(&self) -> bool {
         !matches!(self, PlotType::Histogram)
-    }
-}
-
-/// Y axis a series is attached to.
-///
-/// Two variants and not four, where the Python version reused its
-/// `AxisSide` and refused `BOTTOM`/`TOP` at run time: here the refusal no longer
-/// has a reason, the caller has no value to refuse at hand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum SeriesAxis {
-    /// Main ordinate, on the left (default).
-    #[default]
-    Left,
-    /// Secondary ordinate, on the right.
-    Right,
-}
-
-impl SeriesAxis {
-    /// The matching side of the panel, to look up the [`crate::AxisSpec`].
-    pub fn side(self) -> AxisSide {
-        match self {
-            SeriesAxis::Left => AxisSide::Left,
-            SeriesAxis::Right => AxisSide::Right,
-        }
-    }
-}
-
-impl From<SeriesAxis> for AxisSide {
-    fn from(value: SeriesAxis) -> Self {
-        value.side()
     }
 }
 
@@ -214,8 +183,6 @@ pub struct SeriesSpec {
     pub line: LineSpec,
     /// Marker style.
     pub symbol: SymbolSpec,
-    /// Ordinate it is attached to (secondary axis).
-    pub axis: SeriesAxis,
     /// Series is plotted or not.
     pub visible: bool,
     /// Series appears in the legend or not.
@@ -261,7 +228,6 @@ impl SeriesSpec {
             name: String::new(),
             line: LineSpec::default(),
             symbol: SymbolSpec::default(),
-            axis: SeriesAxis::Left,
             visible: true,
             show_in_legend: true,
             bar_width: None,

@@ -963,7 +963,7 @@ fn curve_page(
             [series.x_error, series.y_error],
         )
     };
-    let mut axis = side.sides.row(panel.series[*index].axis);
+    let mut axis = side.sides.row();
     let shown = axis.side;
     // The key tells a curve page from a group page: group ids can equal ranks.
     commit |= series_curve_editor(
@@ -1069,7 +1069,7 @@ fn group_page(
     }
     let before = panel.series[first].clone();
     let page = TargetPage::new((layer, true, group), pick);
-    let mut axis = side.sides.row(before.axis);
+    let mut axis = side.sides.row();
     let shown = axis.side;
     commit |= series_group_editor(
         ui,

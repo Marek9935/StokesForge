@@ -35,7 +35,7 @@ use std::collections::BTreeMap;
 use stokesforge_id::NodeId;
 use stokesforge_plot::{
     AxisSide, AxisSpec, FreeFrame, LayerPlacement, OverlaySpec, PanelSpec, PlotSpec, PlotType,
-    SeriesAxis, SeriesSpec,
+    SeriesSpec,
 };
 
 use crate::column::ColumnRole;
@@ -377,18 +377,16 @@ pub fn can_change_y_side(spec: &PlotSpec, panel: usize) -> bool {
 /// right axis layer, or (older graphs) a curve on the right scale of the layer
 /// itself?
 fn right_side_taken(spec: &PlotSpec, panel: usize) -> bool {
-    spec.panels
-        .get(panel)
-        .is_some_and(PanelSpec::uses_right_axis)
-        || !right_axis_layers(spec, panel).is_empty()
+    !right_axis_layers(spec, panel).is_empty()
 }
 
 /// [`PanelSpec::frame_closed`] with the right axis layers of the cell taken
 /// into account (#769): their axis closes the right side.
 pub fn frame_closed(spec: &PlotSpec, panel: usize) -> bool {
+    let taken = right_side_taken(spec, panel);
     spec.panels
         .get(panel)
-        .is_some_and(|p| p.frame_closed_with(right_side_taken(spec, panel)))
+        .is_some_and(|p| p.overlay.is_none() && p.top.mirror && (taken || p.right.mirror))
 }
 
 /// [`PanelSpec::set_frame_closed`] with the right axis layers of the cell taken
@@ -398,7 +396,12 @@ pub fn set_frame_closed(spec: &mut PlotSpec, panel: usize, closed: bool) -> bool
     let Some(target) = spec.panels.get_mut(panel) else {
         return false;
     };
-    target.set_frame_closed_with(closed, taken);
+    // The right side is held by the axis of a layer: leave the mirror alone.
+    let right = taken.then(|| target.right.clone());
+    target.set_frame_closed(closed);
+    if let Some(right) = right {
+        target.right = right;
+    }
     true
 }
 
@@ -519,23 +522,15 @@ pub fn move_series_to_side(
     index: usize,
     target: AxisTarget,
 ) -> Option<(usize, usize)> {
-    let series = spec.panels.get(panel)?.series.get(index)?;
-    let legacy_right = series.axis == SeriesAxis::Right;
+    spec.panels.get(panel)?.series.get(index)?;
     let to = destination(spec, panel, target)?;
     if to == panel {
-        // An older graph may still hold a curve on the right scale of the
-        // layer: going Left is the only thing left to do with it.
-        if !legacy_right || target != AxisTarget::Left {
-            return None;
-        }
-        spec.panels.get_mut(panel)?.series.get_mut(index)?.axis = SeriesAxis::Left;
-        return Some((panel, index));
+        return None;
     }
     let source = spec.panels.get_mut(panel)?;
     let index = source.leave_group(index).unwrap_or(index);
-    let mut series = source.series.get(index)?.clone();
+    let series = source.series.get(index)?.clone();
     source.remove_series(index);
-    series.axis = SeriesAxis::Left;
     let dest = spec.panels.get_mut(to)?;
     dest.series.push(series);
     Some((to, dest.series.len() - 1))
@@ -554,17 +549,10 @@ pub fn move_group_to_side(
 ) -> Option<(usize, u32)> {
     let source = spec.panels.get(panel)?;
     let members = source.group_members(group);
-    let first = *members.first()?;
-    let legacy_right = source.series.get(first)?.axis == SeriesAxis::Right;
+    members.first()?;
     let to = destination(spec, panel, target)?;
     if to == panel {
-        if !legacy_right || target != AxisTarget::Left {
-            return None;
-        }
-        for member in members {
-            spec.panels.get_mut(panel)?.series.get_mut(member)?.axis = SeriesAxis::Left;
-        }
-        return Some((panel, group));
+        return None;
     }
     let id = spec.panels.get(to)?.next_group_id();
     let source = spec.panels.get_mut(panel)?;
@@ -574,7 +562,6 @@ pub fn move_group_to_side(
         .map(|series| {
             let mut series = series.clone();
             series.group = Some(id);
-            series.axis = SeriesAxis::Left;
             series
         })
         .collect();
@@ -3532,7 +3519,10 @@ mod y_side_tests {
         let mut spec = spec(&["a", "bb"]);
         set_frame_closed(&mut spec, 0, true);
         assert!(frame_closed(&spec, 0));
-        move_series_to_side(&mut spec, 0, 1, AxisTarget::NewRight).unwrap();
+        let (layer, _) = move_series_to_side(&mut spec, 0, 1, AxisTarget::NewRight).unwrap();
+        // The new axis has numbers and ticks although the frame is closed
+        // (#649): they are those of the left axis.
+        assert!(spec.panels[layer].left.tick_labels && spec.panels[layer].left.ticks);
         spec.panels.get_mut(0).unwrap().right.mirror = false;
         assert!(frame_closed(&spec, 0));
         set_frame_closed(&mut spec, 0, false);

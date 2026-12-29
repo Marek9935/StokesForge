@@ -178,7 +178,7 @@ fn log_series_not_positive(tree: &Tree, name: &str, spec: &PlotSpec) -> Vec<(Str
     for panel in spec.panels.as_slice() {
         for series in &panel.series {
             let (y_axis, x_axis) = (
-                panel.axis(series.axis.side()).scale == AxisScale::Log,
+                panel.left.scale == AxisScale::Log,
                 panel.bottom.scale == AxisScale::Log,
             );
             let mut read_values = Vec::new();

@@ -6,7 +6,7 @@ use stokesforge_id::NodeId;
 use crate::annotation::AnnotationSpec;
 use crate::axis::{AxisSide, AxisSpec};
 use crate::legend::LegendSpec;
-use crate::series::{SeriesAxis, SeriesSpec};
+use crate::series::SeriesSpec;
 use crate::spec::{FALLBACK_FRAME, MAX_FIGURE_EXTENT, MAX_FRAME_SIZE, MIN_FRAME_SIZE};
 use crate::text_anchor::TextAnchor;
 
@@ -315,49 +315,13 @@ impl PanelSpec {
         }
     }
 
-    /// True if at least one series is attached to the right axis — this is what
-    /// decides to display it.
-    pub fn uses_right_axis(&self) -> bool {
-        self.series.iter().any(|s| s.axis == SeriesAxis::Right)
-    }
-
-    /// Attaches the series `index` to a Y axis (#358). Choosing the right axis
-    /// also makes it visible: otherwise the series would be silently drawn on
-    /// the left scale. A right axis that was a mirror of a closed frame (#649)
-    /// is a real axis from now on and gets its numbers and ticks back. Going
-    /// back to the left hides nothing. No effect if the index is out of range.
-    pub fn set_series_axis(&mut self, index: usize, axis: SeriesAxis) {
-        let Some(series) = self.series.get_mut(index) else {
-            return;
-        };
-        series.axis = axis;
-        if axis == SeriesAxis::Right {
-            self.right.visible = true;
-            self.give_right_axis_its_numbers();
-        }
-    }
-
-    /// A right axis that is a mirror (closed frame, no numbers, no ticks) and
-    /// carries a series is a real axis (#649): numbers and ticks come back.
-    pub fn give_right_axis_its_numbers(&mut self) {
-        if self.overlay.is_none() && self.right.mirror && self.uses_right_axis() {
-            self.right.tick_labels = true;
-            self.right.ticks = true;
-        }
-    }
-
     /// A top axis that shows a unit derived from the bottom one carries its
     /// own numbers (#657, form 657-2 card R5b): a closed frame that would
-    /// strip them gives its numbers and tick marks back, as for a right axis
-    /// that carries a curve ([`Self::give_right_axis_its_numbers`]). The line
-    /// still closes the frame. An open frame and a top axis without a unit are
+    /// strip them gives its numbers and tick marks back. The line still
+    /// closes the frame. An open frame and a top axis without a unit are
     /// left as they are.
     pub fn give_top_axis_its_numbers(&mut self) {
-        self.give_top_axis_numbers_if(self.frame_closed());
-    }
-
-    fn give_top_axis_numbers_if(&mut self, closed: bool) {
-        if closed && self.derived_top().is_some() {
+        if self.frame_closed() && self.derived_top().is_some() {
             self.top.tick_labels = true;
             self.top.ticks = true;
             self.top.minor_ticks = self.bottom.minor_ticks;
@@ -396,42 +360,27 @@ impl PanelSpec {
         }
     }
 
-    /// The right axis is a mirror of the left one (#176): only
-    /// when no series is attached to it, otherwise it is a real axis.
+    /// The right axis is a mirror of the left one (#176).
     pub fn mirrors_right(&self) -> bool {
-        self.overlay.is_none() && self.right.mirror && !self.uses_right_axis()
+        self.overlay.is_none() && self.right.mirror
     }
 
-    /// The frame is closed (#344): the top is a mirror, and so is the right
-    /// as long as no series is attached to it (otherwise the right is a real
-    /// axis and only the top counts). False on an overlaid layer.
+    /// The frame is closed (#344): the top and the right are mirrors. False on
+    /// an overlaid layer. A right axis layer of the cell also closes the right
+    /// side, which only the graph knows (`compose::frame_closed`).
     pub fn frame_closed(&self) -> bool {
-        self.frame_closed_with(self.uses_right_axis())
-    }
-
-    /// [`PanelSpec::frame_closed`] when the caller knows more than the layer
-    /// about who holds the right side (#769: a right axis layer of the cell).
-    pub fn frame_closed_with(&self, right_taken: bool) -> bool {
-        self.overlay.is_none() && self.top.mirror && (right_taken || self.right.mirror)
+        self.overlay.is_none() && self.top.mirror && self.right.mirror
     }
 
     /// Closes or reopens the frame (#344), in one gesture. Closing sets the top
-    /// (and the right, if no series is attached to it) as a mirror without
-    /// numbers, and **copies once** the tick marks of the bottom (top) and left
+    /// and the right as mirrors without numbers, and **copies once** the tick marks of the bottom (top) and left
     /// (right): presence, direction and minor ticks; they are then set separately. Reopening
     /// turns these mirrors off and gives their numbers back. No effect on an
     /// overlaid layer (which has its own axes, #167).
     pub fn set_frame_closed(&mut self, closed: bool) {
-        self.set_frame_closed_with(closed, self.uses_right_axis());
-    }
-
-    /// [`PanelSpec::set_frame_closed`] when a right axis layer of the cell may
-    /// hold the right side (#769): `right_taken` leaves the right axis alone.
-    pub fn set_frame_closed_with(&mut self, closed: bool, right_taken: bool) {
         if self.overlay.is_some() {
             return;
         }
-        let with_right = !right_taken;
         let (bottom, left) = (self.bottom.clone(), self.left.clone());
         let set = |mirror: &mut crate::AxisSpec, source: &crate::AxisSpec| {
             mirror.mirror = closed;
@@ -444,12 +393,8 @@ impl PanelSpec {
             }
         };
         set(&mut self.top, &bottom);
-        if with_right {
-            set(&mut self.right, &left);
-        }
-        if closed {
-            self.give_top_axis_numbers_if(self.frame_closed_with(right_taken));
-        }
+        set(&mut self.right, &left);
+        self.give_top_axis_its_numbers();
     }
 
     /// Columns referenced by the series of the panel, without duplicates, in
@@ -1204,40 +1149,6 @@ mod group_tests {
 
     fn make_series(n: u64) -> SeriesSpec {
         SeriesSpec::new(NodeId::from_raw(n))
-    }
-
-    /// #358: choosing the right axis shows it (else the series would be drawn
-    /// on the left scale); going back to the left hides nothing.
-    #[test]
-    fn set_series_axis_right_shows_the_right_axis_and_left_hides_nothing() {
-        let mut panel = PanelSpec::default();
-        panel.series.push(make_series(1));
-        panel.right.visible = false;
-        panel.set_series_axis(0, SeriesAxis::Right);
-        assert_eq!(panel.series[0].axis, SeriesAxis::Right);
-        assert!(panel.right.visible);
-        panel.set_series_axis(0, SeriesAxis::Left);
-        assert_eq!(panel.series[0].axis, SeriesAxis::Left);
-        assert!(panel.right.visible);
-        // Out of range: nothing happens.
-        panel.set_series_axis(9, SeriesAxis::Right);
-    }
-
-    /// #649: a curve attached to the right axis of a closed frame gets that
-    /// axis's numbers and ticks back (the mirror had none). Witness: remove
-    /// `give_right_axis_its_numbers` from `set_series_axis`.
-    #[test]
-    fn a_curve_on_the_right_of_a_closed_frame_gives_the_right_axis_its_numbers() {
-        let mut panel = PanelSpec::default();
-        panel.series.push(make_series(1));
-        panel.set_frame_closed(true);
-        panel.right.ticks = false;
-        panel.right.minor_ticks = false;
-        assert!(!panel.right.tick_labels);
-        panel.set_series_axis(0, SeriesAxis::Right);
-        assert!(panel.right.tick_labels);
-        assert!(panel.right.ticks);
-        assert!(panel.frame_closed());
     }
 
     /// #257: `remove_series` removes exactly the series of rank `index`, without

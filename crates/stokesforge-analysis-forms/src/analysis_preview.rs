@@ -77,8 +77,8 @@ fn source_axes(form: &AnalysisForm) -> Option<(&AxisSpec, &AxisSpec)> {
     let (spec, sources) = form.graph_source.as_ref()?;
     let source = sources.get(form.current)?;
     let panel = spec.panels.get(source.panel)?;
-    let curve = panel.series.get(source.index)?;
-    Some((&panel.bottom, panel.axis(curve.axis.side())))
+    panel.series.get(source.index)?;
+    Some((&panel.bottom, &panel.left))
 }
 
 /// The transform of `rect` for these bounds; `None` for a rectangle with no

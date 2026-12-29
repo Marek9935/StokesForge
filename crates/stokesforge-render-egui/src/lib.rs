@@ -100,7 +100,7 @@ use plotters::drawing::IntoDrawingArea;
 use stokesforge_core::node::NodeKind;
 use stokesforge_core::resolve::{resolve_spec, ResolvedPlot};
 use stokesforge_core::{NodeId, Tree};
-use stokesforge_plot::{FreeFrame, PlotSpec, SeriesAxis};
+use stokesforge_plot::{FreeFrame, PlotSpec};
 
 pub use object_ref::{same_selection, ObjectRef, SelectionKind};
 use stokesforge_render::formula::FormulaCache;
@@ -3322,11 +3322,7 @@ impl GraphView {
             Some(index) => last.panels.iter().find(|panel| panel.index == index),
         }?;
         let (x, y) = PanelTransform::of(panel)?.pixel_to_data(center.x as f64, center.y as f64)?;
-        Some(TextAnchor {
-            x,
-            y,
-            axis: SeriesAxis::Left,
-        })
+        Some(TextAnchor { x, y })
     }
 
     /// Crosshair, point designation and rubber-band zoom rectangle —

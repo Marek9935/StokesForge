@@ -13,7 +13,7 @@
 //! [`GraphEvent::ColorBarResized`] is sent on release.
 
 use egui::{Painter, PointerButton, Pos2, Response, Stroke, StrokeKind};
-use stokesforge_plot::{PlotSpec, SeriesAxis, TextAnchor, TextTarget};
+use stokesforge_plot::{PlotSpec, TextAnchor, TextTarget};
 use stokesforge_render::color_bar::{resize_handles, resized};
 use stokesforge_render::PanelTransform;
 
@@ -210,11 +210,7 @@ impl GraphView {
             .find(|drawn| drawn.index == panel)
             .and_then(PanelTransform::of)?
             .pixel_to_data(centre.0, centre.1)?;
-        Some(TextAnchor {
-            x,
-            y,
-            axis: SeriesAxis::Left,
-        })
+        Some(TextAnchor { x, y })
     }
 
     /// The handles of the selected bar, over the figure.

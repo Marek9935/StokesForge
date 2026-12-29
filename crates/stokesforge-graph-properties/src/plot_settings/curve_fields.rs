@@ -5,7 +5,7 @@ use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
 use stokesforge_core::compose::{self, AxisTarget};
 use stokesforge_core::NodeId;
-use stokesforge_plot::{LegendPosition, LineStyle, PlotSpec, PlotType, SeriesAxis, SymbolShape};
+use stokesforge_plot::{LegendPosition, LineStyle, PlotSpec, PlotType, SymbolShape};
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_text;
@@ -58,12 +58,10 @@ impl LayerSides {
         }
     }
 
-    /// The Y axis row of a curve drawn against `axis`.
-    pub(crate) fn row(&self, axis: SeriesAxis) -> YAxisRow<'_> {
+    /// The Y axis row of a curve of the layer.
+    pub(crate) fn row(&self) -> YAxisRow<'_> {
         let side = match self.on_right {
             Some(layer) => YSide::Right(Some(layer)),
-            // A curve an older graph left on the right scale of its layer.
-            None if axis == SeriesAxis::Right => YSide::Right(self.right.first().copied()),
             None => YSide::Left,
         };
         YAxisRow { side, sides: self }

@@ -639,7 +639,6 @@ fn strip_panel(panel: &mut PanelSpec) {
         let mut kept = SeriesSpec::new(NO_COLUMN);
         kept.plot_type = series.plot_type.clone();
         kept.group = series.group;
-        kept.axis = series.axis;
         kept.line = series.line.clone();
         kept.symbol = series.symbol.clone();
         *series = kept;
@@ -849,9 +848,8 @@ fn apply_panel(
         apply_axis(target.axis_mut(side), theme.axis(side), families, rule);
     }
     if families.contains(ThemeFamily::Axes) {
-        // A closed theme's mirror must not strip a real right axis (#649).
-        target.give_right_axis_its_numbers();
-        // ... nor the numbers of a top axis in a derived unit (#657).
+        // A closed theme's mirror must not strip the numbers of a top axis
+        // in a derived unit (#657).
         target.give_top_axis_its_numbers();
     }
     // The legend text colour is a colour of the Legend family; under the
@@ -1329,7 +1327,6 @@ fn every_field_has_a_family(
         name: _,           // never: data
         line: _,           // Curves
         symbol: _,         // Curves
-        axis: _,           // never: which axis the data uses
         visible: _,        // never: state of the data
         show_in_legend: _, // never: state of the data
         bar_width: _,      // never: tied to the data
@@ -2277,9 +2274,12 @@ mod tests {
     fn a_closed_theme_leaves_a_right_axis_curve_its_numbers() {
         let light = crate::builtin_themes::original(0).expect("light");
         let mut target = graph(&[&["#4c78a8", "#123456"]]);
-        target.panels.get_mut(0).unwrap().series[1].axis = crate::SeriesAxis::Right;
+        let mut layer =
+            crate::PanelSpec::overlay_on(&target.panels[0], crate::OverlaySpec::new(false, true));
+        layer.series.push(target.panels[0].series[1].clone());
+        target.panels.push(layer);
         target.apply_theme_parts(&light, light.parts);
-        let right = &panel(&target, 0).right;
+        let right = &panel(&target, 1).left;
         assert!(right.tick_labels && right.ticks);
     }
 

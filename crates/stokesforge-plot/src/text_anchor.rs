@@ -15,7 +15,6 @@
 //! (#163): both stay plotted in the margins.
 
 use crate::axis::AxisSide;
-use crate::series::SeriesAxis;
 use crate::spec::PlotSpec;
 
 /// Where a moved text is placed: its **center**, in data.
@@ -23,20 +22,14 @@ use crate::spec::PlotSpec;
 pub struct TextAnchor {
     /// Abscissa of the center, in data.
     pub x: f64,
-    /// Ordinate of the center, in data of the axis [`Self::axis`].
+    /// Ordinate of the center, in data of the Y axis of its layer.
     pub y: f64,
-    /// Ordinate it is attached to: left or right, like a free text.
-    pub axis: SeriesAxis,
 }
 
 impl TextAnchor {
-    /// An anchor at the point `(x, y)` of the left ordinate.
+    /// An anchor at the point `(x, y)`.
     pub const fn new(x: f64, y: f64) -> Self {
-        Self {
-            x,
-            y,
-            axis: SeriesAxis::Left,
-        }
+        Self { x, y }
     }
 
     /// True if the anchor is usable: finite coordinates. An anchor coming

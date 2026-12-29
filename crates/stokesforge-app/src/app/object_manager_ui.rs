@@ -7954,11 +7954,7 @@ mod tests {
         app.with_graph_view(graph, |view| {
             view.select_object_set(set[1], &[set[0]], None, &spec)
         });
-        let anchor = stokesforge_plot::TextAnchor {
-            x: 1.0,
-            y: 2.0,
-            axis: stokesforge_plot::SeriesAxis::Left,
-        };
+        let anchor = stokesforge_plot::TextAnchor::new(1.0, 2.0);
         app.dispatch_action(
             &ctx,
             Action::SetLinkedTexts {
