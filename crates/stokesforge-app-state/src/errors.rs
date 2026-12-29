@@ -223,9 +223,11 @@ pub mod model {
                 error_message(&text_column),
                 "Column C (Notes) contains text, so the row cannot be transposed"
             );
-            crate::i18n::set_language(crate::i18n::Language::French);
+            // The other loader, not the global language: the tests of the other
+            // modules read it at the same time under a plain `cargo test`.
+            let french = crate::i18n::build_loader(crate::i18n::Language::French);
             assert_eq!(
-                error_message(&text_column),
+                tr!(in &french; "error-model-transpose-not-numeric", letter = "C", name = "Notes"),
                 "La colonne C (Notes) contient du texte, la ligne ne peut donc pas être transposée" // lang: fr
             );
         }

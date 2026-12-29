@@ -916,8 +916,8 @@ mod tests {
         let (id, _starter) = open_gain(&mut state, graph);
         state.dispatch(Action::ExtensionAttach { id, graph });
         let mut view = state.extension_view(id).unwrap();
-        let sentence = "Column B (Temperature) contains text. Only numeric columns \
-                        allow a row to be analyzed";
+        let sentence = "Column B (Temperature) has an x' value but not the role Y, so \
+                        the transposed row would lose its point";
         view.status.text = sentence.to_owned();
         view.status.tone = StatusTone::Error;
         let strip = egui::Rect::from_min_size(egui::pos2(500.0, 0.0), egui::vec2(300.0, 600.0));
