@@ -2,8 +2,8 @@
 //! states (stale, modified), refresh and life of the link.
 
 use stokesforge_core::{
-    Column, ColumnMeta, ColumnRole, ColumnType, CoreError, MixedCell, NodeId, Project, ValueBlock,
-    TRANSPOSE_MARK,
+    read_row, Column, ColumnMeta, ColumnRole, ColumnType, CoreError, MixedCell, NodeId, Project,
+    ValueBlock, TRANSPOSE_MARK,
 };
 
 struct Fixture {
@@ -1029,4 +1029,86 @@ fn a_renamed_long_name_of_the_x_column_survives_a_mode_switch() {
     }
     f.project.recalculate_transpose(sheet).unwrap();
     assert_eq!(long_name(&f.project, x), "Wavelength");
+}
+
+/// #767: an extension reads a row before its sheet exists. The read gives the
+/// numbers `transpose_rows` then writes (x', index mode, short column, X column
+/// left out) and writes nothing. Witness: read the X columns too.
+#[test]
+fn reading_a_row_gives_what_the_transposed_sheet_holds() {
+    let with_x_primes = fixture();
+
+    let mut short = fixture();
+    short.project.set_length(short.cols[1], 1).unwrap();
+    let mut x = Column::from_f64(&[0.0, 1.0, 2.0]);
+    x.set_meta(ColumnMeta {
+        role: ColumnRole::X,
+        x_prime: Some(99.0),
+        ..ColumnMeta::default()
+    });
+    short
+        .project
+        .add_column(short.sheet, Some(0), Some("Time"), x)
+        .unwrap();
+
+    let mut index = fixture();
+    for column in index.cols.clone() {
+        let mut meta = index
+            .project
+            .tree()
+            .node(column)
+            .unwrap()
+            .as_column()
+            .unwrap()
+            .meta()
+            .clone();
+        meta.x_prime = None;
+        index.project.set_column_meta(column, meta).unwrap();
+    }
+
+    for (mut f, index_mode) in [(with_x_primes, false), (short, false), (index, true)] {
+        let before = f.project.tree().clone();
+        let read = read_row(f.project.tree(), f.sheet, 2).unwrap();
+        assert_eq!(f.project.tree().as_ref(), before.as_ref());
+        let sheet = f.project.transpose_rows(f.sheet, &[2]).unwrap();
+        let cols = children(&f.project, sheet);
+        assert_eq!(read.x, values(&f.project, cols[0]));
+        assert!(read.same_values(&values(&f.project, cols[1])), "{read:?}");
+        assert_eq!(read.index_mode, index_mode);
+    }
+}
+
+/// #767: a row the transposition refuses is refused by the read, with the same
+/// error. Witness: skip `unfollowable_column` in the read.
+#[test]
+fn reading_a_row_refuses_what_the_transposition_refuses() {
+    let mut no_x_prime = fixture();
+    no_x_prime
+        .project
+        .add_column(
+            no_x_prime.sheet,
+            None,
+            Some("Time"),
+            Column::from_f64(&[1.0]),
+        )
+        .unwrap();
+    let mut text = fixture();
+    let first = text.cols[0];
+    text.project
+        .set_column_type(first, ColumnType::Mixed)
+        .unwrap();
+    text.project
+        .set_values(
+            first,
+            0,
+            ValueBlock::Mixed(vec![MixedCell::Text("n/a".into())]),
+        )
+        .unwrap();
+    for mut f in [no_x_prime, text] {
+        let refused = read_row(f.project.tree(), f.sheet, 1).unwrap_err();
+        assert_eq!(
+            f.project.transpose_rows(f.sheet, &[1]).unwrap_err(),
+            refused
+        );
+    }
 }

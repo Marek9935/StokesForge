@@ -367,6 +367,10 @@ rollback, `.stf`). It is not a node.
   followed sheet **does not** switch by itself, it keeps its numbers and reads
   Out of date; only an explicit Recalculate switches to 1, 2, 3... (and warns,
   see `docs/windows.md`).
+- **Reading a row without the sheet (#767).** `read_row(tree, source, row)`
+  gives the x' and the numbers the columns "x'" and "Row N" would hold, or the
+  refusal above, and writes nothing. It is what an extension computes on before
+  its first write creates the sheet; the transposition uses the same read.
 - Life of the link: source deleted or transposed sheet deleted, the link
   disappears (`Project::prune_transposes`) and the sheet that remains is
   ordinary, without loss; source renamed, the transposed sheet follows ("Newᵀ"),
