@@ -2355,6 +2355,91 @@ fn an_extension_with_two_data_rows_opened_on_two_columns_gets_both() {
     );
 }
 
+/// A two-input extension, asking for the rows or not.
+fn declare_pair(fx: &Fx, transpose_rows: bool) {
+    fx.starter.set_setup(move |process| {
+        let mut ui = UiDescription::parse(&json!({
+            "version": 1,
+            "title": "Pair",
+            "inputs": [{ "id": "a", "label": "First" }, { "id": "b", "label": "Second" }],
+            "widgets": []
+        }))
+        .expect("description");
+        ui.transpose_rows = transpose_rows;
+        process.set_ui(Some(Ok(ui)));
+    });
+}
+
+fn open_on_selection(fx: &mut Fx) -> ExtensionId {
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fx.file.clone(),
+        sheet: Some(fx.sheet),
+    });
+    fx.state.poll_extensions();
+    *fx.state.extension_ids().last().expect("an id")
+}
+
+/// #767: whole rows selected are transposed in one entry and fill the Data rows
+/// in order, when the extension is opened and with Use Selection; a row with no
+/// Data row left is not transposed. Witness: take the columns of the selection;
+/// one entry per row.
+#[test]
+fn whole_rows_selected_are_transposed_into_the_data_rows() {
+    let mut fx = row_fixture(&[]);
+    declare_pair(&fx, true);
+    let label = history(&fx);
+    fx.state.select_row(fx.sheet, 2);
+    fx.state.toggle_row_selection(fx.sheet, 3);
+    fx.state.toggle_row_selection(fx.sheet, 1);
+    let id = open_on_selection(&mut fx);
+    assert_eq!(
+        data(&fx, id),
+        ["Book1 › Row 2 of Sheet1", "Book1 › Row 3 of Sheet1"]
+    );
+    assert_eq!(linked(&fx).len(), 3, "x', Row 2, Row 3");
+    fx.undo();
+    assert!(linked(&fx).is_empty());
+    assert_eq!(history(&fx), label);
+
+    fx.state.select_row(fx.sheet, 3);
+    fx.state.toggle_row_selection(fx.sheet, 0);
+    fx.state.dispatch(Action::ExtensionUseSelection {
+        id,
+        sheet: fx.sheet,
+    });
+    assert_eq!(
+        data(&fx, id),
+        ["Book1 › Row 1 of Sheet1", "Book1 › Row 4 of Sheet1"]
+    );
+    fx.undo();
+    assert!(linked(&fx).is_empty());
+}
+
+/// #767: without the keyword, whole rows selected are an error: no transposition,
+/// the Data stays. Witness: take the columns of the selection.
+#[test]
+fn whole_rows_selected_without_the_keyword_are_an_error() {
+    let mut fx = row_fixture(&[]);
+    declare_pair(&fx, false);
+    let label = history(&fx);
+    fx.state.select_row(fx.sheet, 2);
+    let id = open_on_selection(&mut fx);
+    assert_eq!(status(&fx, id), (NOT_TAKEN.into(), StatusTone::Error));
+    assert_eq!(data(&fx, id), ["", ""]);
+    fx.state.select_column(fx.sheet, fx.x);
+    let use_selection = Action::ExtensionUseSelection {
+        id,
+        sheet: fx.sheet,
+    };
+    fx.state.dispatch(use_selection.clone());
+    fx.state.select_row(fx.sheet, 2);
+    fx.state.dispatch(use_selection);
+    assert_eq!(status(&fx, id), (NOT_TAKEN.into(), StatusTone::Error));
+    assert_eq!(data(&fx, id), ["Book1 › X", ""]);
+    assert_eq!(history(&fx), label);
+    assert!(linked(&fx).is_empty());
+}
+
 #[test]
 fn the_first_drag_after_opening_shows_a_preview_on_the_replaced_source_column() {
     let mut fx = fixture();

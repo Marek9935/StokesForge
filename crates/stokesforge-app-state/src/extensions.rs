@@ -847,6 +847,9 @@ struct Instance {
     /// The columns the extension was opened on, kept until its panel is known:
     /// before the hello there is one Data row, so the others would be lost (#618).
     opened_on: Vec<NodeId>,
+    /// The rows it was opened on, kept until the panel says whether it asks for
+    /// them to be transposed (#767).
+    opened_on_rows: Vec<(NodeId, usize)>,
     /// Versions of the Data columns at the last read (U10).
     seen: Vec<(NodeId, u64)>,
     stale: bool,
@@ -1161,6 +1164,7 @@ impl ExtensionsState {
         handle: &SessionHandle,
         wake: Wake,
         columns: &[NodeId],
+        rows: Vec<(NodeId, usize)>,
     ) -> Result<ExtensionId, String> {
         let process = self
             .start_process(file, interpreter, Arc::clone(&wake))
@@ -1192,6 +1196,7 @@ impl ExtensionsState {
             place: Place::Free,
             data: Vec::new(),
             opened_on: columns.to_vec(),
+            opened_on_rows: rows,
             seen: Vec::new(),
             stale: false,
             result: BTreeMap::new(),
@@ -1254,6 +1259,23 @@ impl ExtensionsState {
         Self::after_data_change(instance, ctx, &mut previews);
         self.previews = previews;
         self.bump_previews();
+    }
+
+    /// Rows the user selected for the Data rows (#767): see
+    /// [`Self::take_rows`]. Before the hello they wait for the panel.
+    pub(crate) fn set_rows(&mut self, id: ExtensionId, rows: Vec<(NodeId, usize)>) -> Effects {
+        let mut effects = Effects::default();
+        let Some(at) = self.index(id) else {
+            return effects;
+        };
+        let instance = &mut self.instances[at];
+        if matches!(instance.panel, Panel::Pending) {
+            instance.opened_on_rows = rows;
+        } else {
+            Self::take_rows(instance, &rows, None, &mut effects);
+            self.touch();
+        }
+        effects
     }
 
     /// Switches the first Data row to the curve `curve` of the attached graph.
@@ -1858,8 +1880,11 @@ impl ExtensionsState {
                 }
                 Self::after_data_change(instance, ctx, &mut previews);
             }
+            let rows = std::mem::take(&mut instance.opened_on_rows);
             if let Panel::Broken(error) = &instance.panel {
                 effects.fail.push(sentences::describe_message(error));
+            } else {
+                Self::take_rows(instance, &rows, None, effects);
             }
             changed = true;
         }

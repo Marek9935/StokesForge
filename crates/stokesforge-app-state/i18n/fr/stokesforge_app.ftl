@@ -701,8 +701,8 @@ error-extension-panicked = Le résultat de l'extension n'a pas pu être appliqu�
 # Extensions (#617)
 extension-data-label = Données
 extension-use-selection = Utiliser la sélection
-    .hint = Prend les colonnes sélectionnées dans la feuille comme données
-extension-use-selection-none = Sélectionner d'abord des colonnes dans une feuille
+    .hint = Prend les colonnes ou les lignes sélectionnées dans la feuille comme données
+extension-use-selection-none = Sélectionner d'abord des colonnes ou des lignes dans une feuille
 extension-row-not-taken = Cette extension ne lit pas les lignes. Transposez d'abord la ligne { $number }, puis choisissez sa nouvelle colonne
 extension-attach = Attacher au graphe
     .hint = Affiche ce panneau à droite du graphe actif

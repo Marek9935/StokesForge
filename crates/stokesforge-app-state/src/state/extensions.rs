@@ -294,6 +294,24 @@ impl AppState {
         }
     }
 
+    /// The whole rows selected in `sheet`, which go before its columns: a
+    /// selection of rows touches every column (#767).
+    fn selected_rows_of(&self, sheet: NodeId) -> Vec<(NodeId, usize)> {
+        let Some(selection) = self.selection.get(&sheet) else {
+            return Vec::new();
+        };
+        if !selection.is_full_rows() {
+            return Vec::new();
+        }
+        let count = self.row_count(sheet);
+        selection
+            .full_row_indices()
+            .into_iter()
+            .filter(|row| *row < count)
+            .map(|row| (sheet, row))
+            .collect()
+    }
+
     fn apply_extension_effects(&mut self, effects: Effects) {
         for text in effects.fail {
             self.fail(text);
@@ -340,8 +358,11 @@ impl AppState {
             }
             Action::ExtensionDetach(id) => self.extensions.detach(id),
             Action::ExtensionUseSelection { id, sheet } => {
+                let rows = self.selected_rows_of(sheet);
                 let columns = self.selected_columns_of(sheet);
-                if columns.is_empty() {
+                if !rows.is_empty() {
+                    effects.merge(self.extensions.set_rows(id, rows));
+                } else if columns.is_empty() {
                     effects.warn.push(tr!("extension-use-selection-none"));
                 } else {
                     let ctx = context(&self.snapshot, margins);
@@ -438,7 +459,9 @@ impl AppState {
     }
 
     fn extension_start(&mut self, path: PathBuf, sheet: Option<NodeId>) {
+        let rows = sheet.map(|s| self.selected_rows_of(s)).unwrap_or_default();
         let columns = sheet
+            .filter(|_| rows.is_empty())
             .map(|s| self.selected_columns_of(s))
             .unwrap_or_default();
         let wake = self.extension_wake();
@@ -452,6 +475,7 @@ impl AppState {
             &self.handle,
             wake,
             &columns,
+            rows,
         ) {
             Ok(id) => self.extensions.bring_to_front(id),
             Err(text) => self.fail(text),
