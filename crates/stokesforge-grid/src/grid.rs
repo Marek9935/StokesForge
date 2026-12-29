@@ -709,8 +709,7 @@ fn grid_clipboard_section(
         if ui
             .add_enabled(
                 menu.copy_enabled,
-                egui::Button::new(tr!("action-cut"))
-                    .shortcut_text(ctx.format_shortcut(&SHORTCUT_CUT)),
+                MenuEntry::new(tr!("action-cut")).shortcut_text(ctx.format_shortcut(&SHORTCUT_CUT)),
             )
             .on_disabled_hover_text(tr!("action-copy", "disabled"))
             .clicked()
@@ -728,7 +727,7 @@ fn grid_clipboard_section(
         if ui
             .add_enabled(
                 menu.copy_enabled,
-                egui::Button::new(tr!("action-copy"))
+                MenuEntry::new(tr!("action-copy"))
                     .shortcut_text(ctx.format_shortcut(&SHORTCUT_COPY)),
             )
             .on_disabled_hover_text(tr!("action-copy", "disabled"))
@@ -741,7 +740,7 @@ fn grid_clipboard_section(
         }
         if ui
             .add(
-                egui::Button::new(tr!("action-copy-with-header"))
+                MenuEntry::new(tr!("action-copy-with-header"))
                     .shortcut_text(ctx.format_shortcut(&SHORTCUT_COPY_FULL_COLUMNS)),
             )
             .on_hover_text(tr!("action-copy-with-header", "hint"))
@@ -755,7 +754,7 @@ fn grid_clipboard_section(
         if ui
             .add_enabled(
                 menu.paste_enabled,
-                egui::Button::new(tr!("action-paste"))
+                MenuEntry::new(tr!("action-paste"))
                     .shortcut_text(ctx.format_shortcut(&SHORTCUT_PASTE)),
             )
             .on_disabled_hover_text(tr!("action-paste", "disabled"))
@@ -771,7 +770,7 @@ fn grid_clipboard_section(
         if ui
             .add_enabled(
                 menu.paste_enabled && menu.paste_absolute_enabled,
-                egui::Button::new(tr!("action-paste-in-place"))
+                MenuEntry::new(tr!("action-paste-in-place"))
                     .shortcut_text(ctx.format_shortcut(&SHORTCUT_PASTE_ABSOLUTE)),
             )
             .on_hover_text(tr!("action-paste-in-place", "hint"))
@@ -789,7 +788,7 @@ fn grid_clipboard_section(
         if ui
             .add_enabled(
                 menu.paste_enabled,
-                egui::Button::new(tr!("action-paste-transposed"))
+                MenuEntry::new(tr!("action-paste-transposed"))
                     .shortcut_text(ctx.format_shortcut(&SHORTCUT_PASTE_TRANSPOSED)),
             )
             .on_hover_text(tr!("action-paste-transposed", "hint"))
@@ -822,7 +821,7 @@ fn grid_erase_section(
     sections.section(ui, true, |ui| {
         if menu.offers_keep_formula_data
             && ui
-                .add(egui::Button::new(tr!("action-remove-formula-keep-data")))
+                .add(MenuEntry::new(tr!("action-remove-formula-keep-data")))
                 .on_hover_text(tr!("action-remove-formula-keep-data", "hint"))
                 .clicked()
         {
@@ -831,7 +830,7 @@ fn grid_erase_section(
             ui.close();
         }
         if ui
-            .add(egui::Button::new(tr!("action-clear")).shortcut_text(shortcut_text_backspace()))
+            .add(MenuEntry::new(tr!("action-clear")).shortcut_text(shortcut_text_backspace()))
             .on_hover_text(tr!("action-clear", "hint"))
             .clicked()
         {
@@ -842,7 +841,7 @@ fn grid_erase_section(
         if menu.offers_delete_shift
             && ui
                 .add(
-                    egui::Button::new(if columns {
+                    MenuEntry::new(if columns {
                         tr!("action-delete-columns")
                     } else {
                         tr!("action-delete-shift-up")

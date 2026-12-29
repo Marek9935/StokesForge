@@ -461,7 +461,7 @@ pub fn calculation_section(
             .calculation(id)
             .is_some_and(|calc| calc.stale.is_some());
         if ui
-            .button(tr!("action-calculation-edit"))
+            .add(MenuEntry::new(tr!("action-calculation-edit")))
             .on_hover_text(tr!("action-calculation-edit", "hint"))
             .clicked()
         {
@@ -469,10 +469,7 @@ pub fn calculation_section(
             ui.close();
         }
         if ui
-            .add_enabled(
-                stale,
-                egui::Button::new(tr!("action-calculation-recalculate")),
-            )
+            .add_enabled(stale, MenuEntry::new(tr!("action-calculation-recalculate")))
             .on_hover_text(tr!("action-calculation-recalculate", "hint"))
             .on_disabled_hover_text(tr!("action-calculation-recalculate", "disabled"))
             .clicked()
@@ -481,7 +478,7 @@ pub fn calculation_section(
             ui.close();
         }
         if ui
-            .button(tr!("action-calculation-detach"))
+            .add(MenuEntry::new(tr!("action-calculation-detach")))
             .on_hover_text(tr!("action-calculation-detach", "hint"))
             .clicked()
         {
@@ -489,7 +486,7 @@ pub fn calculation_section(
             ui.close();
         }
         if ui
-            .button(tr!("action-calculation-delete"))
+            .add(MenuEntry::new(tr!("action-calculation-delete")))
             .on_hover_text(tr!("action-calculation-delete", "hint"))
             .clicked()
         {

@@ -712,8 +712,8 @@ fn the_separators_guard_sees_a_hand_written_rule_in_a_menu() {
 /// `.ui(`. An egui button in a menu highlights its whole click zone: the entry
 /// is a `MenuEntry`.
 ///
-/// Limit: a raw button in a function that a menu calls is seen only if the name
-/// of the function contains "menu" ([`menu_zones`]).
+/// A raw button counts in the menu zones ([`menu_zones`]) and in every function
+/// that calls `ui.close()`: only the entry of a menu closes one.
 fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
@@ -724,7 +724,16 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
         let zones: Vec<(usize, usize)> = if file.path == IMPORT_TEMPLATE_MENU {
             Vec::new()
         } else {
-            menu_zones(&source.mask)
+            let mut zones = menu_zones(&source.mask);
+            zones.extend(
+                functions(&source.mask)
+                    .into_iter()
+                    .filter_map(|(position, _)| body(&source.mask, position))
+                    .filter(|(start, end)| {
+                        (*start..*end).any(|i| starts_with_at(&source.mask, i, "ui.close()"))
+                    }),
+            );
+            zones
         };
         for i in 0..source.mask.len() {
             let raw_button = starts_with_at(&source.mask, i, ".button(")
@@ -804,6 +813,7 @@ fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
         "fn f(ui: &mut Ui) { SubMenuButton::new(t).ui(ui, c); }",
         "fn f(ui: &mut Ui) { ui.menu_button(t, c); }",
         "fn f_menu(ui: &mut Ui) { if ui.button(t).clicked() {} }",
+        "fn f_section(ui: &mut Ui) { if ui.button(t).clicked() { ui.close(); } }",
         "fn f(r: Response) { context_menu(&r, |ui| { ui.add(egui::Button::new(t)); }); }",
         "fn f(ui: &mut Ui) { egui::MenuBar::new().ui(ui, |ui| {}); }",
         "fn f(ui: &mut Ui) { MenuBar::new().style(s).ui(ui, c); let x = menu_config(); }",
