@@ -666,22 +666,20 @@ mod tests {
                 // page the tree has scrolled down to it. So it is for the
                 // Color bar in the pseudo-locale, whose longer rows are two
                 // lines high (#760): the first row is then out of view.
-                let rows = match tab {
-                    PlotSettingsTab::Theme => {
-                        vec![PlotSettingsTab::Legend, PlotSettingsTab::Theme]
+                let mut rows = vec![
+                    PlotSettingsTab::Essentials,
+                    PlotSettingsTab::Graph,
+                    PlotSettingsTab::Size,
+                    PlotSettingsTab::Legend,
+                ];
+                if tab == PlotSettingsTab::Theme {
+                    rows = vec![PlotSettingsTab::Legend, PlotSettingsTab::Theme];
+                } else if tab == PlotSettingsTab::ColorBar {
+                    rows.push(PlotSettingsTab::ColorBar);
+                    if language == Language::PseudoEnglish {
+                        rows.retain(|row| *row != PlotSettingsTab::Essentials);
                     }
-                    PlotSettingsTab::ColorBar => vec![
-                        PlotSettingsTab::Graph,
-                        PlotSettingsTab::Size,
-                        PlotSettingsTab::Legend,
-                    ],
-                    _ => vec![
-                        PlotSettingsTab::Essentials,
-                        PlotSettingsTab::Graph,
-                        PlotSettingsTab::Size,
-                        PlotSettingsTab::Legend,
-                    ],
-                };
+                }
                 for row in rows.into_iter().map(PlotSettingsTab::label) {
                     assert!(is_painted(&painted, &row), "{tab:?}: no row {row:?}");
                 }
