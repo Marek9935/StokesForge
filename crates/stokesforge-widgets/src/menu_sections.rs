@@ -67,11 +67,15 @@ pub fn context_menu(response: &egui::Response, contents: impl FnOnce(&mut egui::
     // closes it in the same frame because the click is "outside" of it and of
     // its open submenu: ignore the click for this frame. The submenu is not
     // painted in that frame (the ids under `sized_again` differ), so it has no
-    // say and egui forgets it.
+    // say and egui forgets it. The pass only measures: discard it, or the empty
+    // box of the popup, still at its old size, would show for one frame. The
+    // next pass of the same frame has no click and paints the menu as usual.
     popup
         .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
         .show(|ui| sized_again(ui, contents));
-    response.ctx.request_repaint();
+    response
+        .ctx
+        .request_discard("a right-click menu moved: measure its new content");
 }
 
 /// Paints `contents` as the first frame of a menu does, invisible and at its
@@ -321,6 +325,9 @@ mod tests {
                 let checkbox = ui.checkbox(&mut self.checked, "Check");
                 self.rows.push(("checkbox", checkbox.rect));
                 let choice = menu_choice(ui, true, "Choice");
+                if choice.clicked() {
+                    self.acted.push("choice");
+                }
                 self.rows.push(("choice", choice.rect));
             });
             sections.section(ui, true, |ui| {
@@ -517,6 +524,16 @@ mod tests {
             assert!(!bench.sub_rows.is_empty(), "{what}: the submenu closed");
             assert!(bench.acted.is_empty(), "{what}: {:?}", bench.acted);
         }
+        // A right-click in the submenu, on an entry and on its margin.
+        for (what, pos) in [("entry", bench.sub_row("one").center()), points[1]] {
+            bench.click_at(&context, pos, egui::PointerButton::Secondary);
+            assert!(!bench.rows.is_empty(), "right {what}: the menu closed");
+            assert!(
+                !bench.sub_rows.is_empty(),
+                "right {what}: the submenu closed"
+            );
+            assert!(bench.acted.is_empty(), "right {what}: {:?}", bench.acted);
+        }
         bench.click_at(
             &context,
             bench.sub_row("one").center(),
@@ -552,7 +569,8 @@ mod tests {
     /// #764: a second right-click beside the menu moves it there in one click,
     /// with the content of the new point, whether or not a submenu was open and
     /// whether the other target is painted before or after. Witnesses: drop the
-    /// special frame of `context_menu`; drop its `open_item` reset.
+    /// special frame of `context_menu`; show the contents directly instead of
+    /// through `sized_again` (the open submenu then has its say on the click).
     #[test]
     fn a_second_right_click_moves_the_menu_at_once() {
         let second = egui::PointerButton::Secondary;
@@ -617,6 +635,33 @@ mod tests {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
         assert!(screen.contains_rect(corner), "{corner:?}");
         assert!(!bench.rows.is_empty());
+    }
+
+    /// #764: the frame shown right after the second right-click already paints
+    /// the new content, at its final size: the pass that measures the moved menu
+    /// is never displayed. Witness: `request_repaint` instead of
+    /// `request_discard` in `context_menu`.
+    #[test]
+    fn a_moved_menu_is_never_shown_empty() {
+        let context = context();
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        let pos = egui::pos2(450.0, 100.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        bench.frame(&context, vec![egui::Event::PointerMoved(pos)]);
+        bench.frame(&context, vec![button(true)]);
+        let shown = texts(&image(&context, vec![button(false)], |ui| bench.paint(ui)));
+        assert!(
+            shown.iter().any(|t| t.text.starts_with("A very")),
+            "the new content is visible"
+        );
+        let first_shown = menu_rect(&context, "left");
+        bench.settle(&context);
+        assert_eq!(first_shown, menu_rect(&context, "left"));
     }
 
     fn separators(present: &[bool]) -> (usize, usize) {
