@@ -4349,6 +4349,35 @@ fn draw_panel<'a, DB: DrawingBackend>(
     // in pixels, measured on the real plot area (`frame.1`), and the home-made
     // marks start on the line of the strip, not on the frame.
     if let Some(o) = overlay {
+        // The grid of its own axes (#772): the lines Plotters gives an
+        // ordinary axis (light, then bold), at the places of the tick marks,
+        // projected by the secondary frame (up to a pixel off the main one).
+        // Like that of an ordinary axis, it stays when the axis is hidden.
+        let (main, second) = (chart.plotting_area(), chart.secondary_plotting_area());
+        let coord = main.as_coord_spec();
+        let grid_ink = |axis: &AxisSpec| graph_inks.axes(&axis.tick_color, ink);
+        if o.x_top && spec.bottom.grid {
+            let pixels = grid_points(coord.x_spec(), x_count)
+                .map(|points| points.map(|v| second.map_coordinate(&(v, y_range.0)).0));
+            draw_grid(
+                canvas,
+                PlotAxisSide::Top,
+                pixels,
+                frame,
+                grid_ink(&spec.bottom),
+            )?;
+        }
+        if o.y_right && spec.left.grid {
+            let pixels = grid_points(coord.y_spec(), y_count)
+                .map(|points| points.map(|v| second.map_coordinate(&(x_range.0, v)).1));
+            draw_grid(
+                canvas,
+                PlotAxisSide::Right,
+                pixels,
+                frame,
+                grid_ink(&spec.left),
+            )?;
+        }
         // The strips take the edges of the plot area as drawn (`frame`),
         // whatever bands surround it (axis areas, colour bars, hairlines).
         let (base_x, base_y) = area.get_base_pixel();
@@ -5920,6 +5949,42 @@ fn draw_reference_lines<DB: DrawingBackend>(
                     }
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// The values of the light and of the bold grid lines of an axis asked for
+/// `count` ticks: the key points Plotters' own mesh takes (ten light steps at
+/// most per tick).
+fn grid_points(axis: &scale::TickedRange, count: usize) -> [std::vec::IntoIter<f64>; 2] {
+    use plotters::coord::ranged1d::{BoldPoints, LightPoints, Ranged};
+    [
+        axis.key_points(LightPoints::new(count, count.saturating_mul(10))),
+        axis.key_points(BoldPoints(count)),
+    ]
+    .map(Vec::into_iter)
+}
+
+/// Draws the light then the bold grid lines of one side across the plot area,
+/// in the colour of its scale, faded as Plotters' mesh is ([`AxisColors::apply`]).
+fn draw_grid<DB: DrawingBackend>(
+    canvas: &DrawingArea<DB, Shift>,
+    side: PlotAxisSide,
+    [light, bold]: [impl Iterator<Item = i32>; 2],
+    frame: ((i32, i32), (u32, u32)),
+    ink: (u8, u8, u8, u8),
+) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
+    let ((x0, y0), size) = frame;
+    let (x1, y1) = (x0 + size.0 as i32 - 1, y0 + size.1 as i32 - 1);
+    for (positions, opacity) in [(light, GRID_LIGHT_OPACITY), (bold, GRID_BOLD_OPACITY)] {
+        let style = rgba(ink).mix(opacity).stroke_width(1);
+        for at in positions {
+            let points = match side {
+                PlotAxisSide::Bottom | PlotAxisSide::Top => vec![(at, y0), (at, y1)],
+                PlotAxisSide::Left | PlotAxisSide::Right => vec![(x0, at), (x1, at)],
+            };
+            canvas.draw(&PathElement::new(points, style))?;
         }
     }
     Ok(())

@@ -2522,3 +2522,24 @@ fn the_two_backends_agree_on_a_hidden_right_layer_axis() {
         assert_ne!(a, b, "{direction:?}: hiding changes the figure");
     }
 }
+
+/// #772 (invariant 5): the grid of the axes of an overlaid layer is the same on
+/// screen and in the SVG, and it changes the figure.
+#[test]
+fn the_two_backends_agree_on_the_grid_of_an_overlaid_layer() {
+    use stokesforge_plot::{OverlaySpec, Panels};
+    let fixture = minimal();
+    let tree = fixture.project.tree();
+    let mut plain = fixture.spec.clone();
+    let mut panels: Vec<PanelSpec> = plain.panels.iter().cloned().collect();
+    let mut layer = PanelSpec::overlay_on(&panels[0], OverlaySpec::new(true, true));
+    layer.series.push(panels[0].series[0].clone());
+    panels.push(layer);
+    plain.panels = Panels::new(panels);
+    let mut grid = plain.clone();
+    let layer = grid.panels.get_mut(1).expect("layer");
+    (layer.bottom.grid, layer.left.grid) = (true, true);
+    let (a, _) = agree(tree, &plain, SIZE, "no grid");
+    let (b, _) = agree(tree, &grid, SIZE, "grid of the overlaid layer");
+    assert!(b.len() > a.len(), "the grid adds strokes");
+}
