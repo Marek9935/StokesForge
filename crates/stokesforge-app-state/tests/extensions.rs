@@ -2972,3 +2972,29 @@ fn rows_of_a_sheet_without_x_primes_warn_without_speaking_of_an_analysis() {
         "Sheet1 has no x' values. Its transposed sheet uses the column numbers 1, 2, 3… as x'."
     );
 }
+
+/// #767: a process that fails before its hello declared nothing: the panel says
+/// why it failed, not that it does not read rows, and the rows wait for
+/// Restart. Witness: take the rows of a process that ended without a panel.
+#[test]
+fn a_process_that_fails_before_its_hello_keeps_the_rows_for_restart() {
+    let mut fx = row_fixture(&[]);
+    fx.starter.set_setup(|process| process.set_starting());
+    fx.state.select_row(fx.sheet, 2);
+    let id = open_on_selection(&mut fx);
+    fx.process()
+        .set_status(Status::SetupFailed(SetupFailure::Packages("uv".into())));
+    fx.state.poll_extensions();
+    assert_eq!(
+        status(&fx, id).0,
+        "The Python packages could not be installed"
+    );
+    assert_ne!(
+        fx.state.status().map(|m| m.text.as_str()),
+        Some(NOT_TAKEN)
+    );
+    declare_rows(&fx, true);
+    fx.state.dispatch(Action::ExtensionRestart(id));
+    fx.state.poll_extensions();
+    assert_eq!(data(&fx, id), ["Book1 \u{203a} Row 3 of Sheet1"]);
+}

@@ -956,11 +956,11 @@ impl Instance {
         if let Panel::Broken(error) = &self.panel {
             return Err(sentences::describe_message(error));
         }
-        if matches!(self.panel, Panel::Pending) {
-            return Err(tr!("extension-reason-starting"));
-        }
         if !self.running() {
             return Err(tr!("extension-reason-not-running"));
+        }
+        if matches!(self.panel, Panel::Pending) {
+            return Err(tr!("extension-reason-starting"));
         }
         if self.tool().is_none() {
             return Err(tr!("error-extension-no-tool"));
@@ -1875,12 +1875,14 @@ impl ExtensionsState {
             changed = true;
         }
 
-        // The hello: the panel it declared.
+        // The hello: the panel it declared. A process that ended without one
+        // declared nothing: what it was opened on waits for Restart.
         if matches!(instance.panel, Panel::Pending)
             && !matches!(
                 instance.process.status(),
                 Status::Preparing | Status::Starting
             )
+            && (instance.running() || instance.process.ui().is_some())
         {
             instance.panel = match instance.process.ui() {
                 None => Panel::Plain,
