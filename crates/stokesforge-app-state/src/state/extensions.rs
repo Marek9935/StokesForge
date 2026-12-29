@@ -11,8 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use stokesforge_commands::{Command, CommandError, HistoryLabel, MacroKind};
-use stokesforge_core::NodeId;
-use stokesforge_core::NodeKind;
+use stokesforge_core::{NodeId, NodeKind};
 use stokesforge_extensions::host::Wake;
 use stokesforge_extensions::process::ProcessStarter;
 use stokesforge_session::{SessionError, SessionResult};
@@ -475,9 +474,14 @@ impl AppState {
             &self.handle,
             wake,
             &columns,
-            rows,
         ) {
-            Ok(id) => self.extensions.bring_to_front(id),
+            Ok(id) => {
+                // The panel is not known yet: the rows wait for its hello, so
+                // nothing comes back to apply now.
+                let waiting = self.extensions.set_rows(id, rows);
+                self.apply_extension_effects(waiting);
+                self.extensions.bring_to_front(id);
+            }
             Err(text) => self.fail(text),
         }
     }

@@ -1164,7 +1164,6 @@ impl ExtensionsState {
         handle: &SessionHandle,
         wake: Wake,
         columns: &[NodeId],
-        rows: Vec<(NodeId, usize)>,
     ) -> Result<ExtensionId, String> {
         let process = self
             .start_process(file, interpreter, Arc::clone(&wake))
@@ -1196,7 +1195,7 @@ impl ExtensionsState {
             place: Place::Free,
             data: Vec::new(),
             opened_on: columns.to_vec(),
-            opened_on_rows: rows,
+            opened_on_rows: Vec::new(),
             seen: Vec::new(),
             stale: false,
             result: BTreeMap::new(),
