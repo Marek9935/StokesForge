@@ -2322,3 +2322,21 @@ fn the_room_is_measured_against_the_band_that_is_drawn() {
     };
     assert_eq!(wide_left(true), wide_left(false));
 }
+
+/// #754: a hidden right axis takes no band, stored frame untouched, even
+/// with a series on it. Witness: `spec.right.visible` removed from
+/// `CellPlan::add`'s `data`.
+#[test]
+fn hiding_the_right_axis_narrows_the_image_by_its_band_and_keeps_the_frame() {
+    let (project, column) = project_with_column();
+    let shown = with_right_axis(framed(grid("", 1, 1), &[300.0], &[200.0]), column, 0);
+    let mut hidden = shown.clone();
+    hidden.panels.get_mut(0).expect("panel").right.visible = false;
+    let (a, b) = (layout_of(&shown), layout_of(&hidden));
+    assert_eq!(a.size.0, b.size.0 + 64);
+    assert_eq!(a.size.1, b.size.1);
+    let shown_plot = draw_in(&project, &shown, a.size);
+    let hidden_plot = draw_in(&project, &hidden, b.size);
+    assert_eq!(frames(&hidden_plot), frames(&shown_plot));
+    assert_eq!(hidden_plot.panels[0].axis_areas.right.size, 0);
+}

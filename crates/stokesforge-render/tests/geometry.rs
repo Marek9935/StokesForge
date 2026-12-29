@@ -2553,3 +2553,142 @@ fn a_bar_entirely_beyond_the_range_is_not_painted() {
     // Bar 1 (0.5..1.5) shows; bars 2 and 3 lie beyond 1.4.
     assert_eq!(out.rects().len(), 1, "{:?}", out.rects());
 }
+
+/// Left data 0..10 and right data 0..5000, with a reference line, a shape
+/// and a free text on the right scale.
+fn hidden_right_scene(
+    visible: bool,
+    tune: impl Fn(&mut PanelSpec),
+) -> (DrawnPlot, Vec<Stroke>) {
+    use stokesforge_plot::{AnnotationSpec, SeriesAxis, ShapeKind, ShapeSpec};
+    geometry_with_strokes(
+        &[
+            ("X", vec![0.0, 1.0, 2.0]),
+            ("Y", vec![0.0, 5.0, 10.0]),
+            ("Y2", vec![0.0, 4000.0, 5000.0]),
+        ],
+        |ids| {
+            let mut panel = PanelSpec::at(0, 0);
+            panel.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+            let mut second = SeriesSpec::new_xy(ids[0], ids[2]);
+            second.axis = SeriesAxis::Right;
+            panel.series.push(second);
+            panel.right.label = "Signal".into();
+            panel.right.visible = visible;
+            panel.right.reference_lines = lines(&[1000.0]);
+            let mut shape = ShapeSpec::new(ShapeKind::Rectangle, 0.5, 1500.0, 1.5, 3000.0);
+            shape.axis = SeriesAxis::Right;
+            panel.shapes.push(shape);
+            let mut text = AnnotationSpec::new("peak", 1.0, 2000.0);
+            text.axis = SeriesAxis::Right;
+            panel.annotations.push(text);
+            tune(&mut panel);
+            PlotSpec::empty("Test").with_panels(panel)
+        },
+    )
+}
+
+/// A pixel ordinate as a fraction of the height of the first plot area.
+fn height_fraction(drawn: &DrawnPlot, y: f64) -> f64 {
+    let panel = &drawn.panels[0];
+    (y - f64::from(panel.pixel_origin.1)) / f64::from(panel.pixel_size.1)
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.01
+}
+
+/// #754: hiding the right axis leaves its curve on the right scale. Witness:
+/// `spec.right.visible` back in `right_active`.
+#[test]
+fn a_hidden_right_axis_keeps_the_scale_and_place_of_its_curve() {
+    let (shown, _) = hidden_right_scene(true, |_| {});
+    let (hidden, _) = hidden_right_scene(false, |_| {});
+    assert!(shown.panels[0].y2_range.is_some());
+    assert_eq!(hidden.panels[0].y2_range, shown.panels[0].y2_range);
+    assert_eq!(hidden.panels[0].y_range, shown.panels[0].y_range);
+    let curve = |drawn: &DrawnPlot| -> Vec<f64> {
+        drawn.panels[0].series_geometry[1].paths[0]
+            .iter()
+            .map(|p| height_fraction(drawn, p.1))
+            .collect()
+    };
+    let (a, b) = (curve(&shown), curve(&hidden));
+    assert_eq!(a.len(), b.len());
+    assert!(a.iter().zip(&b).all(|(a, b)| close(*a, *b)), "{a:?} {b:?}");
+}
+
+/// #754: the right reference line, shape and free text stay where the right
+/// scale puts them. Witness: `right_drawn` in place of `right_active` at each
+/// of the three.
+#[test]
+fn a_hidden_right_axis_keeps_its_reference_line_shape_and_text_in_place() {
+    let (shown, shown_strokes) = hidden_right_scene(true, |_| {});
+    let (hidden, hidden_strokes) = hidden_right_scene(false, |_| {});
+    let line = |drawn: &DrawnPlot, strokes: &[Stroke]| -> f64 {
+        let found = reference_strokes(strokes);
+        assert_eq!(found.len(), 1, "{found:?}");
+        height_fraction(drawn, f64::from(found[0].1.points[0].1))
+    };
+    let (a, b) = (
+        line(&shown, &shown_strokes),
+        line(&hidden, &hidden_strokes),
+    );
+    assert!(close(a, b), "reference line {a} {b}");
+    let shape = |drawn: &DrawnPlot| height_fraction(drawn, drawn.panels[0].shapes[0].p1.1);
+    let (a, b) = (shape(&shown), shape(&hidden));
+    assert!(close(a, b), "shape {a} {b}");
+    let text = |drawn: &DrawnPlot| height_fraction(drawn, drawn.panels[0].annotations[0].center.1);
+    let (a, b) = (text(&shown), text(&hidden));
+    assert!(close(a, b), "text {a} {b}");
+}
+
+/// #754: the hidden axis takes no room and has no title to draw or pick,
+/// moved by hand or not. Witness: `right_active` for the area and the default
+/// title; the visibility filter of `right_anchor` removed.
+#[test]
+fn a_hidden_right_axis_has_no_band_and_no_title() {
+    use stokesforge_plot::{AxisSide as PlotAxisSide, SeriesAxis, TextAnchor, TextTarget};
+    let title = |drawn: &DrawnPlot| {
+        drawn.panels[0].texts.iter().any(|t| {
+            matches!(
+                t.target,
+                TextTarget::AxisTitle {
+                    side: PlotAxisSide::Right,
+                    ..
+                }
+            )
+        })
+    };
+    let moved = |panel: &mut PanelSpec| {
+        panel.right.title_anchor = Some(TextAnchor {
+            x: 1.0,
+            y: 2500.0,
+            axis: SeriesAxis::Right,
+        });
+    };
+    let (shown, _) = hidden_right_scene(true, |_| {});
+    let (shown_moved, _) = hidden_right_scene(true, moved);
+    assert!(title(&shown) && title(&shown_moved));
+    assert!(shown.panels[0].axis_areas.right.size > 0);
+    for hidden in [
+        hidden_right_scene(false, |_| {}).0,
+        hidden_right_scene(false, moved).0,
+    ] {
+        assert_eq!(hidden.panels[0].axis_areas.right.size, 0);
+        assert!(!title(&hidden));
+    }
+}
+
+/// #754: a pan moves the right scale of a hidden axis with the curves on it.
+/// Witness: `visible` back in `right_active`.
+#[test]
+fn a_pan_also_moves_the_scale_of_a_hidden_right_axis() {
+    use stokesforge_render::view::{Gesture, ViewState};
+    let (hidden, _) = hidden_right_scene(false, |_| {});
+    let mut view = ViewState::new();
+    view.commit_gesture(&hidden.panels, 0, Gesture::Pan { dx: 0.0, dy: 20.0 });
+    let framing = view.framing(0).expect("framing");
+    let y2 = framing.y2.expect("the right scale is framed");
+    assert_ne!(Some(y2), hidden.panels[0].y2_range);
+}

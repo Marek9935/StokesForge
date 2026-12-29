@@ -670,3 +670,20 @@ fn a_right_mirror_writes_the_digits_of_the_left_axis() {
     });
     assert_eq!(occurrences(&svg, "9.9900×10⁶"), 2, "{svg}");
 }
+
+/// #754: with the right axis hidden but a series on it, the top mirror is
+/// still drawn and the right numbers are not. Witness: the mirror block left
+/// on `y2_range.is_none()`.
+#[test]
+fn a_hidden_right_axis_with_a_series_keeps_the_top_mirror() {
+    let without = export("mirrors-without", |_| {});
+    let hidden = export("mirrors-hidden-right", |p| {
+        let mut second = p.series[0].clone();
+        second.axis = stokesforge_plot::SeriesAxis::Right;
+        p.series.push(second);
+        p.right.visible = false;
+        p.top.mirror = true;
+    });
+    assert_eq!(occurrences(&hidden, "800"), 2 * occurrences(&without, "800"));
+    assert_eq!(occurrences(&hidden, "30"), occurrences(&without, "30"));
+}

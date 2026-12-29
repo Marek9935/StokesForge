@@ -130,3 +130,26 @@ fn an_inverted_axis_keeps_its_direction() {
     assert!(from > to, "display order: {from} {to}");
     assert_eq!(drawn(project.tree(), &spec, TOP_10), before);
 }
+
+/// #754: a hidden right axis on Auto is frozen on its own data, like a shown
+/// one. Witness: `spec.right.visible` back in `right_active`.
+#[test]
+fn a_hidden_right_axis_is_frozen_on_its_own_data() {
+    let (project, ids) = project_with(&[
+        ("X", vec![0.0, 1.0, 2.0]),
+        ("Y", vec![0.0, 5.0, 10.0]),
+        ("Y2", vec![0.0, 2500.0, 5000.0]),
+    ]);
+    let mut panel = PanelSpec::at(0, 0);
+    panel.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+    let mut second = SeriesSpec::new_xy(ids[0], ids[2]);
+    second.axis = stokesforge_plot::SeriesAxis::Right;
+    panel.series.push(second);
+    panel.right.visible = false;
+    let mut spec = PlotSpec::empty("").with_panels(Panels::new(vec![panel]));
+    assert!(freeze(project.tree(), &mut spec, TOP_10));
+    let right = &spec.panels[0].right;
+    assert!(!right.auto_range);
+    let (from, to) = bounds(right);
+    assert!(from <= 0.0 && to >= 5000.0, "{from} {to}");
+}

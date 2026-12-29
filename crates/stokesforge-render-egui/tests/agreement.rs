@@ -2459,3 +2459,30 @@ fn the_two_backends_draw_an_offset_legend_and_a_cut_legend_alike() {
         "{frame:?} in {area:?}"
     );
 }
+
+/// #754: a series on a hidden right axis, with Plotters' tick marks and with
+/// custom ones: the backends agree, and hiding changes the figure.
+#[test]
+fn the_two_backends_agree_on_a_hidden_right_axis() {
+    use stokesforge_plot::TickDirection;
+    let fixture = minimal();
+    let tree = fixture.project.tree();
+    for direction in [TickDirection::Out, TickDirection::In] {
+        let mut shown = fixture.spec.clone();
+        let panel = shown.panels.get_mut(0).unwrap();
+        let mut second = panel.series[0].clone();
+        second.axis = SeriesAxis::Right;
+        panel.series.push(second);
+        panel.right.visible = true;
+        panel.top.mirror = true;
+        for axis in [&mut panel.top, &mut panel.right] {
+            axis.tick_direction = direction;
+        }
+        let mut hidden = shown.clone();
+        hidden.panels.get_mut(0).unwrap().right.visible = false;
+        let (a, _) = agree(tree, &shown, SIZE, "right axis shown");
+        let (b, drawn) = agree(tree, &hidden, SIZE, "right axis hidden");
+        assert!(drawn.panels[0].y2_range.is_some(), "{direction:?}");
+        assert_ne!(a, b, "{direction:?}: hiding changes the figure");
+    }
+}

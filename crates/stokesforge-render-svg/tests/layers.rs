@@ -225,3 +225,40 @@ fn the_ticks_of_overlaid_layers_stack_up() {
     assert!(ordinate("8000") < ordinate("800"));
     assert!(ordinate("80000") < ordinate("8000"));
 }
+
+/// #754: a hidden right data axis takes no room, so the right Y of an
+/// overlaid layer stacks against the frame. Witness: `right_area` of the base
+/// layer on `right_active`.
+#[test]
+fn a_hidden_right_axis_leaves_no_room_beside_an_overlaid_right_axis() {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let x = project
+        .add_column(sheet, None, Some("X"), Column::from_f64(&[0.0, 1.0, 2.0]))
+        .expect("column");
+    let y = project
+        .add_column(sheet, None, Some("Y"), Column::from_f64(&[1.0, 2.0, 3.0]))
+        .expect("column");
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(SeriesSpec::new_xy(x, y));
+    let mut second = SeriesSpec::new_xy(x, y);
+    second.axis = stokesforge_plot::SeriesAxis::Right;
+    base.series.push(second);
+    base.right.visible = false;
+    let mut top = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    top.series.push(SeriesSpec::new_xy(x, y));
+    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![base, top]));
+    let plot = resolve_spec(project.tree(), &spec);
+    let (_, drawn) = stokesforge_render_svg::render_to_string_with_geometry_and_texts(
+        &plot,
+        (480, 360),
+        &TextMeasurer::default(),
+        &Default::default(),
+    )
+    .expect("export");
+    assert_eq!(drawn.panels[0].axis_areas.right.size, 0);
+    assert!(drawn.panels[1].axis_areas.right.size > 0);
+    assert_eq!(drawn.panels[1].axis_areas.right.offset, 0);
+}
