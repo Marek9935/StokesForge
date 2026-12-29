@@ -1104,7 +1104,21 @@ fn reading_a_row_refuses_what_the_transposition_refuses() {
             ValueBlock::Mixed(vec![MixedCell::Text("n/a".into())]),
         )
         .unwrap();
-    for mut f in [no_x_prime, text] {
+    let mut reads_it = fixture();
+    let sheet = reads_it
+        .project
+        .transpose_rows(reads_it.sheet, &[0])
+        .unwrap();
+    let label = y_column(&mut reads_it.project, reads_it.sheet, "Label");
+    let formula = format!("max('{}'!B)", name(&reads_it.project, sheet));
+    store_kept(
+        &mut reads_it.project,
+        label,
+        &formula,
+        ColumnRole::Label,
+        None,
+    );
+    for mut f in [no_x_prime, text, reads_it] {
         let refused = read_row(f.project.tree(), f.sheet, 1).unwrap_err();
         assert_eq!(
             f.project.transpose_rows(f.sheet, &[1]).unwrap_err(),

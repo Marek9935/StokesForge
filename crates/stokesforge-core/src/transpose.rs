@@ -367,6 +367,11 @@ pub fn same_cells(a: &[f64], b: &[f64]) -> bool {
 /// [`Project::transpose_rows`] on the source as it is now.
 pub fn read_row(tree: &Tree, source: NodeId, row: usize) -> CoreResult<RowRead> {
     let inputs = checked_inputs(tree, source)?;
+    if let Some((sheet, _)) = tree.transposed_from(source) {
+        if let Some(refusal) = tree.transpose_loop_refusal(sheet) {
+            return Err(refusal);
+        }
+    }
     Ok(RowRead {
         x: x_prime_values(&inputs),
         y: SourceCells::read(tree, &inputs).row(row),
