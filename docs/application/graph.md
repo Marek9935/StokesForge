@@ -160,7 +160,7 @@ without `x_top`) is also what **Y axis: Right** of the series window uses
 never its title, range, scale or reference lines. Zoom, pan and the zoom rectangle act on the
 **scales**: the gesture, expressed in pixels of the plot area (shared by the
 layers of a cell), applies to all the own scales of all the
-layers of the cell (X, Y and y2 of the ordinary layer; top X / right Y of
+layers of the cell (X and Y of the ordinary layer; top X / right Y of
 an overlaid layer), so the ticks stay aligned. A
 linked scale has no framing of its own (`Framing` per scale, `Gesture`,
 `GraphView::commit_gesture`). **A single axis**: the wheel (Ctrl) and the drag
@@ -294,7 +294,7 @@ context menu).
   ordinary layer displays its mirror; the overlay's Bottom / Left always. Two
   overlays never take a side from each other (their axes stack outward, #168).
   The tab is greyed with a `disabled-axis-side-*` bubble that says who holds the
-  side and what to do (S-G1, S-G2). A real right axis is never taken.
+  side and what to do (S-G1, S-G2).
 - The chosen tab falls back, when greyed, to the other side of the same axis
   (Bottom/Top, Left/Right), then to the first available tab
   (`usable_place`, applied by `axes_settings_page` on every frame).
@@ -906,9 +906,8 @@ while the user chose none (`builtin_themes::WORK`). The six older built-ins of #
 Publication Wide, Fit + Residuals, Kinetics, Side by Side, Color Map) were
 removed by #649: a script naming one gets the unknown-theme error, a
 `themes.json` that mentions one drops it silently, and a `.stf` keeps its own
-copy. A curve attached to the right axis of a closed frame keeps that axis's
-numbers: `PanelSpec::set_series_axis` and a theme's Axes part give the right
-axis its numbers and ticks back (`give_right_axis_its_numbers`). **No built-in
+copy. A right axis layer over a closed frame has its own numbers and ticks
+(#769). **No built-in
 has a grid.** **A built-in never changes (#649)**: there is no override and no
 Restore original. Saving "Light" makes the user's own "Light" in User, next to
 the Default one (`UserThemes` holds no override; a version 1 file's overrides

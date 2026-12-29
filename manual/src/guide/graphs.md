@@ -425,7 +425,7 @@ The themes are in three groups, in this order:
 - **User**: your themes, kept for every project on this computer.
 - **Default**: **Work**, **Light**, **Dark**, **Article**, **Slides** and **Slides Dark** as StokesForge ships them. A default theme never changes: saving « Light » makes your own **Light** in **User**, next to the default one. A graph made with **Add Graph…** starts with the default theme, **Work** at first (change it with **Set as Default**):
   - **Work** is made to work on data: left and bottom axes only, large texts, thick tick marks and an 18 × 12 cm plot area (3:2), with no grid. It has no dark version.
-  - **Light** and **Dark** have a **closed frame**: the top and right axes are plain lines, with no ticks, no numbers and no title (a curve placed on the right axis keeps that axis's numbers). Their plot area is 8.5 × 6.4 cm, the size of a journal column.
+  - **Light** and **Dark** have a **closed frame**: the top and right axes are plain lines, with no ticks, no numbers and no title (a right Y axis layer keeps its own numbers). Their plot area is 8.5 × 6.4 cm, the size of a journal column.
   - **Article** is a black-and-white closed frame for a journal column: a plot area of 8.5 × 6.4 cm, texts at 60 %, and nine curves that differ by line style (solid, dashed, dotted) and by shade (black, dark grey, light grey).
   - **Slides** keeps the left and bottom axes only, with large texts, thick tick marks and a 24 × 16 cm plot area (3:2). **Slides Dark** is its dark twin. To get a closed slide, close a Slides graph by hand and save it as a theme.
 

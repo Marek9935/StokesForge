@@ -385,11 +385,10 @@ PlotSpec
     │   ├── y : NodeId, x / x_error / y_error : Option<NodeId>
     │   ├── row : Option<usize>   ("row" series, #166: see below)
     │   ├── plot_type : PlotType
-    │   ├── line : LineSpec, symbol : SymbolSpec
-    │   └── axis : SeriesAxis    (left or right)
+    │   └── line : LineSpec, symbol : SymbolSpec
     └── annotations : AnnotationSpec   (free texts, issue #35)
         ├── text                  (markup Typst)
-        ├── x, y + axis : SeriesAxis   (center, in data units)
+        ├── x, y                   (center, in data units of the layer)
         └── color, size, rotation (empty = automatic; degrees, counter-clockwise)
 ```
 

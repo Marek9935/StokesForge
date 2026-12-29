@@ -13,8 +13,8 @@
 //!
 //! - `test_a_series_must_designate_a_y_column` — `SeriesSpec::y` is a required
 //!   `NodeId`; there is no value to refuse;
-//! - `test_a_series_only_attaches_to_the_left_or_right_axis` — `SeriesAxis`
-//!   has only two variants; the faulty call does not compile;
+//! - `test_a_series_only_attaches_to_the_left_or_right_axis` — a series has no
+//!   axis of its own (#769), it has the Y scale of its layer;
 //! - `test_histogram_bins_and_widths_are_sanitized` — `NonZeroU32` and
 //!   `Option<f64>` replace the `max(1, …)` and the `float(…)`; there is no more
 //!   sanitizing to observe. What remains checkable is checked below

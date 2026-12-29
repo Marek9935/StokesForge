@@ -354,8 +354,8 @@ pub struct AxisAreas {
     pub bottom: AxisArea,
     /// On the left (main ordinate).
     pub left: AxisArea,
-    /// On the right (secondary ordinate), if a series is attached to it, or
-    /// the Y axis of a superimposed layer (#167).
+    /// On the right: the mirror of the left axis, or the Y axis of a
+    /// superimposed layer (#167).
     pub right: AxisArea,
     /// Above the plot area: the X axis of a superimposed layer (#167).
     pub top: AxisArea,
