@@ -1395,11 +1395,6 @@ when no entry applies. An entry applies only to the `(epoch, base version)` it w
 computed from, so a project `Load` or a write to the column drops it by itself;
 when two entries apply to a column the highest stamp (latest gesture) wins.
 
-A **row** curve (#767) has no column of its own. `PreviewSet` also keys entries
-by `(sheet, row)` (`RowPreviewEntry`: the x and y to draw, valid for one epoch
-and the source columns as `read_row` read them); `resolve_row_series` draws them
-in place of the cells, so only the curves of that row move.
-
 **For drawing only.** The preview tree feeds the graph painting and its layout,
 nothing else: never an export (SVG, PDF, PNG), never the computation of an axis
 frozen by a command, never a save, never the grid. The shell keeps the preview

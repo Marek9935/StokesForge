@@ -457,7 +457,7 @@ A sheet name in a pasted formula is read again in the destination: `Sheet3!B` pa
 
 Some sheets are created for you from another sheet.
 
-When you analyse the rows of a sheet (see [Analysis](analysis.md)), StokesForge creates a transposed sheet named after its source, for example `Sheet1ᵀ`. It holds the x' values and one column per row analysed. An [extension](extensions.md) that writes a result for a row uses the same sheet, and puts its result there.
+When you analyse the rows of a sheet (see [Analysis](analysis.md)), StokesForge creates a transposed sheet named after its source, for example `Sheet1ᵀ`. It holds the x' values and one column per row analysed.
 
 A band at the top of this sheet tells you where it comes from, and holds the box **Recalculate automatically**, checked by default: the sheet then follows its source by itself. Uncheck it to keep a snapshot of the source:
 

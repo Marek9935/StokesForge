@@ -67,9 +67,7 @@ Recalculate. A re-import that shortens a sheet falls under the same choice.
 only some of the columns (G2) leaves a "row" series mixing cells from two
 original rows, **left as is**, a rare case. Do not "fix" it without reopening
 G1/G2. `NodeCopy::capture` embeds all the x' columns of the sheet when a copied
-graph has such a series. Whatever reads a series' `y` as the column of its curve
-must tell a "row" series apart: an extension names it by sheet and row (#767,
-`CurveRef`).
+graph has such a series.
 
 **Series group (#177).** `SeriesSpec::group: Option<u32>`: the series of a layer
 that carry the same number form a group. It is born when two or more series are
@@ -368,15 +366,6 @@ rollback, `.stf`). It is not a node.
   followed sheet **does not** switch by itself, it keeps its numbers and reads
   Out of date; only an explicit Recalculate switches to 1, 2, 3... (and warns,
   see `docs/windows.md`).
-- **Reading a row without the sheet (#767).** `read_row(tree, source, row)`
-  gives the x' and the numbers the columns "x'" and "Row N" would hold, or the
-  refusal above, and writes nothing. It is what an extension computes on before
-  its first write creates the sheet; the transposition uses the same read.
-  A transposed row takes the Y-role columns only, as Analysis, so an x' on
-  another column is drawn by the row curve but absent from the result.
-  That write transposes the row by `TransposeRows` (`docs/session.md` § An
-  extension's write), so an extension's result and notes live in the linked
-  sheet like an analysis.
 - Life of the link: source deleted or transposed sheet deleted, the link
   disappears (`Project::prune_transposes`) and the sheet that remains is
   ordinary, without loss; source renamed, the transposed sheet follows ("Newᵀ"),

@@ -20,7 +20,7 @@ use stokesforge_app_state::extensions::{
 use stokesforge_app_state::i18n::{self, Language};
 use stokesforge_app_state::preferences::Preferences;
 use stokesforge_app_state::state::open_dialog::OpenDialog;
-use stokesforge_app_state::state::{Action, AppState, StatusLevel, UnsavedChoice};
+use stokesforge_app_state::state::{Action, AppState, PlotSettingsTab, StatusLevel, UnsavedChoice};
 use stokesforge_commands::{Command, HistoryLabel, MacroKind};
 use stokesforge_core::{
     Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, MixedCell, NodeId, NodeKind,
@@ -1676,6 +1676,24 @@ fn a_row_picked_while_another_group_is_open_is_refused() {
     assert!(linked(&fx).is_empty());
     pick_row(&mut fx, id, 2);
     assert_eq!(linked(&fx).len(), 2);
+}
+
+/// #767: while one of the application's own dialogs holds its group open, a
+/// pick is refused: nested in it, the dialog's Cancel would take the
+/// transposition back. Witness: nest.
+#[test]
+fn a_row_picked_under_an_open_properties_window_is_refused() {
+    let (mut fx, id) = open_on_rows(&[2], true);
+    let graph = fx.graph;
+    fx.state.dispatch(Action::OpenPlotSettings {
+        graph,
+        tab: PlotSettingsTab::Legend,
+        axis: None,
+        section: None,
+    });
+    pick_row(&mut fx, id, 2);
+    assert_eq!(status(&fx, id).1, StatusTone::Error);
+    assert!(linked(&fx).is_empty());
 }
 
 /// #767: after a reopening the Data is the column of the row, not the result
