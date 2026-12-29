@@ -17,6 +17,7 @@ use stokesforge_app_state::theme_window::theme_menu;
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_ui_memory::{Key, Slot};
+use stokesforge_widgets::menu_sections::MenuEntry;
 
 /// Key of the "Copy Theme holds a theme" flag (#724): private to this module.
 struct ClipboardPresent;
@@ -48,7 +49,7 @@ pub(super) fn theme_menu_entries(
     // The reason comes from the state (`theme_menu`): shown only while greyed.
     let entry = |ui: &mut egui::Ui, label: String, hint: String, grey: &Option<String>| {
         let clicked = ui
-            .add_enabled(grey.is_none(), egui::Button::new(label))
+            .add_enabled(grey.is_none(), MenuEntry::new(label))
             .on_hover_text(hint)
             .on_disabled_hover_text(grey.clone().unwrap_or_default())
             .clicked();

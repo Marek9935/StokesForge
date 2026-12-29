@@ -57,7 +57,7 @@ use stokesforge_widgets::list_row::{
     read_navigation, restore_row_height, with_list_row_height, ListRowBackground, NavKey,
     LIST_ROW_PADDING,
 };
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{context_menu, menu_button, MenuEntry, MenuSections};
 use stokesforge_widgets::reorder_list::reorder_row_badged;
 
 #[derive(Clone, Copy)]
@@ -535,7 +535,7 @@ pub(super) fn object_node_menu(
         |ui| {
             if matches!(target, T::SeriesGroup(_))
                 && ui
-                    .add_enabled(exists, egui::Button::new(tr!("action-select-group-series")))
+                    .add_enabled(exists, MenuEntry::new(tr!("action-select-group-series")))
                     .on_hover_text(tr!("action-select-group-series", "hint"))
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
@@ -545,7 +545,7 @@ pub(super) fn object_node_menu(
             }
             if let T::Series(series) = target {
                 if ui
-                    .add_enabled(exists, egui::Button::new(tr!("action-show-graph-data")))
+                    .add_enabled(exists, MenuEntry::new(tr!("action-show-graph-data")))
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
                 {
@@ -577,7 +577,7 @@ pub(super) fn object_node_menu(
             }
             if editable_text == Some(true)
                 && ui
-                    .add_enabled(exists, egui::Button::new(tr!("action-edit-text")))
+                    .add_enabled(exists, MenuEntry::new(tr!("action-edit-text")))
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
             {
@@ -620,7 +620,7 @@ pub(super) fn object_node_menu(
                 if ui
                     .add_enabled(
                         exists,
-                        egui::Button::new(tr!("action-rename-series"))
+                        MenuEntry::new(tr!("action-rename-series"))
                             .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_RENAME_OBJECT)),
                     )
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
@@ -647,7 +647,7 @@ pub(super) fn object_node_menu(
                     if ui
                         .add_enabled(
                             movable,
-                            egui::Button::new(label)
+                            MenuEntry::new(label)
                                 .shortcut_text(ui.ctx().format_shortcut(&shortcut)),
                         )
                         .on_disabled_hover_text(move_reason(up))
@@ -672,7 +672,7 @@ pub(super) fn object_node_menu(
                 if many
                     && surface == MenuSurface::ObjectManager
                     && ui
-                        .add_enabled(exists, egui::Button::new(tr!("action-group-series")))
+                        .add_enabled(exists, MenuEntry::new(tr!("action-group-series")))
                         .on_hover_text(tr!("action-group-series", "hint"))
                         .on_disabled_hover_text(tr!("disabled-object-gone"))
                         .clicked()
@@ -689,7 +689,7 @@ pub(super) fn object_node_menu(
                 if ui
                     .add_enabled(
                         exists,
-                        egui::Button::new(tr!("action-rename-group"))
+                        MenuEntry::new(tr!("action-rename-group"))
                             .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_RENAME_OBJECT)),
                     )
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
@@ -716,7 +716,7 @@ pub(super) fn object_node_menu(
                     if ui
                         .add_enabled(
                             movable,
-                            egui::Button::new(label)
+                            MenuEntry::new(label)
                                 .shortcut_text(ui.ctx().format_shortcut(&shortcut)),
                         )
                         .on_disabled_hover_text(move_reason(up))
@@ -736,7 +736,7 @@ pub(super) fn object_node_menu(
                     }
                 }
                 if ui
-                    .add_enabled(exists, egui::Button::new(tr!("action-ungroup-series")))
+                    .add_enabled(exists, MenuEntry::new(tr!("action-ungroup-series")))
                     .on_hover_text(tr!("action-ungroup-series", "hint"))
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
@@ -778,7 +778,7 @@ pub(super) fn object_node_menu(
                         ),
                     };
                     if ui
-                        .add_enabled(exists, egui::Button::new(label))
+                        .add_enabled(exists, MenuEntry::new(label))
                         .on_hover_text(hint)
                         .on_disabled_hover_text(tr!("disabled-object-gone"))
                         .clicked()
@@ -810,7 +810,7 @@ pub(super) fn object_node_menu(
             {
                 layer_stacking_items(ui, graph, spec, layer, actions);
             }
-            let mut hide = egui::Button::new(if visibility.checked {
+            let mut hide = MenuEntry::new(if visibility.checked {
                 tr!("action-hide-content")
             } else {
                 tr!("action-show-content")
@@ -855,8 +855,7 @@ pub(super) fn object_node_menu(
         if ui
             .add_enabled(
                 deletable,
-                egui::Button::new(tr!("action-delete-content"))
-                    .shortcut_text(shortcut_text_delete()),
+                MenuEntry::new(tr!("action-delete-content")).shortcut_text(shortcut_text_delete()),
             )
             .on_disabled_hover_text(tr!("error-last-layer"))
             .clicked()
@@ -878,7 +877,7 @@ pub(super) fn object_node_menu(
     });
     sections.section(ui, true, |ui| {
         if ui
-            .add_enabled(exists, egui::Button::new(tr!("action-properties")))
+            .add_enabled(exists, MenuEntry::new(tr!("action-properties")))
             .on_hover_text(tr!("action-properties", "hint"))
             .on_disabled_hover_text(tr!("disabled-object-gone"))
             .clicked()
@@ -903,7 +902,7 @@ pub(super) fn layer_stacking_items(
     if ui
         .add_enabled(
             !is_in_front(spec, panel),
-            egui::Button::new(tr!("action-layer-bring-to-front")),
+            MenuEntry::new(tr!("action-layer-bring-to-front")),
         )
         .on_hover_text(tr!("action-layer-bring-to-front", "hint"))
         .on_disabled_hover_text(tr!("action-layer-bring-to-front", "disabled"))
@@ -915,7 +914,7 @@ pub(super) fn layer_stacking_items(
     if ui
         .add_enabled(
             !is_at_back(spec, panel),
-            egui::Button::new(tr!("action-layer-send-to-back")),
+            MenuEntry::new(tr!("action-layer-send-to-back")),
         )
         .on_hover_text(tr!("action-layer-send-to-back", "hint"))
         .on_disabled_hover_text(tr!("action-layer-send-to-back", "disabled"))
@@ -935,7 +934,7 @@ pub(super) fn reset_position_entry(
     action: impl FnOnce() -> Action,
 ) {
     if ui
-        .add_enabled(moved, egui::Button::new(tr!("action-reset-text-position")))
+        .add_enabled(moved, MenuEntry::new(tr!("action-reset-text-position")))
         .on_hover_text(tr!("action-reset-text-position", "hint"))
         .on_disabled_hover_text(tr!("disabled-text-not-moved"))
         .clicked()
@@ -1013,8 +1012,6 @@ pub(super) fn object_manager_settings_contents(
     settings: ObjectManagerSettings,
     actions: &mut Vec<Action>,
 ) {
-    let config = egui::containers::menu::MenuConfig::new()
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
         let mut show = settings.show_scales;
@@ -1041,23 +1038,21 @@ pub(super) fn object_manager_settings_contents(
         {
             actions.push(Action::SetObjectManagerShowObjects(show));
         }
-        egui::containers::menu::SubMenuButton::new(tr!("object-manager-default-expansion"))
-            .config(config.clone())
-            .ui(ui, |ui| {
-                for group in ObjectManagerGroup::ALL {
-                    let label = object_manager_group_label(group);
-                    let mut open = settings.group_open(group);
-                    if ui.checkbox(&mut open, label).changed() {
-                        actions.push(Action::SetObjectManagerGroupOpen { group, open });
-                    }
+        menu_button(ui, tr!("object-manager-default-expansion"), |ui| {
+            for group in ObjectManagerGroup::ALL {
+                let label = object_manager_group_label(group);
+                let mut open = settings.group_open(group);
+                if ui.checkbox(&mut open, label).changed() {
+                    actions.push(Action::SetObjectManagerGroupOpen { group, open });
                 }
-            })
-            .0
-            .on_hover_text(tr!("object-manager-default-expansion", "hint"));
+            }
+        })
+        .response
+        .on_hover_text(tr!("object-manager-default-expansion", "hint"));
     });
     sections.section(ui, true, |ui| {
         if ui
-            .button(tr!("object-manager-reset"))
+            .add(MenuEntry::new(tr!("object-manager-reset")))
             .on_hover_text(tr!("object-manager-reset", "hint"))
             .clicked()
         {
@@ -1095,9 +1090,9 @@ pub(super) fn object_manager_contents(
         ui.make_persistent_id("object_manager_background"),
         egui::Sense::click(),
     );
-    egui::Popup::context_menu(&background)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| object_manager_settings_contents(ui, settings, actions));
+    context_menu(&background, |ui| {
+        object_manager_settings_contents(ui, settings, actions)
+    });
     let (Some(model), Some(spec)) = (model, spec) else {
         empty_state(ui, tr!("object-manager-no-graph"));
         return requests;
@@ -1411,7 +1406,7 @@ impl ObjectManagerPaint<'_> {
                 manager_header_label(ui, text, target, requests)
             };
             background.paint(ui, response.rect, lit, false);
-            response.context_menu(|ui| {
+            context_menu(&response, |ui| {
                 object_node_menu(
                     ui,
                     MenuSurface::ObjectManager,
@@ -1457,7 +1452,7 @@ impl ObjectManagerPaint<'_> {
                 if response.double_clicked() {
                     requests.push(ObjectManagerRequest::Properties(target));
                 }
-                response.context_menu(|ui| {
+                context_menu(&response, |ui| {
                     object_node_menu(
                         ui,
                         MenuSurface::ObjectManager,
@@ -1803,7 +1798,7 @@ impl ObjectManagerPaint<'_> {
                         if response.double_clicked() {
                             requests.push(ObjectManagerRequest::Properties(target));
                         }
-                        response.context_menu(|ui| {
+                        context_menu(&response, |ui| {
                             object_node_menu(
                                 ui,
                                 MenuSurface::ObjectManager,
@@ -2098,7 +2093,7 @@ impl ObjectManagerPaint<'_> {
                             if response.double_clicked() {
                                 requests.push(ObjectManagerRequest::OpenSeries(target));
                             }
-                            response.context_menu(|ui| {
+                            context_menu(&response, |ui| {
                                 object_node_menu(
                                     ui,
                                     MenuSurface::ObjectManager,
@@ -2428,7 +2423,7 @@ fn object_manager_object_row(
                     if response.double_clicked() {
                         requests.push(ObjectManagerRequest::Properties(object.target));
                     }
-                    response.context_menu(|ui| {
+                    context_menu(&response, |ui| {
                         object_node_menu(
                             ui,
                             MenuSurface::ObjectManager,
@@ -3257,16 +3252,10 @@ mod tests {
                 actions.is_empty() && requests.is_empty(),
                 "the forbidden move produces nothing"
             );
-            // A click on a grayed-out item can close egui's popup; the useful
-            // gesture is tested after reopening the same series.
-            if !egui::Popup::is_any_open(&ctx) {
-                let output = paint(Vec::new()).0;
-                click_menu(
-                    &paint,
-                    text_center(&output, row),
-                    egui::PointerButton::Secondary,
-                );
-            }
+            assert!(
+                egui::Popup::is_any_open(&ctx),
+                "a click on a grayed-out item leaves the menu open (#764)"
+            );
             let output = paint(Vec::new()).0;
             let (_, actions, requests) = click_menu(
                 &paint,

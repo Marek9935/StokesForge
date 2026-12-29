@@ -8,10 +8,10 @@ The top menus and the right-clicks file the shared actions under
 the same names. Shortcuts and toolbars keep their actions.
 Checkboxes stay reserved for display toggles; they leave the
 menu chain open. An action or an exclusive choice (language, type,
-role, resolution) closes the whole chain. `MenuBar` uses
-`CloseOnClickOutside`; the Object Manager background and its settings submenus
-use the same behavior. Actions close explicitly
-through `Ui::close`, whose request egui propagates to the parent menus.
+role, resolution) closes the whole chain. Every menu, the menu bar and the
+right-clicks, uses `CloseOnClickOutside` through `menu_sections.rs`
+(`docs/menus.md` § Rules, "Clicks"), so actions close explicitly through
+`Ui::close`, whose request egui propagates to the parent menus.
 
 | Menu | Organization |
 |---|---|

@@ -42,6 +42,19 @@ An empty section disappears with its separators.
   présente, contenu)`; the caller says whether the section exists for the
   target, the line follows. Guard `no_raw_separator_in_a_menu` (`tests/guards.rs`),
   with no exemption: no `ui.separator()` in a menu.
+- **Clicks (#764)**: a menu has no dead zone. Entries touch each other; the only
+  strip without one is the 3 px rule between two sections. Only an **action
+  entry** closes the menu (the whole chain): a checkbox, a greyed entry, a
+  header, a rule or the margin leave it open, and so does a right-click on the
+  menu. A click elsewhere or Escape closes it. A right-click **beside** an open
+  menu moves it there at once, with the content of that point. All of this is
+  `menu_sections.rs`: `context_menu` for a right-click menu, `menu_button` for a
+  submenu or a menu button, `MenuEntry` for an action entry, `menu_config` for
+  the menu bar (guard `menus_go_through_the_helper`); an entry that acts calls
+  `ui.close()` itself. The **highlight is not the click zone**: it is 18 px tall,
+  centred in a row of 22 px, so that it does not look heavy.
+  Known limit: with three levels open (`Layout ▸ Align ▸`), a click on the root
+  menu's margin or on its `Layout` row still closes everything.
 - **Submenu** only for an exclusive choice (Type, Role, plot type)
   or at least **3** secondary entries of the same family. Never 1 entry;
   2 entries go flat. Important or frequent actions are direct.
