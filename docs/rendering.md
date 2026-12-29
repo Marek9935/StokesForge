@@ -1790,7 +1790,10 @@ the gap, its label under the bar after the value label, smaller (`BarStyles::sma
 (`color_bar::band(spec)`, a function of the spec alone, fixed thicknesses) that `CellPlan` adds to the
 gutters on that side: the image grows (and a Fixed figure reports `fixed_overflow`), the frame never
 changes, and `draw_panel` gives the chart `margin_bottom/right(MARGIN + band)` **for every layer of the
-cell** (superimposed layers must keep the same plot area). Those two places force the orientation
+cell** (superimposed layers must keep the same plot area). A bar climbs into the title zone of the bottom
+or right axis area when no title is written there (`CellPlan::tuck_bottom` / `tuck_right`): under the
+frame the title is that of the bottom axis of an ordinary layer (the X title of an overlaid layer is on top),
+on the right that of the Y axis of a right axis layer (a mirror has none). Those two places force the orientation
 (Below horizontal, Right vertical); corners and a dragged bar (`anchor`, wins over the position) are
 inside the frame and ask no band. In the legacy layout (no stored frame, no padding) nothing is reserved
 and an outside place draws at the bottom right corner. `DrawnText { ColorBar }` serves picking and drag

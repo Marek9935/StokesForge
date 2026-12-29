@@ -2947,9 +2947,10 @@ struct CellPlan {
     /// the axis areas (#499); the largest of its layers.
     bar_bottom: u32,
     bar_right: u32,
-    /// A layer of the cell writes a title for its bottom / right axis: the
-    /// title zone of the axis area is then used, else a colour bar is tucked
-    /// right after the tick labels (#499).
+    /// A title is written in the bottom / right axis area of the cell (the
+    /// bottom axis of an ordinary layer, the right axis of a superimposed
+    /// one; a mirror has none): the title zone is then used, else a colour
+    /// bar is tucked right after the tick labels (#499).
     bottom_title: bool,
     right_title: bool,
     /// Room the resolved text sizes add to the axis areas (#545), the largest
@@ -3140,14 +3141,14 @@ impl CellPlan {
         // (a layer draws its bar after the bands of the previous ones).
         self.bar_bottom += bar_bottom;
         self.bar_right += bar_right;
-        self.bottom_title |= spec.bottom.title_visible && !spec.bottom.display_label().is_empty();
-        self.right_title |= spec.right.title_visible && !spec.right.display_label().is_empty();
+        let titled = |axis: &AxisSpec| axis.title_visible && !axis.display_label().is_empty();
         match spec.overlay {
             Some(overlay) => {
                 // The axis of an overlaid layer at the right is its left one.
                 if overlay.y_right && spec.left.visible && spec.left.tick_labels {
                     self.need_right = self.need_right.max(need(widths.left, widths.left_title));
                 }
+                self.right_title |= overlay.y_right && spec.left.visible && titled(&spec.left);
                 self.top_overlay |= overlay.x_top && spec.bottom.visible;
                 self.right_overlay |= overlay.y_right && spec.left.visible;
                 self.top_levels += u32::from(overlay.x_top && spec.bottom.visible);
@@ -3180,6 +3181,7 @@ impl CellPlan {
                 if spec.left.visible && spec.left.tick_labels {
                     self.need_left = self.need_left.max(need(widths.left, widths.left_title));
                 }
+                self.bottom_title |= titled(&spec.bottom);
                 self.bottom |= spec.bottom.visible;
                 self.left |= spec.left.visible;
             }

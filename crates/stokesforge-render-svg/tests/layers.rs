@@ -5,10 +5,10 @@ use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{
-    ColorBarPosition, ColorBarSegment, ColorBarSpec, OverlaySpec, PanelSpec, Panels, PlotSpec,
-    SeriesSpec,
+    ColorBarPosition, ColorBarSegment, ColorBarSpec, OverlaySpec,
+    PanelSpec, Panels, PlotSpec, SeriesSpec, TextTarget,
 };
-use stokesforge_render::{DrawnPlot, TextMeasurer};
+use stokesforge_render::{DrawnPlot, DrawnText, TextMeasurer};
 use stokesforge_render_svg::{
     figure_size, render_to_string, render_to_string_with_geometry, FontChoice,
 };
@@ -716,4 +716,49 @@ fn a_colour_bar_leaves_the_axes_of_a_layer_on_the_plot_area() {
             }
         }
     }
+}
+
+/// The text of `target` in the layer `panel`.
+fn text_of(plot: &DrawnPlot, panel: usize, wanted: impl Fn(&TextTarget) -> bool) -> &DrawnText {
+    plot.panels[panel]
+        .texts
+        .iter()
+        .find(|text| wanted(&text.target))
+        .expect("text")
+}
+
+/// #769: a bar right of the frame keeps off the title of the right axis of a
+/// layer. Witness: the title read from the ordinary layer's right axis.
+#[test]
+fn a_right_colour_bar_stays_off_the_title_of_a_right_axis_layer() {
+    let (project, mut spec) = covered(OverlaySpec::new(false, true), Some(ColorBarPosition::Right));
+    spec.panels.get_mut(1).expect("layer").left.label = "Pressure".to_owned();
+    let (_, plot) = drawn(&project, &spec);
+    let title = text_of(&plot, 1, |t| matches!(t, TextTarget::AxisTitle { .. }));
+    let bar = text_of(&plot, 0, |t| matches!(t, TextTarget::ColorBar { .. }));
+    // The title is turned: its height is its extent along X.
+    let title_right = title.center.0 + f64::from(title.size.1) / 2.0;
+    let bar_left = bar.center.0 - f64::from(bar.size.0) / 2.0;
+    assert!(
+        bar_left >= title_right,
+        "bar from {bar_left}, title to {title_right}"
+    );
+}
+
+/// #769: the X title of a layer is at the top, so it does not push a bar under
+/// the frame down. Witness: the bottom title read from every layer.
+#[test]
+fn a_top_axis_title_does_not_move_a_bar_under_the_frame() {
+    let gap = |label: &str| {
+        let (project, mut spec) =
+            covered(OverlaySpec::new(true, false), Some(ColorBarPosition::Below));
+        spec.panels.get_mut(1).expect("layer").bottom.label = label.to_owned();
+        let (_, plot) = drawn(&project, &spec);
+        let bar = text_of(&plot, 0, |t| matches!(t, TextTarget::ColorBar { .. }));
+        let frame = &plot.panels[0];
+        bar.center.1
+            - f64::from(bar.size.1) / 2.0
+            - f64::from(frame.pixel_origin.1 + frame.pixel_size.1 as i32)
+    };
+    assert_eq!(gap(""), gap("Wavelength"));
 }
