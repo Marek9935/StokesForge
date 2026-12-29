@@ -14,7 +14,7 @@ use stokesforge_app_state::tr;
 use stokesforge_import::origin::OriginDesignation;
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::Icon;
-use stokesforge_widgets::menu_sections::caret_button;
+use stokesforge_widgets::menu_sections::{caret_button, context_menu};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_widgets::theme;
 
@@ -598,7 +598,7 @@ fn column_row(
         Slot::<LastColumnKey>::set(ui.ctx(), last_id, index);
     }
     for response in menu_targets {
-        response.context_menu(|ui| {
+        context_menu(&response, |ui| {
             for (key_ticked, text) in [
                 (
                     true,
@@ -823,5 +823,45 @@ mod tests {
             ),
             "{other_sheet:?}"
         );
+    }
+
+    /// #764: an entry of the right-click of a column closes the menu. Witness:
+    /// remove its `ui.close()`.
+    #[test]
+    fn an_action_of_the_column_menu_closes_it() {
+        let ctx = egui::Context::default();
+        let at = |ctx: &egui::Context, needle: &str| {
+            pass(ctx, 0, Vec::new(), false)
+                .0
+                .into_iter()
+                .find(|text| text.text == needle)
+                .map(|text| text.center)
+        };
+        let click = |ctx: &egui::Context, pos, button| {
+            pass(ctx, 0, vec![egui::Event::PointerMoved(pos)], false);
+            let mut actions = Vec::new();
+            for pressed in [true, false] {
+                let event = egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                actions.extend(pass(ctx, 0, vec![event], false).1);
+            }
+            actions
+        };
+        pass(&ctx, 0, Vec::new(), false);
+        let column = at(&ctx, "Abs").expect("the column is painted");
+        click(&ctx, column, egui::PointerButton::Secondary);
+        pass(&ctx, 0, Vec::new(), false);
+        let entry = tr!("origin-import-column-check-in-all", name = "Abs");
+        let pos = at(&ctx, &entry).expect("the menu is open");
+        let actions = click(&ctx, pos, egui::PointerButton::Primary);
+        assert!(
+            matches!(actions[..], [Action::SetOriginColumnInAllSheets { .. }]),
+            "{actions:?}"
+        );
+        assert!(!egui::Popup::is_any_open(&ctx), "the menu closed");
     }
 }

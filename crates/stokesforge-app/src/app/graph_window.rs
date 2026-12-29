@@ -50,7 +50,7 @@ use stokesforge_widgets::color_picker::SavedColorRequest;
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
 };
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{context_menu, MenuSections};
 
 /// Wraps [`graph_contents`] in a drop zone for dragging a
 /// selection of workbook columns — the counterpart, on the target side, of the
@@ -1127,7 +1127,7 @@ fn graph_context_menu(
     }
     let mut requests = Vec::new();
     let mut insert = None;
-    response.context_menu(|ui| {
+    context_menu(&response, |ui| {
         let hit: ContextHit = Slot::<ContextHitKey>::get(ui.ctx(), hit_id).unwrap_or(ContextHit {
             target: PlotTarget::Background,
             object: None,
@@ -2416,6 +2416,100 @@ pub(super) mod tests {
         then(&output, &click, &hover);
         let actions = actions.borrow().clone();
         actions
+    }
+
+    /// #764: the menu open on a curve moves to an axis at once, and a click
+    /// just above Properties… (the strip of its rule) does nothing. Witness: a
+    /// raw `response.context_menu` in `graph_context_menu`.
+    #[test]
+    fn the_figure_menu_moves_at_once_and_ignores_the_rule_above_properties() {
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let (session, graph) = plotted_graph();
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let context = new_context();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(Vec::new());
+        paint(Vec::new());
+        let find = |pick: &dyn Fn(&GraphView, egui::Pos2) -> bool| {
+            let view = view.borrow();
+            let display = view.display_rect().unwrap();
+            (0..240 * 320)
+                .map(|i| {
+                    display.min
+                        + egui::vec2(
+                            display.width() * (i % 320) as f32 / 320.0,
+                            display.height() * (i / 320) as f32 / 240.0,
+                        )
+                })
+                .find(|pos| pick(&view, *pos))
+                .expect("a pixel of the targeted case")
+        };
+        // The rightmost part of the curve, so that the menu leaves the left axis clear.
+        let curve = find(&|view, pos| {
+            pos.x > view.display_rect().unwrap().center().x
+                && view.series_at(pos, &spec) == Some(stokesforge_plot::SeriesRef::new(0, 0))
+        });
+        let axis = find(&|view, pos| {
+            matches!(
+                view.component_at(pos),
+                Some(PlotComponent::Axis {
+                    side: stokesforge_render::AxisSide::Left,
+                    ..
+                })
+            )
+        });
+        let right_click = |pos| {
+            paint(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            paint(Vec::new());
+            paint(Vec::new())
+        };
+        let left_click = |pos| {
+            click_at(&context, pos, egui::Modifiers::NONE, |_, events| {
+                paint(events)
+            });
+            paint(Vec::new())
+        };
+        let output = right_click(curve);
+        assert!(painted_text(&output, &tr!("action-show-graph-data")));
+        let output = right_click(axis);
+        assert!(
+            !painted_text(&output, &tr!("action-show-graph-data"))
+                && painted_text(&output, &tr!("action-properties")),
+            "the axis's menu, after one right-click"
+        );
+        let properties = find_text_center(&output.shapes, &tr!("action-properties"));
+        let output = left_click(properties - egui::vec2(0.0, 12.5));
+        assert!(
+            painted_text(&output, &tr!("action-properties")),
+            "still open"
+        );
+        assert_eq!(*actions.borrow(), Vec::new(), "no action");
+        let output = left_click(properties);
+        assert_eq!(actions.borrow().len(), 1, "one action");
+        assert!(!painted_text(&output, &tr!("action-properties")), "closed");
+        session.shutdown().unwrap();
     }
 
     fn painted_text(output: &egui::FullOutput, label: &str) -> bool {

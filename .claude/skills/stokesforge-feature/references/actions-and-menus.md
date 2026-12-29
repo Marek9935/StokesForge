@@ -18,6 +18,7 @@ Read for every feature before coding (decide where the user finds it), and whene
 
 - [ ] place decided and stated in the report (menu bar and context menus); nothing reachable only by right-click
 - [ ] entry in a section (guard `no_raw_separator_in_a_menu`); absent (no object) or greyed with `.disabled`
+- [ ] menu built through `menu_sections::{context_menu, menu_button, menu_config}` (guard `menus_go_through_the_helper`); an entry that acts calls `ui.close()`, or the menu stays open
 - [ ] test in the `mod tests` of `app/menus.rs` (greying read through the accessibility tree); toggles: two clicks in the same menu
 - [ ] grid menu: decision in `AppState::grid_menu`, tested in `stokesforge-app-state/tests/shell.rs`
 - [ ] a new generic widget goes in `crates/stokesforge-widgets` (never in the shell); an item the shell names becomes `pub`, which raises the cap A5 of `PUB_CAPS` (`tests/guards.rs`): the new number shows in review

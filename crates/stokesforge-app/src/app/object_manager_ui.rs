@@ -57,7 +57,7 @@ use stokesforge_widgets::list_row::{
     read_navigation, restore_row_height, with_list_row_height, ListRowBackground, NavKey,
     LIST_ROW_PADDING,
 };
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{context_menu, MenuSections};
 use stokesforge_widgets::reorder_list::reorder_row_badged;
 
 #[derive(Clone, Copy)]
@@ -1013,8 +1013,6 @@ pub(super) fn object_manager_settings_contents(
     settings: ObjectManagerSettings,
     actions: &mut Vec<Action>,
 ) {
-    let config = egui::containers::menu::MenuConfig::new()
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
         let mut show = settings.show_scales;
@@ -1041,19 +1039,17 @@ pub(super) fn object_manager_settings_contents(
         {
             actions.push(Action::SetObjectManagerShowObjects(show));
         }
-        egui::containers::menu::SubMenuButton::new(tr!("object-manager-default-expansion"))
-            .config(config.clone())
-            .ui(ui, |ui| {
-                for group in ObjectManagerGroup::ALL {
-                    let label = object_manager_group_label(group);
-                    let mut open = settings.group_open(group);
-                    if ui.checkbox(&mut open, label).changed() {
-                        actions.push(Action::SetObjectManagerGroupOpen { group, open });
-                    }
+        ui.menu_button(tr!("object-manager-default-expansion"), |ui| {
+            for group in ObjectManagerGroup::ALL {
+                let label = object_manager_group_label(group);
+                let mut open = settings.group_open(group);
+                if ui.checkbox(&mut open, label).changed() {
+                    actions.push(Action::SetObjectManagerGroupOpen { group, open });
                 }
-            })
-            .0
-            .on_hover_text(tr!("object-manager-default-expansion", "hint"));
+            }
+        })
+        .response
+        .on_hover_text(tr!("object-manager-default-expansion", "hint"));
     });
     sections.section(ui, true, |ui| {
         if ui
@@ -1095,9 +1091,9 @@ pub(super) fn object_manager_contents(
         ui.make_persistent_id("object_manager_background"),
         egui::Sense::click(),
     );
-    egui::Popup::context_menu(&background)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| object_manager_settings_contents(ui, settings, actions));
+    context_menu(&background, |ui| {
+        object_manager_settings_contents(ui, settings, actions)
+    });
     let (Some(model), Some(spec)) = (model, spec) else {
         empty_state(ui, tr!("object-manager-no-graph"));
         return requests;
@@ -1411,7 +1407,7 @@ impl ObjectManagerPaint<'_> {
                 manager_header_label(ui, text, target, requests)
             };
             background.paint(ui, response.rect, lit, false);
-            response.context_menu(|ui| {
+            context_menu(&response, |ui| {
                 object_node_menu(
                     ui,
                     MenuSurface::ObjectManager,
@@ -1457,7 +1453,7 @@ impl ObjectManagerPaint<'_> {
                 if response.double_clicked() {
                     requests.push(ObjectManagerRequest::Properties(target));
                 }
-                response.context_menu(|ui| {
+                context_menu(&response, |ui| {
                     object_node_menu(
                         ui,
                         MenuSurface::ObjectManager,
@@ -1803,7 +1799,7 @@ impl ObjectManagerPaint<'_> {
                         if response.double_clicked() {
                             requests.push(ObjectManagerRequest::Properties(target));
                         }
-                        response.context_menu(|ui| {
+                        context_menu(&response, |ui| {
                             object_node_menu(
                                 ui,
                                 MenuSurface::ObjectManager,
@@ -2098,7 +2094,7 @@ impl ObjectManagerPaint<'_> {
                             if response.double_clicked() {
                                 requests.push(ObjectManagerRequest::OpenSeries(target));
                             }
-                            response.context_menu(|ui| {
+                            context_menu(&response, |ui| {
                                 object_node_menu(
                                     ui,
                                     MenuSurface::ObjectManager,
@@ -2428,7 +2424,7 @@ fn object_manager_object_row(
                     if response.double_clicked() {
                         requests.push(ObjectManagerRequest::Properties(object.target));
                     }
-                    response.context_menu(|ui| {
+                    context_menu(&response, |ui| {
                         object_node_menu(
                             ui,
                             MenuSurface::ObjectManager,
@@ -3257,16 +3253,10 @@ mod tests {
                 actions.is_empty() && requests.is_empty(),
                 "the forbidden move produces nothing"
             );
-            // A click on a grayed-out item can close egui's popup; the useful
-            // gesture is tested after reopening the same series.
-            if !egui::Popup::is_any_open(&ctx) {
-                let output = paint(Vec::new()).0;
-                click_menu(
-                    &paint,
-                    text_center(&output, row),
-                    egui::PointerButton::Secondary,
-                );
-            }
+            assert!(
+                egui::Popup::is_any_open(&ctx),
+                "a click on a grayed-out item leaves the menu open (#764)"
+            );
             let output = paint(Vec::new()).0;
             let (_, actions, requests) = click_menu(
                 &paint,

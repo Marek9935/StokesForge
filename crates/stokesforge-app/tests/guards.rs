@@ -702,6 +702,86 @@ fn the_separators_guard_sees_a_hand_written_rule_in_a_menu() {
 }
 
 // ---------------------------------------------------------------------------
+// Menus go through the helper (#764)
+// ---------------------------------------------------------------------------
+
+/// The menus built by hand, `path:line`: a raw egui menu keeps the gaps
+/// between its entries and closes on a click that hit none. The helper itself
+/// (`widgets/menu_sections.rs`) is the only one to build them.
+fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in sources {
+        if file.path == "widgets/menu_sections.rs" {
+            continue;
+        }
+        let source = file.production();
+        for i in 0..source.mask.len() {
+            let matched = [
+                ".context_menu(",
+                "Popup::context_menu(",
+                "Popup::menu(",
+                "MenuConfig::new(",
+                "MenuConfig::default(",
+            ]
+            .iter()
+            .any(|pattern| starts_with_at(&source.mask, i, pattern));
+            if matched {
+                found.push(format!(
+                    "src/{}:{}",
+                    file.path,
+                    line_of(&source.original, i)
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// Rule of `docs/menus.md` § Rules: right-click menus go through
+/// `menu_sections::context_menu`, menu buttons outside a menu through
+/// `menu_button`, the menu bar through `menu_config`. No exemption.
+#[test]
+fn menus_go_through_the_helper() {
+    let sources = sources::sources();
+    let offenders = menus_built_by_hand(&sources);
+    assert!(
+        offenders.is_empty(),
+        "a menu is built by hand: go through `menu_sections.rs` (`context_menu`, \
+         `menu_button`, `menu_config`; `docs/menus.md`): {offenders:?}"
+    );
+    unique_function(&sources, "style_of_a_menu");
+}
+
+/// The witness: each form is seen; the helper call, a comment, a text and test
+/// code are not.
+#[test]
+fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
+    for code in [
+        "fn f(r: Response) { r.context_menu(|ui| {}); }",
+        "fn f(r: Response) { egui::Popup::context_menu(&r).show(c); }",
+        "fn f(r: Response) { egui::Popup::menu(&r).show(c); }",
+        "fn f() { let c = MenuConfig::new(); }",
+        "fn f() { let c = MenuConfig::default(); }",
+    ] {
+        assert_eq!(
+            menus_built_by_hand(&[file("app/m.rs", code)]).len(),
+            1,
+            "not seen: {code}"
+        );
+    }
+    for code in [
+        "fn f(r: Response) { context_menu(&r, |ui| {}); menu_sections::context_menu(&r, c); }",
+        "fn f() { // r.context_menu(c)\n let _ = \"Popup::menu(\"; }",
+        "fn f() {}\n#[cfg(test)]\nmod tests { fn g(r: Response) { r.context_menu(|ui| {}); } }",
+    ] {
+        assert!(
+            menus_built_by_hand(&[file("app/m.rs", code)]).is_empty(),
+            "false positive: {code}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Selected button background: reserved for exclusive choices (#169)
 // ---------------------------------------------------------------------------
 
@@ -3811,7 +3891,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 304),
+    ("widgets/", 307),
     ("shared-pieces/", 50),
     ("graph-properties/", 20),
     ("analysis-forms/", 11),

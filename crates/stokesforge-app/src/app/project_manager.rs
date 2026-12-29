@@ -63,7 +63,7 @@ use stokesforge_widgets::list_row::{
     list_row_cuttable, neighbour, raise_to_list_row_height, read_tree_navigation,
     restore_row_height, with_list_row_height, TreeKey, LIST_ROW_HEIGHT,
 };
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{context_menu, MenuSections};
 
 /// What the Project Manager tree rendering accumulates or reads, through
 /// [`project_manager_contents_from_tree`]/[`project_tree_node_ui`] — one single
@@ -703,7 +703,7 @@ pub(super) fn project_manager_contents_from_tree(
                 memory.lead = None;
             });
         }
-        empty.context_menu(|ui| root_menu(ui, interaction));
+        context_menu(&empty, |ui| root_menu(ui, interaction));
     });
     drive_drag(ui, tree, interaction, memory_key, response.inner_rect);
     // A keyboard request is valid only for the next frame: a hidden folder
@@ -1107,7 +1107,7 @@ fn project_tree_node_ui(
                 reveal_if_reached(ui.ctx(), memory_key, entry, &response);
                 note_rect(ui.ctx(), memory_key, *id, response.rect);
                 gestures = select_gestures(ui, interaction, memory_key, entry, &response, selected);
-                response.context_menu(|ui| {
+                context_menu(&response, |ui| {
                     let viewport = ui.ctx().viewport_id();
                     let memory = Slot::<PmMemoryKey>::get(ui.ctx(), memory_key).unwrap_or_default();
                     let ids = selected_ids(interaction.selection, &memory.order);
@@ -1187,7 +1187,7 @@ fn project_tree_node_ui(
             reveal_if_reached(ui.ctx(), memory_key, entry, &response);
             note_rect(ui.ctx(), memory_key, *id, response.rect);
             let gestures = select_gestures(ui, interaction, memory_key, entry, &response, selected);
-            response.context_menu(|ui| {
+            context_menu(&response, |ui| {
                 let mut sections = MenuSections::new();
                 sections.section(ui, true, |ui| {
                     if ui

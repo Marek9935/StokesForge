@@ -61,7 +61,7 @@ use stokesforge_widgets::keys::{
     SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE, SHORTCUT_PASTE_ABSOLUTE,
     SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
 };
-use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::{context_menu, menu_choice, MenuSections};
 
 /// Height of a grid row, in points.
 const ROW_HEIGHT: f32 = 20.0;
@@ -1085,7 +1085,7 @@ fn column_letter_widget(
             .map(|selection| selection.columns(state.tree(), sheet))
             .filter(|columns| columns.contains(&column))
             .unwrap_or_else(|| vec![column]);
-        response.context_menu(|ui| {
+        context_menu(&response, |ui| {
             column_properties_menu(ui, state, actions, pass, &target_columns);
         });
     });
@@ -1930,7 +1930,9 @@ fn header_field_widget(
             state.select_header_field(sheet, column, field);
         }
         // Lazy computation, for the same reason as in `cell_widget`.
-        response.context_menu(|ui| selection_context_menu(ui, state, actions, pass));
+        context_menu(&response, |ui| {
+            selection_context_menu(ui, state, actions, pass)
+        });
     });
 }
 
@@ -1988,7 +1990,7 @@ fn row_number_header_widget(
                 // `column_header_widget`).
                 state.select_all(sheet);
             }
-            response.context_menu(|ui| {
+            context_menu(&response, |ui| {
                 let mut sections = MenuSections::new();
                 sections.section(ui, true, |ui| {
                     selection_context_menu(ui, state, actions, pass);
@@ -2109,7 +2111,7 @@ fn static_row_label(ui: &mut egui::Ui, label: &str, hide: &str, on_hide: impl Fn
             .sense(egui::Sense::click()),
         );
         // Mirror of the Workbook menu: nothing is reachable by right-click alone.
-        response.context_menu(|ui| {
+        context_menu(&response, |ui| {
             if ui.button(hide).clicked() {
                 on_hide();
                 ui.close();
@@ -2176,7 +2178,9 @@ fn header_row_label_widget(
         // `grid_menu` **inside** the closure, never before — same reason as in
         // `cell_widget`/`row_number_widget`: computed outside, it would be recomputed
         // on every frame for each of the 4 rows.
-        response.context_menu(|ui| selection_context_menu(ui, state, actions, pass));
+        context_menu(&response, |ui| {
+            selection_context_menu(ui, state, actions, pass)
+        });
     });
 }
 
@@ -2284,9 +2288,7 @@ fn grid_pass(
             ui.set_min_height(ui.available_height());
             empty_state(ui, tr!("workbook-grid-no-columns"));
         });
-        empty
-            .response
-            .context_menu(|ui| add_column_entry(ui, sheet, actions));
+        context_menu(&empty.response, |ui| add_column_entry(ui, sheet, actions));
         return None;
     }
     let (grid_rect, focus_anchor, origin) = prepare_grid(ui, sheet);
@@ -3456,7 +3458,7 @@ fn grid_blank_column_target(
             ui.id().with(("add_column_blank", sheet)),
             egui::Sense::click(),
         );
-        response.context_menu(|ui| add_column_entry(ui, sheet, actions));
+        context_menu(&response, |ui| add_column_entry(ui, sheet, actions));
     }
 }
 
@@ -4089,7 +4091,9 @@ fn row_number_widget(
     // `grid_menu` **inside** the closure, never before — same reason as in
     // `cell_widget`: computed outside, it would be recomputed on every frame for
     // each visible row.
-    response.context_menu(|ui| selection_context_menu(ui, state, actions, pass));
+    context_menu(&response, |ui| {
+        selection_context_menu(ui, state, actions, pass)
+    });
 }
 
 /// Gutter cell of the entry row: a dimmed `*` and a tooltip, inert — no row
@@ -4392,7 +4396,9 @@ fn display_cell_widget(
     // *every visible cell* — and it walks the tree (`Selection::columns`), which
     // would make it a cost quadratic in the number of columns on a grid that only
     // displays.
-    response.context_menu(|ui| selection_context_menu(ui, state, actions, pass));
+    context_menu(&response, |ui| {
+        selection_context_menu(ui, state, actions, pass)
+    });
 }
 
 /// Is a drag of columns or rows to a graph in progress? As long as it lasts,

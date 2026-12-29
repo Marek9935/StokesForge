@@ -2417,7 +2417,7 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
         .iter()
         .map(|k| norm_key(k))
         .collect();
-    resp.context_menu(|ui| {
+    stokesforge_widgets::menu_sections::context_menu(resp, |ui| {
         ui.set_min_width(220.0);
         let mut sections = stokesforge_widgets::menu_sections::MenuSections::new();
         sections.section(ui, true, |ui| {
@@ -2425,8 +2425,15 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
         });
         sections.section(ui, true, |ui| {
             ui.vertical(|ui| {
+                // Framed buttons, unlike menu entries, must not touch.
+                ui.spacing_mut().item_spacing.y = 3.0;
                 let mut note = String::new();
+                let before = out.cmds.len();
                 selection_buttons(ui, &sel, &sc, &mut out.cmds, &mut note);
+                // The buttons are shared with the floating bar: close here.
+                if out.cmds.len() > before {
+                    ui.close();
+                }
             });
         });
         sections.section(ui, info_line.is_some(), |ui| {
@@ -2693,5 +2700,70 @@ mod tests {
         assert!(open(&on_popup), "kept between the chip and the popup");
         let away = move_to(&mut bench, &ctx, &mut actions, pos2(4.0, 4.0));
         assert!(!open(&away), "gone away from both");
+    }
+
+    /// #764: a role chosen in the right-click menu of the grid is applied and
+    /// closes the menu; the menu's buttons do not touch. Witness: remove the
+    /// close after `selection_buttons` in `context_menu`.
+    #[test]
+    fn a_role_chosen_in_the_grid_menu_closes_it() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        let shown = settle(&ctx, &mut bench.state, &mut actions);
+        let cell = shown.iter().find(|t| t.text == "799").unwrap().center;
+        let recipe = |state: &stokesforge_app_state::state::AppState| {
+            format!("{:?}", state.import_state().unwrap().recipe)
+        };
+        let button = |pos, button, pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |ctx: &egui::Context,
+                     state: &mut stokesforge_app_state::state::AppState,
+                     actions: &mut Vec<stokesforge_app_state::state::Action>,
+                     pos,
+                     which| {
+            paint(ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(ctx, state, actions, vec![button(pos, which, pressed)]);
+            }
+            settle(ctx, state, actions)
+        };
+        let before = recipe(&bench.state);
+        let opened = click(
+            &ctx,
+            &mut bench.state,
+            &mut actions,
+            cell,
+            egui::PointerButton::Secondary,
+        );
+        assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
+        // The floating bar paints the same names: take the menu's, by the pointer.
+        let name = super::LineRoleCmd::DataStart.name();
+        let entry = opened
+            .iter()
+            .filter(|t| t.text == name && t.center.x >= cell.x && t.center.y >= cell.y)
+            .min_by(|a, b| a.center.distance(cell).total_cmp(&b.center.distance(cell)))
+            .unwrap_or_else(|| panic!("no {name} in the menu"))
+            .center;
+        click(
+            &ctx,
+            &mut bench.state,
+            &mut actions,
+            entry,
+            egui::PointerButton::Primary,
+        );
+        assert_ne!(recipe(&bench.state), before, "the role is applied");
+        assert!(!egui::Popup::is_any_open(&ctx), "the menu closed");
     }
 }

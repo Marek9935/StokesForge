@@ -56,7 +56,7 @@ use stokesforge_widgets::keys::{
     SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
     SHORTCUT_REDO_Y, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
 };
-use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::{menu_choice, menu_config, MenuSections};
 
 impl StokesForgeApp {
     /// Menu bar: "File", "Edit", "Workbook" (only when a workbook is in the
@@ -82,32 +82,27 @@ impl StokesForgeApp {
     ) {
         let mut object_requests = Vec::new();
         egui::Panel::top("stokesforge_menu_bar").show(ui, |ui| {
-            egui::MenuBar::new()
-                .config(
-                    egui::containers::menu::MenuConfig::new()
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
-                )
-                .ui(ui, |ui| {
-                    let mut titles = vec![self.file_menu(ui, ctx, actions)];
-                    titles.push(self.edit_menu(ui, ctx, actions));
-                    titles.extend(self.workbook_menu(ui, ctx, actions));
-                    if let Some(graph) = active_graph(active_tab_kind(active_tab)) {
-                        titles.push(self.graph_menu(ui, ctx, graph, actions, &mut object_requests));
-                    }
-                    if let Some(graph) = active_graph(active_tab_kind(active_tab)) {
-                        titles.push(self.layout_menu(ui, ctx, graph, actions));
-                    }
-                    titles.push(self.analysis_menu(
-                        ui,
-                        actions,
-                        active_graph(active_tab_kind(active_tab)),
-                    ));
-                    titles.push(self.extensions_menu(ui, actions));
-                    titles.push(self.view_menu(ui, actions));
-                    titles.push(self.window_menu(ui));
-                    titles.push(help_menu(ui, actions));
-                    toggle_on_hover(ctx, &titles);
-                });
+            egui::MenuBar::new().config(menu_config()).ui(ui, |ui| {
+                let mut titles = vec![self.file_menu(ui, ctx, actions)];
+                titles.push(self.edit_menu(ui, ctx, actions));
+                titles.extend(self.workbook_menu(ui, ctx, actions));
+                if let Some(graph) = active_graph(active_tab_kind(active_tab)) {
+                    titles.push(self.graph_menu(ui, ctx, graph, actions, &mut object_requests));
+                }
+                if let Some(graph) = active_graph(active_tab_kind(active_tab)) {
+                    titles.push(self.layout_menu(ui, ctx, graph, actions));
+                }
+                titles.push(self.analysis_menu(
+                    ui,
+                    actions,
+                    active_graph(active_tab_kind(active_tab)),
+                ));
+                titles.push(self.extensions_menu(ui, actions));
+                titles.push(self.view_menu(ui, actions));
+                titles.push(self.window_menu(ui));
+                titles.push(help_menu(ui, actions));
+                toggle_on_hover(ctx, &titles);
+            });
         });
         if let Some(graph) = active_graph(active_tab_kind(active_tab)) {
             for request in object_requests {

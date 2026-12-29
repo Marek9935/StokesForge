@@ -21,6 +21,7 @@
 //! style, busier with many sheets.
 
 use crate::icons::{icon_button, Icon, IconRole};
+use crate::menu_sections::context_menu;
 use crate::theme;
 use stokesforge_app_state::tr;
 use stokesforge_ui_memory::{Key, Slot};
@@ -182,11 +183,13 @@ pub fn tab_strip_with<
         events: Vec::new(),
     };
     if tabs.is_empty() {
-        ui.allocate_response(
+        let strip = ui.allocate_response(
             egui::vec2(ui.available_width(), TAB_STRIP_HEIGHT),
             egui::Sense::click(),
-        )
-        .context_menu(|ui| tab_strip_add_menu(ui, add_label, &mut requests.add));
+        );
+        context_menu(&strip, |ui| {
+            tab_strip_add_menu(ui, add_label, &mut requests.add)
+        });
         if requests.add {
             on_add();
         }
@@ -563,7 +566,7 @@ fn tab_strip_tab<K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq>(
         tab_strip_rename(ui, id, name, config.tabs, requests)
     } else {
         let response = tab_strip_label(ui, name, config.selected == id, config.side, 0.0);
-        response.context_menu(|ui| tab_strip_tab_menu(ui, id, config, requests));
+        context_menu(&response, |ui| tab_strip_tab_menu(ui, id, config, requests));
         if response.clicked() {
             requests.select = Some(id);
         }
@@ -728,7 +731,9 @@ fn tab_strip_contents<K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq>(
         egui::vec2((band_width - used).max(1.0), TAB_STRIP_HEIGHT),
         egui::Sense::click(),
     );
-    empty.context_menu(|ui| tab_strip_add_menu(ui, config.add_label, &mut requests.add));
+    context_menu(&empty, |ui| {
+        tab_strip_add_menu(ui, config.add_label, &mut requests.add)
+    });
     TabStripContent {
         overflow: new_overflow,
         fully_visible,
@@ -1540,5 +1545,53 @@ mod tests {
             requests,
             vec![TabEvent::CancelRename, TabEvent::BeginRename(2)]
         );
+    }
+
+    /// #764: an entry of a tab's right-click closes the menu. Witness: remove
+    /// the `ui.close()` of `tab_strip_add_menu`.
+    #[test]
+    fn an_action_of_the_tab_menu_closes_it() {
+        let context = context();
+        let tabs = ten_tabs();
+        let added = std::cell::Cell::new(0);
+        let frame = |events| {
+            stokesforge_ui_testkit::image(&context, events, |ui| {
+                tab_strip(
+                    ui,
+                    TabStripSide::Bottom,
+                    &tabs,
+                    0,
+                    |_| {},
+                    Some("Add Sheet"),
+                    || added.set(added.get() + 1),
+                );
+            })
+        };
+        let at = |shapes: &[egui::epaint::ClippedShape], needle: &str| {
+            stokesforge_ui_testkit::texts(shapes)
+                .into_iter()
+                .find(|text| text.text == needle)
+                .map(|text| text.center)
+        };
+        let click = |pos, button| {
+            frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                frame(vec![egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            frame(Vec::new())
+        };
+        frame(Vec::new());
+        let tab = at(&frame(Vec::new()), "Sheet 1").expect("the tab is painted");
+        click(tab, egui::PointerButton::Secondary);
+        let entry = at(&frame(Vec::new()), "Add Sheet").expect("the menu is open");
+        let after = click(entry, egui::PointerButton::Primary);
+        assert_eq!(added.get(), 1);
+        assert!(!egui::Popup::is_any_open(&context), "the menu closed");
+        drop(after);
     }
 }
