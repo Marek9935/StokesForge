@@ -1269,6 +1269,8 @@ impl ExtensionsState {
         for (row, column) in columns.iter().enumerate().take(instance.data.len()) {
             instance.data[row] = Some(*column);
         }
+        // A newer choice than the rows still waiting for the hello.
+        instance.opened_on_rows.clear();
         Self::after_data_change(instance, ctx, &mut previews);
         self.previews = previews;
         self.bump_previews();

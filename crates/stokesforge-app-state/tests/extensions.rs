@@ -2998,3 +2998,27 @@ fn a_process_that_fails_before_its_hello_keeps_the_rows_for_restart() {
     fx.state.poll_extensions();
     assert_eq!(data(&fx, id), ["Book1 \u{203a} Row 3 of Sheet1"]);
 }
+
+/// #767: columns chosen with Use Selection before the hello replace the rows the
+/// extension was opened on. Witness: leave the rows waiting.
+#[test]
+fn use_selection_before_the_hello_replaces_the_rows_opened_on() {
+    let mut fx = row_fixture(&[]);
+    fx.starter.set_setup(|process| {
+        let mut ui = gain_ui("Gain");
+        ui.transpose_rows = true;
+        process.set_ui(Some(Ok(ui)));
+        process.set_starting();
+    });
+    fx.state.select_row(fx.sheet, 2);
+    let id = open_on_selection(&mut fx);
+    fx.state.select_column(fx.sheet, fx.x);
+    fx.state.dispatch(Action::ExtensionUseSelection {
+        id,
+        sheet: fx.sheet,
+    });
+    fx.process().hello();
+    fx.state.poll_extensions();
+    assert_eq!(data(&fx, id), ["Book1 \u{203a} X"]);
+    assert!(linked(&fx).is_empty());
+}
