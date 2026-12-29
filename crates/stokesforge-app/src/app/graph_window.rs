@@ -1181,6 +1181,7 @@ fn graph_context_menu(
 
 /// Legend entry: edit its text, Reset Position, the Show in Legend tick of its
 /// curve (#757) and Hide of the whole legend, then `Properties…` (Legend page).
+#[allow(clippy::too_many_arguments)]
 fn legend_entry_menu(
     ui: &mut egui::Ui,
     tree: &Tree,
