@@ -730,6 +730,7 @@ extension-reason-no-data = Choose the data first
 extension-reason-no-change = The data has not changed
 extension-reason-no-extension = This extension is closed
 extension-attach-no-graph = Open a graph first
+extension-attach-no-column-curve = This graph has no curve drawn from a column
 extension-menu-title = Extensions
 extension-menu-open-file = Open File…
     .hint = Opens an extension from any folder

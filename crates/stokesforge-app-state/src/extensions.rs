@@ -2227,12 +2227,30 @@ impl ExtensionsState {
         &self,
         id: ExtensionId,
         active_graph: Option<NodeId>,
+        tree: &Tree,
     ) -> Availability {
         match (self.index(id), active_graph) {
             (None, _) => Availability::no(tr!("extension-reason-no-extension")),
             (_, None) => Availability::no(tr!("extension-attach-no-graph")),
+            (Some(_), Some(graph)) if Self::only_row_curves(tree, graph) => {
+                Availability::no(tr!("extension-attach-no-column-curve"))
+            }
             (Some(_), Some(_)) => Availability::yes(),
         }
+    }
+
+    /// Does `graph` hold curves, none of them drawn from a column (#767)? An
+    /// empty graph does not: its panel keeps the current Data.
+    fn only_row_curves(tree: &Tree, graph: NodeId) -> bool {
+        let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
+            return false;
+        };
+        let mut series = spec
+            .panels
+            .iter()
+            .flat_map(|panel| panel.series.iter())
+            .peekable();
+        series.peek().is_some() && series.all(|series| column_of(series).is_none())
     }
 
     /// The files of the open extensions (#641).

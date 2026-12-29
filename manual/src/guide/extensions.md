@@ -68,7 +68,7 @@ Each extension writes its own result column. **Ctrl+Z** undoes the latest write,
 
 Click **Attach to Graph** to move the panel to the right side of the active graph, in a band inside the graph window. It works in floating, maximised and detached graphs. The **Data** row then lists the curves of the graph when there are several: pick the one to work on. Several extensions attached to one graph stack in the same band. The band is hidden while the Page Layout Mode is on. Click **Detach** to make the panel a free window again, or close it with its cross.
 
-**Attach to Graph** is greyed out, with its reason, when no graph is open.
+**Attach to Graph** is greyed out, with its reason, when no graph is open, or when every curve of the graph was plotted from a row.
 
 If the graph is closed, or another project is opened, the panel becomes a free window.
 

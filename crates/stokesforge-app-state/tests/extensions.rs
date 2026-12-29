@@ -1375,6 +1375,32 @@ fn a_rescaling_button_leaves_a_graph_of_row_curves_alone() {
     assert_eq!(fx.state.plot_spec(second).expect("spec"), before);
 }
 
+/// #767: Attach is greyed, with its reason, on a graph whose curves are all
+/// row curves; an empty graph and a graph with a column curve stay open to it.
+/// Witness: drop the arm of the row curves in `attach_availability`.
+#[test]
+fn attach_is_greyed_on_a_graph_that_holds_only_row_curves() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let row = row_series(&fx, fx.y, 0);
+    let ordinary = SeriesSpec::new_xy(fx.x, fx.y);
+    set_series(&mut fx, vec![row.clone()]);
+    let availability = fx.state.extension_attach_availability(id, Some(fx.graph));
+    assert!(!availability.enabled);
+    assert_eq!(
+        availability.reason.as_deref(),
+        Some("This graph has no curve drawn from a column")
+    );
+    for series in [Vec::new(), vec![row, ordinary]] {
+        set_series(&mut fx, series);
+        assert!(
+            fx.state
+                .extension_attach_availability(id, Some(fx.graph))
+                .enabled
+        );
+    }
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();
