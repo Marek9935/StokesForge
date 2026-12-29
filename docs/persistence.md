@@ -1023,7 +1023,7 @@ saved with `Left` everywhere, so 1.2 opens it.
 | ordinary layer with a `Right` series | a right axis layer (`y_right`, not `x_top`) inserted just after it, with its `Right` series, shapes and free texts in order |
 | its `right` axis | the `left` axis of the new layer, whole (title and its anchor, range, scale, ticks, fonts, colours, reference lines, `visible`), without mirror nor grid; the base gets a default `right` axis |
 | its legend | a hidden legend on the new layer with the same "Text from" rules |
-| a group with members on both sides | two groups with the same name and gradient; the colour bar is copied to the new layer with the moved segments |
+| a group with members on both sides | two groups with the same name and gradient; the colour bar is copied to the new layer with the moved segments; ends left automatic (before 1.2) then follow each side's own curves |
 | a group wholly on the right | moves with its segment; a base bar left without segment goes |
 | curves without a stored colour source (before #635) | the source is settled from the old rank before the curves change rank |
 | a moved right axis title stored with `axis: Left` | `y` converted from the left scale to the same height on the right one when both have a written range; else dropped, the title goes back to its place |
