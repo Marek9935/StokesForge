@@ -312,6 +312,13 @@ Deleting a series deletes no data column and none of the other
 curves; Undo/Redo restores its place and its settings. A click elsewhere
 gives this focus back.
 
+The menu of a curve and of a series group has the tick **Show in Legend** (#757,
+`show_in_legend_entry`, also painted on a legend entry, where it takes the whole
+selection when the line's curve is in it): one
+`Action::SetSeriesLegendShown` over the selected curves, or the members of the
+selected groups; the menu stays open. No Object Manager row marks a curve left
+out of the legend.
+
 Drag and drop of a series changes its rank in the group of its layer, with a before/after marker on the targeted
 row; a drop on another layer is refused. The release sends a
 single action. The selection follows the moved content, also after
