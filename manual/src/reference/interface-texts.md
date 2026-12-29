@@ -94,6 +94,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Group | Grouper |
 | Help | Aide |
 | Hide | Masquer |
+| Hide Legend | Masquer la légende |
 | Horizontal Center | Centre horizontal |
 | How each one was found | Comment chacun a été trouvé |
 | How I recognised it | Comment je l'ai reconnu |

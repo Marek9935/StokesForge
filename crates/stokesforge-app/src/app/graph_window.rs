@@ -1233,7 +1233,7 @@ fn legend_entry_menu(
                     actions,
                 );
             }
-            if ui.add(MenuEntry::new(tr!("action-hide-content"))).clicked() {
+            if ui.add(MenuEntry::new(tr!("action-hide-legend"))).clicked() {
                 actions.push(Action::SetPlotVisibility {
                     graph: graph_id,
                     target: VisibilityTarget::Text(legend),
@@ -2574,7 +2574,7 @@ pub(super) mod tests {
             let heights: Vec<f32> = [
                 tr!("action-edit-text"),
                 tr!("action-reset-text-position"),
-                tr!("action-hide-content"),
+                tr!("action-hide-legend"),
                 tr!("action-properties"),
             ]
             .iter()
@@ -2591,7 +2591,7 @@ pub(super) mod tests {
     fn hide_on_a_legend_entry_hides_the_legend_and_keeps_the_curve() {
         let (session, graph) = titled_graph();
         let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, _| {
-            click(output, &tr!("action-hide-content"));
+            click(output, &tr!("action-hide-legend"));
         });
         let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
         let spec = |state: &AppState| {

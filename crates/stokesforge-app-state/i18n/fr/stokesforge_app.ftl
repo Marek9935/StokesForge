@@ -1746,6 +1746,7 @@ action-move-series-up = Déplacer vers le haut
 action-move-series-down = Déplacer vers le bas
 action-show-content = Afficher
 action-hide-content = Masquer
+action-hide-legend = Masquer la légende
 action-show-in-legend = Afficher dans la légende
     .hint = Liste la courbe dans la légende ; décochée, la courbe reste sur le graphique
     .color-bar = La barre de couleurs de cette couche remplace la ligne de cette courbe dans la légende
