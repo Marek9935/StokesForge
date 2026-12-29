@@ -1231,7 +1231,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
 - `stokesforge-widgets/src/list_row.rs`, `stokesforge-app/src/app/{object_manager_ui,import_wizard}.rs` (tests): the content of a row is clear of the accent strip (#760):
   `the_first_widget_of_a_composed_row_is_clear_of_the_accent_strip` (witness: no padding), `selection_does_not_move_the_widgets_of_a_composed_row` (padding when selected only),
   `a_tree_row_does_not_grow_when_selected` (height and wrap by the current weight), `every_selected_row_is_clear_of_the_accent_strip` (every kind of selected row of the Object Manager;
-  witness: a row back to a bare `horizontal`, a label padded twice), `a_template_row_is_a_list_row` (the old label without the row of the kit)
+  every checkbox at the same distance from the strip; witness: a row back to a bare `horizontal`, a label padded twice, a header's checkbox at a smaller height), `a_template_row_is_a_list_row` (the old label without the row of the kit)
 - `stokesforge-widgets/src/number_field.rs` (tests):
   "number" building block (#220):
   reading (refusal,

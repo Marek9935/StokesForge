@@ -1372,16 +1372,15 @@ impl ObjectManagerPaint<'_> {
     /// A node header of the tree. The graph header is a plain label (never
     /// selectable, #726); a layer, "Series" or "Axes" header is painted like a
     /// group header: a list row that shows `selected`, and
-    /// that makes the target the lead (#737). Its collapsing header is painted
-    /// with the row height raised, `compact` being the height before: the
-    /// checkbox keeps it, so its label stays at the same distance.
+    /// that makes the target the lead (#737). Its checkbox takes the row height,
+    /// like that of a curve: egui centers the box in a square of that side, so
+    /// another height would put it at another distance from the strip (#760).
     #[allow(clippy::too_many_arguments)]
     fn header(
         &self,
         ui: &mut egui::Ui,
         text: &str,
         target: T,
-        compact: f32,
         selected: bool,
         lit: bool,
         lead: &mut Option<T>,
@@ -1391,7 +1390,6 @@ impl ObjectManagerPaint<'_> {
         if !matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_)) {
             // Lit in place of the selected graph title (#737, #738).
             composed_list_row(ui, lit, false, |ui| {
-                restore_row_height(ui, compact);
                 object_visibility(
                     ui,
                     self.graph,
@@ -1400,7 +1398,6 @@ impl ObjectManagerPaint<'_> {
                     Shown::from(self.settings),
                     actions,
                 );
-                raise_to_list_row_height(ui);
                 let response = if lit {
                     manager_header_label(ui, list_row_text(text, true), target, requests)
                 } else {
@@ -1429,7 +1426,6 @@ impl ObjectManagerPaint<'_> {
         }
         let selected = selected || lit;
         composed_list_row(ui, selected, false, |ui| {
-            restore_row_height(ui, compact);
             object_visibility(
                 ui,
                 self.graph,
@@ -1438,7 +1434,6 @@ impl ObjectManagerPaint<'_> {
                 Shown::from(self.settings),
                 actions,
             );
-            raise_to_list_row_height(ui);
             let label =
                 list_row_text(text, selected).color(list_row_text_color(ui, selected, false));
             let response = list_row_grip(ui, label, selected);
@@ -1500,7 +1495,6 @@ impl ObjectManagerPaint<'_> {
                     ui,
                     &model.title,
                     T::Graph,
-                    compact,
                     false,
                     lit,
                     &mut None,
@@ -1557,7 +1551,6 @@ impl ObjectManagerPaint<'_> {
                     ui,
                     &tr!("object-manager-layer", index = (layer.index + 1)),
                     T::Panel(layer.index),
-                    compact,
                     layer.selected,
                     lit,
                     selected,
@@ -1618,7 +1611,6 @@ impl ObjectManagerPaint<'_> {
                     ui,
                     &tr!("object-manager-group"),
                     T::Group(layer.index),
-                    compact,
                     layer.series_selected,
                     lit,
                     selected,
@@ -1870,7 +1862,6 @@ impl ObjectManagerPaint<'_> {
                     ui,
                     &tr!("object-manager-axes"),
                     T::Axes(layer.index),
-                    compact,
                     layer.axes_selected,
                     lit,
                     selected,
@@ -1912,7 +1903,6 @@ impl ObjectManagerPaint<'_> {
         let (toggle, _, _) = state
             .show_header(ui, |ui| {
                 composed_list_row(ui, lit, false, |ui| {
-                    restore_row_height(ui, compact);
                     object_visibility(
                         ui,
                         self.graph,
@@ -1921,7 +1911,6 @@ impl ObjectManagerPaint<'_> {
                         Shown::from(self.settings),
                         actions,
                     );
-                    raise_to_list_row_height(ui);
                     ui.label(list_row_text(&tr!("object-manager-titles"), lit));
                 });
             })
@@ -6293,8 +6282,10 @@ mod tests {
     }
 
     /// #737, #760: on every selected row the content starts clear of the
-    /// accent strip, by the padding of a list row and no more. Witness: one
-    /// row back to a bare `horizontal`; the "Objects" label padded twice.
+    /// accent strip, by the padding of a list row and no more, and every checkbox
+    /// is at the same distance from it, with or without a fold arrow. Witness: one
+    /// row back to a bare `horizontal`; the "Objects" label padded twice; the
+    /// checkbox of a header at the height before the row's.
     #[test]
     fn every_selected_row_is_clear_of_the_accent_strip() {
         use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget as T};
@@ -6353,6 +6344,7 @@ mod tests {
                 select(bench, shape);
             }),
         ];
+        let mut boxes = Vec::new();
         for (name, set_up) in cases {
             let mut bench = fresh();
             set_up(&mut bench);
@@ -6363,7 +6355,16 @@ mod tests {
                 left < mark.left() + 11.0,
                 "{name}: padded once, {left} {mark:?}"
             );
+            // "Objects" is the one row without a checkbox.
+            if name != "Objects, lit" {
+                boxes.push((name, left - mark.right()));
+            }
         }
+        let (_, gap) = boxes[0];
+        assert!(
+            boxes.iter().all(|(_, at)| (at - gap).abs() < 0.1),
+            "{boxes:?}"
+        );
     }
 
     /// #737: a lit ancestor is only a picture, and the keyboard never acts on
