@@ -24034,8 +24034,8 @@ fn several_curves_act_as_one_history_entry() {
     assert_eq!(names(&state), ["A", "B", "C", "D"]);
 }
 
-/// #757: two curves leave the legend in one history entry, still on the graph;
-/// a value already set adds none.
+/// #757: two curves, one listed and one not, leave the legend in one history
+/// entry, still on the graph; a value already set adds none.
 #[test]
 fn legend_lines_of_several_curves_are_one_history_entry() {
     use stokesforge_plot::{PanelSpec, PlotSpec, SeriesRef, SeriesSpec};
@@ -24045,6 +24045,7 @@ fn legend_lines_of_several_curves_are_one_history_entry() {
     for _ in 0..2 {
         panel.series.push(SeriesSpec::new(NodeId::from_raw(900)));
     }
+    panel.series[0].show_in_legend = false;
     let spec = PlotSpec::empty("Titre").with_panels(vec![panel]);
     let root = project.root();
     let graph = project.add_graph(root, None, spec).unwrap();
@@ -24056,21 +24057,23 @@ fn legend_lines_of_several_curves_are_one_history_entry() {
             .map(|s| (s.show_in_legend, s.visible))
             .collect::<Vec<_>>()
     };
-    let set = |shown| Action::SetSeriesLegendShown {
+    let set = |ranks: &[usize], shown| Action::SetSeriesLegendShown {
         graph,
-        series: vec![SeriesRef::new(0, 0), SeriesRef::new(0, 1)],
+        series: ranks.iter().map(|&i| SeriesRef::new(0, i)).collect(),
         shown,
     };
 
-    // Witness: the value already set counted as a change.
-    state.dispatch(set(true));
-    assert!(state.snapshot().history.undo_label.is_none());
-
-    // Witness: one command per curve: one Undo brings back one curve only.
-    state.dispatch(set(false));
+    // Witnesses: each curve toggled; one command per curve (one Undo brings
+    // back one curve only).
+    state.dispatch(set(&[0, 1], false));
     assert_eq!(flags(&state), [(false, true), (false, true)]);
     state.dispatch(Action::Undo);
-    assert_eq!(flags(&state), [(true, true), (true, true)]);
+    assert_eq!(flags(&state), [(false, true), (true, true)]);
+    assert!(state.snapshot().history.undo_label.is_none());
+
+    // Witness: an unchanged spec recorded, both guards removed (the handler's
+    // `!= shown` and `spec != before` of `edit_plot_object`).
+    state.dispatch(set(&[1], true));
     assert!(state.snapshot().history.undo_label.is_none());
 }
 
