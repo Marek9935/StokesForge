@@ -1871,6 +1871,10 @@ project was saved and opened again finds no result linked in the instance: where
 the source's curve is already hidden and a result this extension wrote earlier
 (same output name, carrying its notes) is shown, the new result takes that
 curve's place and the old one is hidden in the same entry (`Replacement::earlier`).
+A **"row" series** (`SeriesSpec::row`, its `y` only anchors it to its sheet) is
+not a curve here (#767): an extension reads a column, so an attached panel does
+not offer it, and the write of a result neither hides it nor copies it
+(`column_of` in `extensions.rs`).
 The columns an extension is opened on are kept until its panel is known, so a
 panel with two Data rows gets both. Two example extensions, not shipped
 (`stokesforge-app/tests/fixtures/extensions/{phase,normalize}.py`), are run end to

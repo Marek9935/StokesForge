@@ -67,7 +67,8 @@ Recalculate. A re-import that shortens a sheet falls under the same choice.
 only some of the columns (G2) leaves a "row" series mixing cells from two
 original rows, **left as is**, a rare case. Do not "fix" it without reopening
 G1/G2. `NodeCopy::capture` embeds all the x' columns of the sheet when a copied
-graph has such a series.
+graph has such a series. Whatever reads a series' `y` as the column of its curve
+must skip a "row" series: an extension neither offers it nor replaces it (#767).
 
 **Series group (#177).** `SeriesSpec::group: Option<u32>`: the series of a layer
 that carry the same number form a group. It is born when two or more series are
