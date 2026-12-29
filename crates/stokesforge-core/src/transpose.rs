@@ -365,6 +365,10 @@ pub fn same_cells(a: &[f64], b: &[f64]) -> bool {
 /// Reads the row `row` (0 = the first) of the worksheet `source` without
 /// writing anything: the numbers and the refusals are those of
 /// [`Project::transpose_rows`] on the source as it is now.
+///
+/// The refusals scan the mixed columns for text: cache the result by snapshot
+/// revision, never call this every frame. A row past the end of the columns
+/// gives all `NaN`, so the caller checks that the row exists.
 pub fn read_row(tree: &Tree, source: NodeId, row: usize) -> CoreResult<RowRead> {
     let inputs = checked_inputs(tree, source)?;
     if let Some((sheet, _)) = tree.transposed_from(source) {
@@ -372,9 +376,17 @@ pub fn read_row(tree: &Tree, source: NodeId, row: usize) -> CoreResult<RowRead> 
             return Err(refusal);
         }
     }
+    let y = inputs
+        .iter()
+        .map(|i| {
+            tree.node(i.column)
+                .and_then(|n| n.as_column())
+                .map_or(f64::NAN, |c| c.values().number_at(row))
+        })
+        .collect();
     Ok(RowRead {
         x: x_prime_values(&inputs),
-        y: SourceCells::read(tree, &inputs).row(row),
+        y,
         index_mode: is_index_mode(&inputs),
         inputs,
     })
