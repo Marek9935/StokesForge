@@ -105,11 +105,14 @@ pub enum MacroKind {
     AnalysisToWorkbook,
     /// Reveal the data workbooks of several curves or of a graph (#705).
     ShowData,
+    /// The rows an extension asked for: the linked transposed sheet (created or
+    /// completed) and the curves that now plot its columns (#767).
+    TransposeRows,
 }
 
 impl MacroKind {
     /// All the group kinds, for exhaustive tests.
-    pub const ALL: [MacroKind; 23] = [
+    pub const ALL: [MacroKind; 24] = [
         MacroKind::PasteCells,
         MacroKind::PasteObjects,
         MacroKind::DuplicateObjects,
@@ -133,6 +136,7 @@ impl MacroKind {
         MacroKind::AddDocumentGraphs,
         MacroKind::AnalysisToWorkbook,
         MacroKind::ShowData,
+        MacroKind::TransposeRows,
     ];
 }
 
@@ -469,6 +473,7 @@ impl fmt::Display for MacroKind {
             MacroKind::AddDocumentGraphs => "Add Graphs from Document",
             MacroKind::AnalysisToWorkbook => "Analyze into New Workbook",
             MacroKind::ShowData => "Show Data",
+            MacroKind::TransposeRows => "Transpose Rows",
         })
     }
 }

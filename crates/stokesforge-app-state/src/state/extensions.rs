@@ -10,14 +10,17 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use stokesforge_commands::{Command, CommandError, HistoryLabel, MacroKind};
 use stokesforge_core::NodeId;
+use stokesforge_core::NodeKind;
 use stokesforge_extensions::host::Wake;
 use stokesforge_extensions::process::ProcessStarter;
+use stokesforge_session::{SessionError, SessionResult};
 
-use super::{Action, AppState};
+use super::{history_text, Action, AppState};
 use crate::extensions::{
     confirmation_key, list_folder, Availability, Ctx, DataPreview, Effects, ExtensionId,
-    ExtensionView, ExtensionsMenu, OverwriteQuestion, TrustQuestion,
+    ExtensionView, ExtensionsMenu, OverwriteQuestion, Transposition, TrustQuestion,
 };
 use crate::{errors, tr};
 
@@ -164,6 +167,133 @@ impl AppState {
             .unwrap_or_default()
     }
 
+    /// Transposes the rows an extension asked for (#767), with the command
+    /// Analysis uses, and gives it the new columns as its Data: from there the
+    /// extension works on columns. A refusal leaves nothing behind.
+    fn transpose_for_extension(&mut self, request: Transposition) {
+        match self.transpose_in_one_entry(&request.rows, request.graph) {
+            Ok(columns) => {
+                let margins = self.object_manager_preferences.auto_margins();
+                let ctx = context(&self.snapshot, margins);
+                self.extensions.set_data(request.id, &columns, &ctx);
+            }
+            Err(reason) => {
+                self.extensions.refuse(request.id, reason.clone());
+                self.fail(reason);
+            }
+        }
+    }
+
+    /// The rows into the linked sheets "Sourceᵀ" (created or completed) and, in
+    /// `graph`, their row curves into the curves of the new columns: one
+    /// history entry. Returns the columns "Row N", in the order of `rows`.
+    fn transpose_in_one_entry(
+        &mut self,
+        rows: &[(NodeId, usize)],
+        graph: Option<NodeId>,
+    ) -> Result<Vec<NodeId>, String> {
+        let text = |error: SessionError| errors::session::error_message(&error);
+        // A dialog of this application holds its own group open (an extension
+        // opened on rows may say hello while it is): never nest in it, its
+        // Cancel would take the transposition back.
+        if self.plot_macro_open || self.analysis_rows_macro {
+            return Err(text(SessionError::Command(CommandError::ForeignMacro(
+                "begin_macro",
+            ))));
+        }
+        self.handle
+            .begin_macro(MacroKind::TransposeRows)
+            .map_err(text)?;
+        let columns = self.transpose_and_replot(rows, graph);
+        let closed = match &columns {
+            Ok(_) => self.handle.end_macro(),
+            Err(_) => self.handle.abort_macro(),
+        };
+        self.refresh();
+        let columns = columns.map_err(text)?;
+        closed.map_err(text)?;
+        self.notice(history_text(&HistoryLabel::Macro(MacroKind::TransposeRows)));
+        self.warn_numbered_rows(rows);
+        Ok(columns)
+    }
+
+    fn transpose_and_replot(
+        &mut self,
+        rows: &[(NodeId, usize)],
+        graph: Option<NodeId>,
+    ) -> SessionResult<Vec<NodeId>> {
+        for (at, (sheet, _)) in rows.iter().enumerate() {
+            if rows[..at].iter().any(|(s, _)| s == sheet) {
+                continue;
+            }
+            self.handle.execute(Command::TransposeRows {
+                source: *sheet,
+                rows: rows
+                    .iter()
+                    .filter(|(s, _)| s == sheet)
+                    .map(|(_, row)| *row)
+                    .collect(),
+            })?;
+        }
+        let tree = self.handle.snapshot()?.tree;
+        // (sheet, row, x' column, "Row N" column).
+        let made: Vec<(NodeId, usize, NodeId, NodeId)> = rows
+            .iter()
+            .filter_map(|(sheet, row)| {
+                let (_, link) = tree.transposed_from(*sheet)?;
+                let column = link.rows.iter().find(|r| r.row == *row)?.column;
+                Some((*sheet, *row, link.x_column, column))
+            })
+            .collect();
+        if let Some(graph) = graph {
+            if let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) {
+                let mut edited = spec.clone();
+                for panel in edited.panels.iter_mut() {
+                    for series in &mut panel.series {
+                        let sheet = tree.parent(series.y).ok().flatten();
+                        let Some((.., x, y)) = made
+                            .iter()
+                            .find(|(s, row, ..)| Some(*s) == sheet && series.row == Some(*row))
+                        else {
+                            continue;
+                        };
+                        series.row = None;
+                        series.x = Some(*x);
+                        series.y = *y;
+                        series.x_error = None;
+                        series.y_error = None;
+                    }
+                }
+                self.handle.execute(Command::SetPlotSpec {
+                    graph,
+                    spec: edited,
+                })?;
+            }
+        }
+        Ok(made.into_iter().map(|(.., column)| column).collect())
+    }
+
+    /// #493: says which source sheets had no x', as Analysis does.
+    fn warn_numbered_rows(&mut self, rows: &[(NodeId, usize)]) {
+        let tree = &self.snapshot.tree;
+        let mut names: Vec<String> = rows
+            .iter()
+            .filter(|(sheet, _)| {
+                tree.transposed_from(*sheet)
+                    .is_some_and(|(_, link)| link.is_index_mode())
+            })
+            .filter_map(|(sheet, _)| tree.node(*sheet).map(|n| n.name().to_string()))
+            .collect();
+        names.dedup();
+        if !names.is_empty() {
+            self.warn(tr!(
+                "alert-no-x-prime",
+                count = names.len(),
+                sheets = names.join(", ")
+            ));
+        }
+    }
+
     fn apply_extension_effects(&mut self, effects: Effects) {
         for text in effects.fail {
             self.fail(text);
@@ -173,6 +303,9 @@ impl AppState {
         }
         for text in effects.notice {
             self.notice(text);
+        }
+        for request in effects.transpose {
+            self.transpose_for_extension(request);
         }
     }
 
@@ -215,9 +348,9 @@ impl AppState {
                     self.extensions.set_data(id, &columns, &ctx);
                 }
             }
-            Action::ExtensionChooseCurve { id, column } => {
+            Action::ExtensionChooseCurve { id, curve } => {
                 let ctx = context(&self.snapshot, margins);
-                self.extensions.choose_curve(id, column, &ctx);
+                effects.merge(self.extensions.choose_curve(id, curve, &ctx));
             }
             Action::ExtensionDrag { id, widget, value } => {
                 let ctx = context(&self.snapshot, margins);

@@ -704,6 +704,7 @@ extension-data-label = Data
 extension-use-selection = Use Selection
     .hint = Takes the columns selected in the worksheet as the data
 extension-use-selection-none = Select the columns in a worksheet first
+extension-row-not-taken = This extension does not read rows. Transpose row { $number } first, then choose its new column
 extension-attach = Attach to Graph
     .hint = Shows this panel at the right of the active graph
 extension-detach = Detach

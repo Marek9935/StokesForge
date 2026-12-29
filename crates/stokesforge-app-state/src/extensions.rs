@@ -31,6 +31,11 @@
 //!   on screen, which is the source, or the latest earlier result of this
 //!   extension on a reopened project (the commit takes its place); after it,
 //!   on the result column.
+//! - **Rows** (#767): an extension never works on a row. Picking a row curve
+//!   transposes the row first (`Command::TransposeRows`, the state does it, see
+//!   [`Transposition`]) when the panel says `transpose_rows=True`, and the Data
+//!   is then the new column, like any column. Otherwise nothing is sent and the
+//!   panel says to transpose the row by hand.
 //! - **Another curve**: unless the panel says `keep_results=False` (#767), a
 //!   result belongs to the curve it was computed from: the next curve gets its
 //!   own, and the curves already worked on stay in the list.
@@ -217,11 +222,37 @@ pub enum WidgetView {
     },
 }
 
+/// A curve of the attached graph the Data list offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurveRef {
+    /// A curve plotted from a column.
+    Column(NodeId),
+    /// A curve plotted from a row of a worksheet. It is never the Data:
+    /// choosing it asks for the row to be transposed (#767).
+    Row {
+        /// The worksheet.
+        sheet: NodeId,
+        /// The row, 0 = the first.
+        row: usize,
+    },
+}
+
+/// Rows an extension asked to have transposed (#767).
+#[derive(Debug)]
+pub(crate) struct Transposition {
+    pub id: ExtensionId,
+    /// (worksheet, row), in the order of the Data rows.
+    pub rows: Vec<(NodeId, usize)>,
+    /// The graph whose row curve was picked: its curves of these rows become
+    /// the curves of the new columns.
+    pub graph: Option<NodeId>,
+}
+
 /// A curve of the attached graph the Data can be switched to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurveView {
-    /// The curve's Y column: what `Action::ExtensionChooseCurve` takes.
-    pub column: NodeId,
+    /// What `Action::ExtensionChooseCurve` takes.
+    pub curve: CurveRef,
     /// Its name.
     pub label: String,
     /// Is it the current Data?
@@ -1001,6 +1032,8 @@ pub(crate) struct Effects {
     pub notice: Vec<String>,
     /// The snapshot should be read again (a write was applied).
     pub refresh: bool,
+    /// Rows to transpose, which the state does with a command (#767).
+    pub transpose: Vec<Transposition>,
 }
 
 impl Effects {
@@ -1009,6 +1042,7 @@ impl Effects {
         self.warn.extend(other.warn);
         self.notice.extend(other.notice);
         self.refresh |= other.refresh;
+        self.transpose.extend(other.transpose);
     }
 }
 
@@ -1222,15 +1256,74 @@ impl ExtensionsState {
         self.bump_previews();
     }
 
-    /// Switches the first Data row to the curve `column` of the attached graph.
-    pub(crate) fn choose_curve(&mut self, id: ExtensionId, column: NodeId, ctx: &Ctx<'_>) {
-        let Some(at) = self.index(id) else { return };
-        if !Self::curve_columns(&self.instances[at], ctx.tree)
+    /// Switches the first Data row to the curve `curve` of the attached graph.
+    /// A row curve is not a Data: see [`Self::take_rows`].
+    pub(crate) fn choose_curve(
+        &mut self,
+        id: ExtensionId,
+        curve: CurveRef,
+        ctx: &Ctx<'_>,
+    ) -> Effects {
+        let mut effects = Effects::default();
+        let Some(at) = self.index(id) else {
+            return effects;
+        };
+        if !Self::curves(&self.instances[at], ctx.tree)
             .iter()
-            .any(|(c, _)| *c == column)
+            .any(|(c, _)| *c == curve)
         {
-            return;
+            return effects;
         }
+        match curve {
+            CurveRef::Column(column) => self.choose_column(at, column, ctx),
+            CurveRef::Row { sheet, row } => {
+                let graph = Self::attached_graph(&self.instances[at]);
+                Self::take_rows(
+                    &mut self.instances[at],
+                    &[(sheet, row)],
+                    graph,
+                    &mut effects,
+                );
+                self.touch();
+            }
+        }
+        effects
+    }
+
+    /// Rows never go into the Data (#767): a panel that says `transpose_rows`
+    /// asks for them to be transposed, one column per Data row; another one is
+    /// sent nothing and says what to do.
+    fn take_rows(
+        instance: &mut Instance,
+        rows: &[(NodeId, usize)],
+        graph: Option<NodeId>,
+        effects: &mut Effects,
+    ) {
+        let Some((_, first)) = rows.first() else {
+            return;
+        };
+        if instance.description().is_some_and(|d| d.transpose_rows) {
+            effects.transpose.push(Transposition {
+                id: instance.id,
+                rows: rows.iter().take(instance.data.len()).copied().collect(),
+                graph,
+            });
+        } else {
+            let text = tr!("extension-row-not-taken", number = (first + 1));
+            instance.error = Some(text.clone());
+            effects.fail.push(text);
+        }
+    }
+
+    /// Why the rows asked for could not be transposed.
+    pub(crate) fn refuse(&mut self, id: ExtensionId, reason: String) {
+        if let Some(at) = self.index(id) {
+            self.instances[at].error = Some(reason);
+            self.touch();
+        }
+    }
+
+    fn choose_column(&mut self, at: usize, column: NodeId, ctx: &Ctx<'_>) {
         let mut previews = std::mem::take(&mut self.previews);
         let instance = &mut self.instances[at];
         if let Some(first) = instance.data.first_mut() {
@@ -1286,7 +1379,7 @@ impl ExtensionsState {
                     .find(|column| !instance.is_own(*column))
             });
         if let Some(chosen) = chosen.filter(|c| Some(*c) != current) {
-            self.choose_curve(id, chosen, ctx);
+            self.choose_column(at, chosen, ctx);
         }
         self.touch();
     }
@@ -1318,11 +1411,12 @@ impl ExtensionsState {
             .collect()
     }
 
-    /// The curves the attached graph offers: the Y columns of its series, but
-    /// not the results of this extension, and, even when its series is hidden,
-    /// the current Data, a curve a shown result stands for and, unless the
-    /// panel keeps a single result, a curve this extension already worked on.
-    fn curve_columns(instance: &Instance, tree: &Tree) -> Vec<(NodeId, String)> {
+    /// The curves the attached graph offers: first the rows it shows, then the
+    /// Y columns of its other series, but not the results of this extension,
+    /// and, even when its series is hidden, the current Data, a curve a shown
+    /// result stands for and, unless the panel keeps a single result, a curve
+    /// this extension already worked on.
+    fn curves(instance: &Instance, tree: &Tree) -> Vec<(CurveRef, String)> {
         let Some(graph) = Self::attached_graph(instance) else {
             return Vec::new();
         };
@@ -1331,34 +1425,39 @@ impl ExtensionsState {
             return Vec::new();
         };
         let replaced = instance.replaced_on(tree, graph);
-        let mut curves: Vec<(NodeId, String)> = Vec::new();
+        let mut curves: Vec<(CurveRef, String)> = Vec::new();
         for (panel, series) in spec
             .panels
             .iter()
             .flat_map(|panel| panel.series.iter().map(move |series| (panel, series)))
         {
-            let Some(column) = column_of(series) else {
-                continue;
+            let curve = match column_of(series) {
+                Some(column) => {
+                    let offered = !instance.is_own(column)
+                        && !replaced.iter().any(|(result, ..)| *result == column)
+                        && (series.visible
+                            || Some(column) == current
+                            || replaced
+                                .iter()
+                                .any(|(_, source, visible)| *visible && *source == column)
+                            || (instance.keeps_results()
+                                && notes_about(tree, &instance.name, column).is_some()));
+                    offered.then_some(CurveRef::Column(column))
+                }
+                None => series
+                    .row
+                    .filter(|_| series.visible)
+                    .zip(tree.parent(series.y).ok().flatten())
+                    .map(|(row, sheet)| CurveRef::Row { sheet, row }),
             };
-            if curves.iter().any(|(c, _)| *c == column) {
-                continue;
-            }
-            if instance.is_own(column) || replaced.iter().any(|(result, ..)| *result == column) {
-                continue;
-            }
-            let offered = series.visible
-                || Some(column) == current
-                || replaced
-                    .iter()
-                    .any(|(_, source, visible)| *visible && *source == column)
-                || (instance.keeps_results()
-                    && notes_about(tree, &instance.name, column).is_some());
-            if !offered {
+            let Some(curve) = curve else { continue };
+            if curves.iter().any(|(c, _)| *c == curve) {
                 continue;
             }
             let label = crate::state::series_list_label(tree, series, &panel.legend.text);
-            curves.push((column, label));
+            curves.push((curve, label));
         }
+        curves.sort_by_key(|(curve, _)| matches!(curve, CurveRef::Column(_)));
         curves
     }
 
@@ -2369,11 +2468,17 @@ impl ExtensionsState {
             place: instance.place,
             data_label: tr!("extension-data-label"),
             inputs,
-            curves: Self::curve_columns(instance, ctx.tree)
+            curves: Self::curves(instance, ctx.tree)
                 .into_iter()
-                .map(|(column, label)| CurveView {
-                    selected: instance.data.first().copied().flatten() == Some(column),
-                    column,
+                .map(|(curve, label)| CurveView {
+                    selected: instance
+                        .data
+                        .first()
+                        .copied()
+                        .flatten()
+                        .map(CurveRef::Column)
+                        == Some(curve),
+                    curve,
                     label,
                 })
                 .collect(),
