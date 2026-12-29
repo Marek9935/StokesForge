@@ -9312,6 +9312,183 @@ fn a_custom_template_shows_its_plain_text_in_the_lists() {
     );
 }
 
+/// Two Y columns with their own comments, a third that is deleted, and the
+/// state on that project.
+fn typed_names_fixture() -> (tempfile::TempDir, Session, AppState, [NodeId; 3]) {
+    stokesforge_app_state::i18n::set_language(stokesforge_app_state::i18n::Language::English);
+    let mut project = Project::new("Lists").expect("project");
+    let root = project.root();
+    let book = project.add_workbook(root, Some("Book1")).expect("book");
+    let sheet = project
+        .tree()
+        .child_by_name(book, "Sheet1")
+        .expect("read")
+        .expect("sheet");
+    let columns = ["A", "B", "C"].map(|name| {
+        project
+            .add_column(sheet, None, Some(name), Column::from_f64(&[1.0]))
+            .expect("column")
+    });
+    for (column, long, comment) in [
+        (columns[0], "Absorbance", "first run"),
+        (columns[1], "Emission", ""),
+    ] {
+        project
+            .set_column_meta(
+                column,
+                ColumnMeta {
+                    long_name: long.into(),
+                    comment: comment.into(),
+                    ..ColumnMeta::default()
+                },
+            )
+            .expect("meta");
+    }
+    project.remove(columns[2]).expect("remove");
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (session, state) = start(project, &dir.path().join("projet.stf"));
+    (dir, session, state, columns)
+}
+
+fn typed(y: NodeId, name: &str) -> stokesforge_plot::SeriesSpec {
+    stokesforge_plot::SeriesSpec {
+        name: name.into(),
+        ..stokesforge_plot::SeriesSpec::new(y)
+    }
+}
+
+fn list_entry(state: &AppState, y: NodeId, name: &str) -> (String, bool) {
+    stokesforge_app_state::state::series_list_entry(
+        state.tree(),
+        &typed(y, name),
+        &stokesforge_plot::LegendText::default(),
+    )
+}
+
+/// #766: a typed name with a variable shows in the lists what the legend
+/// renders, each row from its own column. Witness: return `name.clone()`.
+#[test]
+fn a_typed_variable_shows_its_value_in_the_lists() {
+    let (_dir, _session, state, [a, b, _]) = typed_names_fixture();
+    for (name, y, shown) in [
+        ("#c", a, "first run"),
+        ("#ln", a, "Absorbance"),
+        ("#ln", b, "Emission"),
+        ("#comments", a, "first run"),
+    ] {
+        assert_eq!(list_entry(&state, y, name), (shown.into(), false), "{name}");
+    }
+}
+
+/// #766: a typed conditional takes the branch of the row's column. Witness:
+/// bind on empty fields.
+#[test]
+fn a_typed_conditional_shows_its_branch_in_the_lists() {
+    let (_dir, _session, state, [a, b, _]) = typed_names_fixture();
+    let name = "#if c != \"\" [#c] else [#ln]";
+    assert_eq!(list_entry(&state, a, name), ("first run".into(), false));
+    assert_eq!(list_entry(&state, b, name), ("Emission".into(), false));
+}
+
+/// #766: a typed name that does not compile shows as typed, like in the
+/// legend. Witness: `unwrap_or_default()`, or returning the bound text.
+#[test]
+fn a_typed_name_that_does_not_compile_shows_as_typed_in_the_lists() {
+    let (_dir, _session, state, [a, ..]) = typed_names_fixture();
+    for name in ["#nope", "#ln #nope"] {
+        assert_eq!(list_entry(&state, a, name), (name.into(), false));
+    }
+}
+
+/// #766: a typed variable that is empty for the column gives the grey fallback.
+/// Witness: drop the fallback.
+#[test]
+fn an_empty_typed_variable_is_named_in_the_lists() {
+    let (_dir, _session, state, [_, b, _]) = typed_names_fixture();
+    assert_eq!(
+        list_entry(&state, b, "#c"),
+        ("(empty) Sheet1 B".into(), true)
+    );
+}
+
+/// #766: the legend-entry name editor still starts from the typed source.
+/// Witness: resolve in `series_label_text`.
+#[test]
+fn the_name_editor_keeps_the_typed_variable() {
+    let (_dir, _session, state, [a, ..]) = typed_names_fixture();
+    let shown = stokesforge_app_state::state::series_legend_label(
+        state.tree(),
+        &typed(a, "#c"),
+        &stokesforge_plot::LegendText::default(),
+    );
+    assert_eq!(shown, "#c");
+}
+
+/// #766: a typed name with markup and no variable shows the plain text the
+/// legend renders. Witness: return the name as typed when it uses no variable.
+#[test]
+fn typed_markup_shows_its_plain_text_in_the_lists() {
+    let (_dir, _session, state, [a, ..]) = typed_names_fixture();
+    assert_eq!(list_entry(&state, a, "*a*"), ("a".into(), false));
+}
+
+/// #766: without a column the name stays as typed, and a "row" series whose
+/// variable reads nothing is never a blank row. Witness: remove either guard.
+#[test]
+fn a_typed_variable_without_a_column_never_blanks_a_row() {
+    let (_dir, _session, state, [a, _, deleted]) = typed_names_fixture();
+    assert_eq!(list_entry(&state, deleted, "#c"), ("#c".into(), false));
+    let row = stokesforge_plot::SeriesSpec {
+        row: Some(2),
+        ..typed(a, "#c")
+    };
+    assert_eq!(
+        stokesforge_app_state::state::series_list_entry(
+            state.tree(),
+            &row,
+            &stokesforge_plot::LegendText::default(),
+        ),
+        ("Row 3".into(), true)
+    );
+}
+
+/// #766: an unnamed "row" series whose « Value of column… » cell is empty is
+/// named by its row, in grey, not left blank. Witness: keep the grey fallback
+/// for the series of a column only.
+#[test]
+fn an_empty_value_cell_of_a_row_series_names_the_row() {
+    let (_dir, _session, state, [a, ..]) = typed_names_fixture();
+    let row = stokesforge_plot::SeriesSpec {
+        row: Some(2),
+        ..stokesforge_plot::SeriesSpec::new(a)
+    };
+    let text = stokesforge_plot::LegendText {
+        row_column: Some(a),
+        ..stokesforge_plot::LegendText::default()
+    };
+    assert_eq!(
+        stokesforge_app_state::state::series_list_entry(state.tree(), &row, &text),
+        ("Row 3".into(), true)
+    );
+}
+
+/// #766: the Object Manager row of a curve named `#sn` reads the short name.
+/// Witness: read `series.name` in the Object Manager.
+#[test]
+fn the_object_manager_shows_the_value_of_a_typed_variable() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state) = start_demo(dir.path());
+    let graph = plotted_graph(&mut state);
+    let mut spec = graph_spec(&state, graph);
+    let y = spec.panels[0].series[0].y;
+    spec.panels.get_mut(0).expect("layer").series[0].name = "#sn".into();
+    let short = state.tree().node(y).expect("column").name().to_string();
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    let model =
+        stokesforge_app_state::object_manager::object_tree(state.tree(), graph, None).unwrap();
+    assert_eq!(model.layers[0].series[0].label, short);
+}
+
 /// A node that is not a graph opens nothing.
 #[test]
 fn open_plot_settings_ignores_a_node_that_is_not_a_graph() {

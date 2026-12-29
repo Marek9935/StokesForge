@@ -2631,19 +2631,29 @@ fn row_series_name(row: usize) -> String {
 }
 
 /// Displayed name of a series in the lists (Object Manager, series list of
-/// the properties window): the legend's name ([`series_legend_label`]), or, when
-/// the chosen « Text from » row is empty for the column, a grey fallback that
-/// names the column (#499). The second value is `true` for that fallback, so
-/// the list paints it muted. The decision « empty » stays in
-/// [`stokesforge_core::series_label`] (single source, issue #25); the
-/// legend itself stays empty.
+/// the properties window): the legend's name ([`series_legend_label`]), except
+/// that a typed name shows the text the legend renders (#766). When the text is
+/// empty for the column, a grey fallback names the column (#499), or the row of
+/// a "row" series. The second value is `true` for that fallback, so the list
+/// paints it muted. The decision « empty » of a « Text from » row stays in
+/// [`stokesforge_core::series_label`] (single source, issue #25); the legend
+/// itself stays empty.
 pub fn series_list_entry(
     tree: &Tree,
     series: &stokesforge_plot::SeriesSpec,
     text: &stokesforge_plot::LegendText,
 ) -> (String, bool) {
     let label = stokesforge_core::series_label(series, tree, text);
-    let shown = crate::figure_texts::series_label_text(&label);
+    let shown = match &label {
+        // A deleted Y column has empty fields: every variable would read "".
+        stokesforge_core::SeriesLabel::Typed { name, fields }
+            if series.row.is_some()
+                || stokesforge_core::resolve::column_fields(tree, series.y).is_some() =>
+        {
+            typed_list_text(name, fields)
+        }
+        _ => crate::figure_texts::series_label_text(&label),
+    };
     let named = matches!(
         label,
         stokesforge_core::SeriesLabel::Text(_)
@@ -2651,7 +2661,10 @@ pub fn series_list_entry(
             | stokesforge_core::SeriesLabel::Template { .. }
     );
     // An empty text, or a template that does not compile or shows nothing.
-    if series.row.is_none() && named && shown.trim().is_empty() {
+    if named && shown.trim().is_empty() {
+        if let Some(row) = series.row {
+            return (row_series_name(row), true);
+        }
         let sheet = tree
             .parent(series.y)
             .ok()
@@ -2664,6 +2677,14 @@ pub fn series_list_entry(
         return (crate::tr!("graph-series-empty-text", column = column), true);
     }
     (shown, false)
+}
+
+/// A typed name as the legend renders it (#766): the plain text of its markup
+/// once the variables are bound, or the source as typed if it does not compile
+/// (the legend then draws the source).
+fn typed_list_text(name: &str, fields: &stokesforge_core::resolve::ColumnFields) -> String {
+    let bound = crate::figure_texts::bound_text(name, fields);
+    stokesforge_render::formula::plain_text(&bound).unwrap_or_else(|| name.to_owned())
 }
 
 /// [`series_list_entry`] without the flag: the text of a list row.
