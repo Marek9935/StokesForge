@@ -340,3 +340,23 @@ fn keep_results_is_a_boolean_that_defaults_to_true() {
         ));
     }
 }
+
+/// #767: an extension asks for the rows it is given to be transposed; a value
+/// that is not a boolean is refused like any other mistake. Witness: default
+/// to `true`, or read the key as any value.
+#[test]
+fn transpose_rows_is_a_boolean_that_defaults_to_false() {
+    let parse = |value: serde_json::Value| UiDescription::parse(&value);
+    assert!(!parse(json!({"version": 1})).unwrap().transpose_rows);
+    assert!(
+        parse(json!({"version": 1, "transpose_rows": true}))
+            .unwrap()
+            .transpose_rows
+    );
+    for wrong in [json!("yes"), json!(1), json!(null)] {
+        assert!(matches!(
+            invalid_reason(json!({"version": 1, "transpose_rows": wrong})),
+            InvalidReason::Malformed(_)
+        ));
+    }
+}

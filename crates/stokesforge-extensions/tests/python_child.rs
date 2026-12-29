@@ -256,7 +256,8 @@ const PANEL: &str = "from stokesforge_extension import tool, ui, slider, choice,
        widgets=[slider('k', 'Factor', min=0, max=4, step=0.5, default=2),\n\
                 choice('mode', 'Mode', ['a', 'b'], default='b'),\n\
                 text('Scales the curve.'),\n\
-                button('go', 'Apply', rescale=True)], keep_results=False)\n\
+                button('go', 'Apply', rescale=True)], keep_results=False,\n\
+       transpose_rows=True)\n\
     @tool\n\
     def scale(settings, y):\n    \
         return Result({'y2': y * settings['k']}, notes=settings, replaces={'y2': 'y'}, rescale=True)\n";
@@ -271,6 +272,7 @@ fn a_declared_panel_reaches_the_host_and_a_result_carries_replaces_and_rescale()
     assert_eq!(description.inputs[0].id, "y");
     assert_eq!(description.widgets.len(), 4);
     assert!(!description.keep_results, "the keyword of `ui` travels");
+    assert!(description.transpose_rows, "this one too");
     let mut run = job("scale", &[1.0, 2.0]);
     run.settings = description.default_settings().into();
     match answer(&setup, run) {
