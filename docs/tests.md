@@ -994,8 +994,6 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   proven mutants (pan sign, wheel alone, `!command` of the click, axis bounds, drag mode, wheel reading under Shift, inverted factor, double-click);
   `form.rs`: surrounded texts (`toggle_texts`: solid background of the current option, toggle, click on the current one);
   `stokesforge-app-state/tests/analysis.rs`: `tool_choices` (only peaks have the choice)
-- `stokesforge-render/tests/{geometry,figure_layout}.rs`, `render-svg/tests/{freeze,layers,mirrors}.rs`, `render-egui/tests/agreement.rs` (#754, #768, #769):
-  a hidden right axis layer axis keeps its scale, curves, reference lines, shapes and texts; no band, no title, moved or not; frozen range written; pan and zoom move its scale; the top mirror stays; a right layer whose curve is hidden keeps its objects.
 - `stokesforge-render/tests/geometry.rs` (`an_overlaid_layers_own_axis_takes_its_own_tight_range`, `the_ticks_of_an_overlaid_layers_own_axes_are_its_own`), `stokesforge-render-svg/tests/edge_labels.rs` (#529):
   an overlaid layer's own axis takes its own tight range, never the covered layer's ticks (data 0..1 over a base 4..6: about -0.01..1.05;
   form 529-5 removed the #174 alignment);
@@ -1003,6 +1001,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   proven mutants (overlay given the base range: the two geometry tests fail;
   reserve removed: the first SVG test fails;
   reserve always applied: the second fails)
+- `stokesforge-render/tests/geometry.rs` (the hidden right axis layer), `figure_layout.rs`, `render-svg/tests/{freeze,layers,mirrors}.rs`, `render-egui/tests/agreement.rs` (#754, #768, #769):
+  a hidden right axis layer axis keeps its scale, curves, reference lines, shapes and texts; no band, no title, moved or not; frozen range written; pan and zoom move its scale; the top mirror stays; a right layer whose curve is hidden keeps its objects.
 - `stokesforge-render/tests/measurement.rs`:
   the single source of text measurement (invariant 4)
 - `stokesforge-render-egui/src/typst_screen.rs` (`two_passes_of_a_label_share_one_environment`, #718):
