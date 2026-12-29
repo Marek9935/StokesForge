@@ -101,33 +101,17 @@ impl Status {
     }
 }
 
-/// What the values of a [`ColumnData`] were read from. Host side only: it
-/// never goes on the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ColumnSource {
-    /// A column of the project.
-    Column(NodeId),
-    /// One row of a worksheet, read across its columns (#767).
-    Row {
-        /// The worksheet.
-        sheet: NodeId,
-        /// The row, 0 = the first.
-        row: usize,
-    },
-}
-
 /// A column the run reads. `values` is shared, never copied by `post`.
 #[derive(Debug, Clone)]
 pub struct ColumnData {
     /// Opaque slot chosen by the caller (no node identity on the wire).
     pub slot: u32,
-    /// What the values were read from: two sources may carry the same version
-    /// in the same slot (#767).
-    pub source: ColumnSource,
+    /// The column the values come from, never sent: two columns may carry the
+    /// same version in the same slot (#767).
+    pub source: NodeId,
     /// Project epoch.
     pub epoch: u64,
-    /// Version of the source: it changes whenever `values` do (the column
-    /// version; for a row, a fingerprint of the values).
+    /// Column version.
     pub version: u64,
     /// The values.
     pub values: Arc<Vec<f64>>,
@@ -245,7 +229,7 @@ impl Mailbox {
 /// sent once per (source, epoch, version).
 #[derive(Debug, Default)]
 pub struct ColumnCache {
-    sent: HashMap<u32, (ColumnSource, u64, u64)>,
+    sent: HashMap<u32, (NodeId, u64, u64)>,
 }
 
 impl ColumnCache {
@@ -751,7 +735,7 @@ mod tests {
     fn column(slot: u32, epoch: u64, version: u64) -> ColumnData {
         ColumnData {
             slot,
-            source: ColumnSource::Column(NodeId::from_raw(1)),
+            source: NodeId::from_raw(1),
             epoch,
             version,
             values: Arc::new(vec![1.0, 2.0, 3.0]),
@@ -840,15 +824,7 @@ mod tests {
     fn another_source_of_the_same_version_is_sent_again() {
         let mut cache = ColumnCache::default();
         let mut out = Vec::new();
-        let sheet = NodeId::from_raw(9);
-        let sources = [
-            ColumnSource::Column(NodeId::from_raw(1)),
-            ColumnSource::Column(NodeId::from_raw(2)),
-            ColumnSource::Row { sheet, row: 0 },
-            ColumnSource::Row { sheet, row: 1 },
-            ColumnSource::Row { sheet, row: 1 },
-        ];
-        for source in sources {
+        for source in [1, 2, 2].map(NodeId::from_raw) {
             let q = Queued {
                 request_id: 1,
                 job: job(
@@ -862,7 +838,7 @@ mod tests {
             };
             cache.encode_job(&mut out, &q).unwrap();
         }
-        assert_eq!(count_blocks(&out), (4, 5));
+        assert_eq!(count_blocks(&out), (2, 3));
     }
 
     #[test]

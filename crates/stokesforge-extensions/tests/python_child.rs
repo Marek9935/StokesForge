@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use stokesforge_extensions::frame::write_message;
 use stokesforge_extensions::handshake::{expect_child_hello, PROTOCOL};
-use stokesforge_extensions::host::{ColumnData, ColumnSource, Event, Host, Job, Status};
+use stokesforge_extensions::host::{ColumnData, Event, Host, Job, Status};
 use stokesforge_extensions::launch::{self, log_path, Launcher};
 use stokesforge_extensions::message::{HostMessage, Purpose};
 use stokesforge_extensions::python::{install, PythonChild};
@@ -184,7 +184,7 @@ fn start(python: &Path, source: &str) -> Setup {
 fn col(slot: u32, values: &[f64]) -> ColumnData {
     ColumnData {
         slot,
-        source: ColumnSource::Column(NodeId::from_raw(u64::from(slot))),
+        source: NodeId::from_raw(u64::from(slot)),
         epoch: 1,
         version: 1,
         values: Arc::new(values.to_vec()),

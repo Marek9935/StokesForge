@@ -58,8 +58,6 @@ Data field per curve, declare the panel once, anywhere in the file, with
 * ``keep_results`` of :func:`ui` (``True`` by default): each curve the user
   works on keeps its own result, and stays in the Data list. With ``False``
   the panel has one result, which the next curve replaces.
-* A curve plotted from a row of a worksheet is a curve like the others: the
-  column argument holds the cells of the row. There is nothing to write for it.
 * A mistake in the description (an empty label, ``min >= max``, a duplicate
   id, a newer ``version``) is reported in the extension's window; the process
   keeps running.

@@ -26,7 +26,7 @@ use crate::name::{
 };
 use crate::node::{containment_message, Node, NodeKind};
 use crate::path::{format_path, parse_path, ObjectPath};
-use crate::preview::{PreviewSet, RowPoint, RowPoints};
+use crate::preview::PreviewSet;
 use crate::transpose::TransposeLink;
 
 /// Readable form of a sequence of folders for error messages, `/` for
@@ -66,10 +66,6 @@ pub struct Tree {
     /// first, then natural name order). A view setting carried by the tree to
     /// travel with snapshots and the file; no formula reads it (invariant 11).
     manual_order: BTreeSet<NodeId>,
-    /// Points of the row curves an extension previews (#767): set by
-    /// [`Tree::previewed`] on its copy alone, always empty in the tree of a
-    /// project.
-    row_previews: RowPoints,
 }
 
 impl Tree {
@@ -105,14 +101,12 @@ impl Tree {
             correction_traces: BTreeMap::new(),
             transposes: BTreeMap::new(),
             manual_order: BTreeSet::new(),
-            row_previews: RowPoints::new(),
         }
     }
 
     /// The tree **as drawn** while an extension previews a value (#617): the
     /// columns of `previews` that apply (see [`PreviewSet::entry_for`]) show
-    /// the previewed values, the row curves that have a preview (#767) its
-    /// points, everything else is shared with `self`. `None` when
+    /// the previewed values, everything else is shared with `self`. `None` when
     /// no entry applies, so the caller keeps the tree it has.
     ///
     /// Cheap: the map of `Arc<Node>` is cloned (16-byte pairs), the replaced
@@ -134,16 +128,7 @@ impl Tree {
                 .nodes
                 .insert(id, Arc::new(node));
         }
-        let rows = previews.applicable_rows(self, epoch);
-        if !rows.is_empty() {
-            shown.get_or_insert_with(|| self.clone()).row_previews = rows;
-        }
         shown
-    }
-
-    /// The previewed x and y of the curves of `row` in `sheet` (#767).
-    pub(crate) fn row_preview(&self, sheet: NodeId, row: usize) -> Option<&RowPoint> {
-        self.row_previews.get(&(sheet, row))
     }
 
     /// True if `folder` is shown in model order (#425) instead of sorted.
@@ -357,7 +342,6 @@ impl Tree {
             correction_traces: BTreeMap::new(),
             transposes: BTreeMap::new(),
             manual_order: BTreeSet::new(),
-            row_previews: RowPoints::new(),
         };
         tree.validate_loaded()?;
         Ok(tree)

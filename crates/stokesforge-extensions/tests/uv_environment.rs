@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use stokesforge_extensions::host::{ColumnData, ColumnSource, Event, Job, SetupFailure, Status};
+use stokesforge_extensions::host::{ColumnData, Event, Job, SetupFailure, Status};
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::process::{ExtensionProcess, ProcessStarter, UvStarter};
 use stokesforge_id::NodeId;
@@ -88,7 +88,7 @@ fn run_twice(process: &dyn ExtensionProcess) -> Vec<f64> {
             settings: json!({}),
             columns: vec![ColumnData {
                 slot: 0,
-                source: ColumnSource::Column(NodeId::from_raw(0)),
+                source: NodeId::from_raw(0),
                 epoch: 1,
                 version: 1,
                 values: Arc::new(vec![1.0, 2.0, 3.0]),

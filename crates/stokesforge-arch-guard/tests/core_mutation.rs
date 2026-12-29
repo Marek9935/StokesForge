@@ -49,7 +49,6 @@ const FROZEN: &[&str] = &[
     "id.rs::IdAllocator::next",
     "preview.rs::PreviewSet::clear",
     "preview.rs::PreviewSet::insert",
-    "preview.rs::PreviewSet::insert_row",
     "preview.rs::PreviewSet::remove_stamp",
     "project.rs::Project::add_column",
     "project.rs::Project::add_empty_workbook",

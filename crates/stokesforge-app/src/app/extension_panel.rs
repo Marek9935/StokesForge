@@ -27,8 +27,7 @@ use std::sync::Arc;
 use eframe::egui;
 
 use stokesforge_app_state::extensions::{
-    Availability, CurveRef, ExtensionId, ExtensionValue, ExtensionView, Place, StatusTone,
-    WidgetView,
+    Availability, ExtensionId, ExtensionValue, ExtensionView, Place, StatusTone, WidgetView,
 };
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::{Action, AppState};
@@ -180,11 +179,11 @@ fn data_rows(
             .curves
             .iter()
             .find(|curve| curve.selected)
-            .map(|curve| curve.curve);
-        let options: Vec<ChoiceOption<Option<CurveRef>>> = view
+            .map(|curve| curve.column);
+        let options: Vec<ChoiceOption<Option<NodeId>>> = view
             .curves
             .iter()
-            .map(|curve| ChoiceOption::new(Some(curve.curve), curve.label.as_str()))
+            .map(|curve| ChoiceOption::new(Some(curve.column), curve.label.as_str()))
             .collect();
         let changed = form.row(view.data_label.as_str(), |ui| {
             choice(
@@ -194,8 +193,11 @@ fn data_rows(
                 &options,
             )
         });
-        if let (true, Some(curve)) = (changed, picked) {
-            actions.push(Action::ExtensionChooseCurve { id: view.id, curve });
+        if let (true, Some(column)) = (changed, picked) {
+            actions.push(Action::ExtensionChooseCurve {
+                id: view.id,
+                column,
+            });
         }
         return;
     }

@@ -174,9 +174,8 @@ pub const NEW_PROJECT_NAME: &str = "Project1";
 pub use actor::LoadNormaliser;
 pub use error::{SessionError, SessionResult};
 pub use extension_write::{
-    ExtensionNotesWrite, ExtensionOverwrite, ExtensionRow, ExtensionWrite, ExtensionWriteError,
-    ExtensionWriteOutcome, FollowUp, NewColumnSheet, NewExtensionColumn, NotWritableReason,
-    NoteEntry,
+    ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError,
+    ExtensionWriteOutcome, FollowUp, NewExtensionColumn, NotWritableReason, NoteEntry,
 };
 pub use gauge::RecalcEnd;
 pub use recalc::FormulaRecalc;
@@ -837,9 +836,8 @@ mod tests {
             extension: "Ext".into(),
             epoch: snapshot.epoch,
             reads: vec![(a, version)],
-            rows: Vec::new(),
             new_columns: vec![NewExtensionColumn {
-                sheet: NewColumnSheet::Sheet(sheet),
+                sheet,
                 name: "Out".into(),
                 values: vec![1.0, 2.0, 3.0],
                 notes: None,

@@ -14,18 +14,16 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use stokesforge_app_state::extensions::{
-    confirmation_key, CurveRef, ExtensionId, ExtensionValue, OverwriteAnswer, Place, StatusTone,
-    WidgetView,
+    confirmation_key, ExtensionId, ExtensionValue, OverwriteAnswer, Place, StatusTone, WidgetView,
 };
 use stokesforge_app_state::i18n::{self, Language};
 use stokesforge_app_state::preferences::Preferences;
 use stokesforge_app_state::state::open_dialog::OpenDialog;
 use stokesforge_app_state::state::{Action, AppState, StatusLevel, UnsavedChoice};
 use stokesforge_commands::Command;
-use stokesforge_core::resolve::{text_context, TextTarget};
 use stokesforge_core::{
-    Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, MixedCell, NodeId, NodeKind,
-    NoteValue, Project, Tree, ValueBlock,
+    Column, ColumnMeta, ColumnRole, ExtensionNoteEntry, NodeId, NodeKind, NoteValue, Project, Tree,
+    ValueBlock,
 };
 use stokesforge_extensions::fake::{FakeProcess, FakeReply, FakeStarter};
 use stokesforge_extensions::host::{Job, OutputData, SetupFailure, Status};
@@ -1093,7 +1091,7 @@ fn an_attached_panel_chooses_among_the_curves_and_falls_back_to_a_window() {
     // The hidden source stays the choice; the result is not offered.
     let view = fx.state.extension_view(id).expect("view");
     assert_eq!(view.curves.len(), 1);
-    assert_eq!(view.curves[0].curve, CurveRef::Column(fx.y));
+    assert_eq!(view.curves[0].column, fx.y);
     fx.state.dispatch(Action::ExtensionDetach(id));
     assert_eq!(
         fx.state.extension_view(id).expect("view").place,
@@ -1246,43 +1244,6 @@ fn row_fixture(rows: &[usize]) -> Fx {
     fx
 }
 
-fn row_curve(fx: &Fx, row: usize) -> CurveRef {
-    CurveRef::Row {
-        sheet: fx.sheet,
-        row,
-    }
-}
-
-/// Opens the panel on a free Data, attaches it and picks row `row`.
-fn open_on_row(fx: &mut Fx, row: usize) -> ExtensionId {
-    let id = fx.open();
-    attach(fx, id);
-    let curve = row_curve(fx, row);
-    fx.state
-        .dispatch(Action::ExtensionChooseCurve { id, curve });
-    id
-}
-
-/// The columns of the sheet linked to the fixture's, as (name, values).
-fn linked(fx: &Fx) -> Vec<(String, Vec<f64>)> {
-    linked_ids(fx)
-        .into_iter()
-        .map(|(name, id)| (name, fx.values(id)))
-        .collect()
-}
-
-fn linked_ids(fx: &Fx) -> Vec<(String, NodeId)> {
-    let tree = &fx.state.snapshot().tree;
-    let Some((sheet, _)) = tree.transposed_from(fx.sheet) else {
-        return Vec::new();
-    };
-    tree.children(sheet)
-        .expect("columns")
-        .iter()
-        .map(|id| (tree.node(*id).expect("column").name().to_string(), *id))
-        .collect()
-}
-
 /// What each series of the graph draws in `tree`, as (x, y).
 fn drawn(tree: &Tree, graph: NodeId) -> Vec<(Vec<f64>, Vec<f64>)> {
     let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
@@ -1303,262 +1264,6 @@ fn drawn(tree: &Tree, graph: NodeId) -> Vec<(Vec<f64>, Vec<f64>)> {
 fn status(fx: &Fx, id: ExtensionId) -> (String, StatusTone) {
     let status = fx.state.extension_view(id).expect("view").status;
     (status.text, status.tone)
-}
-
-/// #767: a row curve gives the extension the cells of its row, and the result
-/// lands in the linked sheet. Witness: send the anchor column.
-#[test]
-fn a_write_on_a_row_curve_reads_the_row_and_lands_in_its_linked_sheet() {
-    let mut fx = row_fixture(&[2]);
-    let id = fx.open();
-    attach(&mut fx, id);
-    fx.commit(id, 2.0);
-    let jobs = fx.process().left();
-    assert_eq!(*jobs.last().expect("a job").columns[0].values, [30.0, 3.0]);
-    let columns = linked(&fx);
-    assert_eq!(columns.len(), 3, "{columns:?}");
-    assert_eq!(columns[1], ("Row 3".to_string(), vec![30.0, 3.0]));
-    assert_eq!(columns[2].1, [60.0, 6.0]);
-    assert!(fx.results().is_empty(), "nothing in the source sheet");
-}
-
-/// #767: every plotted row is listed, before the column curves, by its name.
-/// Witness: leave the row series out of the list; keep the list in graph order.
-#[test]
-fn the_picker_lists_each_row_curve_before_the_column_curves() {
-    let mut fx = row_fixture(&[0, 1, 2]);
-    let mut series = fx.spec().panels[0].series.clone();
-    let mut ordinary = SeriesSpec::new_xy(fx.x, fx.y);
-    ordinary.name = "Curve".into();
-    series.insert(0, ordinary);
-    set_series(&mut fx, series);
-    let id = open_on_row(&mut fx, 2);
-    assert_eq!(listed(&fx, id), ["Row 1", "Row 2", "Row 3", "Curve"]);
-    let view = fx.state.extension_view(id).expect("view");
-    assert_eq!(view.inputs[0].text, "Book1 › Row 3");
-    assert!(view.curves[2].selected);
-}
-
-/// #767: attaching, picking and closing write nothing. Witness: transpose at
-/// the pick.
-#[test]
-fn picking_a_row_writes_nothing() {
-    let mut fx = row_fixture(&[0, 2]);
-    let before = fx.state.snapshot().history.undo_label.clone();
-    let id = open_on_row(&mut fx, 2);
-    fx.settle();
-    fx.state.dispatch(Action::ExtensionClose(id));
-    fx.settle();
-    assert_eq!(fx.state.snapshot().history.undo_label, before);
-    assert!(linked(&fx).is_empty());
-}
-
-/// #767: the first write on a row, sheet included, is one entry. Witness:
-/// transpose when the row is picked.
-#[test]
-fn one_undo_takes_back_a_first_write_on_a_row() {
-    let mut fx = row_fixture(&[2]);
-    let (spec, label) = (fx.spec(), fx.state.snapshot().history.undo_label.clone());
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    let written = fx.spec();
-    fx.undo();
-    assert_eq!(fx.spec(), spec);
-    assert!(linked(&fx).is_empty());
-    assert_eq!(fx.state.snapshot().history.undo_label, label);
-    assert_eq!(fx.slider(id), 1.0);
-    let view = fx.state.extension_view(id).expect("view");
-    assert_eq!(view.inputs[0].text, "Book1 › Row 3");
-    fx.state.dispatch(Action::Redo);
-    fx.state.poll_extensions();
-    assert_eq!(fx.spec(), written);
-    assert_eq!(linked(&fx)[2].1, [60.0, 6.0]);
-}
-
-/// #767: a drag moves the curve of the row alone, on screen only. Witness:
-/// preview on the anchor column.
-#[test]
-fn a_drag_on_a_row_moves_that_curve_alone() {
-    let mut fx = row_fixture(&[0, 2]);
-    let id = open_on_row(&mut fx, 2);
-    let before = drawn(&fx.state.snapshot().tree, fx.graph);
-    fx.drag(id, 5.0);
-    fx.settle();
-    let shown = fx.state.data_previews().tree.expect("a preview");
-    let after = drawn(&shown, fx.graph);
-    assert_eq!(after[0], before[0]);
-    assert_eq!(after[1], (vec![1.0, 2.0], vec![150.0, 15.0]));
-    assert_eq!(drawn(&fx.state.snapshot().tree, fx.graph), before);
-    assert!(linked(&fx).is_empty());
-}
-
-/// #767: the written row curve gives its place to an ordinary curve of the
-/// linked sheet that keeps its look; the other rows stay. Witness: keep `row`
-/// on the copy.
-#[test]
-fn a_write_replaces_the_row_curve_by_a_curve_of_the_linked_sheet() {
-    let mut fx = row_fixture(&[2, 3]);
-    let mut series = fx.spec().panels[0].series.clone();
-    for series in &mut series {
-        series.group = Some(1);
-        series.x_error = Some(fx.x);
-        series.y_error = Some(fx.y);
-    }
-    series[0].line.color = "#00bb00".into();
-    set_series(&mut fx, series);
-    let before = fx.spec().panels[0].series.clone();
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    let after = fx.spec().panels[0].series.clone();
-    let columns = linked_ids(&fx);
-    assert_eq!(after.len(), 3);
-    assert!(!after[0].visible);
-    assert_eq!(after[2], before[1], "row 4 is left alone");
-    let mut wanted = before[0].clone();
-    wanted.row = None;
-    wanted.x = Some(columns[0].1);
-    wanted.y = columns[2].1;
-    wanted.x_error = None;
-    wanted.y_error = None;
-    assert_eq!(after[1], wanted);
-}
-
-/// #767: the sheet an analysis made is reused, and the preview stays on the
-/// curve on screen, the row's. Witness: preview on the "Row 3" column.
-#[test]
-fn a_row_already_transposed_is_read_from_its_column_and_previewed_on_its_curve() {
-    let mut fx = row_fixture(&[2]);
-    fx.handle()
-        .execute(Command::TransposeRows {
-            source: fx.sheet,
-            rows: vec![2],
-        })
-        .expect("analysis");
-    fx.state.refresh();
-    let id = open_on_row(&mut fx, 2);
-    fx.drag(id, 5.0);
-    fx.settle();
-    let shown = fx.state.data_previews().tree.expect("a preview");
-    assert_eq!(drawn(&shown, fx.graph)[0].1, [150.0, 15.0]);
-    fx.commit(id, 2.0);
-    let columns = linked(&fx);
-    assert_eq!(columns.len(), 3, "one Row 3 column: {columns:?}");
-    assert_eq!(columns[2].1, [60.0, 6.0]);
-    assert_eq!(status(&fx, id).0, "Ready");
-}
-
-/// #767: a row is compared by its values. Witness: compare versions.
-#[test]
-fn only_a_change_of_the_row_read_is_data_changed() {
-    let mut fx = row_fixture(&[2]);
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    assert_eq!(status(&fx, id).0, "Ready", "its own write changes nothing");
-    fx.edit_cells(fx.x, &[10.0, 20.0, 30.0, 99.0]);
-    assert_eq!(status(&fx, id).0, "Ready", "another row");
-    fx.edit_cells(fx.x, &[10.0, 20.0, 31.0, 99.0]);
-    assert_eq!(
-        status(&fx, id),
-        ("Data changed".into(), StatusTone::Warning)
-    );
-}
-
-/// #767: the panel keeps the row number; rows inserted above make its data
-/// change, and nothing is written before Update. Witness: compare versions of
-/// the panel's own column only.
-#[test]
-fn a_row_inserted_above_is_data_changed_and_waits_for_update() {
-    let mut fx = row_fixture(&[2]);
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    let result = linked_ids(&fx)[2].1;
-    fx.handle()
-        .execute(Command::InsertRows {
-            sheet: fx.sheet,
-            at: 0,
-            count: 1,
-        })
-        .expect("insert");
-    fx.state.refresh();
-    fx.settle();
-    let label = fx.state.snapshot().history.undo_label.clone();
-    assert_eq!(
-        status(&fx, id),
-        ("Data changed".into(), StatusTone::Warning)
-    );
-    let view = fx.state.extension_view(id).expect("view");
-    assert_eq!(view.inputs[0].text, "Book1 › Row 3");
-    assert_eq!(fx.values(result), [60.0, 6.0]);
-    assert_eq!(fx.state.snapshot().history.undo_label, label);
-    fx.state.dispatch(Action::ExtensionUpdate(id));
-    fx.settle();
-    assert_eq!(fx.values(result), [40.0, 4.0], "what row 3 holds now");
-}
-
-/// #767: a row that cannot be transposed says why, sends nothing, and another
-/// curve can be picked at once. Witness: ignore the refusal.
-#[test]
-fn a_row_with_text_is_refused_with_its_column_and_blocks_nothing() {
-    let mut fx = row_fixture(&[2]);
-    let mut series = fx.spec().panels[0].series.clone();
-    let mut ordinary = SeriesSpec::new_xy(fx.x, fx.x);
-    ordinary.name = "Curve".into();
-    series.push(ordinary);
-    set_series(&mut fx, series);
-    fx.handle()
-        .execute(Command::SetColumnType {
-            column: fx.y,
-            column_type: ColumnType::Mixed,
-        })
-        .expect("mixed");
-    fx.handle()
-        .execute(Command::SetCells {
-            column: fx.y,
-            start: 0,
-            values: ValueBlock::Mixed(vec![MixedCell::Text("n/a".into())]),
-            expected_version: None,
-        })
-        .expect("text");
-    fx.state.refresh();
-    let id = open_on_row(&mut fx, 2);
-    let (text, tone) = status(&fx, id);
-    assert_eq!(tone, StatusTone::Error);
-    assert!(text.starts_with("Column B (Y) contains text"), "{text}");
-    fx.commit(id, 2.0);
-    assert!(fx.process().left().is_empty());
-    assert!(linked(&fx).is_empty());
-    let curve = CurveRef::Column(fx.x);
-    fx.state
-        .dispatch(Action::ExtensionChooseCurve { id, curve });
-    assert_eq!(status(&fx, id).0, "Ready");
-    fx.commit(id, 2.0);
-    assert_eq!(fx.values(fx.result()), [20.0, 40.0, 60.0, 80.0]);
-}
-
-/// #767: the rows share one linked sheet, yet the result of one is never taken
-/// for another's, after a reopening either. Witness: count every same-named
-/// result of the sheet as an earlier one.
-#[test]
-fn a_write_on_row_4_after_reopening_leaves_the_result_of_row_3() {
-    let mut fx = row_fixture(&[2, 3]);
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    let curve = row_curve(&fx, 3);
-    fx.state
-        .dispatch(Action::ExtensionChooseCurve { id, curve });
-    fx.commit(id, 3.0);
-    let row_3 = linked_ids(&fx)[2].1;
-    let shown = fx.spec().panels[0].series[1].clone();
-    assert_eq!(shown.y, row_3);
-    save_and_reopen(&mut fx);
-    fx.state.dispatch(Action::ExtensionClose(id));
-    let again = open_on_row(&mut fx, 3);
-    fx.commit(again, 4.0);
-    let series = fx.spec().panels[0].series.clone();
-    assert_eq!(series[1], shown, "the result of row 3 is still shown");
-    assert_eq!(fx.values(row_3), [60.0, 6.0]);
-    assert_eq!(series.len(), 5, "row 4 has a new result in its old place");
-    assert!(!series[3].visible && series[4].visible);
 }
 
 /// The panel closed and opened again, with `column` selected if any.
@@ -1584,31 +1289,6 @@ fn job_values(fx: &Fx) -> Vec<f64> {
         .to_vec()
 }
 
-/// #767: after a reopening, Attach takes the source of the extension's own
-/// result, even hidden, and lists each curve once, whether nothing or the
-/// result itself was chosen. Witness: know the results of the open instance
-/// only.
-#[test]
-fn attaching_after_a_reopening_takes_the_source_of_the_result_row() {
-    for pick_the_result in [false, true] {
-        let mut fx = row_fixture(&[2, 3]);
-        let id = open_on_row(&mut fx, 2);
-        fx.commit(id, 2.0);
-        fx.commit(id, 1.3);
-        let result = linked_ids(&fx)[2].1;
-        save_and_reopen(&mut fx);
-        let again = reopen(&mut fx, id, pick_the_result.then_some(result));
-        attach(&mut fx, again);
-        fx.state.poll_extensions();
-        assert_eq!(listed(&fx, again), ["Row 3", "Row 4"], "{pick_the_result}");
-        let view = fx.state.extension_view(again).expect("view");
-        assert_eq!(view.inputs[0].text, "Book1 › Row 3");
-        assert_eq!(fx.slider(again), 1.3, "from the notes of the row");
-        fx.commit(again, 3.3);
-        assert_eq!(job_values(&fx), [30.0, 3.0]);
-    }
-}
-
 /// #767: the same for an ordinary column.
 #[test]
 fn attaching_after_a_reopening_takes_the_source_of_the_result_column() {
@@ -1629,41 +1309,20 @@ fn attaching_after_a_reopening_takes_the_source_of_the_result_column() {
     }
 }
 
-/// #767: a result of a row is an ordinary curve for the next extension.
-/// Witness: keep `row` on the copy.
+/// #767: attaching to a graph of row curves keeps the Data: a row is neither
+/// chosen nor transposed by itself. Witness: count a row series as a curve of
+/// its anchor column.
 #[test]
-fn a_second_extension_on_the_result_of_a_row_takes_the_ordinary_path() {
-    let mut fx = row_fixture(&[2]);
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    fx.state.dispatch(Action::ExtensionClose(id));
-    let other = fx.file.with_file_name("other.py");
-    std::fs::write(&other, "").expect("file");
-    fx.state.dispatch(Action::ExtensionOpen {
-        path: other,
-        sheet: None,
-    });
-    fx.state.dispatch(Action::ExtensionTrust(true));
-    fx.state.poll_extensions();
-    let second = fx.state.extension_ids()[0];
-    attach(&mut fx, second);
-    fx.commit(second, 10.0);
-    let columns = linked(&fx);
-    assert_eq!(columns.len(), 4, "{columns:?}");
-    assert_eq!(columns[3].1, [600.0, 60.0]);
-}
-
-/// #767: attaching to a graph of row curves takes the first of them. Witness:
-/// keep the Data when only rows are plotted.
-#[test]
-fn attaching_to_a_graph_of_row_curves_takes_the_first_row() {
+fn attaching_to_a_graph_of_row_curves_keeps_the_data() {
     let mut fx = row_fixture(&[1, 2]);
     let x = fx.x;
     let id = open_on_column(&mut fx, x);
+    let label = fx.state.snapshot().history.undo_label.clone();
     attach(&mut fx, id);
+    fx.settle();
     let view = fx.state.extension_view(id).expect("view");
-    assert_eq!(view.inputs[0].text, "Book1 › Row 2");
-    assert_eq!(listed(&fx, id), ["Row 2", "Row 3"]);
+    assert_eq!(view.inputs[0].text, "Book1 › X");
+    assert_eq!(fx.state.snapshot().history.undo_label, label);
 }
 
 /// #767: a row curve anchored on the current Data is not that Data. Witness:
@@ -1677,7 +1336,7 @@ fn attaching_takes_the_first_curve_when_the_data_is_only_a_row_anchor() {
     set_series(&mut fx, vec![row, other]);
     attach(&mut fx, id);
     let view = fx.state.extension_view(id).expect("view");
-    assert_eq!(view.inputs[0].text, "Book1 › Row 1");
+    assert_eq!(view.inputs[0].text, "Book1 › X");
 }
 
 /// #767: a column that no curve plots cannot be picked, even when a row curve
@@ -1688,11 +1347,10 @@ fn choosing_the_anchor_of_a_row_curve_changes_nothing() {
     let x = fx.x;
     let id = open_on_column(&mut fx, x);
     attach(&mut fx, id);
-    let curve = CurveRef::Column(fx.y);
-    fx.state
-        .dispatch(Action::ExtensionChooseCurve { id, curve });
+    let column = fx.y;
+    choose(&mut fx, id, column);
     let view = fx.state.extension_view(id).expect("view");
-    assert_eq!(view.inputs[0].text, "Book1 › Row 1");
+    assert_eq!(view.inputs[0].text, "Book1 › X");
 }
 
 /// #767: the write leaves the row curves of the source alone. Witness: replace
@@ -1768,8 +1426,7 @@ fn a_rescaling_button_leaves_a_graph_of_row_curves_alone() {
 }
 
 /// #767: a panel already attached when the curves of its graph become rows
-/// keeps its Data and its place, lists the rows, and its write leaves them
-/// alone. Witness: switch the Data by itself; replace a row series like a
+/// keeps its Data and its place, and its write leaves them alone. Witness: switch the Data by itself; replace a row series like a
 /// column series.
 #[test]
 fn an_attached_panel_keeps_its_data_when_its_graph_turns_into_row_curves() {
@@ -1781,7 +1438,7 @@ fn an_attached_panel_keeps_its_data_when_its_graph_turns_into_row_curves() {
     set_series(&mut fx, vec![row]);
     let before = fx.spec();
     let view = fx.state.extension_view(id).expect("view");
-    assert_eq!(listed(&fx, id), ["Row 1"]);
+    assert!(listed(&fx, id).is_empty());
     assert_eq!(view.inputs[0].text, "Book1 › Real");
     assert_eq!(view.place, Place::Attached { graph: fx.graph });
     fx.commit(id, 2.0);
@@ -1812,10 +1469,8 @@ fn two_curves(keep_results: bool) -> (Fx, ExtensionId) {
 }
 
 fn choose(fx: &mut Fx, id: ExtensionId, column: NodeId) {
-    fx.state.dispatch(Action::ExtensionChooseCurve {
-        id,
-        curve: CurveRef::Column(column),
-    });
+    fx.state
+        .dispatch(Action::ExtensionChooseCurve { id, column });
 }
 
 fn listed(fx: &Fx, id: ExtensionId) -> Vec<String> {
@@ -1895,36 +1550,29 @@ fn a_queued_result_survives_a_commit_on_another_curve() {
 #[test]
 fn a_report_that_arrives_after_another_pick_leaves_the_new_data_alone() {
     for refused in [false, true] {
-        let mut fx = row_fixture(&[2, 3]);
-        let id = open_on_row(&mut fx, 2);
+        let (mut fx, id) = two_curves(true);
         fx.state.dispatch(Action::ExtensionSetValue {
             id,
             widget: "gain".into(),
             value: ExtensionValue::Number(2.0),
         });
         if refused {
-            // The row changes during the computation: the write is refused.
-            fx.edit_cells(fx.x, &[10.0, 20.0, 31.0, 40.0]);
+            // The column changes during the computation: the write is refused.
+            fx.edit_cells(fx.y, &[1.0, 2.0, 31.0, 4.0]);
         }
         fx.process().run_pending();
         fx.state.poll_extensions();
-        let curve = row_curve(&fx, 3);
-        fx.state
-            .dispatch(Action::ExtensionChooseCurve { id, curve });
+        let x = fx.x;
+        choose(&mut fx, id, x);
         fx.settle();
         assert_eq!(
             status(&fx, id),
             ("Ready".into(), StatusTone::Plain),
             "refused: {refused}"
         );
-        assert_eq!(fx.slider(id), 1.0);
-        let columns = linked(&fx);
-        if refused {
-            assert!(columns.is_empty(), "{columns:?}");
-        } else {
-            assert_eq!(columns[1].1, [30.0, 3.0]);
-            assert_eq!(columns[2].1, [60.0, 6.0]);
-        }
+        let written: Vec<Vec<f64>> = fx.results().iter().map(|r| fx.values(*r)).collect();
+        let wanted = if refused { vec![] } else { vec![scaled(2.0)] };
+        assert_eq!(written, wanted);
     }
 }
 
@@ -1993,48 +1641,44 @@ fn other_sheet_column(fx: &mut Fx, values: &[f64]) -> (NodeId, NodeId) {
 }
 
 /// #767: the single result is a new column when the next curve's results go
-/// to another sheet, from a column to a row and back. Witness: reuse the
-/// column whatever its sheet.
+/// to another sheet, one way and back. Witness: reuse the column whatever its
+/// sheet.
 #[test]
 fn a_single_result_takes_a_new_column_in_another_sheet() {
-    for row_first in [false, true] {
-        let mut fx = row_fixture(&[2]);
+    for other_first in [false, true] {
+        let mut fx = fixture();
         fx.starter.set_setup(|process| {
             let mut ui = gain_ui("Gain");
             ui.keep_results = false;
             process.set_ui(Some(Ok(ui)));
             process.set_compute(gain_tool);
         });
-        let (other, v) = other_sheet_column(&mut fx, &Y);
+        let (other, v) = other_sheet_column(&mut fx, &[5.0, 6.0]);
         let mut series = fx.spec().panels[0].series.clone();
         series.push(SeriesSpec::new_xy(fx.x, v));
         set_series(&mut fx, series);
         let id = fx.open();
         attach(&mut fx, id);
-        let (row, column) = (row_curve(&fx, 2), CurveRef::Column(v));
-        let (first, second) = if row_first {
-            (row, column)
-        } else {
-            (column, row)
-        };
-        for (curve, gain) in [(first, 2.0), (second, 3.0)] {
-            fx.state
-                .dispatch(Action::ExtensionChooseCurve { id, curve });
+        let y = fx.y;
+        let (first, second) = if other_first { (v, y) } else { (y, v) };
+        for (column, gain) in [(first, 2.0), (second, 3.0)] {
+            choose(&mut fx, id, column);
             fx.commit(id, gain);
-            assert_eq!(status(&fx, id).0, "Ready", "row first: {row_first}");
+            assert_eq!(status(&fx, id).0, "Ready", "other first: {other_first}");
         }
         assert!(fx.state.extension_overwrite_question().is_none());
         let shown = drawn_visible(&fx);
         assert_eq!(shown.len(), 2, "{shown:?}");
-        if row_first {
+        if other_first {
+            assert_eq!(fx.values(fx.result()), scaled(3.0));
+            assert_eq!(shown[0].1, scaled(3.0));
+            assert_eq!(shown[1].1, [5.0, 6.0]);
+        } else {
             let tree = &fx.state.snapshot().tree;
             let result = *tree.children(other).expect("columns").last().expect("y2");
-            assert_eq!(fx.values(result), scaled(3.0));
-            assert_eq!(shown[0], (vec![1.0, 2.0], vec![30.0, 3.0]), "the row");
-            assert_eq!(shown[1].1, scaled(3.0));
-        } else {
-            assert_eq!(shown[0], (vec![1.0, 2.0], vec![90.0, 9.0]));
-            assert_eq!(shown[1].1, Y);
+            assert_eq!(fx.values(result), [15.0, 18.0]);
+            assert_eq!(shown[0].1, Y);
+            assert_eq!(shown[1].1, [15.0, 18.0]);
         }
     }
 }
@@ -2050,102 +1694,23 @@ fn drawn_visible(fx: &Fx) -> Vec<(Vec<f64>, Vec<f64>)> {
         .collect()
 }
 
-/// Types a text in the cell `row` of the column Y, which no row can then be
-/// read across.
-fn type_text(fx: &mut Fx, row: usize) {
-    fx.handle()
-        .execute(Command::SetColumnType {
-            column: fx.y,
-            column_type: ColumnType::Mixed,
-        })
-        .expect("mixed");
-    fx.handle()
-        .execute(Command::SetCells {
-            column: fx.y,
-            start: row,
-            values: ValueBlock::Mixed(vec![MixedCell::Text("n/a".into())]),
-            expected_version: None,
-        })
-        .expect("text");
-    fx.state.refresh();
-    fx.settle();
-}
-
-/// #767: a release on a refused row closes the gesture of the drag: the
-/// sliders go back to what was written and follow again. Witness: return
-/// without closing it.
+/// #767: a release that cannot run (the Data column was deleted under the
+/// drag) closes the gesture: the sliders go back to what was written and follow
+/// again. Witness: return without closing it.
 #[test]
-fn a_release_on_a_refused_row_closes_the_gesture() {
-    let mut fx = row_fixture(&[2]);
-    let id = open_on_row(&mut fx, 2);
+fn a_release_that_cannot_run_closes_the_gesture() {
+    let mut fx = fixture();
+    let id = fx.open();
     fx.commit(id, 2.0);
-    type_text(&mut fx, 2);
     fx.drag(id, 7.0);
+    fx.handle()
+        .execute(Command::RemoveNode { id: fx.y })
+        .expect("delete");
+    fx.state.refresh();
     fx.state.dispatch(Action::ExtensionRelease(id));
     fx.settle();
-    assert_eq!(fx.slider(id), 2.0);
-    fx.undo();
-    fx.undo();
-    fx.edit_cells(fx.x, &[10.0, 20.0, 31.0, 40.0]);
-    assert_eq!(status(&fx, id).0, "Data changed");
-}
-
-/// #767: a text typed in another row refuses the row read; once undone, its
-/// values are the ones the panel saw. Witness: judge the Data while refused.
-#[test]
-fn a_refusal_that_is_undone_is_not_data_changed() {
-    let mut fx = row_fixture(&[2]);
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    type_text(&mut fx, 0);
-    assert_eq!(status(&fx, id).1, StatusTone::Error);
-    fx.undo();
-    fx.undo();
-    fx.settle();
-    assert_eq!(status(&fx, id), ("Ready".into(), StatusTone::Plain));
-}
-
-/// #767, not fixed: in a layer where a row curve comes before the column
-/// curve, the copy of the row becomes the first ordinary series, and an
-/// automatic axis title (which reads that one) moves to the result.
-#[test]
-#[ignore = "the copy of a row curve becomes the column an automatic axis title reads"]
-fn a_write_on_a_row_leaves_the_automatic_axis_titles_alone() {
-    let mut fx = row_fixture(&[2]);
-    let mut spec = fx.spec();
-    let layer = spec.panels.get_mut(0).expect("layer");
-    layer.series.push(SeriesSpec::new_xy(fx.x, fx.x));
-    layer.bottom.label = stokesforge_plot::AXIS_TITLE_TEMPLATE.to_owned();
-    layer.left.label = stokesforge_plot::AXIS_TITLE_TEMPLATE.to_owned();
-    fx.state.dispatch(Action::SetPlotSpec {
-        graph: fx.graph,
-        spec,
-    });
-    let read = |fx: &Fx| {
-        let spec = fx.spec();
-        let tree = &fx.state.snapshot().tree;
-        [TextTarget::BottomAxis(0), TextTarget::LeftAxis(0)]
-            .map(|target| text_context(tree, &spec, target))
-    };
-    let before = read(&fx);
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    assert_eq!(read(&fx), before);
-}
-
-/// #767: a "Row N" column edited by hand is what is read, not the source row.
-/// Witness: always read the source.
-#[test]
-fn a_row_column_edited_by_hand_is_what_the_job_reads() {
-    let mut fx = row_fixture(&[2]);
-    let id = open_on_row(&mut fx, 2);
-    fx.commit(id, 2.0);
-    let columns = linked_ids(&fx);
-    fx.edit_cells(columns[1].1, &[7.0, 8.0]);
-    assert_eq!(status(&fx, id).0, "Data changed");
-    fx.commit(id, 3.0);
-    assert_eq!(job_values(&fx), [7.0, 8.0]);
-    assert_eq!(linked(&fx)[2].1, [21.0, 24.0]);
+    // The notes left with the column: the sliders follow them again.
+    assert_eq!(fx.slider(id), 1.0);
 }
 
 #[test]
@@ -2528,46 +2093,6 @@ fn an_extension_with_two_data_rows_opened_on_two_columns_gets_both() {
         view.inputs[1].text, "Book1 › Real",
         "the second row is filled"
     );
-}
-
-/// #767: whole rows selected fill the Data rows in order, when the extension is
-/// opened and with Use Selection; an extra row is left out. Witness: take the
-/// columns of the selection.
-#[test]
-fn whole_rows_selected_fill_the_data_rows_in_order() {
-    let mut fx = row_fixture(&[]);
-    fx.starter.set_setup(|process| {
-        process.set_ui(Some(Ok(UiDescription::parse(&json!({
-            "version": 1,
-            "title": "Pair",
-            "inputs": [{ "id": "a", "label": "First" }, { "id": "b", "label": "Second" }],
-            "widgets": []
-        }))
-        .expect("description"))));
-    });
-    let texts = |fx: &Fx, id| {
-        let view = fx.state.extension_view(id).expect("view");
-        let inputs = view.inputs.iter().map(|i| i.text.clone());
-        inputs.collect::<Vec<_>>()
-    };
-    fx.state.select_row(fx.sheet, 2);
-    fx.state.toggle_row_selection(fx.sheet, 3);
-    fx.state.toggle_row_selection(fx.sheet, 1);
-    fx.state.dispatch(Action::ExtensionOpen {
-        path: fx.file.clone(),
-        sheet: Some(fx.sheet),
-    });
-    fx.state.dispatch(Action::ExtensionTrust(true));
-    fx.state.poll_extensions();
-    let id = *fx.state.extension_ids().last().expect("an id");
-    assert_eq!(texts(&fx, id), ["Book1 › Row 2", "Book1 › Row 3"]);
-    fx.state.select_row(fx.sheet, 3);
-    fx.state.toggle_row_selection(fx.sheet, 0);
-    fx.state.dispatch(Action::ExtensionUseSelection {
-        id,
-        sheet: fx.sheet,
-    });
-    assert_eq!(texts(&fx, id), ["Book1 › Row 1", "Book1 › Row 4"]);
 }
 
 #[test]

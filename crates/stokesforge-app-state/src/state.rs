@@ -1865,8 +1865,8 @@ pub enum Action {
     ExtensionChooseCurve {
         /// The extension.
         id: crate::extensions::ExtensionId,
-        /// The curve, as `CurveView::curve` gives it.
-        curve: crate::extensions::CurveRef,
+        /// The curve's Y column.
+        column: NodeId,
     },
     /// A widget is being dragged: a preview, nothing is written.
     ExtensionDrag {

@@ -98,7 +98,7 @@ pub use name::{
 };
 pub use node::{Node, NodeKind, RawSheetMark, WindowMeta};
 pub use path::{format_path, parse_path, ObjectPath, PathDepth};
-pub use preview::{PreviewEntry, PreviewSet, RowPreviewEntry};
+pub use preview::{PreviewEntry, PreviewSet};
 pub use project::{spreadsheet_name, Project};
 pub use resolve::{
     bar_width, column_fields, histogram, resolve_column, resolve_panel, resolve_series,
@@ -108,8 +108,7 @@ pub use resolve::{
 };
 pub use sheet_refs::{FormulaInput, FormulaInputs};
 pub use transpose::{
-    content_stamp, read_row, same_cells, transposed_name, unfollowable_column, RowRead,
-    TransposeLink, TransposeSourceColumn, TransposeState, TransposedRow, TRANSPOSE_MARK,
-    TRANSPOSE_X_NAME,
+    content_stamp, transposed_name, unfollowable_column, TransposeLink, TransposeSourceColumn,
+    TransposeState, TransposedRow, TRANSPOSE_MARK, TRANSPOSE_X_NAME,
 };
 pub use tree::Tree;

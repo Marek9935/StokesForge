@@ -251,7 +251,7 @@ fn x_long_name(source_name: &str, index_mode: bool) -> String {
 }
 
 /// The columns of `source` as a link would read them now.
-pub(crate) fn read_inputs(tree: &Tree, source: NodeId) -> Vec<TransposeSourceColumn> {
+fn read_inputs(tree: &Tree, source: NodeId) -> Vec<TransposeSourceColumn> {
     let Ok(children) = tree.children(source) else {
         return Vec::new();
     };
@@ -274,122 +274,6 @@ pub(crate) fn read_inputs(tree: &Tree, source: NodeId) -> Vec<TransposeSourceCol
             })
         })
         .collect()
-}
-
-/// Reads the columns of `source` and refuses the first one that is not
-/// transposable.
-fn checked_inputs(tree: &Tree, source: NodeId) -> CoreResult<Vec<TransposeSourceColumn>> {
-    let node = tree.get(source)?;
-    if !node.kind().is_worksheet() {
-        return Err(CoreError::Structure(format!(
-            "{source} is not a worksheet but {}",
-            node.kind().with_article()
-        )));
-    }
-    if node.children().is_empty() {
-        return Err(CoreError::Structure(
-            "the worksheet has no column to transpose".to_string(),
-        ));
-    }
-    if let Some(refusal) = unfollowable_column(tree, source) {
-        return Err(refusal);
-    }
-    let inputs = read_inputs(tree, source);
-    if inputs.is_empty() {
-        return Err(CoreError::Structure(
-            "the worksheet has no Y column to transpose".to_string(),
-        ));
-    }
-    Ok(inputs)
-}
-
-/// The numbers of the source columns, read once for all the rows wanted.
-struct SourceCells(Vec<Arc<Vec<f64>>>);
-
-impl SourceCells {
-    fn read(tree: &Tree, inputs: &[TransposeSourceColumn]) -> Self {
-        Self(
-            inputs
-                .iter()
-                .map(|i| {
-                    tree.node(i.column)
-                        .and_then(|n| n.as_column())
-                        .and_then(Column::numeric_view)
-                        .unwrap_or_default()
-                })
-                .collect(),
-        )
-    }
-
-    /// The cells of `row` across the columns: `NaN` where a column is empty
-    /// there or shorter.
-    fn row(&self, row: usize) -> Vec<f64> {
-        self.0
-            .iter()
-            .map(|values| values.get(row).copied().unwrap_or(f64::NAN))
-            .collect()
-    }
-}
-
-/// One row of a worksheet, as its transposed sheet would hold it: what
-/// [`read_row`] returns.
-#[derive(Debug, Clone)]
-pub struct RowRead {
-    /// The x' column of the transposed sheet.
-    pub x: Vec<f64>,
-    /// The column "Row N" of the transposed sheet.
-    pub y: Vec<f64>,
-    /// No Y column has an x' (#493): `x` numbers them 1, 2, 3...
-    pub index_mode: bool,
-    /// The source columns as read, the base a row preview is valid for.
-    pub inputs: Vec<TransposeSourceColumn>,
-}
-
-impl RowRead {
-    /// Whether `values` are the numbers of the row, a missing cell matching a
-    /// missing cell.
-    pub fn same_values(&self, values: &[f64]) -> bool {
-        same_cells(&self.y, values)
-    }
-}
-
-/// Whether two runs of cells hold the same numbers, a missing cell (`NaN`)
-/// matching a missing cell.
-pub fn same_cells(a: &[f64], b: &[f64]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(a, b)| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()))
-}
-
-/// Reads the row `row` (0 = the first) of the worksheet `source` without
-/// writing anything: the numbers and the refusals are those of
-/// [`Project::transpose_rows`] on the source as it is now.
-///
-/// The refusals scan the mixed columns for text: cache the result by snapshot
-/// revision, never call this every frame. A row past the end of the columns
-/// gives all `NaN`, so the caller checks that the row exists.
-pub fn read_row(tree: &Tree, source: NodeId, row: usize) -> CoreResult<RowRead> {
-    let inputs = checked_inputs(tree, source)?;
-    if let Some((sheet, _)) = tree.transposed_from(source) {
-        if let Some(refusal) = tree.transpose_loop_refusal(sheet) {
-            return Err(refusal);
-        }
-    }
-    let y = inputs
-        .iter()
-        .map(|i| {
-            tree.node(i.column)
-                .and_then(|n| n.as_column())
-                .map_or(f64::NAN, |c| c.values().number_at(row))
-        })
-        .collect();
-    Ok(RowRead {
-        x: x_prime_values(&inputs),
-        y,
-        index_mode: is_index_mode(&inputs),
-        inputs,
-    })
 }
 
 fn is_numeric(column: &Column) -> bool {
@@ -439,7 +323,7 @@ impl Project {
         if rows.is_empty() {
             return Err(CoreError::Structure("no row to transpose".to_string()));
         }
-        let inputs = checked_inputs(self.tree(), source)?;
+        let inputs = self.checked_transpose_inputs(source)?;
         let existing = self
             .tree()
             .transposed_from(source)
@@ -528,7 +412,7 @@ impl Project {
             self.tree().transpose_link(sheet).cloned().ok_or_else(|| {
                 CoreError::Structure(format!("{sheet} is not a transposed sheet"))
             })?;
-        let inputs = checked_inputs(self.tree(), link.source)?;
+        let inputs = self.checked_transpose_inputs(link.source)?;
         if let Some(refusal) = self.tree().transpose_loop_refusal(sheet) {
             return Err(refusal);
         }
@@ -578,11 +462,20 @@ impl Project {
         sheet: NodeId,
         mut link: TransposeLink,
     ) -> CoreResult<bool> {
-        let inputs = checked_inputs(self.tree(), link.source)?;
+        let inputs = self.checked_transpose_inputs(link.source)?;
         let x_values = x_prime_values(&inputs);
         let index_mode = is_index_mode(&inputs);
         let source_name = self.tree().get(link.source)?.name().to_string();
-        let cells = SourceCells::read(self.tree(), &inputs);
+        let columns: Vec<Arc<Vec<f64>>> = inputs
+            .iter()
+            .map(|i| {
+                self.tree()
+                    .node(i.column)
+                    .and_then(|n| n.as_column())
+                    .and_then(Column::numeric_view)
+                    .unwrap_or_default()
+            })
+            .collect();
         let mut written = false;
         let is_column = |project: &Self, id: NodeId| {
             id != sheet
@@ -601,7 +494,11 @@ impl Project {
             if !is_column(self, column) {
                 continue;
             }
-            written |= self.overwrite_if_changed(column, cells.row(row))?;
+            let data: Vec<f64> = columns
+                .iter()
+                .map(|values| values.get(row).copied().unwrap_or(f64::NAN))
+                .collect();
+            written |= self.overwrite_if_changed(column, data)?;
             link.rows[index].stamp = self.stamp_of(column)?;
         }
         link.inputs = inputs;
@@ -647,6 +544,33 @@ impl Project {
             .transposes_mut()
             .insert(sheet, Arc::new(link));
         Ok(())
+    }
+
+    /// Reads the columns of `source` and refuses the first one that is not
+    /// transposable.
+    fn checked_transpose_inputs(&self, source: NodeId) -> CoreResult<Vec<TransposeSourceColumn>> {
+        let node = self.tree().get(source)?;
+        if !node.kind().is_worksheet() {
+            return Err(CoreError::Structure(format!(
+                "{source} is not a worksheet but {}",
+                node.kind().with_article()
+            )));
+        }
+        if node.children().is_empty() {
+            return Err(CoreError::Structure(
+                "the worksheet has no column to transpose".to_string(),
+            ));
+        }
+        if let Some(refusal) = unfollowable_column(self.tree(), source) {
+            return Err(refusal);
+        }
+        let inputs = read_inputs(self.tree(), source);
+        if inputs.is_empty() {
+            return Err(CoreError::Structure(
+                "the worksheet has no Y column to transpose".to_string(),
+            ));
+        }
+        Ok(inputs)
     }
 
     /// Creates the transposed sheet of `source`, empty, right after it.
@@ -707,7 +631,16 @@ impl Project {
         let source_name = self.tree().get(link.source)?.name().to_string();
         let x_values = x_prime_values(inputs);
         let index_mode = is_index_mode(inputs);
-        let cells = SourceCells::read(self.tree(), inputs);
+        let columns: Vec<Arc<Vec<f64>>> = inputs
+            .iter()
+            .map(|i| {
+                self.tree()
+                    .node(i.column)
+                    .and_then(|n| n.as_column())
+                    .and_then(Column::numeric_view)
+                    .unwrap_or_default()
+            })
+            .collect();
         let unit = common_unit(self.tree(), inputs);
 
         // The x' column.
@@ -740,7 +673,10 @@ impl Project {
                     .tree()
                     .node(column)
                     .is_some_and(|n| n.as_column().is_some());
-            let data = cells.row(row);
+            let data: Vec<f64> = columns
+                .iter()
+                .map(|values| values.get(row).copied().unwrap_or(f64::NAN))
+                .collect();
             if !present {
                 if !fresh_rows.contains(&row) && !refresh {
                     continue;

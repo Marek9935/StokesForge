@@ -13,13 +13,6 @@
 //! column. The renaming of an untouched import sheet and the binding of kept
 //! formulas fold into the same entry, as for any gesture.
 //!
-//! **Rows** (#767). A write may carry rows of a worksheet the extension read
-//! ([`ExtensionRow`]): they are checked by their **values** and transposed
-//! first, by `TransposeRows`, into the linked sheet "Sourceᵀ" (created, or
-//! reused with its "Row N" columns), in the same entry. New columns
-//! ([`NewColumnSheet::RowsOf`]) and notes then go to that sheet: a row has no
-//! other way in.
-//!
 //! **Follow-up** ([`FollowUp`], #617): the caller may attach a closure that,
 //! once the columns are written and **inside the same macro**, builds more
 //! commands from the tree as it then stands and the identifiers of the columns
@@ -41,8 +34,8 @@ use std::sync::Arc;
 
 use stokesforge_commands::{Command, CommandError, History, HistoryLabel};
 use stokesforge_core::{
-    read_row, same_cells, Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, NodeId,
-    NodeKind, NoteValue, Project, Tree, ValueBlock,
+    Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, NodeId, NodeKind, NoteValue,
+    Project, Tree, ValueBlock,
 };
 
 use crate::actor::{bind_kept_formulas, purge_orphaned_geometries, RawWatch};
@@ -66,8 +59,6 @@ pub struct ExtensionWrite {
     /// The columns the extension read, with `Column::version()` as seen at the
     /// start of the gesture. Every column written or annotated must be here.
     pub reads: Vec<(NodeId, u64)>,
-    /// The rows the extension read, transposed by the write.
-    pub rows: Vec<ExtensionRow>,
     /// Columns to create (at the end of their sheet).
     pub new_columns: Vec<NewExtensionColumn>,
     /// Columns whose values are replaced from row 0.
@@ -116,37 +107,12 @@ impl PartialEq for FollowUp {
     }
 }
 
-/// A row of a worksheet the extension read (#767).
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExtensionRow {
-    /// The worksheet the row was read from.
-    pub sheet: NodeId,
-    /// The row, 0 = the first.
-    pub row: usize,
-    /// The values as read (`stokesforge_core::read_row(..).y`): the write is
-    /// refused if the row no longer holds them.
-    pub values: Vec<f64>,
-    /// The extension's whole entry about the column "Row N" of the linked
-    /// sheet, like [`ExtensionNotesWrite::entry`]; `None` leaves it.
-    pub notes: Option<NoteEntry>,
-}
-
-/// The worksheet that receives a new column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NewColumnSheet {
-    /// This worksheet.
-    Sheet(NodeId),
-    /// The linked transposed sheet of this worksheet, for which the write
-    /// must carry rows (it may not exist yet).
-    RowsOf(NodeId),
-}
-
 /// A column to create: its name is the extension's declared name, kept as the
 /// column's long name (the short name is the automatic letter).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewExtensionColumn {
     /// Worksheet that receives the column.
-    pub sheet: NewColumnSheet,
+    pub sheet: NodeId,
     /// Declared name, stored as the long name.
     pub name: String,
     /// Values, `NaN` for a missing one.
@@ -217,10 +183,10 @@ pub enum ExtensionWriteError {
     /// The project was replaced since the gesture started.
     #[error("the project was replaced since the extension started")]
     StaleEpoch,
-    /// What the extension read changed since the gesture started.
-    #[error("{column} changed since the extension read it")]
+    /// A column read by the extension changed since the gesture started.
+    #[error("column {column} changed since the extension read it")]
     StaleRead {
-        /// The column that changed (or is gone); for a row, its worksheet.
+        /// The column that changed (or is gone).
         column: NodeId,
     },
     /// Another client holds an open macro: retry later.
@@ -328,29 +294,10 @@ pub(crate) struct Env<'a> {
     pub gauge: &'a Arc<RecalcGauge>,
 }
 
-/// The column a note goes to.
-#[derive(Clone, Copy)]
-enum NoteTarget {
-    Column(NodeId),
-    /// The column "Row N" of the linked sheet, known once the rows are
-    /// transposed.
-    Row {
-        sheet: NodeId,
-        row: usize,
-    },
-}
-
-/// A row to transpose, with the values the extension read in it.
-type ReadRow = (usize, Vec<f64>);
-
 /// One checked step of the write.
 enum Op {
-    Transpose {
-        source: NodeId,
-        rows: Vec<ReadRow>,
-    },
     Add {
-        sheet: NewColumnSheet,
+        sheet: NodeId,
         column: Box<Column>,
     },
     Overwrite {
@@ -359,7 +306,7 @@ enum Op {
         version: u64,
     },
     Notes {
-        target: NoteTarget,
+        column: NodeId,
         entry: NoteEntry,
     },
 }
@@ -472,8 +419,8 @@ fn recover_after_panic(env: &mut Env<'_>) {
 }
 
 /// Every refusal, before the first write. The order is stable: busy, epoch,
-/// read versions, row values and sheets, unseen columns, target sheets,
-/// writable columns and shortening, notes.
+/// read versions, unseen columns, target sheets, writable columns and
+/// shortening, notes.
 fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWriteError> {
     use ExtensionWriteError as E;
     if env.history.in_macro() {
@@ -492,16 +439,6 @@ fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWrit
             _ => return Err(E::StaleRead { column: *id }),
         }
     }
-    for row in &write.rows {
-        let now = read_row(tree, row.sheet, row.row)
-            .map_err(|error| E::Session(SessionError::Command(CommandError::from(error))))?;
-        if !now.same_values(&row.values) {
-            return Err(E::StaleRead { column: row.sheet });
-        }
-        if !is_usable_sheet(env.project, row.sheet) {
-            return Err(E::NotASheet { node: row.sheet });
-        }
-    }
     // A column named twice: the last statement wins.
     let overwrites = last_wins(&write.overwrites, |o| o.column);
     let notes = last_wins(&write.notes, |n| n.column);
@@ -515,14 +452,8 @@ fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWrit
         }
     }
     for new in &write.new_columns {
-        let (node, usable) = match new.sheet {
-            NewColumnSheet::Sheet(sheet) => (sheet, is_usable_sheet(env.project, sheet)),
-            NewColumnSheet::RowsOf(source) => {
-                (source, write.rows.iter().any(|row| row.sheet == source))
-            }
-        };
-        if !usable {
-            return Err(E::NotASheet { node });
+        if !is_usable_sheet(env.project, new.sheet) {
+            return Err(E::NotASheet { node: new.sheet });
         }
     }
     for overwrite in &overwrites {
@@ -577,10 +508,6 @@ fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWrit
     };
     if notes.iter().any(|n| !finite(&n.entry))
         || write
-            .rows
-            .iter()
-            .any(|r| r.notes.as_ref().is_some_and(|entry| !finite(entry)))
-        || write
             .new_columns
             .iter()
             .any(|n| n.notes.as_ref().is_some_and(|entry| !finite(entry)))
@@ -588,21 +515,7 @@ fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWrit
         return Err(E::NonFinite);
     }
 
-    // The rows first: the targets and notes below live in their sheets.
-    let mut transposed: Vec<(NodeId, Vec<ReadRow>)> = Vec::new();
-    for row in &write.rows {
-        match transposed
-            .iter_mut()
-            .find(|(source, _)| *source == row.sheet)
-        {
-            Some((_, rows)) => rows.push((row.row, row.values.clone())),
-            None => transposed.push((row.sheet, vec![(row.row, row.values.clone())])),
-        }
-    }
-    let mut ops: Vec<Op> = transposed
-        .into_iter()
-        .map(|(source, rows)| Op::Transpose { source, rows })
-        .collect();
+    let mut ops = Vec::new();
     for new in &write.new_columns {
         let mut meta = ColumnMeta {
             role: ColumnRole::Y,
@@ -642,19 +555,8 @@ fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWrit
         };
         if !unchanged {
             ops.push(Op::Notes {
-                target: NoteTarget::Column(note.column),
+                column: note.column,
                 entry: note.entry.clone(),
-            });
-        }
-    }
-    for row in last_wins(&write.rows, |r| (r.sheet, r.row)) {
-        if let Some(entry) = &row.notes {
-            ops.push(Op::Notes {
-                target: NoteTarget::Row {
-                    sheet: row.sheet,
-                    row: row.row,
-                },
-                entry: entry.clone(),
             });
         }
     }
@@ -702,27 +604,6 @@ fn command_name(command: &Command) -> String {
         .collect()
 }
 
-/// The linked transposed sheet of `source`, once its rows are transposed.
-fn rows_sheet(tree: &Tree, source: NodeId) -> Result<NodeId, ExtensionWriteError> {
-    tree.transposed_from(source)
-        .map(|(sheet, _)| sheet)
-        .ok_or(ExtensionWriteError::NotASheet { node: source })
-}
-
-/// The column a target stands for in `tree`.
-fn note_column(tree: &Tree, target: NoteTarget) -> Option<NodeId> {
-    match target {
-        NoteTarget::Column(column) => Some(column),
-        NoteTarget::Row { sheet, row } => tree
-            .transposed_from(sheet)?
-            .1
-            .rows
-            .iter()
-            .find(|r| r.row == row)
-            .map(|r| r.column),
-    }
-}
-
 /// The commands a follow-up may build.
 fn allowed_in_follow_up(command: &Command) -> bool {
     matches!(
@@ -750,15 +631,8 @@ fn apply(
     let steps = (|| -> Result<(), ExtensionWriteError> {
         for op in ops {
             let command = match op {
-                Op::Transpose { source, rows } => Command::TransposeRows {
-                    source: *source,
-                    rows: rows.iter().map(|(row, _)| *row).collect(),
-                },
                 Op::Add { sheet, column } => Command::AddColumn {
-                    sheet: match sheet {
-                        NewColumnSheet::Sheet(sheet) => *sheet,
-                        NewColumnSheet::RowsOf(source) => rows_sheet(env.project.tree(), *source)?,
-                    },
+                    sheet: *sheet,
                     index: None,
                     name: None,
                     column: (**column).clone(),
@@ -773,24 +647,25 @@ fn apply(
                     values: ValueBlock::Float(values.clone()),
                     expected_version: Some(*version),
                 },
-                Op::Notes { target, entry } => {
-                    let tree = env.project.tree();
-                    let Some((column, mut meta)) = note_column(tree, *target).and_then(|column| {
-                        let meta = tree.node(column)?.as_column()?.meta().clone();
-                        Some((column, meta))
-                    }) else {
+                Op::Notes { column, entry } => {
+                    let Some(mut meta) = env
+                        .project
+                        .tree()
+                        .node(*column)
+                        .and_then(|node| node.as_column())
+                        .map(|node| node.meta().clone())
+                    else {
                         continue;
                     };
-                    let before = meta.extension_notes.get(name);
-                    if before.map_or(entry.is_empty(), |before| before == entry) {
-                        continue;
-                    }
                     if entry.is_empty() {
                         meta.extension_notes.remove(name);
                     } else {
                         meta.extension_notes.insert(name.to_string(), entry.clone());
                     }
-                    Command::SetColumnMeta { column, meta }
+                    Command::SetColumnMeta {
+                        column: *column,
+                        meta,
+                    }
                 }
             };
             let sheet = match &command {
@@ -801,25 +676,6 @@ fn apply(
                 .history
                 .execute_recorded(env.project, command)
                 .map_err(session)?;
-            // `TransposeRows` keeps a "Row N" column edited by hand: the
-            // result would then stand beside numbers it was not computed from.
-            if let Op::Transpose { source, rows } = op {
-                let tree = env.project.tree();
-                let holds = |row: usize, values: &[f64]| {
-                    note_column(
-                        tree,
-                        NoteTarget::Row {
-                            sheet: *source,
-                            row,
-                        },
-                    )
-                    .and_then(|column| tree.node(column)?.as_column()?.numeric_view())
-                    .is_some_and(|now| same_cells(&now, values))
-                };
-                if !rows.iter().all(|(row, values)| holds(*row, values)) {
-                    return Err(ExtensionWriteError::StaleRead { column: *source });
-                }
-            }
             if let Some(sheet) = sheet {
                 if let Some(id) = env
                     .project

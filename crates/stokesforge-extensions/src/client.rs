@@ -30,9 +30,8 @@ use std::time::{Duration, Instant};
 use crate::host::{OutputData, Wake};
 use stokesforge_id::NodeId;
 use stokesforge_session::{
-    ExtensionNotesWrite, ExtensionOverwrite, ExtensionRow, ExtensionWrite, ExtensionWriteError,
-    ExtensionWriteOutcome, FollowUp, NewColumnSheet, NewExtensionColumn, NoteEntry, NoteValue,
-    SessionHandle,
+    ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError,
+    ExtensionWriteOutcome, FollowUp, NewExtensionColumn, NoteEntry, NoteValue, SessionHandle,
 };
 
 /// Most recomputations after a `StaleRead`.
@@ -239,12 +238,6 @@ pub enum OutputTarget {
         /// The worksheet.
         sheet: NodeId,
     },
-    /// A new column in the linked transposed sheet of the worksheet `source`,
-    /// whose rows the declaration carries (#767).
-    NewColumnOfRows {
-        /// The worksheet the rows were read from.
-        source: NodeId,
-    },
     /// An existing column, overwritten.
     Overwrite {
         /// The column.
@@ -262,9 +255,6 @@ pub struct Declaration {
     pub epoch: u64,
     /// Column versions at gesture start.
     pub reads: Vec<(NodeId, u64)>,
-    /// Rows read at gesture start (#767), with `notes` left `None`:
-    /// [`build_write`] puts the notes of the run on them.
-    pub rows: Vec<ExtensionRow>,
     /// Output name and destination, in the order of the new columns.
     pub targets: Vec<(String, OutputTarget)>,
     /// Commands to run in the same history entry once the columns are written
@@ -317,7 +307,7 @@ fn note_entry(
 
 /// Builds the write of a result: each declared output goes to its target; the
 /// notes, if any, go on every written column **and on every column the run
-/// read** (the Data columns and rows): they are the source of truth for the values the
+/// read** (the Data columns): they are the source of truth for the values the
 /// extension's panel shows when it is opened again. Pass the settings of the
 /// gesture as `notes` when the tool declared none. The declaration's
 /// follow-up rides in the write.
@@ -342,7 +332,6 @@ pub fn build_write(
         extension: declaration.extension.clone(),
         epoch: declaration.epoch,
         reads: declaration.reads.clone(),
-        rows: declaration.rows.clone(),
         new_columns: Vec::new(),
         overwrites: Vec::new(),
         notes: Vec::new(),
@@ -352,19 +341,13 @@ pub fn build_write(
         let Some(output) = outputs.iter().find(|o| o.name == *name) else {
             return Err(DeclareError::MissingOutput { name: name.clone() });
         };
-        let new_column = |sheet| NewExtensionColumn {
-            sheet,
-            name: name.clone(),
-            values: output.values.clone(),
-            notes: entry.clone(),
-        };
         match target {
-            OutputTarget::NewColumn { sheet } => write
-                .new_columns
-                .push(new_column(NewColumnSheet::Sheet(*sheet))),
-            OutputTarget::NewColumnOfRows { source } => write
-                .new_columns
-                .push(new_column(NewColumnSheet::RowsOf(*source))),
+            OutputTarget::NewColumn { sheet } => write.new_columns.push(NewExtensionColumn {
+                sheet: *sheet,
+                name: name.clone(),
+                values: output.values.clone(),
+                notes: entry.clone(),
+            }),
             OutputTarget::Overwrite { column } => {
                 write.overwrites.push(ExtensionOverwrite {
                     column: *column,
@@ -380,9 +363,6 @@ pub fn build_write(
         }
     }
     if let Some(entry) = &entry {
-        for row in &mut write.rows {
-            row.notes = Some(entry.clone());
-        }
         for (column, _) in &declaration.reads {
             if write.notes.iter().all(|n| n.column != *column) {
                 write.notes.push(ExtensionNotesWrite {
@@ -489,7 +469,6 @@ mod tests {
             extension: tag.into(),
             epoch,
             reads: vec![(NodeId::from_raw(1), 1)],
-            rows: Vec::new(),
             new_columns: vec![],
             overwrites: vec![],
             notes: vec![],
@@ -555,40 +534,6 @@ mod tests {
             all.len() >= n
         });
         all
-    }
-
-    /// #767: the rows of a declaration ride in the write with the notes of the
-    /// run, and their output targets the sheet of those rows. Witness: leave
-    /// the notes off the rows.
-    #[test]
-    fn the_rows_of_a_declaration_get_the_notes_and_the_target_of_their_sheet() {
-        let sheet = NodeId::from_raw(3);
-        let declaration = Declaration {
-            extension: "gain".into(),
-            epoch: 1,
-            reads: Vec::new(),
-            rows: vec![ExtensionRow {
-                sheet,
-                row: 2,
-                values: vec![1.0],
-                notes: None,
-            }],
-            targets: vec![(
-                "out".into(),
-                OutputTarget::NewColumnOfRows { source: sheet },
-            )],
-            follow_up: None,
-        };
-        let outputs = vec![OutputData {
-            name: "out".into(),
-            values: vec![2.0],
-            replaces: None,
-        }];
-        let notes = serde_json::json!({ "gain": 2.0 });
-        let write = build_write(&declaration, outputs, notes.as_object()).expect("write");
-        assert_eq!(write.new_columns[0].sheet, NewColumnSheet::RowsOf(sheet));
-        let expected = NoteEntry::from([("gain".to_string(), NoteValue::Number(2.0))]);
-        assert_eq!(write.rows[0].notes, Some(expected));
     }
 
     #[test]
@@ -713,7 +658,6 @@ mod tests {
             extension: "smooth".into(),
             epoch: 3,
             reads: vec![(NodeId::from_raw(5), 9)],
-            rows: Vec::new(),
             targets: vec![
                 (
                     "smoothed".into(),
