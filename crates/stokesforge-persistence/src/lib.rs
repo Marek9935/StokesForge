@@ -100,6 +100,7 @@ mod error;
 pub mod graph_payload;
 pub mod office_document;
 pub mod ole_object;
+mod right_axis;
 mod schema;
 mod themes;
 mod transposes;

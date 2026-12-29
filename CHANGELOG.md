@@ -27,6 +27,7 @@ without a message, see `docs/persistence.md`).
 ### Changed
 
 - **Y axis: Right** in the series window now moves the curve, or the whole group, to a **right Y axis layer** of the same plot area, created if needed; **Left** brings it back and the layer stays. One curve of a group leaves its group. Curves moved right are drawn above the left ones and listed after them in the legend (#769).
+- A graph saved with an earlier version that has curves on the right Y axis opens with a right Y axis layer that holds them: same curves, values and written ranges. The look can differ: curves on the right are drawn above all the left ones; the legend lists the left curves then the right ones; a legend row of a right curve is no longer selected by a click on the figure; a right axis whose curves are all hidden stays drawn; a curve whose right axis was hidden uses its own scale again; a group on both sides shows as two groups with the same name; a text you moved, mainly the right axis title, may need **Reset Position**. Version 1.2 still opens what this version saves (#769).
 - A plot area takes up to **four** axis layers, instead of three (#769).
 - A theme numbers the curves over all the layers of a plot area, so a curve on the right no longer takes the color of the first curve on the left (#769).
 - **Graph Properties** opens on a new **Essentials** page: title, figure size, font and text scale, then each axis and the legend, with **More…** to reach the detailed page (#686)

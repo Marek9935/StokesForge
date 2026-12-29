@@ -6,7 +6,7 @@ use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
 use stokesforge_render::TextMeasurer;
-use stokesforge_render_svg::render_to_string;
+use stokesforge_render_svg::{render_to_string, render_to_string_with_geometry};
 
 fn export(overlay: Option<OverlaySpec>) -> String {
     export_with(overlay, |_| {})
@@ -276,4 +276,49 @@ fn four_right_axis_layers_are_each_drawn_in_their_own_band() {
         places.windows(2).all(|pair| pair[0] + 10.0 < pair[1]),
         "{places:?}"
     );
+}
+
+/// #769: a graph saved with a right axis inside its layer reads as a right
+/// axis layer. The numbers are those the older drawing gave this data (left Y
+/// 10..30, right Y 0..1 on one scale of the layer): same plot area, same range
+/// on the right, hence every curve at the same height.
+#[test]
+fn a_right_axis_layer_draws_as_the_right_axis_inside_the_layer_did() {
+    let mut project = Project::new("Layers").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let mut add = |values: Vec<f64>| -> NodeId {
+        let column = Column::from_block(
+            ColumnType::Numeric,
+            ValueBlock::Float(values),
+            ColumnMeta::default(),
+        )
+        .expect("column");
+        project
+            .add_column(sheet, None, None, column)
+            .expect("column")
+    };
+    let x = add(vec![0.0, 1.0, 2.0]);
+    let y = add(vec![10.0, 20.0, 30.0]);
+    let y2 = add(vec![0.0, 0.25, 1.0]);
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(SeriesSpec::new_xy(x, y));
+    let mut layer = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+    layer.series.push(SeriesSpec::new_xy(x, y2));
+    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![base, layer]));
+    let plot = resolve_spec(project.tree(), &spec);
+    let (_, drawn) =
+        render_to_string_with_geometry(&plot, (480, 360), &TextMeasurer::default()).expect("drawn");
+
+    let near =
+        |(a, b): (f64, f64), (c, d): (f64, f64)| (a - c).abs() < 1e-9 && (b - d).abs() < 1e-9;
+    for panel in &drawn.panels {
+        assert_eq!(panel.pixel_origin, (76, 12));
+        assert_eq!(panel.pixel_size, (328, 284));
+        assert!(near(panel.x_range, (0.0, 2.0)), "{:?}", panel.x_range);
+    }
+    let y_ranges: Vec<_> = drawn.panels.iter().map(|p| p.y_range).collect();
+    assert!(near(y_ranges[0], (9.8, 31.0)), "{y_ranges:?}");
+    assert!(near(y_ranges[1], (-0.01, 1.05)), "{y_ranges:?}");
 }

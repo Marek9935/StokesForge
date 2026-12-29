@@ -15,6 +15,7 @@ use stokesforge_core::NodeId;
 use stokesforge_plot::{GraphTheme, ThemeOrigin, ThemePart, ThemeParts, MAX_THEME_NAME_CHARS};
 
 use crate::convert::{self, ConvertError};
+use crate::right_axis;
 use crate::schema::PlotSpecRecord;
 use crate::{PersistenceError, PersistenceResult};
 
@@ -93,7 +94,7 @@ pub(crate) fn record_to_theme(record: ThemeRecord) -> Result<GraphTheme, Convert
         .chars()
         .take(MAX_THEME_NAME_CHARS)
         .collect();
-    let style = convert::record_to_plot_spec(record.style)?;
+    let style = convert::record_to_plot_spec(right_axis::all_sides_left(record.style))?;
     let parts = match record.parts {
         Some(bits) => ThemeParts::from_bits(u8::try_from(bits & 0xff).unwrap_or(0)),
         None if record.colors_only => ThemeParts::only(ThemePart::Colours),
@@ -204,6 +205,19 @@ where
 mod tests {
     use super::*;
     use stokesforge_plot::{PlotSpec, MAX_THEMES, THEMES};
+
+    /// #769: a theme counts its layers, so it is never split.
+    #[test]
+    fn a_theme_with_a_right_curve_keeps_its_layers_and_reads_left() {
+        let mut theme = GraphTheme::from_colors("t", &stokesforge_plot::THEMES[0]);
+        let panel = theme.style.panels.get_mut(0).expect("panel");
+        panel.series = vec![stokesforge_plot::SeriesSpec::new(NodeId::from_raw(1))];
+        let mut record = theme_to_record(&theme);
+        record.style.panels[0].series[0].axis = crate::schema::SeriesAxisRecord::Right;
+        let read = record_to_theme(record).expect("reads");
+        assert_eq!(read.style.panels.len(), 1);
+        assert_eq!(read.style, theme.style);
+    }
 
     fn sample(name: &str) -> GraphTheme {
         let mut spec = PlotSpec::empty("T");

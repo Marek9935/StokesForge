@@ -17,6 +17,7 @@ use stokesforge_plot::{
     ShapeKind, ShapeSpec, SymbolShape, SymbolSpec, TickDirection, TickNotation,
 };
 
+use crate::right_axis;
 use crate::schema::{
     AnnotationSpecRecord, AxisDerivationRecord, AxisScaleKindRecord, AxisScaleRecord,
     AxisSpecRecord, ColorBarRecord, ColorBarSegmentRecord, ExtensionNotesRecord, FormulaPartRecord,
@@ -761,14 +762,7 @@ fn record_to_series_spec(
         .expect("bounds already checked above");
     let color_source = match record.color_source {
         Some(code) => CurveColorSource::from_code(code).unwrap_or(CurveColorSource::Picked),
-        None if record
-            .line
-            .color
-            .eq_ignore_ascii_case(stokesforge_plot::palette_color(rank)) =>
-        {
-            CurveColorSource::Automatic
-        }
-        None => CurveColorSource::Picked,
+        None => color_source_of_an_old_curve(&record.line.color, rank),
     };
     Ok(SeriesSpec {
         y: NodeId::from_raw(record.y),
@@ -789,6 +783,16 @@ fn record_to_series_spec(
         group: record.group,
         color_source,
     })
+}
+
+/// The colour source of a curve whose record has none (written before #635),
+/// at `rank` in its layer.
+pub(crate) fn color_source_of_an_old_curve(color: &str, rank: usize) -> CurveColorSource {
+    if color.eq_ignore_ascii_case(stokesforge_plot::palette_color(rank)) {
+        CurveColorSource::Automatic
+    } else {
+        CurveColorSource::Picked
+    }
 }
 
 /// `TextAnchor` → record. Infallible.
@@ -876,7 +880,7 @@ fn record_to_color_bar(record: ColorBarRecord) -> ColorBarSpec {
     }
 }
 
-fn panel_spec_to_record(panel: &PanelSpec) -> PanelSpecRecord {
+pub(crate) fn panel_spec_to_record(panel: &PanelSpec) -> PanelSpecRecord {
     PanelSpecRecord {
         title: panel.title.clone(),
         title_visible: panel.title_visible,
@@ -1577,7 +1581,7 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
                 comment,
                 hidden,
             },
-            spec: record_to_plot_spec(spec)?,
+            spec: record_to_plot_spec(right_axis::to_right_axis_layers(spec))?,
         },
         KindRecord::Matrix {
             hidden,

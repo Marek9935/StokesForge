@@ -622,6 +622,20 @@ On an overlay layer, the **Top Axis** and **Right Axis** pages of Graph Properti
 
 <img src="../images/graphs-properties-overlay-axes.png" alt="The Graph Properties window for an overlay layer: Top Axis is chosen in the tree, with Own scale and Show axis; Bottom and Left are grayed out." width="480">
 
+### Graphs saved with an earlier version
+
+A graph saved with version 1.2 or earlier, with curves on the right Y axis, opens with a right Y axis layer that holds them. The curves, their values and the ranges written in the file are unchanged. The look can differ a little:
+
+- the curves on the right are drawn above all the curves on the left;
+- the legend lists the curves on the left first, then those on the right;
+- clicking a legend row of a curve on the right no longer selects it;
+- a right axis whose curves are all hidden stays drawn;
+- a curve whose right axis was hidden uses its own scale again, instead of the left one;
+- a group with curves on both sides shows as two groups with the same name;
+- an axis title, legend or other text that you moved may need **Reset Position**, mainly the title of the right axis.
+
+Version 1.2 still opens a graph saved by this version.
+
 ### The active layer
 
 Additions go to the **active layer**. A small numbered badge for each layer sits at the top left of the layer's own cell, above its plot area. Overlay layers of the same cell have their badges side by side. A layer that cannot be drawn, for instance because its cell is too small, keeps its badge at the top left of the window. Click a badge to make that layer active. The layer also becomes active when you click or right-click in its plot area, or select one of its objects.

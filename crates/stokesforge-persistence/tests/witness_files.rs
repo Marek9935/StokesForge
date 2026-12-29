@@ -27,7 +27,8 @@ use stokesforge_core::{
     OutputDraft, Project, ResultValue, SeriesRef, SeriesResult,
 };
 use stokesforge_persistence::{
-    load_with_report, save_with_geometries, ViewTables, WindowGeometry, WindowMode, WindowView,
+    load, load_with_report, save_with_geometries, ViewTables, WindowGeometry, WindowMode,
+    WindowView,
 };
 use stokesforge_plot::{
     ColorUsage, CurveColorSource, GraphTheme, PanelSpec, PlotSpec, PlotType, SavedColors,
@@ -82,6 +83,20 @@ const FORMULA_FAMILIES: [(&str, &str); 14] = [
     ("IntegralAll", "integral(B)"),
     ("IntegralRange", "integral(B, 0.5, 2.5)"),
 ];
+
+/// `spec` with the curves and the Y axis of its right axis layer put back in
+/// the layer it covers.
+fn unsplit(mut spec: PlotSpec) -> PlotSpec {
+    let mut panels: Vec<PanelSpec> = spec.panels.iter().cloned().collect();
+    let layer = panels.remove(1);
+    let base = &mut panels[0];
+    base.series = layer.series;
+    base.right = layer.left;
+    base.group_names = layer.group_names;
+    base.group_gradients = layer.group_gradients;
+    spec.panels = panels.into();
+    spec
+}
 
 /// The witness project and its view tables. Any change to this function
 /// changes the expected bytes: regenerate.
@@ -184,7 +199,7 @@ fn witness_project() -> (Project, ViewTables) {
     // #657: Fig1's top axis shows a unit derived from the bottom one, so the
     // witness pins the additive key (the themes below keep their own copy).
     let mut fig1 = non_trivial_spec(x, y1, y2);
-    for panel in fig1.panels.iter_mut() {
+    for panel in fig1.panels.iter_mut().filter(|p| p.overlay.is_none()) {
         panel.top.derived = Some(stokesforge_plot::AxisDerivation::NmToWavenumber);
     }
     project.add_graph(root, Some("Fig1"), fig1).expect("graph");
@@ -408,7 +423,10 @@ fn witness_project() -> (Project, ViewTables) {
     // of colours only, in an order that is not the alphabetical one.
     // The theme keeps the axis digits of the graph it came from (#689): taken
     // from a spec at the default, so the digits stay out of the frozen bytes.
-    let mut themed_spec = non_trivial_spec(x, y1, y2);
+    // A theme has no right axis layer of its own here: it is the graph as a
+    // theme captured before #769 holds it, one layer per cell (#769 never
+    // splits a theme).
+    let mut themed_spec = unsplit(non_trivial_spec(x, y1, y2));
     for panel in themed_spec.panels.iter_mut() {
         panel.left.tick_label_digits = 2;
         panel.top.tick_label_notation = stokesforge_plot::TickNotation::Automatic;
@@ -578,8 +596,8 @@ fn witness_project_bytes() -> Vec<u8> {
     std::fs::read(&path).expect("read")
 }
 
-#[test]
-fn the_v1_witness_reads_back_and_gives_the_expected_project() {
+/// `path` reads back clean as [`witness_project`].
+fn assert_reads_as_the_witness_project(path: &std::path::Path) {
     let (mut expected, expected_views) = witness_project();
     // The axis unit of the fixture reads back folded into its title (#506); the
     // file itself keeps writing it (the next test).
@@ -596,8 +614,7 @@ fn the_v1_witness_reads_back_and_gives_the_expected_project() {
     expected
         .set_plot_spec(graph, common::as_read_back(spec))
         .expect("spec set");
-    let (read_back, views, report) =
-        load_with_report(&v1_file()).expect("the V1 witness reads back");
+    let (read_back, views, report) = load_with_report(path).expect("the witness reads back");
     assert!(report.is_clean(), "{report:?}");
     assert!(
         *read_back.tree() == *expected.tree(),
@@ -606,6 +623,24 @@ fn the_v1_witness_reads_back_and_gives_the_expected_project() {
     assert_eq!(read_back.next_id_hint(), expected.next_id_hint());
     assert_eq!(views.window_geometries, expected_views.window_geometries);
     assert_eq!(views.column_widths, expected_views.column_widths);
+}
+
+#[test]
+fn the_v1_witness_reads_back_and_gives_the_expected_project() {
+    assert_reads_as_the_witness_project(&v1_file());
+}
+
+/// The V1 witness as it was before right axis layers (#769): Fig1 holds a
+/// curve, a free text and a shape on the right scale of an ordinary layer, its
+/// title is anchored on it, and its group has a colour bar segment there. It
+/// reads back as the current project, which draws them in a right axis layer.
+#[test]
+fn a_file_with_a_right_axis_inside_a_layer_reads_back_as_a_right_axis_layer() {
+    assert_reads_as_the_witness_project(
+        &witnesses_dir()
+            .join("v1-before-right-axis-layers")
+            .join("project.stf"),
+    );
 }
 
 /// The V1 witness as it was before the project themes (#540): an additive
@@ -1181,7 +1216,7 @@ fn a_file_written_before_the_reference_lines_reads_back_without_any() {
 /// The V1 witness as it was before the tick label factor (#676):
 /// the key is absent, it reads back clean with a factor of 1, and the current
 /// witness carries 100. The key is additive: the current project without it
-/// writes the frozen bytes.
+/// does not write it and reads as the frozen file.
 #[test]
 fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one() {
     let path = witnesses_dir()
@@ -1236,16 +1271,13 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one()
     let dir = tempfile::tempdir().expect("temporary directory");
     let without = dir.path().join("without.stf");
     save_with_geometries(&project, &project_views, &without).expect("save");
-    assert!(
-        std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
-        "a project without the factor no longer writes the frozen bytes"
-    );
+    assert_reads_the_same_without_new_keys(&without, &path, &["tick_label_factor"]);
 }
 
 /// The V1 witness as it was before the derived top axis unit (#657): the key
 /// is absent, it reads back clean with no derived unit, and the current
 /// witness carries one. The key is additive: the current project without it
-/// writes the frozen bytes.
+/// does not write it and reads as the frozen file.
 #[test]
 fn a_file_written_before_the_derived_unit_reads_back_without_one() {
     let path = witnesses_dir()
@@ -1294,17 +1326,15 @@ fn a_file_written_before_the_derived_unit_reads_back_without_one() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let without = dir.path().join("without.stf");
     save_with_geometries(&project, &project_views, &without).expect("save");
-    assert!(
-        std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
-        "a project without the derived unit no longer writes the frozen bytes"
-    );
+    assert_reads_the_same_without_new_keys(&without, &path, &["derived"]);
 }
 
 /// The V1 witness as it was before the tick label digits and notation (#689):
 /// the keys are absent, it reads back clean with the default 2 digits and the
 /// Automatic notation, and the current witness carries 4 digits and a
 /// Scientific axis. The keys are additive: the current project at the defaults
-/// writes the frozen bytes. Witness: a key written at its default.
+/// does not write them and reads as the frozen file. Witness: a key written at
+/// its default.
 #[test]
 fn a_file_written_before_the_tick_label_digits_reads_back_with_two_digits() {
     let path = witnesses_dir()
@@ -1378,9 +1408,33 @@ fn a_file_written_before_the_tick_label_digits_reads_back_with_two_digits() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let without = dir.path().join("without.stf");
     save_with_geometries(&project, &project_views, &without).expect("save");
+    assert_reads_the_same_without_new_keys(
+        &without,
+        &path,
+        &["tick_label_digits", "tick_label_notation"],
+    );
+}
+
+/// `without` (the current project with a feature left at its default) writes
+/// none of the keys of that feature and reads back as the frozen file
+/// `frozen`. Not a byte comparison: the frozen files hold a right axis inside a
+/// layer, which this version no longer writes (#769).
+fn assert_reads_the_same_without_new_keys(
+    without: &std::path::Path,
+    frozen: &std::path::Path,
+    keys: &[&str],
+) {
+    let bytes = std::fs::read(without).expect("bytes");
+    for key in keys {
+        assert!(
+            !bytes.windows(key.len()).any(|w| w == key.as_bytes()),
+            "{key} is written at its default"
+        );
+    }
+    let tree = |path| load(path).expect("reads").tree().clone();
     assert!(
-        std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
-        "a project at the default digits no longer writes the frozen bytes"
+        tree(without) == tree(frozen),
+        "{without:?} and {frozen:?} read differently"
     );
 }
 
