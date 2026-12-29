@@ -13895,10 +13895,10 @@ fn object_manager_setting_stays_active_if_storage_fails() {
     .unwrap();
     let revision = state.revision();
     state.dispatch(Action::SetObjectManagerGroupOpen {
-        group: ObjectManagerGroup::Graph,
+        group: ObjectManagerGroup::Layers,
         open: false,
     });
-    assert!(!state.object_manager_settings().graph_open);
+    assert!(!state.object_manager_settings().layers_open);
     assert!(state.status().is_some_and(|status| status.is_error()));
     assert_eq!(state.revision(), revision);
     assert!(!state.can_undo());
@@ -24074,6 +24074,49 @@ fn several_curves_act_as_one_history_entry() {
     // Four gestures, four entries: each Undo reverts one whole gesture.
     assert_eq!(undo_depth(&mut state), 4);
     assert_eq!(names(&state), ["A", "B", "C", "D"]);
+}
+
+/// #757: two curves, one listed and one not, leave the legend in one history
+/// entry, still on the graph; a value already set adds none.
+#[test]
+fn legend_lines_of_several_curves_are_one_history_entry() {
+    use stokesforge_plot::{PanelSpec, PlotSpec, SeriesRef, SeriesSpec};
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::new("Legend").unwrap();
+    let mut panel = PanelSpec::at(0, 0);
+    for _ in 0..2 {
+        panel.series.push(SeriesSpec::new(NodeId::from_raw(900)));
+    }
+    panel.series[0].show_in_legend = false;
+    let spec = PlotSpec::empty("Titre").with_panels(vec![panel]);
+    let root = project.root();
+    let graph = project.add_graph(root, None, spec).unwrap();
+    let (_session, mut state) = start(project, &dir.path().join("legend.stf"));
+    let flags = |state: &AppState| {
+        graph_spec(state, graph).panels[0]
+            .series
+            .iter()
+            .map(|s| (s.show_in_legend, s.visible))
+            .collect::<Vec<_>>()
+    };
+    let set = |ranks: &[usize], shown| Action::SetSeriesLegendShown {
+        graph,
+        series: ranks.iter().map(|&i| SeriesRef::new(0, i)).collect(),
+        shown,
+    };
+
+    // Witnesses: each curve toggled; one command per curve (one Undo brings
+    // back one curve only).
+    state.dispatch(set(&[0, 1], false));
+    assert_eq!(flags(&state), [(false, true), (false, true)]);
+    state.dispatch(Action::Undo);
+    assert_eq!(flags(&state), [(false, true), (true, true)]);
+    assert!(state.snapshot().history.undo_label.is_none());
+
+    // Witness: an unchanged spec recorded, both guards removed (the handler's
+    // `!= shown` and `spec != before` of `edit_plot_object`).
+    state.dispatch(set(&[1], true));
+    assert!(state.snapshot().history.undo_label.is_none());
 }
 
 /// A selection of free objects and of groups acts as one history entry (#705).

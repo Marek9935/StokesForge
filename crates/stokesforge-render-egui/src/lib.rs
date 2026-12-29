@@ -1885,6 +1885,27 @@ impl GraphView {
         )
     }
 
+    /// Outlines the legend line of each curve of `series`, slightly inside its
+    /// entry cell, clipped to the figure (#757): what the open menu of a legend
+    /// line aims at. A curve with no line drawn gets none. The caller paints it
+    /// each frame: no selection, no state.
+    pub fn paint_legend_marks(&self, painter: &Painter, series: &[stokesforge_plot::SeriesRef]) {
+        let Some(display) = self.display_rect else {
+            return;
+        };
+        let painter = painter.with_clip_rect(display);
+        for curve in series {
+            if let Some((center, size)) = self.legend_entry_screen_box(curve.panel, curve.index) {
+                painter.rect_stroke(
+                    Rect::from_center_size(center, size).shrink(1.0),
+                    0.0,
+                    Stroke::new(1.0, shape_tools::SELECTION_BLUE),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+    }
+
     fn figure_box_to_screen(
         &self,
         center: (f64, f64),

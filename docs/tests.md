@@ -490,6 +490,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   the properties window goes through `modal_dialog` → `modal_dialog_with` → `modal_frame` → `show_window_in_layer` (like `modal_wizard`, the import window, `modal_live_settings` and `modal_read_only`, #228, then `modal_confirm`, `modal_save_changes` and `modal_alert`, #229);
   no global import (`use …::*`) outside test code (`no_global_import_outside_tests`, decision 2 of #115, absolute since #117);
   no `ui.separator()` in a menu outside the section building block (`no_raw_separator_in_a_menu`, #155, absolute);
+  no menu built by hand (`.context_menu(`, `.menu_button(`, `Popup::menu`, `MenuConfig::new`, `MenuButton::`, a `MenuBar::new()` without `.config(menu_config())`)
+  and no raw button as a menu entry outside `menu_sections.rs` (`menus_go_through_the_helper`, #764; one exemption, the template menu of the import window, #770);
   egui selectable button only in a menu, a drop-down list or the color picker (`no_selectable_button_outside_a_menu`, #169);
   no color `Color32::from_…` or named tint outside `theme.rs` and `color_picker.rs` (`no_hardcoded_color_outside_the_theme`, #169);
   no `ui.separator()` just before a section title or a text level (`section_heading`, `table_header`) (`no_separator_before_a_section_title`, #169, #170);
@@ -849,6 +851,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   p95 <= 10 ms (the stop threshold of #616).
   Run it with `scripts/extension-bench.sh` (release, `--ignored --nocapture`);
   the machine's load belongs in the quoted numbers
+- `stokesforge-graph-properties/src/plot_settings/tree.rs` (tests): the scroll of the Graph Properties tree (#760): `the_selected_row_is_in_view_once_the_scroll_bar_has_appeared` (witness: no second scroll),
+  `a_resize_keeps_the_offset_the_user_scrolled_to` (witness: scroll again on any new width)
 - `stokesforge-graph-properties/src/{plot_settings,curve_settings}.rs` (tests) (#715):
   the state of the panel kept through `stokesforge-ui-memory`: `the_size_layout_is_measured_again_when_the_draft_or_the_revision_moves` (witnesses: the `cached == *draft` test, then the `at == revision` test, dropped),
   `the_theme_tab_asks_for_no_repaint_once_its_controls_height_is_stable` (witness: the write of the controls height removed),
@@ -1226,6 +1230,11 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `a_held_end_does_not_reopen_the_field` and `escape_ends_a_held_field` (mutants: `hold = false`; stamp kept on `Cancel`),
   `a_value_typed_in_a_detached_cell_stays_open_while_a_dialog_is_open` and `a_name_typed_in_a_detached_header_stays_open_while_a_dialog_is_open` (mutant: `false` for `hold` at either grid site),
   `the_rewrite_notice_ends_at_its_deadline`, `…_belongs_to_the_holder_that_took_it`, `…_goes_with_its_formula` (mutants: no deadline test; no holder comparison; no `formula_rewrite_holds` check)
+- `stokesforge-widgets/src/list_row.rs`, `stokesforge-app/src/app/{object_manager_ui,import_wizard}.rs` (tests): the content of a row is clear of the accent strip (#760):
+  `the_first_widget_of_a_composed_row_is_clear_of_the_accent_strip` (witness: no padding), `selection_does_not_move_the_widgets_of_a_composed_row` (padding when selected only),
+  `a_tree_row_does_not_grow_when_selected` (height and wrap by the current weight), `every_selected_row_is_clear_of_the_accent_strip` (every kind of selected row of the Object Manager;
+  every checkbox at the same distance from the strip; witness: a row back to a bare `horizontal`, a label padded twice, a header's checkbox at a smaller height), `the_tree_starts_with_the_graph_title_level_with_the_layers` (the title painted without `indent`),
+  `a_template_row_is_a_list_row` (the old label without the row of the kit)
 - `stokesforge-widgets/src/number_field.rs` (tests):
   "number" building block (#220):
   reading (refusal,

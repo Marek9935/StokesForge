@@ -98,6 +98,8 @@ To remove a whole group, select the group in the Object Manager and press <kbd>D
 
 To hide a series without deleting it, clear its visibility box in the Object Manager, or right-click it and choose **Hide**. A hidden series is left out of the legend and of the automatic axis limits.
 
+To keep a series on the graph but take it out of the legend, right-click it (on the figure or in the Object Manager) and untick **Show in Legend**. With several series selected, all of them change at once; on a series group, all its members do. Right-click the curve again to tick it back.
+
 Deleting a series never deletes the columns of the workbook.
 
 **Hide** hides a curve, a title, a legend, an axis, a text or a shape without deleting it. <kbd>Del</kbd> removes a curve, a text or a shape, and hides a selected title, axis title, legend or color bar, keeping its text. Several titles, legends and color bars selected together (<kbd>Ctrl</kbd>+click, of any layers) are hidden at once, dragging one of them moves them all together, the **Text format** toolbar applies to all of them, and **Reset Position** puts back all those you moved, in one step of **Undo**.
@@ -376,7 +378,7 @@ For a series made from a row of a worksheet, **Row series** chooses between **Ro
 
 New graphs start with the **Legend text from** setting of **File** > **Preferences** > **Display** > **New**, including a **Custom…** template: it is typed once there, and every new graph starts with it.
 
-Drag the legend to move it anywhere on the figure. It stays attached to the frame of the plot from its nearest corner: zooming, panning or typing new axis limits does not move it, and when its names grow it grows away from that corner. Right-click it and choose **Reset Position** to put it back in the corner chosen in **Position**. A series with **Show in legend** cleared does not appear.
+Drag the legend to move it anywhere on the figure. It stays attached to the frame of the plot from its nearest corner: zooming, panning or typing new axis limits does not move it, and when its names grow it grows away from that corner. Right-click it and choose **Reset Position** to put it back in the corner chosen in **Position**. Right-click the line of one entry and untick **Show in Legend** to take that series out of the legend; the curve stays on the graph. If that series is one of several selected curves, all of them leave the legend. A series taken out does not appear: to bring it back, right-click its curve, on the figure or in the Object Manager, and tick **Show in Legend**.
 
 ## Color bar
 
@@ -667,7 +669,7 @@ In the tree you can:
 - Clear the visibility box to hide a series, a group or a layer.
 - Press <kbd>F2</kbd> to rename a series or a group in place.
 - Drag a row to reorder it.
-- Right-click a row for the same menu as a right-click on the figure: **Select Members**, **Rename**, **Move Up**, **Move Down**, **Ungroup**, **Hide**, **Delete**, **Properties…**.
+- Right-click a row for the same menu as a right-click on the figure: **Select Members**, **Rename**, **Move Up**, **Move Down**, **Ungroup**, **Show in Legend**, **Hide**, **Delete**, **Properties…**.
 
 The menu **View ▸ Object Manager** also has **Show Axes**, **Show Objects**, **Expand by Default** and **Reset Settings**. **Show Axes** lists the axes in the tree, but does not hide them on the graph.
 

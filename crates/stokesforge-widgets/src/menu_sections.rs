@@ -19,6 +19,152 @@
 //! An exclusive choice in a menu (Type ▸, Role ▸, language, SVG text) is
 //! painted by [`menu_choice`]: a **lone check mark** in front of the current
 //! option, with no radio and no selection background (S-C3, #227).
+//!
+//! A menu has **no dead zone** (#764): a click that hit no entry closed the
+//! menu, and egui's rows left gaps around every entry and rule. Rows therefore
+//! touch ([`MENU_ROW_HEIGHT`]), only a click *outside* the menu closes it (an
+//! action entry calls `ui.close()` itself), and a second right-click beside an
+//! open menu moves it there. The highlight of an entry stays smaller than its
+//! click zone. Every right-click menu goes through [`context_menu`], every
+//! submenu or menu button through [`menu_button`], every action entry is a
+//! [`MenuEntry`], and the menu bar takes [`menu_config`] (guard `menus_go_through_the_helper`,
+//! `tests/guards.rs`).
+
+use egui::containers::menu::{is_in_menu, menu_style, MenuButton, MenuConfig, SubMenuButton};
+
+/// Height of a menu entry, which is its click zone; rows touch each other.
+const MENU_ROW_HEIGHT: f32 = 22.0;
+
+/// Height of the highlight of an entry, centred in its click zone.
+const HIGHLIGHT_HEIGHT: f32 = 18.0;
+
+/// Height of the strip holding the rule between two sections, the only place
+/// of a menu without an entry.
+const MENU_RULE_HEIGHT: f32 = 3.0;
+
+/// egui's menu style, with touching rows. Buttons and checkboxes take
+/// `interact_size.y` by themselves.
+fn style_of_a_menu(style: &mut egui::Style) {
+    menu_style(style);
+    style.spacing.item_spacing.y = 0.0;
+    style.spacing.interact_size.y = MENU_ROW_HEIGHT;
+}
+
+/// The configuration of the menus of a menu bar or menu button; submenus
+/// inherit it.
+pub fn menu_config() -> MenuConfig {
+    MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .style(style_of_a_menu)
+}
+
+/// The right-click menu of `response`.
+pub fn context_menu(response: &egui::Response, contents: impl FnOnce(&mut egui::Ui)) {
+    let popup = egui::Popup::context_menu(response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .style(style_of_a_menu);
+    if !(response.secondary_clicked() && popup.is_open()) {
+        popup.show(contents);
+        return;
+    }
+    // A second right-click beside the open menu. egui moves the menu, then
+    // closes it in the same frame because the click is "outside" of it and of
+    // its open submenu: ignore the click for this frame. The submenu is not
+    // painted in that frame (the ids under `sized_again` differ), so it has no
+    // say and egui forgets it. The pass only measures: discard it, or the empty
+    // box of the popup, still at its old size, would show for one frame. The
+    // next pass of the same frame has no click and paints the menu as usual.
+    popup
+        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+        .show(|ui| sized_again(ui, contents));
+    response
+        .ctx
+        .request_discard("a right-click menu moved: measure its new content");
+}
+
+/// Paints `contents` as the first frame of a menu does, invisible and at its
+/// natural size: egui measures a popup only when it was not open the frame
+/// before, so a moved menu would keep the width of the previous target.
+fn sized_again(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
+    let room = egui::Rect::from_min_size(ui.cursor().min, ui.spacing().default_area_size);
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(room)
+            .sizing_pass()
+            .invisible(),
+        contents,
+    );
+}
+
+/// The highlight of the entry `response`, of the colour of its state (nothing
+/// at rest). A highlight as tall as the click zone looks heavy and off-centre:
+/// it is a rectangle of its own, [`HIGHLIGHT_HEIGHT`] tall.
+fn highlight(response: &egui::Response, visuals: &egui::style::WidgetVisuals) -> egui::Shape {
+    let inset = ((response.rect.height() - HIGHLIGHT_HEIGHT) / 2.0).max(0.0);
+    egui::Shape::rect_filled(
+        response.rect.shrink2(egui::vec2(0.0, inset)),
+        visuals.corner_radius,
+        visuals.weak_bg_fill,
+    )
+}
+
+/// An action entry of a menu: an egui button whose highlight is painted apart
+/// from its click zone ([`highlight`]). egui paints a button's frame over the
+/// whole zone and has no setting for the height alone.
+#[must_use = "add the entry to a menu with `ui.add`"]
+pub struct MenuEntry<'a>(egui::Button<'a>);
+
+impl<'a> MenuEntry<'a> {
+    pub fn new(label: impl egui::IntoAtoms<'a>) -> Self {
+        Self(egui::Button::new(label))
+    }
+
+    /// The shortcut, in grey on the right.
+    pub fn shortcut_text(self, text: impl egui::IntoAtoms<'a>) -> Self {
+        Self(self.0.shortcut_text(text))
+    }
+}
+
+impl egui::Widget for MenuEntry<'_> {
+    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
+        let behind = ui.painter().add(egui::Shape::Noop);
+        let response = ui.add(self.0.fill(egui::Color32::TRANSPARENT));
+        let shape = highlight(&response, ui.style().interact(&response));
+        ui.painter().set(behind, shape);
+        response
+    }
+}
+
+/// `ui.menu_button` for the menus: in a menu, the entry of a submenu,
+/// highlighted like a [`MenuEntry`]; elsewhere (menu bar, strip), a button that
+/// opens a menu with [`menu_config`].
+pub fn menu_button<'a, R>(
+    ui: &mut egui::Ui,
+    label: impl egui::IntoAtoms<'a>,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    if !is_in_menu(ui) {
+        let (response, inner) = MenuButton::new(label)
+            .config(menu_config())
+            .ui(ui, contents);
+        return egui::InnerResponse::new(inner.map(|inner| inner.inner), response);
+    }
+    let behind = ui.painter().add(egui::Shape::Noop);
+    let button = egui::Button::new(label)
+        .right_text(SubMenuButton::RIGHT_ARROW)
+        .fill(egui::Color32::TRANSPARENT);
+    let (response, inner) = SubMenuButton::from_button(button).ui(ui, contents);
+    // An open submenu keeps its entry marked while the pointer is in it.
+    let at_rest =
+        !(response.hovered() || response.has_focus() || response.is_pointer_button_down_on());
+    let visuals = if inner.is_some() && at_rest {
+        &ui.visuals().widgets.open
+    } else {
+        ui.style().interact(&response)
+    };
+    ui.painter().set(behind, highlight(&response, visuals));
+    egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
+}
 
 /// Counts the sections already painted in a menu to separate the next one.
 #[derive(Debug, Default)]
@@ -50,7 +196,7 @@ impl MenuSections {
 
 /// The thin line between two sections: the only separator of a menu.
 fn section_separator(ui: &mut egui::Ui) {
-    ui.add(egui::Separator::default().spacing(4.0));
+    ui.add(egui::Separator::default().spacing(MENU_RULE_HEIGHT));
 }
 
 /// An option of an exclusive choice in a menu (S-C3, `docs/menus.md`): a
@@ -78,7 +224,7 @@ pub fn menu_choice(
     );
     let size = egui::vec2(
         padding.x * 2.0 + mark + gap + galley.size().x,
-        galley.size().y.max(mark) + padding.y * 2.0,
+        (galley.size().y.max(mark) + padding.y * 2.0).max(spacing.interact_size.y),
     );
     // The layout justifies the entry to the menu's width, like a button: never
     // `ui.available_width()`, which in a popup is the window's (#426).
@@ -95,8 +241,7 @@ pub fn menu_choice(
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact(&response);
         if response.hovered() || response.has_focus() {
-            ui.painter()
-                .rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+            ui.painter().add(highlight(&response, visuals));
         }
         let box_rect = egui::Rect::from_center_size(
             egui::pos2(rect.left() + padding.x + mark / 2.0, rect.center().y),
@@ -139,7 +284,7 @@ pub fn caret_button(ui: &mut egui::Ui, text: String, caret: crate::icons::Icon) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stokesforge_ui_testkit::{context, frame_of, image, texts};
+    use stokesforge_ui_testkit::{click, context, frame_of, image, texts};
 
     /// S-C3: a check mark (a three-point line) in front of the current option
     /// only, no radio circle or selection background, and the option labels
@@ -176,6 +321,447 @@ mod tests {
             0,
             "witness: with no current option, no check mark"
         );
+    }
+
+    /// Two right-clickable areas side by side and a menu made of every kind of
+    /// row, whose clicks are recorded.
+    #[derive(Default)]
+    struct Bench {
+        /// The entries painted last frame, `(name, rect)`.
+        rows: Vec<(&'static str, egui::Rect)>,
+        sub_rows: Vec<(&'static str, egui::Rect)>,
+        /// The names of the entries that acted.
+        acted: Vec<&'static str>,
+        checked: bool,
+        /// What the last right-click pointed at: the menu's content.
+        target: &'static str,
+        /// The long content has one very wide entry.
+        long: bool,
+        /// Paint the second area before the first.
+        reversed: bool,
+    }
+
+    const LEFT: egui::Rect =
+        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(700.0, 900.0));
+    const RIGHT: egui::Rect =
+        egui::Rect::from_min_max(egui::pos2(700.0, 0.0), egui::pos2(1400.0, 900.0));
+
+    impl Bench {
+        fn paint(&mut self, ui: &mut egui::Ui) {
+            self.rows.clear();
+            self.sub_rows.clear();
+            let order = if self.reversed {
+                [("right", RIGHT), ("left", LEFT)]
+            } else {
+                [("left", LEFT), ("right", RIGHT)]
+            };
+            for (name, rect) in order {
+                let response = ui.interact(rect, egui::Id::new(name), egui::Sense::click());
+                if response.secondary_clicked() {
+                    self.target = name;
+                    self.long = response
+                        .interact_pointer_pos()
+                        .is_some_and(|pos| pos.y < 200.0);
+                }
+                context_menu(&response, |ui| self.menu(ui));
+            }
+        }
+
+        fn menu(&mut self, ui: &mut egui::Ui) {
+            let mut sections = MenuSections::new();
+            sections.section(ui, true, |ui| {
+                let header = ui.weak(self.target).rect;
+                self.rows.push(("header", header));
+                if self.long {
+                    let wide = ui.add(MenuEntry::new(
+                        "A very, very, very, very long entry of the menu",
+                    ));
+                    self.rows.push(("wide", wide.rect));
+                }
+                let first = ui.add(MenuEntry::new("First"));
+                if first.clicked() {
+                    self.acted.push("first");
+                    ui.close();
+                }
+                self.rows.push(("first", first.rect));
+                let checkbox = ui.checkbox(&mut self.checked, "Check");
+                self.rows.push(("checkbox", checkbox.rect));
+                let choice = menu_choice(ui, true, "Choice");
+                if choice.clicked() {
+                    self.acted.push("choice");
+                }
+                self.rows.push(("choice", choice.rect));
+            });
+            sections.section(ui, true, |ui| {
+                let greyed = ui.add_enabled(false, MenuEntry::new("Greyed"));
+                self.rows.push(("greyed", greyed.rect));
+                let sub = menu_button(ui, "Submenu", |ui| {
+                    let mut sections = MenuSections::new();
+                    sections.section(ui, true, |ui| {
+                        let header = ui.weak("Sub header").rect;
+                        self.sub_rows.push(("header", header));
+                        let one = ui.add(MenuEntry::new("Sub one"));
+                        if one.clicked() {
+                            self.acted.push("sub one");
+                            ui.close();
+                        }
+                        self.sub_rows.push(("one", one.rect));
+                    });
+                    sections.section(ui, true, |ui| {
+                        let greyed = ui.add_enabled(false, MenuEntry::new("Sub greyed"));
+                        self.sub_rows.push(("greyed", greyed.rect));
+                        let two = ui.add(MenuEntry::new("Sub two"));
+                        self.sub_rows.push(("two", two.rect));
+                    });
+                });
+                self.rows.push(("submenu", sub.response.rect));
+            });
+            sections.section(ui, true, |ui| {
+                let last = ui.add(MenuEntry::new("Last"));
+                if last.clicked() {
+                    self.acted.push("last");
+                    ui.close();
+                }
+                self.rows.push(("last", last.rect));
+            });
+        }
+
+        fn row(&self, name: &str) -> egui::Rect {
+            self.rows
+                .iter()
+                .find(|(n, _)| *n == name)
+                .unwrap_or_else(|| panic!("the menu does not paint {name}"))
+                .1
+        }
+
+        fn sub_row(&self, name: &str) -> egui::Rect {
+            self.sub_rows
+                .iter()
+                .find(|(n, _)| *n == name)
+                .unwrap_or_else(|| panic!("the submenu does not paint {name}"))
+                .1
+        }
+
+        fn frame(&mut self, context: &egui::Context, events: Vec<egui::Event>) {
+            image(context, events, |ui| self.paint(ui));
+        }
+
+        fn settle(&mut self, context: &egui::Context) {
+            for _ in 0..4 {
+                self.frame(context, Vec::new());
+            }
+        }
+
+        fn click_at(
+            &mut self,
+            context: &egui::Context,
+            pos: egui::Pos2,
+            button: egui::PointerButton,
+        ) {
+            click(context, pos, button, |ui| self.paint(ui));
+            self.settle(context);
+        }
+
+        fn open_at(context: &egui::Context, pos: egui::Pos2) -> Self {
+            let mut bench = Self::default();
+            bench.settle(context);
+            bench.click_at(context, pos, egui::PointerButton::Secondary);
+            assert!(!bench.rows.is_empty(), "the menu opens");
+            bench
+        }
+
+        /// Hovers the submenu entry until its submenu is painted.
+        fn open_submenu(&mut self, context: &egui::Context) {
+            let pos = self.row("submenu").center();
+            self.frame(context, vec![egui::Event::PointerMoved(pos)]);
+            self.settle(context);
+            assert!(!self.sub_rows.is_empty(), "the submenu opens");
+        }
+    }
+
+    /// The rect of the menu of the area `name`, frame included.
+    fn menu_rect(context: &egui::Context, name: &str) -> egui::Rect {
+        let id = egui::Id::new(name).with("popup");
+        assert!(egui::Popup::is_id_open(context, id), "{name}: no menu");
+        context
+            .memory(|memory| memory.area_rect(id))
+            .expect("the menu has an area")
+    }
+
+    /// The points of a menu that no entry covers: the rule between `above` and
+    /// `below` rows, the margin, the header and the greyed entry.
+    fn dead_points(
+        rows: impl Fn(&str) -> egui::Rect,
+        above: &str,
+        below: &str,
+        first: &str,
+    ) -> [(&'static str, egui::Pos2); 4] {
+        let rule = egui::pos2(
+            rows(above).center().x,
+            (rows(above).bottom() + rows(below).top()) / 2.0,
+        );
+        let margin = egui::pos2(rows(first).left() - 2.0, rows(first).center().y);
+        [
+            ("rule", rule),
+            ("margin", margin),
+            ("header", rows("header").center()),
+            ("greyed", rows("greyed").center()),
+        ]
+    }
+
+    /// #764: from the first entry to the last one, every height belongs to an
+    /// entry, but for the strip of each rule; the rows have the same height.
+    /// Witnesses: `item_spacing.y` back to 3 in `style_of_a_menu`; `menu_choice`
+    /// without its minimum height.
+    #[test]
+    fn entries_of_a_menu_leave_no_gap_but_the_rules() {
+        let context = context();
+        let bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        let mut rows: Vec<egui::Rect> = bench.rows.iter().map(|(_, rect)| *rect).collect();
+        rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        let gaps: Vec<f32> = rows
+            .windows(2)
+            .map(|pair| pair[1].top() - pair[0].bottom())
+            .filter(|gap| *gap > 0.01)
+            .collect();
+        assert_eq!(gaps.len(), 2, "one strip per rule: {:?}", bench.rows);
+        assert!(gaps.iter().all(|gap| *gap <= MENU_RULE_HEIGHT), "{gaps:?}");
+        for name in ["first", "checkbox", "choice", "greyed", "submenu", "last"] {
+            assert_eq!(bench.row(name).height(), MENU_ROW_HEIGHT, "{name}");
+        }
+    }
+
+    /// #764: the highlight is a rectangle of its own, 18 px tall, centred in a
+    /// click zone of 22 px and as wide as it; a submenu entry keeps it while the
+    /// pointer is in the submenu. Witness: `highlight` without its inset.
+    #[test]
+    fn the_highlight_is_smaller_than_the_click_zone() {
+        let context = context();
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        let highlights = |bench: &mut Bench, pos: egui::Pos2| -> Vec<egui::Rect> {
+            bench.frame(&context, vec![egui::Event::PointerMoved(pos)]);
+            bench.settle(&context);
+            let widgets = context.global_style().visuals.widgets.clone();
+            image(&context, Vec::new(), |ui| bench.paint(ui))
+                .into_iter()
+                .filter_map(|shape| match shape.shape {
+                    egui::Shape::Rect(rect)
+                        if [widgets.hovered.weak_bg_fill, widgets.open.weak_bg_fill]
+                            .contains(&rect.fill)
+                            && rect.rect.height() <= MENU_ROW_HEIGHT =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let expected = |row: egui::Rect| row.shrink2(egui::vec2(0.0, 2.0));
+        for name in ["first", "choice", "last", "submenu"] {
+            // The very edge of the click zone highlights the entry too.
+            let row = bench.row(name);
+            let edge = egui::pos2(row.center().x, row.top() + 0.5);
+            assert_eq!(highlights(&mut bench, edge), [expected(row)], "{name}");
+        }
+        let (entry, inside) = (bench.row("submenu"), bench.sub_row("one"));
+        let mut both = highlights(&mut bench, inside.center());
+        both.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        assert_eq!(both, [expected(entry), expected(inside)]);
+    }
+
+    /// #764: a click that hits no entry does nothing, whichever the button, and
+    /// so does a right-click on the menu itself. Witness: `CloseOnClick` in
+    /// `context_menu`.
+    #[test]
+    fn a_click_beside_the_entries_leaves_the_menu_open() {
+        let context = context();
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        let points = dead_points(|name| bench.row(name), "choice", "greyed", "first");
+        let right = [
+            ("entry", bench.row("first").center()),
+            ("margin", points[1].1),
+        ];
+        let clicks = points
+            .into_iter()
+            .map(|point| (point, egui::PointerButton::Primary))
+            .chain(right.map(|point| (point, egui::PointerButton::Secondary)));
+        for ((what, pos), button) in clicks {
+            bench.click_at(&context, pos, button);
+            assert!(!bench.rows.is_empty(), "{what} {button:?}: the menu closed");
+            assert!(
+                bench.acted.is_empty(),
+                "{what} {button:?}: {:?}",
+                bench.acted
+            );
+        }
+        bench.click_at(
+            &context,
+            bench.row("checkbox").center(),
+            egui::PointerButton::Primary,
+        );
+        assert!(bench.checked, "the checkbox toggles");
+        assert!(!bench.rows.is_empty(), "a checkbox keeps the menu open");
+        bench.click_at(
+            &context,
+            bench.row("first").center(),
+            egui::PointerButton::Primary,
+        );
+        assert_eq!(bench.acted, ["first"]);
+        assert!(bench.rows.is_empty(), "an action closes the menu");
+    }
+
+    /// #764: the same in a submenu, which inherits the configuration. Witness:
+    /// `.config(MenuConfig::new())` on the `SubMenuButton` of `menu_button`.
+    #[test]
+    fn a_click_beside_the_entries_of_a_submenu_leaves_both_menus_open() {
+        let context = context();
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        bench.open_submenu(&context);
+        let points = dead_points(|name| bench.sub_row(name), "one", "greyed", "one");
+        for (what, pos) in points {
+            bench.click_at(&context, pos, egui::PointerButton::Primary);
+            assert!(!bench.rows.is_empty(), "{what}: the menu closed");
+            assert!(!bench.sub_rows.is_empty(), "{what}: the submenu closed");
+            assert!(bench.acted.is_empty(), "{what}: {:?}", bench.acted);
+        }
+        // A right-click in the submenu, on an entry and on its margin.
+        for (what, pos) in [("entry", bench.sub_row("one").center()), points[1]] {
+            bench.click_at(&context, pos, egui::PointerButton::Secondary);
+            assert!(!bench.rows.is_empty(), "right {what}: the menu closed");
+            assert!(
+                !bench.sub_rows.is_empty(),
+                "right {what}: the submenu closed"
+            );
+            assert!(bench.acted.is_empty(), "right {what}: {:?}", bench.acted);
+        }
+        bench.click_at(
+            &context,
+            bench.sub_row("one").center(),
+            egui::PointerButton::Primary,
+        );
+        assert_eq!(bench.acted, ["sub one"]);
+        assert!(
+            bench.rows.is_empty() && bench.sub_rows.is_empty(),
+            "all closed"
+        );
+    }
+
+    /// Witness: `IgnoreClicks` always in `context_menu`.
+    #[test]
+    fn a_click_elsewhere_or_escape_closes_the_menu() {
+        let context = context();
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        bench.click_at(
+            &context,
+            egui::pos2(1000.0, 700.0),
+            egui::PointerButton::Primary,
+        );
+        assert!(bench.rows.is_empty(), "a click elsewhere closes");
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        bench.frame(
+            &context,
+            vec![stokesforge_ui_testkit::key(egui::Key::Escape)],
+        );
+        bench.settle(&context);
+        assert!(bench.rows.is_empty(), "Escape closes");
+    }
+
+    /// #764: a second right-click beside the menu moves it there in one click,
+    /// with the content of the new point, whether or not a submenu was open and
+    /// whether the other target is painted before or after. Witnesses: drop the
+    /// special frame of `context_menu`; show the contents directly instead of
+    /// through `sized_again` (the open submenu then has its say on the click).
+    #[test]
+    fn a_second_right_click_moves_the_menu_at_once() {
+        let second = egui::PointerButton::Secondary;
+        for reversed in [false, true] {
+            for (submenu, pos, name) in [
+                (false, egui::pos2(450.0, 500.0), "left"),
+                (true, egui::pos2(450.0, 500.0), "left"),
+                (false, egui::pos2(900.0, 500.0), "right"),
+                (true, egui::pos2(900.0, 500.0), "right"),
+            ] {
+                let case = format!("to {name}, submenu {submenu}, reversed {reversed}");
+                let context = context();
+                let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+                bench.reversed = reversed;
+                bench.settle(&context);
+                if submenu {
+                    bench.open_submenu(&context);
+                }
+                bench.click_at(&context, pos, second);
+                assert_eq!(bench.target, name, "{case}");
+                assert!(!bench.rows.is_empty(), "{case}: the menu closed");
+                let rect = menu_rect(&context, name);
+                assert!(rect.left_top().distance(pos) < 2.0, "{case}: {rect:?}");
+                assert!(bench.sub_rows.is_empty(), "{case}: the submenu stayed");
+                bench.click_at(
+                    &context,
+                    bench.row("first").center(),
+                    egui::PointerButton::Primary,
+                );
+                assert_eq!(bench.acted, ["first"], "{case}");
+            }
+        }
+    }
+
+    /// #764: a moved menu takes the size of its new content, and stays on
+    /// screen. Witness: show the contents directly instead of through
+    /// `sized_again`.
+    #[test]
+    fn a_moved_menu_takes_the_size_of_its_new_content() {
+        let second = egui::PointerButton::Secondary;
+        let context = context();
+        let short = {
+            let _ = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+            menu_rect(&context, "left").size()
+        };
+        // Short, then long (the upper part of an area), then short again.
+        let context = self::context();
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        bench.click_at(&context, egui::pos2(450.0, 100.0), second);
+        let long = menu_rect(&context, "left").size();
+        assert!(long.x > short.x + 50.0, "grows: {long:?} {short:?}");
+        assert!(long.y > short.y, "grows: {long:?} {short:?}");
+        assert_eq!(bench.row("wide").height(), MENU_ROW_HEIGHT, "not wrapped");
+        bench.click_at(&context, egui::pos2(100.0, 500.0), second);
+        let moved = menu_rect(&context, "left").size();
+        assert!(
+            (moved - short).length() < 1.0,
+            "shrinks: {moved:?} {short:?}"
+        );
+        bench.click_at(&context, egui::pos2(1395.0, 895.0), second);
+        let corner = menu_rect(&context, "right");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
+        assert!(screen.contains_rect(corner), "{corner:?}");
+        assert!(!bench.rows.is_empty());
+    }
+
+    /// #764: the frame shown right after the second right-click already paints
+    /// the new content, at its final size: the pass that measures the moved menu
+    /// is never displayed. Witness: `request_repaint` instead of
+    /// `request_discard` in `context_menu`.
+    #[test]
+    fn a_moved_menu_is_never_shown_empty() {
+        let context = context();
+        let mut bench = Bench::open_at(&context, egui::pos2(100.0, 300.0));
+        let pos = egui::pos2(450.0, 100.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        bench.frame(&context, vec![egui::Event::PointerMoved(pos)]);
+        bench.frame(&context, vec![button(true)]);
+        let shown = texts(&image(&context, vec![button(false)], |ui| bench.paint(ui)));
+        assert!(
+            shown.iter().any(|t| t.text.starts_with("A very")),
+            "the new content is visible"
+        );
+        let first_shown = menu_rect(&context, "left");
+        bench.settle(&context);
+        assert_eq!(first_shown, menu_rect(&context, "left"));
     }
 
     fn separators(present: &[bool]) -> (usize, usize) {

@@ -663,17 +663,23 @@ mod tests {
             // The tree is beside every page, the Series window excepted.
             if tab != PlotSettingsTab::Series {
                 // Theme, last, is below the fold at the default size: on its
-                // page the tree has scrolled down to it.
-                let rows = if tab == PlotSettingsTab::Theme {
-                    vec![PlotSettingsTab::Legend, PlotSettingsTab::Theme]
-                } else {
-                    vec![
-                        PlotSettingsTab::Essentials,
-                        PlotSettingsTab::Graph,
-                        PlotSettingsTab::Size,
-                        PlotSettingsTab::Legend,
-                    ]
-                };
+                // page the tree has scrolled down to it. So it is for the
+                // Color bar in the pseudo-locale, whose longer rows are two
+                // lines high (#760): the first row is then out of view.
+                let mut rows = vec![
+                    PlotSettingsTab::Essentials,
+                    PlotSettingsTab::Graph,
+                    PlotSettingsTab::Size,
+                    PlotSettingsTab::Legend,
+                ];
+                if tab == PlotSettingsTab::Theme {
+                    rows = vec![PlotSettingsTab::Legend, PlotSettingsTab::Theme];
+                } else if tab == PlotSettingsTab::ColorBar {
+                    rows.push(PlotSettingsTab::ColorBar);
+                    if language == Language::PseudoEnglish {
+                        rows.retain(|row| *row != PlotSettingsTab::Essentials);
+                    }
+                }
                 for row in rows.into_iter().map(PlotSettingsTab::label) {
                     assert!(is_painted(&painted, &row), "{tab:?}: no row {row:?}");
                 }

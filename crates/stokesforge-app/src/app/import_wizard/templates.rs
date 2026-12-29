@@ -20,7 +20,7 @@ use crate::app::dialogs::{
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::form::{form, Form};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
-use stokesforge_widgets::list_row::{with_list_row_height, ListRowBackground};
+use stokesforge_widgets::list_row::composed_list_row;
 use stokesforge_widgets::menu_sections::menu_choice;
 use stokesforge_widgets::theme;
 
@@ -182,25 +182,20 @@ fn manage_window(ctx: &egui::Context, state: &mut AppState) {
                             .show(ui, |ui| {
                                 for row in &rows {
                                     let is_selected = selected.is_some_and(|s| s.name == row.name);
-                                    let background = ListRowBackground::reserve(ui);
-                                    let inner = with_list_row_height(ui, |ui| {
+                                    let id = egui::Id::new((
+                                        "stokesforge_import_templates_row",
+                                        &row.name,
+                                    ));
+                                    let focused = ui.memory(|memory| memory.has_focus(id));
+                                    let rect = composed_list_row(ui, is_selected, focused, |ui| {
                                         let text = if is_selected {
                                             theme::bold(row.name.clone())
                                         } else {
                                             egui::RichText::new(row.name.clone())
                                         };
-                                        ui.add(egui::Label::new(text).truncate())
+                                        ui.add(egui::Label::new(text).truncate());
                                     });
-                                    let rect = inner.rect;
-                                    let response = ui.interact(
-                                        rect,
-                                        egui::Id::new((
-                                            "stokesforge_import_templates_row",
-                                            &row.name,
-                                        )),
-                                        egui::Sense::click(),
-                                    );
-                                    background.paint(ui, rect, is_selected, response.has_focus());
+                                    let response = ui.interact(rect, id, egui::Sense::click());
                                     if stokesforge_widgets::cursors::clickable(response).clicked() {
                                         pick = Some(row.name.clone());
                                     }

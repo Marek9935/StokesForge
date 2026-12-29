@@ -2721,3 +2721,50 @@ fn a_right_layer_without_a_visible_curve_keeps_its_objects_in_place() {
     let b = object_heights(&hidden, &hidden_strokes);
     assert!(same_heights(&a, &b), "objects {a:?} {b:?}");
 }
+
+/// #757: a curve with `show_in_legend` off stays drawn and loses its line: the
+/// other rows keep their ranks, a legend with no line left is not drawn, and
+/// an axis-layer curve leaves the legend of the ordinary layer. Witness:
+/// `show_in_legend` dropped from `in_legend`.
+#[test]
+fn a_curve_left_out_of_the_legend_has_no_line_there() {
+    use stokesforge_plot::{OverlaySpec, Panels, TextTarget};
+    let columns = [("X", vec![0.0, 1.0, 2.0]), ("Y", vec![10.0, 20.0, 30.0])];
+    let build = |hidden: &'static [usize]| {
+        move |ids: &[NodeId]| {
+            let mut panel = PanelSpec::at(0, 0);
+            for rank in 0..3 {
+                let mut series = SeriesSpec::new_xy(ids[0], ids[1]);
+                series.show_in_legend = !hidden.contains(&rank);
+                panel.series.push(series);
+            }
+            PlotSpec::empty("Test").with_panels(panel)
+        }
+    };
+    let drawn = geometry(&columns, build(&[1]));
+    let ranks: Vec<usize> = drawn.panels[0]
+        .legend_rows
+        .iter()
+        .map(|row| row.series)
+        .collect();
+    assert_eq!(ranks, [0, 2]);
+    assert_eq!(drawn.drawn_series, 3);
+
+    let drawn = geometry(&columns, build(&[0, 1, 2]));
+    assert_eq!(drawn.drawn_series, 3);
+    assert_eq!(drawn.panels[0].legend_entries, 0);
+    assert!(drawn.panels[0]
+        .texts
+        .iter()
+        .all(|text| !matches!(text.target, TextTarget::Legend { .. })));
+
+    let drawn = geometry(&columns, |ids| {
+        let mut base = PanelSpec::at(0, 0);
+        base.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+        let mut top = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        top.legend.visible = false;
+        top.series.push(bare_series(ids[0], ids[1]));
+        PlotSpec::empty("Test").with_panels(Panels::new(vec![base, top]))
+    });
+    assert_eq!(drawn.panels[0].legend_entries, 1);
+}

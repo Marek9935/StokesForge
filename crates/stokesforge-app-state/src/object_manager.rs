@@ -675,8 +675,7 @@ pub struct LayerRow {
 #[derive(Debug, Clone)]
 pub struct ObjectTree {
     pub graph: NodeId,
-    pub title: String,
-    /// The "Graph Title" row, first child of the graph node; `None` without a
+    /// The "Graph Title" row, first row of the tree; `None` without a
     /// title or without the toggle.
     pub graph_title: Option<ObjectRow>,
     /// The linked text the tree was built with as selected, listed or not: the
@@ -826,16 +825,8 @@ pub fn object_tree_with_selection(
     selected: Option<VisibilityTarget>,
     shown: Shown,
 ) -> Option<ObjectTree> {
-    let node = tree.node(graph)?;
     let spec = stokesforge_core::compose::current_plot_spec(tree, graph)?;
-    Some(object_tree_of_spec(
-        tree,
-        graph,
-        node.name(),
-        &spec,
-        selected,
-        shown,
-    ))
+    Some(object_tree_of_spec(tree, graph, &spec, selected, shown))
 }
 
 /// [`object_tree_with_selection`] for a given spec: the preview of a drag and
@@ -843,7 +834,6 @@ pub fn object_tree_with_selection(
 pub fn object_tree_of_spec(
     tree: &Tree,
     graph: NodeId,
-    title: &str,
     spec: &PlotSpec,
     selected: Option<VisibilityTarget>,
     shown: Shown,
@@ -859,7 +849,6 @@ pub fn object_tree_of_spec(
     };
     ObjectTree {
         graph,
-        title: title.to_string(),
         set: Vec::new(),
         lead: None,
         linked_selection: selected.filter(|t| matches!(t, VisibilityTarget::Text(_))),

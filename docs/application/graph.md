@@ -1026,7 +1026,10 @@ color setting goes through this picker, with the use that matches it.
 **Three ways to open it**:
 
 - **right-click on a component of the graph** (`app::graph_window::graph_context_menu`):
-  title, plot area, axis, axis title, curve, legend. The menu is that
+  title, plot area, axis, axis title, curve, legend. A legend entry has its own
+  menu (`legend_entry_menu`), whose **Show in Legend** tick (#757) takes the
+  entry's curve, or the selected curves it belongs to; those lines are outlined
+  while the menu is open (`docs/rendering.md`). The other menus are that
   of the targeted object (`object_node_menu`), whose "Properties…" opens the page that
   sets this component (`state::PlotTarget::settings_page`); on the background and the
   plot area: Add Text, Insert Object, Export, Properties…. The component
