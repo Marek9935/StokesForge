@@ -1145,6 +1145,13 @@ request of an extension refuses a non-finite one). Witnesses:
 `tests/witnesses/v1-before-extension-notes/project.stf` is the previous bytes,
 frozen, read back with no notes (`witness_files.rs`); `tests/extension_notes.rs`.
 
+**`stokesforge:only-read` (#767)** is an entry the application adds, as the
+number 1, to the notes of a column the run only read and never wrote. Both a
+source and a result carry notes, and only a result may stand for a curve
+plotted in its place. It is not a user setting: no widget gets its value. A file
+without it opens normally; a source annotated before the mark existed keeps its
+unmarked notes and is never marked later.
+
 ## Script Settings: additive node kind (#548)
 
 `KindRecord::ScriptSettings { hidden, label, comment, text }` (and its strict

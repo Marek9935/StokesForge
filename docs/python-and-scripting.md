@@ -1847,7 +1847,10 @@ Settings on the wire are one object `{widget id: value}` (the `settings` of a
 texts carry none). The notes of a result are the same map; `build_write` writes
 them on the new and overwritten columns **and on every column the run read**
 (the Data columns): they are the source of truth for the values a panel shows
-when it is opened again. A result also carries, per output, `replaces` (the
+when it is opened again. On a column the run only read, the application adds
+`stokesforge:only-read` (the number 1, #767), so that column is never taken for
+a result. It is not a setting. Files without it open normally, and a source
+annotated before the mark existed is never marked later. A result also carries, per output, `replaces` (the
 `inputs` id whose curve it stands for) and, at the top, `rescale` (honoured by the
 host for a button only). In Python:
 `Result(outputs, notes=settings, replaces={"y2": "y"}, rescale=True)`.
