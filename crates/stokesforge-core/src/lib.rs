@@ -108,7 +108,8 @@ pub use resolve::{
 };
 pub use sheet_refs::{FormulaInput, FormulaInputs};
 pub use transpose::{
-    content_stamp, read_row, transposed_name, unfollowable_column, RowRead, TransposeLink,
-    TransposeSourceColumn, TransposeState, TransposedRow, TRANSPOSE_MARK, TRANSPOSE_X_NAME,
+    content_stamp, read_row, same_cells, transposed_name, unfollowable_column, RowRead,
+    TransposeLink, TransposeSourceColumn, TransposeState, TransposedRow, TRANSPOSE_MARK,
+    TRANSPOSE_X_NAME,
 };
 pub use tree::Tree;

@@ -41,8 +41,8 @@ use std::sync::Arc;
 
 use stokesforge_commands::{Command, CommandError, History, HistoryLabel};
 use stokesforge_core::{
-    read_row, Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, NodeId, NodeKind,
-    NoteValue, Project, Tree, ValueBlock,
+    read_row, same_cells, Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, NodeId,
+    NodeKind, NoteValue, Project, Tree, ValueBlock,
 };
 
 use crate::actor::{bind_kept_formulas, purge_orphaned_geometries, RawWatch};
@@ -344,7 +344,8 @@ enum NoteTarget {
 enum Op {
     Transpose {
         source: NodeId,
-        rows: Vec<usize>,
+        /// Each row with the values the extension read.
+        rows: Vec<(usize, Vec<f64>)>,
     },
     Add {
         sheet: NewColumnSheet,
@@ -584,14 +585,14 @@ fn check(write: &ExtensionWrite, env: &Env<'_>) -> Result<Vec<Op>, ExtensionWrit
     }
 
     // The rows first: the targets and notes below live in their sheets.
-    let mut transposed: Vec<(NodeId, Vec<usize>)> = Vec::new();
+    let mut transposed: Vec<(NodeId, Vec<(usize, Vec<f64>)>)> = Vec::new();
     for row in &write.rows {
         match transposed
             .iter_mut()
             .find(|(source, _)| *source == row.sheet)
         {
-            Some((_, rows)) => rows.push(row.row),
-            None => transposed.push((row.sheet, vec![row.row])),
+            Some((_, rows)) => rows.push((row.row, row.values.clone())),
+            None => transposed.push((row.sheet, vec![(row.row, row.values.clone())])),
         }
     }
     let mut ops: Vec<Op> = transposed
@@ -704,7 +705,7 @@ fn rows_sheet(tree: &Tree, source: NodeId) -> Result<NodeId, ExtensionWriteError
         .ok_or(ExtensionWriteError::NotASheet { node: source })
 }
 
-/// The column a note goes to in `tree`.
+/// The column a target stands for in `tree`.
 fn note_column(tree: &Tree, target: NoteTarget) -> Option<NodeId> {
     match target {
         NoteTarget::Column(column) => Some(column),
@@ -747,7 +748,7 @@ fn apply(
             let command = match op {
                 Op::Transpose { source, rows } => Command::TransposeRows {
                     source: *source,
-                    rows: rows.clone(),
+                    rows: rows.iter().map(|(row, _)| *row).collect(),
                 },
                 Op::Add { sheet, column } => Command::AddColumn {
                     sheet: match sheet {
@@ -796,6 +797,25 @@ fn apply(
                 .history
                 .execute_recorded(env.project, command)
                 .map_err(session)?;
+            // `TransposeRows` keeps a "Row N" column edited by hand: the
+            // result would then stand beside numbers it was not computed from.
+            if let Op::Transpose { source, rows } = op {
+                let tree = env.project.tree();
+                let holds = |row: usize, values: &[f64]| {
+                    note_column(
+                        tree,
+                        NoteTarget::Row {
+                            sheet: *source,
+                            row,
+                        },
+                    )
+                    .and_then(|column| tree.node(column)?.as_column()?.numeric_view())
+                    .is_some_and(|now| same_cells(&now, values))
+                };
+                if !rows.iter().all(|(row, values)| holds(*row, values)) {
+                    return Err(ExtensionWriteError::StaleRead { column: *source });
+                }
+            }
             if let Some(sheet) = sheet {
                 if let Some(id) = env
                     .project

@@ -349,13 +349,17 @@ impl RowRead {
     /// Whether `values` are the numbers of the row, a missing cell matching a
     /// missing cell.
     pub fn same_values(&self, values: &[f64]) -> bool {
-        self.y.len() == values.len()
-            && self
-                .y
-                .iter()
-                .zip(values)
-                .all(|(a, b)| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()))
+        same_cells(&self.y, values)
     }
+}
+
+/// Whether two runs of cells hold the same numbers, a missing cell (`NaN`)
+/// matching a missing cell.
+pub fn same_cells(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()))
 }
 
 /// Reads the row `row` (0 = the first) of the worksheet `source` without

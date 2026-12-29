@@ -313,7 +313,9 @@ copies), `NotWritable` (formula, analysis output, mixed column, not a column),
 values read, optional notes) are checked by **value** (`read_row`), so an edit of
 another row refuses nothing. The macro starts with one `TransposeRows` per
 worksheet (the linked sheet is created or reused, and refreshed when stale and
-unedited); a new column targets that sheet with `NewColumnSheet::RowsOf`, and a
+unedited). The "Row N" column must then hold the values read, else
+`StaleRead` aborts the macro (a column edited by hand is kept by the
+transposition: an extension reads it as any other column). A new column targets that sheet with `NewColumnSheet::RowsOf`, and a
 row's notes go on its "Row N" column. Its refusals (text, missing x', a loop with
 a followed sheet) abort the macro. One undo takes the sheet with the result.
 

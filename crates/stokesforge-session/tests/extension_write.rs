@@ -815,6 +815,19 @@ fn two_follow_ups_are_equal_only_when_they_are_the_same_closure() {
     assert_ne!(one, freeze_left(NodeId::from_raw(1)));
 }
 
+/// The command that types `value` in row `row` of `column`, then waits.
+fn type_in(handle: &SessionHandle, column: NodeId, row: usize, value: f64) {
+    handle
+        .execute(stokesforge_commands::Command::SetCells {
+            column,
+            start: row,
+            values: stokesforge_core::ValueBlock::Float(vec![value]),
+            expected_version: None,
+        })
+        .expect("edit");
+    settle(handle);
+}
+
 /// An x' on each column of the sheet, so that its rows can be transposed.
 fn set_x_primes(handle: &SessionHandle, f: &Fixture) {
     for (column, x_prime) in [(f.a, 10.0), (f.b, 20.0), (f.c, 30.0)] {
@@ -974,4 +987,32 @@ fn a_write_on_a_row_reuses_its_linked_sheet_and_column() {
         meta(&after, columns[1].1).extension_notes[EXT]["gain"],
         NoteValue::Number(2.0)
     );
+}
+
+/// #767: a "Row 3" column edited by hand is kept by the transposition, so a
+/// result computed from the source row is refused rather than put beside other
+/// numbers. Witness: do not check the column after `TransposeRows`.
+#[test]
+fn a_write_is_refused_when_the_linked_row_was_edited_by_hand() {
+    let (_s, handle, f) = fixture();
+    set_x_primes(&handle, &f);
+    handle
+        .execute(stokesforge_commands::Command::TransposeRows {
+            source: f.sheet,
+            rows: vec![2],
+        })
+        .expect("transpose");
+    settle(&handle);
+    let row = transposed(&snap(&handle), &f)[1].1;
+    type_in(&handle, row, 0, 500.0);
+    let before = snap(&handle);
+    assert_eq!(
+        handle.apply_extension_write(write_on_row_3(&before, &f)),
+        Err(ExtensionWriteError::StaleRead { column: f.sheet })
+    );
+    let after = snap(&handle);
+    assert_eq!(names(&transposed(&after, &f)), ["x'", "Row 3"]);
+    assert!(meta(&after, row).extension_notes.is_empty());
+    assert_eq!(after.history.undo_label, before.history.undo_label);
+    assert_eq!(left_range(&after, f.graph), (true, None));
 }
