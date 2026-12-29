@@ -12,10 +12,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use stokesforge_extensions::host::{ColumnData, Event, Host, Job, Status};
+use stokesforge_extensions::host::{ColumnData, ColumnSource, Event, Host, Job, Status};
 use stokesforge_extensions::launch::{log_path, Launcher};
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::python::install;
+use stokesforge_id::NodeId;
 
 const HELPER_VARIABLE: &str = "SF_LIFETIME_HELPER";
 
@@ -67,6 +68,7 @@ fn job(tool: &str) -> Job {
         settings: json!({}),
         columns: vec![ColumnData {
             slot: 0,
+            source: ColumnSource::Column(NodeId::from_raw(0)),
             epoch: 1,
             version: 1,
             values: Arc::new(vec![1.0]),

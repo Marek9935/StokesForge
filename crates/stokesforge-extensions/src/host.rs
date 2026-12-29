@@ -16,8 +16,9 @@
 //!   A commit leaves before a preview. Only one job is in flight at a time: the
 //!   next leaves when the answer to the previous one came back, so while the
 //!   child is busy, a hundred previews cost one run, with the last settings.
-//! - **Columns** are sent once per (slot, epoch, version) ([`ColumnCache`]);
-//!   the key includes the epoch because versions restart in a new project.
+//! - **Columns** are sent once per (slot, source, epoch, version)
+//!   ([`ColumnCache`]): the source because columns built at once share version
+//!   0, the epoch because versions restart in a new project.
 //! - **Status**: `Preparing` while uv builds the environment (deferred hosts
 //!   only), `Starting` until the child's hello, `Ready`, `Busy { since }`
 //!   while a run is in flight, `SetupFailed` when no process could be
@@ -37,6 +38,8 @@ use std::process::{Child, ChildStdin, ChildStdout};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
+
+use stokesforge_id::NodeId;
 
 use crate::environment::Cancel;
 use crate::frame::{read_message, write_message, FrameError};
@@ -98,14 +101,33 @@ impl Status {
     }
 }
 
+/// What the values of a [`ColumnData`] were read from. Host side only: it
+/// never goes on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnSource {
+    /// A column of the project.
+    Column(NodeId),
+    /// One row of a worksheet, read across its columns (#767).
+    Row {
+        /// The worksheet.
+        sheet: NodeId,
+        /// The row, 0 = the first.
+        row: usize,
+    },
+}
+
 /// A column the run reads. `values` is shared, never copied by `post`.
 #[derive(Debug, Clone)]
 pub struct ColumnData {
     /// Opaque slot chosen by the caller (no node identity on the wire).
     pub slot: u32,
+    /// What the values were read from: two sources may carry the same version
+    /// in the same slot (#767).
+    pub source: ColumnSource,
     /// Project epoch.
     pub epoch: u64,
-    /// Column version.
+    /// Version of the source: it changes whenever `values` do (the column
+    /// version; for a row, a fingerprint of the values).
     pub version: u64,
     /// The values.
     pub values: Arc<Vec<f64>>,
@@ -220,10 +242,10 @@ impl Mailbox {
 }
 
 /// Remembers which block the child holds for each slot, so that a column is
-/// sent once per (epoch, version).
+/// sent once per (source, epoch, version).
 #[derive(Debug, Default)]
 pub struct ColumnCache {
-    sent: HashMap<u32, (u64, u64)>,
+    sent: HashMap<u32, (ColumnSource, u64, u64)>,
 }
 
 impl ColumnCache {
@@ -236,7 +258,7 @@ impl ColumnCache {
     ) -> Result<usize, FrameError> {
         let mut blocks = 0;
         for column in &queued.job.columns {
-            let key = (column.epoch, column.version);
+            let key = (column.source, column.epoch, column.version);
             if self.sent.get(&column.slot) == Some(&key) {
                 continue;
             }
@@ -729,6 +751,7 @@ mod tests {
     fn column(slot: u32, epoch: u64, version: u64) -> ColumnData {
         ColumnData {
             slot,
+            source: ColumnSource::Column(NodeId::from_raw(1)),
             epoch,
             version,
             values: Arc::new(vec![1.0, 2.0, 3.0]),
@@ -809,6 +832,37 @@ mod tests {
         }
         // (1,5), (1,6) and (2,6) are three sends; the last repeats (2,6).
         assert_eq!(count_blocks(&out), (3, 4));
+    }
+
+    /// Built columns are born at version 0: picking another one into the same
+    /// slot must still send its block (#767).
+    #[test]
+    fn another_source_of_the_same_version_is_sent_again() {
+        let mut cache = ColumnCache::default();
+        let mut out = Vec::new();
+        let sheet = NodeId::from_raw(9);
+        let sources = [
+            ColumnSource::Column(NodeId::from_raw(1)),
+            ColumnSource::Column(NodeId::from_raw(2)),
+            ColumnSource::Row { sheet, row: 0 },
+            ColumnSource::Row { sheet, row: 1 },
+            ColumnSource::Row { sheet, row: 1 },
+        ];
+        for source in sources {
+            let q = Queued {
+                request_id: 1,
+                job: job(
+                    Purpose::Commit,
+                    0,
+                    vec![ColumnData {
+                        source,
+                        ..column(7, 1, 0)
+                    }],
+                ),
+            };
+            cache.encode_job(&mut out, &q).unwrap();
+        }
+        assert_eq!(count_blocks(&out), (4, 5));
     }
 
     #[test]

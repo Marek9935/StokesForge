@@ -59,7 +59,9 @@ use stokesforge_core::{
 use stokesforge_extensions::client::{
     build_write, Declaration, OutputTarget, WriteClient, WriteJob, WriteReport,
 };
-use stokesforge_extensions::host::{ColumnData, Event, Job, OutputData, Status, Wake};
+use stokesforge_extensions::host::{
+    ColumnData, ColumnSource, Event, Job, OutputData, Status, Wake,
+};
 use stokesforge_extensions::launch::LaunchError;
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::process::{ExtensionProcess, ProcessStarter, UvStarter};
@@ -1323,8 +1325,9 @@ impl ExtensionsState {
             .data_columns(ctx.tree)?
             .into_iter()
             .enumerate()
-            .map(|(slot, (_, version, values))| ColumnData {
+            .map(|(slot, (column, version, values))| ColumnData {
                 slot: u32::try_from(slot).unwrap_or(u32::MAX),
+                source: ColumnSource::Column(column),
                 epoch: ctx.epoch,
                 version,
                 values,

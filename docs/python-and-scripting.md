@@ -1822,7 +1822,8 @@ Protocol summary (the detail is the `//!` of `message.rs` and `frame.rs`): each
 side sends `hello` with `protocol` first (a mismatch ends the session); a frame
 is a capped length prefix, a JSON header (no non-finite number) and a raw
 little-endian `f64` block; the host sends a column block once per
-(slot, epoch, version), then `run` (tool, settings, slots, purpose) one at a
+(slot, epoch, version) and per source of the values (a column or a row,
+known to the host alone), then `run` (tool, settings, slots, purpose) one at a
 time, and the child answers `result` (named outputs, optional notes) or `error`
 (kind, message, optional request). Slots are opaque numbers chosen by the host.
 

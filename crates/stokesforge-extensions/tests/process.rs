@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use stokesforge_extensions::frame::{read_frame, write_message};
 use stokesforge_extensions::handshake::PROTOCOL;
-use stokesforge_extensions::host::{ColumnData, Event, Host, Job, Status};
+use stokesforge_extensions::host::{ColumnData, ColumnSource, Event, Host, Job, Status};
 use stokesforge_extensions::launch::{self, LaunchError, Launcher};
 use stokesforge_extensions::message::{HostMessage, Purpose};
 use stokesforge_extensions::ui::DescribeError;
+use stokesforge_id::NodeId;
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -115,6 +116,7 @@ fn job(tool: &str, settings: serde_json::Value, columns: Vec<ColumnData>, p: Pur
 fn col(slot: u32, version: u64, values: Vec<f64>) -> ColumnData {
     ColumnData {
         slot,
+        source: ColumnSource::Column(NodeId::from_raw(u64::from(slot))),
         epoch: 1,
         version,
         values: Arc::new(values),
@@ -339,6 +341,7 @@ fn post_never_blocks_on_a_full_pipe() {
             for version in 0..60u64 {
                 let data = ColumnData {
                     slot: 1,
+                    source: ColumnSource::Column(NodeId::from_raw(1)),
                     epoch: 1,
                     version,
                     values: Arc::clone(&big),
