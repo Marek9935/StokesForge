@@ -212,6 +212,9 @@ a legend entry its own series. A hidden series counts, a row series does not.
 `core::resolve::column_fields` gives the fields (the same for the legend). A
 reference with no column (no series, column deleted) makes every variable the
 translated « (broken reference) » of `FigureTexts`, on screen and in export.
+One exception (#769): an axis title that is exactly the untouched default
+`AXIS_TITLE_TEMPLATE`, with no column to read, draws nothing and reserves what
+an untitled axis does; the stored text stays, so it comes back with a curve.
 
 Explicit column (#501, lot 4, syntax of lot 5): `col` is a Typst dictionary,
 `#col.A.ln` (any of the ten names: `.long-name`, `.u`, `.xp`…) reads column `A`,
