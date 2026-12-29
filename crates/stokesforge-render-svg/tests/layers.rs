@@ -225,3 +225,209 @@ fn the_ticks_of_overlaid_layers_stack_up() {
     assert!(ordinate("8000") < ordinate("800"));
     assert!(ordinate("80000") < ordinate("8000"));
 }
+
+/// A two-point stroke of the export, `(x0, y0, x1, y1)`.
+type Segment = (i32, i32, i32, i32);
+
+fn segments(svg: &str) -> Vec<Segment> {
+    svg.lines()
+        .filter(|line| line.starts_with("<polyline"))
+        .filter_map(|line| {
+            let points = line.split("points=\"").nth(1)?.split('"').next()?;
+            let n: Vec<i32> = points
+                .split([' ', ','])
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            (n.len() == 4).then(|| (n[0], n[1], n[2], n[3]))
+        })
+        .collect()
+}
+
+/// The written numbers of the export with their anchor point.
+fn numbers(svg: &str) -> Vec<(i32, i32)> {
+    let lines: Vec<&str> = svg.lines().collect();
+    lines
+        .windows(2)
+        .filter(|w| w[0].starts_with("<text") && w[1].trim().parse::<f64>().is_ok())
+        .map(|w| {
+            let attribute = |name: &str| -> i32 {
+                let value = w[0].split(name).nth(1).expect("attribute");
+                value.split('"').next().unwrap().parse().expect("number")
+            };
+            (attribute(" x=\""), attribute(" y=\""))
+        })
+        .collect()
+}
+
+/// Lines of the right axes, left to right, and of the top axes, top to bottom
+/// (first is the outermost).
+fn right_lines(svg: &str) -> Vec<i32> {
+    let mut xs: Vec<i32> = segments(svg)
+        .into_iter()
+        .filter(|(x0, y0, x1, y1)| x0 == x1 && (y1 - y0).abs() > 100 && *x0 > 240)
+        .map(|s| s.0)
+        .collect();
+    xs.sort_unstable();
+    xs.dedup();
+    xs
+}
+
+fn top_lines(svg: &str) -> Vec<i32> {
+    let mut ys: Vec<i32> = segments(svg)
+        .into_iter()
+        .filter(|(x0, y0, x1, y1)| y0 == y1 && (x1 - x0).abs() > 100 && *y0 < 180)
+        .map(|s| s.1)
+        .collect();
+    ys.sort_unstable();
+    ys.dedup();
+    ys
+}
+
+/// Tick marks touching the line `x`: `(height, signed length)`, positive
+/// outward (Plotters and the pipeline write the two ends in either order).
+fn right_marks(svg: &str, x: i32) -> Vec<(i32, i32)> {
+    segments(svg)
+        .into_iter()
+        .filter(|(x0, y0, x1, y1)| y0 == y1 && (*x0 == x || *x1 == x) && (x1 - x0).abs() <= 10)
+        .map(|(x0, y0, x1, _)| (y0, x0 + x1 - 2 * x))
+        .collect()
+}
+
+/// Same for the line `y` of a top axis: `(abscissa, signed length)`.
+fn top_marks(svg: &str, y: i32) -> Vec<(i32, i32)> {
+    segments(svg)
+        .into_iter()
+        .filter(|(x0, y0, x1, y1)| x0 == x1 && (*y0 == y || *y1 == y) && (y1 - y0).abs() <= 10)
+        .map(|(x0, y0, _, y1)| (x0, 2 * y - y0 - y1))
+        .collect()
+}
+
+fn majors(marks: &[(i32, i32)]) -> Vec<i32> {
+    let mut at: Vec<i32> = marks
+        .iter()
+        .filter(|m| m.1.abs() == 5)
+        .map(|m| m.0)
+        .collect();
+    at.sort_unstable();
+    at
+}
+
+fn right_numbers(svg: &str, line: i32) -> Vec<(i32, i32)> {
+    numbers(svg).into_iter().filter(|n| n.0 > line).collect()
+}
+
+fn top_numbers(svg: &str, line: i32) -> Vec<(i32, i32)> {
+    numbers(svg).into_iter().filter(|n| n.1 < line).collect()
+}
+
+fn sorted(mut v: Vec<i32>) -> Vec<i32> {
+    v.sort_unstable();
+    v
+}
+
+/// #763: the right Y and the top X of an overlaid layer have their tick marks
+/// on their own line, at the places of their numbers, which keep the gap of a
+/// left axis.
+#[test]
+fn an_overlaid_layers_axes_have_their_marks_and_the_gap_of_a_left_axis() {
+    let svg = export(Some(OverlaySpec::new(true, true)));
+    let (right, top) = (right_lines(&svg)[0], top_lines(&svg)[0]);
+    let left_line = segments(&svg)
+        .into_iter()
+        .filter(|(x0, y0, x1, y1)| x0 == x1 && (y1 - y0).abs() > 100 && *x0 < 240)
+        .map(|s| s.0)
+        .next()
+        .expect("left line");
+    // The left axis of the covered layer is the reference: text to line.
+    let left_gap = numbers(&svg)
+        .into_iter()
+        .find(|n| n.0 < left_line)
+        .map(|n| left_line - n.0)
+        .expect("left number");
+
+    let heights = majors(&right_marks(&svg, right));
+    let values = right_numbers(&svg, right);
+    assert!(!heights.is_empty(), "right marks missing: {svg}");
+    assert_eq!(heights, sorted(values.iter().map(|n| n.1).collect()));
+    assert!(values.iter().all(|n| n.0 - right >= left_gap), "{values:?}");
+    assert!(right_marks(&svg, right).iter().all(|m| m.1 > 0), "outward");
+
+    let abscissas = majors(&top_marks(&svg, top));
+    let values = top_numbers(&svg, top);
+    assert!(!abscissas.is_empty(), "top marks missing: {svg}");
+    assert_eq!(abscissas, sorted(values.iter().map(|n| n.0).collect()));
+    assert!(values.iter().all(|n| top - n.1 >= left_gap), "{values:?}");
+}
+
+/// #763: stacked layers have their marks on their own line.
+#[test]
+fn stacked_overlaid_axes_each_have_their_marks() {
+    let svg = export_three();
+    let (rights, tops) = (right_lines(&svg), top_lines(&svg));
+    assert_eq!((rights.len(), tops.len()), (3, 3), "{rights:?} {tops:?}");
+    // Major (5 px, Plotters') and minor (3 px, the pipeline's) marks alike.
+    let both = |marks: Vec<(i32, i32)>| {
+        [5, 3]
+            .into_iter()
+            .all(|len| marks.iter().any(|m| m.1.abs() == len))
+    };
+    for x in rights {
+        assert!(both(right_marks(&svg, x)), "right at {x}");
+    }
+    for y in tops {
+        assert!(both(top_marks(&svg, y)), "top at {y}");
+    }
+}
+
+/// #763: every tick setting of the axis page works on an overlaid axis as on an
+/// ordinary one (the right Y reads `left`, the top X reads `bottom`).
+#[test]
+fn the_tick_settings_act_on_an_overlaid_layers_axes() {
+    use stokesforge_plot::{AxisSpec, TickDirection};
+    let tuned = |rule: fn(&mut AxisSpec)| {
+        export_with(Some(OverlaySpec::new(true, true)), |layer| {
+            rule(&mut layer.bottom);
+            rule(&mut layer.left);
+        })
+    };
+    // Per side: marks and numbers.
+    let sides = |svg: &str| {
+        let (right, top) = (right_lines(svg)[0], top_lines(svg)[0]);
+        [
+            (right_marks(svg, right), right_numbers(svg, right)),
+            (top_marks(svg, top), top_numbers(svg, top)),
+        ]
+    };
+    let plain = sides(&tuned(|_| {}));
+    let count = |marks: &[(i32, i32)], len: i32| marks.iter().filter(|m| m.1.abs() == len).count();
+    for (marks, values) in &plain {
+        assert!(count(marks, 5) > 0 && count(marks, 3) > 0 && !values.is_empty());
+    }
+
+    for (side, (marks, values)) in sides(&tuned(|a| a.ticks = false)).iter().enumerate() {
+        assert_eq!(count(marks, 5), 0, "ticks off, side {side}");
+        assert_eq!(count(marks, 3), count(&plain[side].0, 3));
+        assert_eq!(values.len(), plain[side].1.len());
+    }
+    for (side, (marks, _)) in sides(&tuned(|a| a.minor_ticks = false)).iter().enumerate() {
+        assert_eq!(count(marks, 3), 0, "minor ticks off, side {side}");
+        assert_eq!(count(marks, 5), count(&plain[side].0, 5));
+    }
+    for (side, (marks, _)) in sides(&tuned(|a| a.tick_direction = TickDirection::In))
+        .iter()
+        .enumerate()
+    {
+        assert!(
+            !marks.is_empty() && marks.iter().all(|m| m.1 < 0),
+            "inward, side {side}: {marks:?}"
+        );
+    }
+    for (side, (marks, values)) in sides(&tuned(|a| a.tick_labels = false)).iter().enumerate() {
+        assert!(values.is_empty(), "no number, side {side}");
+        assert_eq!(count(marks, 5), count(&plain[side].0, 5));
+    }
+    for (side, (marks, values)) in sides(&tuned(|a| a.label_every = 2)).iter().enumerate() {
+        assert_eq!(values.len(), plain[side].1.len().div_ceil(2), "side {side}");
+        assert_eq!(count(marks, 5), count(&plain[side].0, 5));
+    }
+}

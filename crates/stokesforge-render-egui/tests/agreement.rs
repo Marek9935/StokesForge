@@ -1320,6 +1320,31 @@ fn the_custom_ticks_agree_and_change_the_figure() {
     }
 }
 
+/// #763: the custom ticks of an overlaid layer's axes are drawn by the
+/// pipeline too, so both backends agree. Witness: they change the figure.
+#[test]
+fn the_custom_ticks_of_an_overlaid_layer_agree_and_change_the_figure() {
+    use stokesforge_plot::{OverlaySpec, Panels, TickDirection};
+    let fixture = minimal();
+    let tree = fixture.project.tree();
+    let below = fixture.spec.panels.first().unwrap().clone();
+    let mut layer = PanelSpec::overlay_on(&below, OverlaySpec::new(true, true));
+    layer.series = below.series.clone();
+    let spec = fixture
+        .spec
+        .clone()
+        .with_panels(Panels::new(vec![below, layer]));
+    let (plain, _) = agree(tree, &spec, SIZE, "overlaid layer");
+    let mut tuned = spec.clone();
+    let layer = tuned.panels.get_mut(1).unwrap();
+    for axis in [&mut layer.bottom, &mut layer.left] {
+        axis.tick_direction = TickDirection::Both;
+        axis.tick_length = Some(10.0);
+    }
+    let (custom, _) = agree(tree, &tuned, SIZE, "overlaid layer, custom ticks");
+    assert_ne!(plain, custom, "the figure does not change");
+}
+
 // -- #394: the size of the figure comes from its frames --
 
 /// The screen and the export lay out the same figure at the same size, from
