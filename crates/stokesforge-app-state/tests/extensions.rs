@@ -1401,6 +1401,31 @@ fn attach_is_greyed_on_a_graph_that_holds_only_row_curves() {
     }
 }
 
+/// #767: a panel already attached when the curves of its graph become rows
+/// keeps its Data and its place, offers no curve, and its write leaves that
+/// graph alone. Witness: offer the row series in the picker, or replace a row
+/// series like a column series.
+#[test]
+fn an_attached_panel_keeps_its_data_when_its_graph_turns_into_row_curves() {
+    let mut fx = fixture();
+    set_x_primes(&mut fx);
+    let id = fx.open();
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    let row = row_series(&fx, fx.y, 0);
+    set_series(&mut fx, vec![row]);
+    let before = fx.spec();
+    let view = fx.state.extension_view(id).expect("view");
+    assert!(view.curves.is_empty());
+    assert_eq!(view.inputs[0].text, "Book1 › Real");
+    assert_eq!(view.place, Place::Attached { graph: fx.graph });
+    fx.commit(id, 2.0);
+    assert_eq!(fx.values(fx.result()), scaled(2.0));
+    assert_eq!(fx.spec(), before);
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();
