@@ -35,12 +35,12 @@ pub(super) struct SettingsNode {
     pub(super) axis: PlotAxis,
 }
 
-/// The page the tree last showed and the width it then had, to scroll to the
-/// next one.
+/// The page the tree last showed, to scroll to the next one, with the width it
+/// had then while its layout is still settling.
 struct ShownNodeKey;
 
 impl Key for ShownNodeKey {
-    type Value = (SettingsNode, f32);
+    type Value = (SettingsNode, Option<f32>);
 }
 
 /// A row of the tree: the page it opens, its text, the full name when the
@@ -240,15 +240,22 @@ pub(super) fn settings_tree(
             ui.add_space(GROUP_GAP);
             drawn.row(ui, global(Tab::Theme));
             // Whatever changed the page (arrows, « More… »), its row is shown.
-            // A new width (the scroll bar appears after the first pass) wraps
-            // the rows again and moves it, so it is shown again (#760).
+            // The scroll bar, which appears a pass later, wraps the rows again
+            // and moves it: it is shown again until a pass keeps the width.
+            // A later resize leaves the scroll to the user (#760).
             let width = ui.available_width();
-            let shown = Slot::<ShownNodeKey>::get(ui.ctx(), anchor);
-            if !shown.is_some_and(|(node, at)| at == width && is_current(node, current)) {
-                if let Some(rect) = drawn.selected {
+            let settling = match Slot::<ShownNodeKey>::get(ui.ctx(), anchor) {
+                Some((node, settling)) if is_current(node, current) => {
+                    settling.map(|at| at != width)
+                }
+                _ => Some(true),
+            };
+            if let Some(moved) = settling {
+                if let Some(rect) = drawn.selected.filter(|_| moved) {
                     ui.scroll_to_rect(rect, None);
                 }
-                Slot::<ShownNodeKey>::set(ui.ctx(), anchor, (current, width));
+                let next = (current, moved.then_some(width));
+                Slot::<ShownNodeKey>::set(ui.ctx(), anchor, next);
             }
             if step != 0 {
                 let here = drawn
@@ -267,4 +274,87 @@ pub(super) fn settings_tree(
         pick.note();
     }
     picked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_plot::PanelSpec;
+    use stokesforge_ui_testkit::{context, frame_of, selected_row_marks, texts};
+
+    /// A width at which rows wrap once the scroll bar takes its room.
+    const NARROW: f32 = 100.0;
+
+    /// The tree on the Theme page, its last row, in a window of one size.
+    fn pass(
+        context: &egui::Context,
+        size: egui::Vec2,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        let spec = PlotSpec::default().with_panels(PanelSpec::at(0, 0));
+        let current = SettingsNode {
+            tab: PlotSettingsTab::Theme,
+            layer: 0,
+            axis: PlotAxis::from_side(PLACES[0]),
+        };
+        let pick = Pick::default();
+        frame_of(context, size, events, |ui| {
+            settings_tree(ui, &spec, current, &pick);
+        })
+    }
+
+    /// Passes until the scroll animation is over.
+    fn settle(context: &egui::Context, size: egui::Vec2) -> egui::FullOutput {
+        for _ in 0..30 {
+            pass(context, size, Vec::new());
+        }
+        pass(context, size, Vec::new())
+    }
+
+    /// Whether the strip of the selected row is wholly inside what the tree
+    /// shows.
+    fn selected_in_view(output: &egui::FullOutput) -> bool {
+        output.shapes.iter().any(|shape| {
+            selected_row_marks(std::slice::from_ref(shape))
+                .first()
+                .is_some_and(|mark| shape.clip_rect.contains_rect(*mark))
+        })
+    }
+
+    fn height_of(output: &egui::FullOutput, label: &str) -> f32 {
+        let found = texts(&output.shapes).into_iter().find(|t| t.text == label);
+        found.unwrap_or_else(|| panic!("{label:?} painted")).center.y
+    }
+
+    /// #760: the scroll bar appears a pass after the page is shown and wraps
+    /// rows above it: the selected row ends in view all the same. Witness: no
+    /// second scroll.
+    #[test]
+    fn the_selected_row_is_in_view_once_the_scroll_bar_has_appeared() {
+        let context = context();
+        let output = settle(&context, egui::vec2(NARROW, 200.0));
+        assert!(selected_in_view(&output));
+    }
+
+    /// #760: a resize once the page is shown keeps the offset the user chose.
+    /// Witness: scroll again on any new width.
+    #[test]
+    fn a_resize_keeps_the_offset_the_user_scrolled_to() {
+        let context = context();
+        let size = egui::vec2(200.0, 200.0);
+        settle(&context, size);
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 1000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let over = egui::Event::PointerMoved(egui::pos2(80.0, 100.0));
+        pass(&context, size, vec![over, wheel]);
+        let scrolled = settle(&context, size);
+        assert!(!selected_in_view(&scrolled));
+        let essentials = PlotSettingsTab::Essentials.label();
+        let resized = settle(&context, egui::vec2(180.0, 200.0));
+        assert_eq!(height_of(&resized, &essentials), height_of(&scrolled, &essentials));
+    }
 }
