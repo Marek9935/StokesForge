@@ -1061,6 +1061,38 @@ fn a_right_axis_legend_line_selects_and_moves_the_legend() {
     );
 }
 
+/// #771: a double click on the line of a right-axis curve renames that curve, in
+/// the legend that shows it. Witness: only the legend layer's own curves renamed.
+#[test]
+fn a_double_click_on_a_right_axis_legend_line_asks_to_rename_its_curve() {
+    use stokesforge_render_egui::GraphEvent;
+    let fixture = Fixture::with_right_axis();
+    let context = new_context();
+    let mut view = GraphView::new();
+    let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0));
+    frame_with(&context, &mut view, &fixture, rect, vec![], 0.0);
+
+    let curve = stokesforge_plot::SeriesRef::new(1, 0);
+    let (entry, _) = view.legend_entry_screen_box(0, curve).expect("line");
+    let mut signals = Vec::new();
+    for (index, (pressed, time)) in [(true, 0.1), (false, 0.12), (true, 0.2), (false, 0.22)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut events = vec![button_event(entry, pressed)];
+        if index == 0 {
+            events.insert(0, egui::Event::PointerMoved(entry));
+        }
+        signals.extend(frame_with(
+            &context, &mut view, &fixture, rect, events, time,
+        ));
+    }
+    assert_eq!(
+        signals,
+        vec![GraphEvent::EditLegendEntry { legend: 0, curve }]
+    );
+}
+
 /// #499 step C: the colour bar is picked by a click anywhere on its box, and
 /// a drag that starts on it moves it (one `TextMoved` on its target), like the
 /// legend. Witness: without the bar target in the picking, no box, no event.

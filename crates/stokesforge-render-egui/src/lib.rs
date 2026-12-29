@@ -2937,11 +2937,6 @@ impl GraphView {
                 (None, Some(PlotComponent::LegendEntry { panel, curve })) => {
                     if let Some(drawn) = self.last.as_ref().and_then(|last| last.panels.get(panel))
                     {
-                        // A line of an axis layer's curve keeps the legend's
-                        // own answer to a double click: nothing.
-                        if curve.panel != drawn.index {
-                            return;
-                        }
                         self.events.push(GraphEvent::EditLegendEntry {
                             legend: drawn.index,
                             curve,
