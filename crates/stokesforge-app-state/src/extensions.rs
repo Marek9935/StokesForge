@@ -2058,13 +2058,18 @@ impl ExtensionsState {
             let Some(source) = instance.data.get(row).copied().flatten() else {
                 continue;
             };
-            // A single result computed from another curve is not this one's.
+            // A single result computed from another curve is not this one's, and
+            // after an undo `from` may name a curve it no longer stands for.
             let linked = instance
                 .result
                 .get(&instance.result_key(source, &output.name))
                 .filter(|(_, from)| *from == source)
                 .map(|(column, _)| *column)
-                .filter(|column| ctx.tree.node(*column).and_then(|n| n.as_column()).is_some());
+                .filter(|column| ctx.tree.node(*column).and_then(|n| n.as_column()).is_some())
+                .filter(|column| {
+                    instance.keeps_results()
+                        || stands_for(ctx.tree, &instance.name, source, *column)
+                });
             // Before this instance's first commit, the curve on screen is the
             // source, or, on a project that already holds a result of this
             // extension (a reopened one), that result: the commit takes its

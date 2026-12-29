@@ -1889,6 +1889,13 @@ fn a_single_result_that_moves_shows_the_previous_curve_again() {
     assert_eq!(listed(&fx, id), ["Curve", "Other"]);
     fx.undo();
     assert_eq!(fx.spec(), first);
+    // The result stands for the other curve again: the drag previews on this
+    // one. Witness: trust the curve the result was last computed from.
+    fx.drag(id, 5.0);
+    fx.settle();
+    assert_eq!(fx.previewed(result), Some(scaled(2.0)));
+    assert_eq!(fx.previewed(x), Some(scaled(5.0)));
+    fx.state.dispatch(Action::ExtensionCancelDrag(id));
     fx.commit(id, 4.0);
     assert_eq!(visible(&fx), [(y, None), (result, None)]);
 }
