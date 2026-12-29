@@ -298,8 +298,9 @@ fn any_mention(spec: &PlotSpec) -> bool {
 /// the colour-bar title and its break labels. Each text reads the column
 /// [`text_context`] gives it; a reference with no column makes every variable
 /// the translated « broken reference » of `texts`, like the legend; except an
-/// axis title that is exactly [`AXIS_TITLE_TEMPLATE`], emptied (#769): nobody
-/// typed it, and an emptied layer is no broken reference.
+/// axis title that is exactly [`AXIS_TITLE_TEMPLATE`] on a layer without
+/// curves, emptied (#769): nobody typed it, and an emptied layer is no broken
+/// reference. A curve whose column was deleted is one, and says so.
 ///
 /// **Every entry point calls this before** `resolve_spec` and `figure_layout`:
 /// the size is then measured on what is drawn, so screen and export agree. The
@@ -348,8 +349,8 @@ pub fn bind_spec<'a>(tree: &Tree, spec: &'a PlotSpec, texts: &FigureTexts) -> Co
             ),
         ];
         for (axis, original, target) in axes {
-            let untouched = original.label == AXIS_TITLE_TEMPLATE;
-            if untouched && text_context(tree, spec, target).is_none() {
+            let emptied = original.label == AXIS_TITLE_TEMPLATE && source.series.is_empty();
+            if emptied && text_context(tree, spec, target).is_none() {
                 axis.label.clear();
             } else if let Some(text) = bound(&original.label, target) {
                 axis.label = text;
@@ -580,7 +581,8 @@ mod tests {
     /// #769: the default title of an emptied layer draws nothing, the X title
     /// and the one of an emptied right axis layer included; a typed variable
     /// still reads the broken reference; a curve back, the title is back.
-    /// Witness: the `untouched` branch removed.
+    /// A deleted column still says so. Witnesses: the `emptied` branch
+    /// removed, then its test on the series.
     #[test]
     fn the_default_axis_title_of_an_emptied_layer_is_not_drawn() {
         let texts = FigureTexts::default();
@@ -609,6 +611,14 @@ mod tests {
         typed.panels.get_mut(0).unwrap().left.label = "#ln".to_owned();
         let drawn = bind_spec(tree, &typed, &texts);
         assert_eq!(left(&drawn, 0), Some(texts.broken_reference.clone()));
+
+        let mut deleted = sample.spec.clone();
+        for series in &mut deleted.panels.get_mut(0).unwrap().series {
+            series.y = stokesforge_core::NodeId::from_raw(9_999_999);
+        }
+        let drawn = bind_spec(tree, &deleted, &texts);
+        let shown = left(&drawn, 0).unwrap_or_default();
+        assert!(shown.contains(&texts.broken_reference), "{shown}");
 
         emptied.panels.get_mut(0).unwrap().series = series;
         let drawn = bind_spec(tree, &emptied, &texts);
