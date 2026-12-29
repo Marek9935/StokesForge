@@ -960,6 +960,8 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
     // ---- right click: pick the target, the menu is drawn by the caller ----
     if resp.secondary_clicked() {
         if let Some(p) = ui.input(|i| i.pointer.interact_pos()).or(pointer) {
+            // Only an info line sets it again: any other target has none.
+            gs.menu_info_line = None;
             match hit_test(p, gs) {
                 Hit::Num(i) | Hit::Cell(i, _) => {
                     let n = i + 1;
@@ -967,6 +969,13 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
                     if !inside {
                         gs.anchor = n;
                         gs.sel = Sel::Lines(std::iter::once(n).collect());
+                    }
+                    // Remember the key for « do not keep this info ».
+                    if let Sel::Lines(set) = &gs.sel {
+                        gs.menu_info_line = set.iter().next().and_then(|n| {
+                            let i = n - 1;
+                            kv_of(map, v.recipe, i).map(|kv| (i, kv.key))
+                        });
                     }
                 }
                 Hit::Value(i) | Hit::Tag(i) => {
@@ -989,13 +998,6 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
                     }
                 }
                 _ => {}
-            }
-            // Info lines: remember the key for « do not keep this info ».
-            if let Sel::Lines(set) = &gs.sel {
-                gs.menu_info_line = set.iter().next().and_then(|n| {
-                    let i = n - 1;
-                    kv_of(map, v.recipe, i).map(|kv| (i, kv.key))
-                });
             }
         }
     }
@@ -2765,5 +2767,59 @@ mod tests {
         );
         assert_ne!(recipe(&bench.state), before, "the role is applied");
         assert!(!egui::Popup::is_any_open(&ctx), "the menu closed");
+    }
+
+    /// #764: the menu of a column, opened after the one of an info line, offers
+    /// nothing about that line. Witness: keep `menu_info_line` across
+    /// right-clicks.
+    #[test]
+    fn the_menu_of_a_column_forgets_the_info_line_clicked_before() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let exclude = stokesforge_app_state::tr!("import-grid-exclude");
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        let shown = settle(&ctx, &mut bench.state, &mut actions);
+        // In the grid (the panel on its left repeats the values).
+        let find = |needle: &str| {
+            shown
+                .iter()
+                .find(|t| t.text == needle && t.center.x > 500.0)
+                .unwrap()
+                .center
+        };
+        let (info, letter) = (find("S13"), find("B"));
+        let mut right_click = |pos| {
+            paint(
+                &ctx,
+                &mut bench.state,
+                &mut actions,
+                vec![egui::Event::PointerMoved(pos)],
+            );
+            for pressed in [true, false] {
+                let event = egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                paint(&ctx, &mut bench.state, &mut actions, vec![event]);
+            }
+            let menu = settle(&ctx, &mut bench.state, &mut actions);
+            assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
+            egui::Popup::close_all(&ctx);
+            settle(&ctx, &mut bench.state, &mut actions);
+            menu
+        };
+        let offered =
+            |menu: &[stokesforge_ui_testkit::Text]| menu.iter().any(|t| t.text == exclude);
+        assert!(offered(&right_click(info)), "offered on the info line");
+        assert!(!offered(&right_click(letter)), "not on a column");
     }
 }
