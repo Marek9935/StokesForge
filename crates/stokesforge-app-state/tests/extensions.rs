@@ -2088,6 +2088,22 @@ fn a_release_on_a_refused_row_closes_the_gesture() {
     fx.edit_cells(fx.x, &[10.0, 20.0, 31.0, 40.0]);
     assert_eq!(status(&fx, id).0, "Data changed");
 }
+
+/// #767: a text typed in another row refuses the row read; once undone, its
+/// values are the ones the panel saw. Witness: judge the Data while refused.
+#[test]
+fn a_refusal_that_is_undone_is_not_data_changed() {
+    let mut fx = row_fixture(&[2]);
+    let id = open_on_row(&mut fx, 2);
+    fx.commit(id, 2.0);
+    type_text(&mut fx, 0);
+    assert_eq!(status(&fx, id).1, StatusTone::Error);
+    fx.undo();
+    fx.undo();
+    fx.settle();
+    assert_eq!(status(&fx, id), ("Ready".into(), StatusTone::Plain));
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();

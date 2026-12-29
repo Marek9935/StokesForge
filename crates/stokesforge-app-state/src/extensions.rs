@@ -2325,7 +2325,9 @@ impl ExtensionsState {
 
     /// U10: a Data column written by someone else.
     fn check_stale(instance: &mut Instance, ctx: &Ctx<'_>) -> bool {
-        if instance.stale || instance.seen.is_empty() {
+        // A refused row has no values to compare: the reason is shown, and
+        // judging now would leave "Data changed" after the refusal is gone.
+        if instance.stale || instance.seen.is_empty() || instance.refusal(ctx).is_some() {
             return false;
         }
         let current = instance.data_stamps(ctx);
