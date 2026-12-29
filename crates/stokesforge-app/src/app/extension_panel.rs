@@ -354,15 +354,24 @@ fn footer(
                 });
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let status = egui::RichText::new(view.status.text.as_str());
-            ui.label(match view.status.tone {
-                StatusTone::Plain => status,
-                StatusTone::Warning => status.color(theme::warning_color(ui.visuals().dark_mode)),
-                StatusTone::Error => status.color(ui.visuals().error_fg_color),
+        if view.status.tone != StatusTone::Error {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let status = egui::RichText::new(view.status.text.as_str());
+                ui.label(if view.status.tone == StatusTone::Warning {
+                    status.color(theme::warning_color(ui.visuals().dark_mode))
+                } else {
+                    status
+                });
             });
-        });
+        }
     });
+    // An error is a sentence: on its own line, wrapped to the panel. Beside
+    // the buttons it ran past the left edge and lost its beginning.
+    if view.status.tone == StatusTone::Error {
+        let status =
+            egui::RichText::new(view.status.text.as_str()).color(ui.visuals().error_fg_color);
+        ui.add(egui::Label::new(status).wrap());
+    }
     ui.horizontal(|ui| {
         if view.update.enabled || view.status.tone == StatusTone::Warning {
             let button = ui
@@ -863,6 +872,43 @@ mod tests {
         );
         assert!(free_content.is_subset(&window));
         assert!(free_content.contains("Attach to Graph") && free_content.contains("Use Selection"));
+        session.shutdown().unwrap();
+    }
+
+    /// A long error status is read whole in a band: it stays inside the panel
+    /// and takes several lines. Witness: the status beside the buttons.
+    #[test]
+    fn a_long_error_in_a_band_is_wrapped_inside_the_panel() {
+        let (session, graph) = plotted_graph();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        let (id, _starter) = open_gain(&mut state, graph);
+        state.dispatch(Action::ExtensionAttach { id, graph });
+        let mut view = state.extension_view(id).unwrap();
+        let sentence = "Column B (Temperature) contains text. Only numeric columns \
+                        allow a row to be analyzed";
+        view.status.text = sentence.to_owned();
+        view.status.tone = StatusTone::Error;
+        let strip = egui::Rect::from_min_size(egui::pos2(500.0, 0.0), egui::vec2(300.0, 600.0));
+        let context = context();
+        let mut actions = Vec::new();
+        let mut painted = None;
+        for _ in 0..3 {
+            let output = frame_of(&context, egui::vec2(900.0, 700.0), Vec::new(), |ui| {
+                paint_bands(ui, strip, std::slice::from_ref(&view), &mut actions);
+            });
+            painted = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == sentence => {
+                    Some((text.visual_bounding_rect(), text.galley.rows.len()))
+                }
+                _ => None,
+            });
+        }
+        let (rect, lines) = painted.expect("the status is painted");
+        assert!(
+            rect.left() >= strip.left() && rect.right() <= strip.right(),
+            "{rect:?} in {strip:?}"
+        );
+        assert!(lines > 1, "wrapped: {lines}");
         session.shutdown().unwrap();
     }
 
