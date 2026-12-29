@@ -1896,34 +1896,26 @@ impl GraphView {
         legends
     }
 
-    /// Outlines one legend line of each curve of `series`, slightly inside its
-    /// entry cell, clipped to the figure (#757): what the open menu of a line
-    /// of the legend of layer `legend` aims at. The line is that legend's, or
-    /// that of another legend for a curve it does not list; a curve with no
-    /// line drawn gets none. The caller paints it each frame: no selection, no
-    /// state.
-    pub fn paint_legend_marks(
-        &self,
-        painter: &Painter,
-        legend: usize,
-        series: &[stokesforge_plot::SeriesRef],
-    ) {
+    /// Outlines every legend line of each curve of `series`, slightly inside
+    /// its entry cell, clipped to the figure (#757): what the open menu of a
+    /// legend line aims at. A curve listed by two legends (#771) gets both; one
+    /// with no line drawn gets none. The caller paints it each frame: no
+    /// selection, no state.
+    pub fn paint_legend_marks(&self, painter: &Painter, series: &[stokesforge_plot::SeriesRef]) {
         let Some(display) = self.display_rect else {
             return;
         };
         let painter = painter.with_clip_rect(display);
         for &curve in series {
-            let line = self.legend_entry_screen_box(legend, curve).or_else(|| {
-                let other = *self.legends_listing(curve).first()?;
-                self.legend_entry_screen_box(other, curve)
-            });
-            if let Some((center, size)) = line {
-                painter.rect_stroke(
-                    Rect::from_center_size(center, size).shrink(1.0),
-                    0.0,
-                    Stroke::new(1.0, shape_tools::SELECTION_BLUE),
-                    StrokeKind::Inside,
-                );
+            for legend in self.legends_listing(curve) {
+                if let Some((center, size)) = self.legend_entry_screen_box(legend, curve) {
+                    painter.rect_stroke(
+                        Rect::from_center_size(center, size).shrink(1.0),
+                        0.0,
+                        Stroke::new(1.0, shape_tools::SELECTION_BLUE),
+                        StrokeKind::Inside,
+                    );
+                }
             }
         }
     }

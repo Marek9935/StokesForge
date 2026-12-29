@@ -1126,9 +1126,8 @@ fn graph_context_menu(
     }
     let mut requests = Vec::new();
     let mut insert = None;
-    // The legend lines the open menu aims at (#757), in the legend of the
-    // layer whose line was clicked; none without one.
-    let mut aimed = None;
+    // The legend lines the open menu aims at (#757); empty without one.
+    let mut aimed = Vec::new();
     context_menu(&response, |ui| {
         let hit: ContextHit = Slot::<ContextHitKey>::get(ui.ctx(), hit_id).unwrap_or(ContextHit {
             target: PlotTarget::Background,
@@ -1153,7 +1152,7 @@ fn graph_context_menu(
                 &mut requests,
             ),
             (None, Some(entry), _) => {
-                let curves = legend_entry_menu(
+                aimed = legend_entry_menu(
                     ui,
                     tree,
                     graph_id,
@@ -1163,16 +1162,11 @@ fn graph_context_menu(
                     actions,
                     &mut requests,
                 );
-                if let ContextText::LegendEntry { legend, .. } = entry {
-                    aimed = Some((legend, curves));
-                }
             }
             _ => background_menu(ui, view, tree, graph_id, &hit, actions, &mut insert),
         }
     });
-    if let Some((legend, curves)) = aimed {
-        view.paint_legend_marks(ui.painter(), legend, &curves);
-    }
+    view.paint_legend_marks(ui.painter(), &aimed);
     let ctx = ui.ctx().clone();
     for request in requests {
         apply_object_request(&ctx, view, tree, graph_id, request, actions);
@@ -3046,6 +3040,34 @@ pub(super) mod tests {
             );
             assert_eq!(actions, Vec::new());
         }
+        session.shutdown().unwrap();
+    }
+
+    /// #771: a right-axis curve listed twice has both its lines outlined, the
+    /// tick taking it out of both. Witness: one line per curve.
+    #[test]
+    fn a_curve_listed_by_two_legends_has_both_its_lines_outlined() {
+        use stokesforge_plot::SeriesRef;
+        let (session, graph) = right_axis_graph(1);
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let mut spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        spec.panels.get_mut(1).unwrap().legend.visible = true;
+        state.dispatch(Action::SetPlotSpec { graph, spec });
+        let curve = SeriesRef::new(1, 0);
+        let boxes = std::cell::RefCell::new(Vec::new());
+        with_figure_menu(
+            &session,
+            graph,
+            |view, _, pos| {
+                *boxes.borrow_mut() = [0, 1]
+                    .map(|legend| view.legend_entry_screen_box(legend, curve))
+                    .to_vec();
+                on_right_line(view, &PlotSpec::empty(""), pos)
+            },
+            |output, _, _| {
+                assert_eq!(outlined(output, &boxes.borrow()), (vec![0, 1], 2));
+            },
+        );
         session.shutdown().unwrap();
     }
 
