@@ -1203,8 +1203,11 @@ in `stokesforge-plot` (read before writing, as requested):
   there is none; several right axis layers are listed by layer number), at the
   end of the target layer, keeping colour, style, name and visibility; a grouped
   curve leaves its group. The group page moves the whole group with its name,
-  gradient and color bar segment (`move_group_to_side`). The emptied right axis
-  layer stays. One draft edit (one Undo); the page and the selection follow.
+  gradient and color bar segment (`move_group_to_side`). An emptied right axis
+  layer stays once the change was confirmed with OK; before OK, going back
+  leaves nothing (`PlotEdit::side_moves`: straight back restores the draft
+  exactly; after other edits the curve takes its rank and group again and a
+  layer created in the window goes, its mirror coming back). One draft edit (one Undo); the page and the selection follow.
   **Right** is greyed when the cell is full and has no right axis layer, the
   whole field on a layer with its own X axis. Nothing writes
   `SeriesSpec::axis = Right` from the application any more; `pyst` `axis`

@@ -4718,6 +4718,180 @@ mod tests {
         assert_eq!(harness.state.plot_edit().unwrap().selected_panel, 0);
     }
 
+    /// A graph already written by a command (its ranges frozen, as any graph
+    /// on screen) with what `adjust` puts on its one curve, plus its window.
+    fn side_harness(adjust: impl FnOnce(&mut PanelSpec)) -> (Harness, egui::Context, PlotSpec) {
+        let mut harness = harness(|spec| adjust(first_panel(spec)));
+        let spec = harness.model();
+        let graph = harness.graph;
+        harness.state.dispatch(Action::SetPlotSpec { graph, spec });
+        let original = harness.model();
+        harness.open(PlotSettingsTab::Series, None);
+        (harness, stokesforge_ui_testkit::context(), original)
+    }
+
+    /// Three curves drawing three different data, in a named group or alone.
+    fn three_curves(panel: &mut PanelSpec, grouped: bool) {
+        let a = panel.series[0].clone();
+        let mut b = a.clone();
+        b.y = a.x.expect("an X column");
+        let mut c = a.clone();
+        c.x = None;
+        panel.series.clear();
+        if grouped {
+            panel.push_series_batch(vec![a, b, c]);
+            panel.group_names.insert(1, "Trio".into());
+        } else {
+            panel.series.extend([a, b, c]);
+        }
+    }
+
+    fn select(harness: &mut Harness, layer: usize, rank: usize, group: Option<u32>) {
+        let edit = harness.state.plot_edit_mut().expect("draft");
+        (edit.selected_panel, edit.selected_series) = (layer, rank);
+        edit.selected_group = group;
+        edit.series_click = Default::default();
+        edit.group_click = Default::default();
+    }
+
+    fn choose(harness: &mut Harness, context: &egui::Context, side: &str) {
+        click_label(context, &mut harness.state, side);
+    }
+
+    /// OK, then the graph is `expected`; with `entries` false, no history entry
+    /// was added to the one of the setup.
+    fn confirm(harness: &mut Harness, expected: &PlotSpec, entries: bool) {
+        harness.state.close_plot_settings();
+        assert_eq!(&harness.model(), expected);
+        if !entries {
+            harness.state.dispatch(Action::Undo);
+            assert_eq!(harness.state.undo_label(), None, "no entry added");
+        }
+    }
+
+    /// #769: Right then Left before OK leaves nothing: a curve alone, a grouped
+    /// curve, a whole group with its gradient, a closed frame.
+    #[test]
+    fn going_right_and_back_before_ok_leaves_nothing() {
+        type Setup = fn(&mut PanelSpec);
+        let cases: [(&str, Setup, usize, Option<u32>); 5] = [
+            ("alone", |_| {}, 0, None),
+            ("grouped curve", |p| three_curves(p, true), 1, None),
+            (
+                "group",
+                |p| {
+                    three_curves(p, true);
+                    assert!(p.set_group_gradient(1, &["#000000", "#ff0000"]));
+                },
+                0,
+                Some(1),
+            ),
+            (
+                // Only the draft as it was keeps its number: a move gives a new one.
+                "group before another",
+                |p| {
+                    three_curves(p, true);
+                    let two = p.series[..2].to_vec();
+                    p.push_series_batch(two);
+                },
+                0,
+                Some(1),
+            ),
+            (
+                "closed frame",
+                |p| (p.top.mirror, p.right.mirror) = (true, true),
+                0,
+                None,
+            ),
+        ];
+        for (name, setup, rank, group) in cases {
+            let (mut harness, context, original) = side_harness(setup);
+            select(&mut harness, 0, rank, group);
+            choose(&mut harness, &context, &tr!("plot-axis-right"));
+            assert_eq!(harness.model().panels.len(), 2, "{name}: moved");
+            choose(&mut harness, &context, &tr!("plot-axis-left"));
+            assert_eq!(harness.model(), original, "{name}: before OK");
+            let edit = harness.state.plot_edit().expect("draft");
+            assert_eq!(
+                (
+                    edit.selected_panel,
+                    edit.selected_series,
+                    edit.selected_group
+                ),
+                (0, rank, group),
+                "{name}: the page follows back"
+            );
+            confirm(&mut harness, &original, false);
+        }
+    }
+
+    /// #769: another edit in between: the way back keeps it and nothing else:
+    /// no layer, the curve at its rank and in its group, the mirror back.
+    #[test]
+    fn going_back_after_another_edit_keeps_only_that_edit() {
+        for grouped in [false, true] {
+            let (mut harness, context, original) = side_harness(|p| {
+                three_curves(p, grouped);
+                (p.top.mirror, p.right.mirror) = (true, true);
+            });
+            select(&mut harness, 0, 1, None);
+            choose(&mut harness, &context, &tr!("plot-axis-right"));
+            let edit = harness.state.plot_edit_mut().expect("draft");
+            let layer = edit.spec.panels.get_mut(1).expect("right layer");
+            layer.series[0].line.width = 7.0;
+            layer.left.label = "Typed, then dropped".into();
+            harness.state.commit_plot_edit();
+            choose(&mut harness, &context, &tr!("plot-axis-left"));
+            let mut expected = original.clone();
+            first_panel(&mut expected).series[1].line.width = 7.0;
+            assert_eq!(harness.model(), expected, "grouped: {grouped}");
+            assert_eq!(harness.state.plot_edit().unwrap().selected_series, 1);
+            confirm(&mut harness, &expected, true);
+        }
+    }
+
+    /// #769: two curves sent right and brought back, the first one first.
+    #[test]
+    fn two_curves_brought_back_in_the_other_order_leave_nothing() {
+        let (mut harness, context, original) = side_harness(|p| three_curves(p, false));
+        select(&mut harness, 0, 0, None);
+        choose(&mut harness, &context, &tr!("plot-axis-right"));
+        select(&mut harness, 0, 0, None);
+        choose(&mut harness, &context, &tr!("plot-axis-right"));
+        assert_eq!(harness.model().panels[1].series.len(), 2);
+        for _ in 0..2 {
+            select(&mut harness, 1, 0, None);
+            choose(&mut harness, &context, &tr!("plot-axis-left"));
+        }
+        assert_eq!(harness.model(), original);
+        confirm(&mut harness, &original, false);
+    }
+
+    /// #769: once OK validated the move, going back keeps the emptied layer; a
+    /// layer that was there when the window opened is kept too.
+    #[test]
+    fn a_layer_that_was_there_at_opening_stays() {
+        let (mut harness, context, _) = side_harness(|_| {});
+        choose(&mut harness, &context, &tr!("plot-axis-right"));
+        harness.state.close_plot_settings();
+        let validated = harness.model();
+        // Reopened on the curve of the layer: Left.
+        harness.open(PlotSettingsTab::Series, None);
+        select(&mut harness, 1, 0, None);
+        choose(&mut harness, &context, &tr!("plot-axis-left"));
+        harness.state.close_plot_settings();
+        assert_eq!(harness.model().panels.len(), 2, "the layer stays");
+        assert!(harness.model().panels[1].series.is_empty());
+
+        // And Right then Left into that layer, which was already there.
+        harness.open(PlotSettingsTab::Series, None);
+        select(&mut harness, 0, 0, None);
+        choose(&mut harness, &context, &tr!("plot-axis-right"));
+        assert_eq!(harness.model().panels[1], validated.panels[1]);
+        choose(&mut harness, &context, &tr!("plot-axis-left"));
+        assert_eq!(harness.model().panels.len(), 2);
+    }
+
     /// An overlaid layer with its own X axis: the field is painted, grayed out,
     /// with its reason; a click on "Right" changes nothing.
     #[test]

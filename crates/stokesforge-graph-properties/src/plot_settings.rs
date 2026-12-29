@@ -448,12 +448,13 @@ pub fn plot_settings_contents(
                     &mut side,
                 );
             }
-            if let Some((layer, lead, group)) = side.apply(spec) {
+            if let Some((layer, lead, group)) = side.apply(spec, &mut edit.side_moves) {
                 edit.selected_panel = layer;
                 edit.selected_series = lead;
                 edit.selected_group = group;
                 edit.series_click = Default::default();
                 edit.group_click = Default::default();
+                edit.side_moved = true;
             }
             // The page chosen in the list is also the selection of the graph,
             // as a click in the Object Manager (#510).
