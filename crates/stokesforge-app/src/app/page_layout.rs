@@ -10,7 +10,6 @@
 //! [`Action::SetLayerPlacement`], one undo step of its own.
 
 use std::collections::HashMap;
-use stokesforge_widgets::menu_sections::menu_button;
 
 use eframe::egui;
 use stokesforge_app_state::frame_sizes::{page_fit_available, SizeLock};
@@ -28,6 +27,7 @@ use super::StokesForgeApp;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
+use stokesforge_widgets::menu_sections::menu_button;
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
 use stokesforge_widgets::target_page::{DraftFields, TargetPage};
