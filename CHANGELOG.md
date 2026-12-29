@@ -45,7 +45,9 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
-- An extension panel no longer offers a curve plotted from a row, which gave the extension the whole column while the list said « Row 3 », and its result no longer hides or duplicates such curves (#767).
+- An extension panel now works on a curve plotted from a row as Analysis does: it reads the cells of the row (not the whole column while the list said « Row 3 »), and writes its result in the transposed sheet, in place of the curve of that row only, in one step of **Undo**. Selected rows can be given to an extension with **Use Selection** (#767).
+- Picking another curve in an extension panel no longer writes its result over the previous curve's: each curve keeps its own result, unless the extension declares `keep_results=False` (#767).
+- An extension no longer computes on the previously picked curve when both columns were created from values (results, transposed rows, some imports) (#767).
 - A plot area whose curves all went to the right Y axis no longer shows "(broken reference)" as the title of its empty axis: a title you did not type draws nothing and comes back with a curve (#769).
 - With a color bar, the axes of an axis layer (**Right Y**, **Top X**) keep to the plot area: their line and numbers no longer run into the room of the bar, so the numbers match the curves (#769).
 - A color bar no longer covers the title of a right Y axis layer, and the X title of a top axis layer no longer pushes a bar below the graph down (#769).

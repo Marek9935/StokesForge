@@ -1872,10 +1872,32 @@ project was saved and opened again finds no result linked in the instance: where
 the source's curve is already hidden and a result this extension wrote earlier
 (same output name, carrying its notes) is shown, the new result takes that
 curve's place and the old one is hidden in the same entry (`Replacement::earlier`).
-A **"row" series** (`SeriesSpec::row`, its `y` only anchors it to its sheet) is
-not a curve here (#767): an extension reads a column, so an attached panel does
-not offer it, and the write of a result neither hides it nor copies it
-(`column_of` in `extensions.rs`).
+**One result per curve (#767).** A result belongs to the curve it was computed
+from: the next curve gets its own result column, and a curve already worked on
+(its notes say so) stays in the list even when its series is hidden. A panel
+declared with `keep_results=False` (`ui(…)`, a boolean, `true` when the key is
+absent) has one result, which the next curve replaces. An earlier result of a
+reopened project is taken over only when a curve of it follows a hidden curve of
+the **same** source in its layer.
+
+**Rows (#767).** The Data is a `CurveRef`: a column, or `(worksheet, row)`. A
+curve plotted from a row ("row" series, `SeriesSpec::row`, its `y` only anchors
+it to its sheet) is listed like any other, before the column curves; whole rows
+selected fill the Data rows in order (opening, Use Selection). There is one way
+in, the linked transposed sheet of Analysis (`Command::TransposeRows`), and
+nothing for the author of an extension to write. Choosing a row writes nothing:
+the run reads its cells (`read_row`, cached by snapshot revision in `RowCache`),
+the preview draws the row curve from a `RowPreviewEntry`, and the first write
+transposes the row inside its own history entry, then writes the result and the
+notes in that sheet. While the sheet holds the row, up to date or edited by
+hand, its "Row N" column is what is read. In every graph the visible curve of
+that row is hidden and an ordinary XY copy follows it (x = the x' column, no
+error column); other row curves are left as they are. Text or a missing x' is
+refused as in Analysis: the status names the column, no job leaves, another
+curve can be picked. "Data changed" compares the **values** of the row, not
+versions. The panel keeps the row **number**, like the linked sheet: after a row
+inserted or deleted above, it reads "Data changed" and computes nothing before
+Update (rows that follow their data belong to the linked sheet, #773).
 The columns an extension is opened on are kept until its panel is known, so a
 panel with two Data rows gets both. Two example extensions, not shipped
 (`stokesforge-app/tests/fixtures/extensions/{phase,normalize}.py`), are run end to

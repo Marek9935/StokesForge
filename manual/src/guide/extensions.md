@@ -14,7 +14,7 @@ Choose **Extensions** in the menu bar. The menu lists the Python files of the ex
 
 When the folder holds no Python file, the menu shows **No extensions**, greyed out; the tooltip says where to put the files.
 
-The first time you open a file, StokesForge asks "Open Extension": the file is a Python file that runs on this computer. Click **Open** only if you trust where it comes from. When the file lists packages in its header (see below), the question adds a line "It installs:" followed by their names. The question is not asked again for that file. If you opened the extension while columns were selected in a worksheet, they become its data.
+The first time you open a file, StokesForge asks "Open Extension": the file is a Python file that runs on this computer. Click **Open** only if you trust where it comes from. When the file lists packages in its header (see below), the question adds a line "It installs:" followed by their names. The question is not asked again for that file. If you opened the extension while columns or whole rows were selected in a worksheet, they become its data.
 
 Opening the same file twice brings its window to the front.
 
@@ -37,7 +37,7 @@ StokesForge also cleans up by itself: when it starts, an extension file that has
 
 The panel opens as a free window in the main window. It has:
 
-- the **Data** row, which says which columns the extension works on, and **Use Selection**, which takes the columns you selected in the worksheet;
+- the **Data** row, which says which column or row the extension works on, and **Use Selection**, which takes the columns, or the whole rows, you selected in the worksheet (an extension with several **Data** rows takes them in order);
 - the controls of the extension: sliders with their number field beside them, number fields, lists and static texts;
 - at the bottom, the buttons of the extension on the left and a status on the right: **Ready**, **Computing…**, or **Data changed** in orange when the data moved under the panel.
 
@@ -58,7 +58,19 @@ If you edited a result column by hand, the next write asks "Result Edited": **Ov
 
 ### Saving and opening again
 
-The settings of an extension are kept with the data it read: save the project, open it again, open the extension on the same column, and the sliders are where you left them. The first write after that puts its result in place of the result curve already in the graph (that one is hidden, its column stays); **Ctrl+Z** puts both back.
+The settings of an extension are kept with the data it read: save the project, open it again, open the extension on the same column (or row), and the sliders are where you left them. The first write after that puts its result in place of the result curve already in the graph (that one is hidden, its column stays); **Ctrl+Z** puts both back.
+
+### Work on a row
+
+An extension works on a row the way an analysis does. Pick a curve plotted from a row in the **Data** list, or select whole rows by their numbers and press **Use Selection**. Choosing a row changes nothing in the project. The first time the result is written, StokesForge creates the transposed sheet (for example `Sheet1ᵀ`, see [Linked sheets](projects-and-workbooks.md#linked-sheets)) and puts the result and the settings there; in the graph, the curve of the row is hidden and the result takes its place. One **Ctrl+Z** takes all of it back.
+
+As for an analysis, only the columns with the role **Y** are read, each needs an x' value (unless none has one) and none may hold text: if not, the status names the column, and you can pick another curve.
+
+The panel keeps the row number. If you insert or delete rows above it, the panel says "Data changed" and computes nothing until you press **Update**, on the row that now has that number.
+
+### One result per curve
+
+Pick another curve and move a slider: it gets its own result, and the curves you already worked on stay in the **Data** list. An extension can instead keep a single result, which the next curve replaces.
 
 ### Two extensions on one column
 
@@ -66,7 +78,7 @@ Each extension writes its own result column. **Ctrl+Z** undoes the latest write,
 
 ## Attach the panel to a graph
 
-Click **Attach to Graph** to move the panel to the right side of the active graph, in a band inside the graph window. It works in floating, maximised and detached graphs. The **Data** row then lists the curves of the graph when there are several: pick the one to work on. A curve plotted from a row is not listed, and a result never replaces it, because an extension reads a column. To use an extension on a row, turn it into a column first: copy the row and use **Paste Transposed**, or take the `ᵀ` sheet that an applied row analysis creates, then, in a free panel (click **Detach** first: an attached panel has no **Use Selection**), select that column and press **Use Selection**. Several extensions attached to one graph stack in the same band. The band is hidden while the Page Layout Mode is on. Click **Detach** to make the panel a free window again, or close it with its cross.
+Click **Attach to Graph** to move the panel to the right side of the active graph, in a band inside the graph window. It works in floating, maximised and detached graphs. The **Data** row then lists the curves of the graph when there are several: pick the one to work on. Curves plotted from rows are listed first. Several extensions attached to one graph stack in the same band. The band is hidden while the Page Layout Mode is on. Click **Detach** to make the panel a free window again, or close it with its cross.
 
 **Attach to Graph** is greyed out, with its reason, when no graph is open.
 
@@ -75,6 +87,10 @@ If the graph is closed, or another project is opened, the panel becomes a free w
 ## Write an extension
 
 The Python side (the file, the tools, the settings) is described in [The pyst API](../scripting/api.md).
+
+### Results when the curve changes
+
+`ui(…, keep_results=True)` is the default: each curve the user works on keeps its own result. With `keep_results=False` the panel has one result, which the next curve replaces. A row of a worksheet reaches your function like a column: there is nothing to write for it.
 
 ### Declare what the extension needs
 
