@@ -51,8 +51,8 @@
 //! A write is submitted only when the one before it has been **seen by the
 //! snapshot** (`snapshot.revision >= outcome.revision`): the result column's
 //! version is read from the snapshot at submission, so a stale one would be
-//! refused. The newest queued result replaces an older queued one (the last
-//! gesture wins).
+//! refused. The newest queued result replaces an older queued one of the same
+//! curves (the last gesture wins); those of other curves are written in turn.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -874,7 +874,9 @@ struct Instance {
     gesture: Option<Gesture>,
     previews: BTreeMap<u64, PreviewCtx>,
     commits: BTreeMap<u64, CommitCtx>,
-    queued: Option<Prepared>,
+    /// The finished commits that wait for the pipeline, at most one per set
+    /// of curves read, in the order they will be written.
+    queued: VecDeque<Prepared>,
     parked: Option<Prepared>,
     pipeline: Pipeline,
     live_stamps: BTreeSet<u64>,
@@ -1037,6 +1039,11 @@ impl Instance {
     }
 }
 
+/// The curves a commit read: what says which result it writes.
+fn curves_of(commit: &CommitCtx) -> Vec<CurveRef> {
+    commit.reads.iter().map(|slot| slot.curve).collect()
+}
+
 fn stamps(slots: &[Slot]) -> Vec<(CurveRef, u64)> {
     slots.iter().map(|s| (s.curve, s.stamp())).collect()
 }
@@ -1185,7 +1192,7 @@ impl ExtensionsState {
                 inst.process.status(),
                 Status::Busy { .. } | Status::Preparing | Status::Starting
             ) || !matches!(inst.pipeline, Pipeline::Idle | Pipeline::Parked)
-                || inst.queued.is_some()
+                || !inst.queued.is_empty()
                 || !inst.commits.is_empty()
         })
     }
@@ -1276,7 +1283,7 @@ impl ExtensionsState {
             gesture: None,
             previews: BTreeMap::new(),
             commits: BTreeMap::new(),
-            queued: None,
+            queued: VecDeque::new(),
             parked: None,
             pipeline: Pipeline::Idle,
             live_stamps: BTreeSet::new(),
@@ -1300,7 +1307,7 @@ impl ExtensionsState {
         };
         let mut instance = self.instances.remove(at);
         let mid_commit = !instance.commits.is_empty()
-            || instance.queued.is_some()
+            || !instance.queued.is_empty()
             || instance.parked.is_some()
             || matches!(instance.pipeline, Pipeline::Writing(_));
         if mid_commit {
@@ -1696,7 +1703,7 @@ impl ExtensionsState {
         instance.gesture = None;
         instance.previews.clear();
         instance.commits.clear();
-        instance.queued = None;
+        instance.queued.clear();
         instance.parked = None;
         if matches!(
             instance.pipeline,
@@ -1954,11 +1961,18 @@ impl ExtensionsState {
                     previews.remove_stamp(commit.stamp);
                     return;
                 }
-                if let Some(older) = instance.queued.take() {
+                // The last gesture on a curve wins; a result of another one
+                // still has to be written.
+                let (replaced, kept): (VecDeque<_>, VecDeque<_>) =
+                    std::mem::take(&mut instance.queued)
+                        .into_iter()
+                        .partition(|older| curves_of(&older.ctx) == curves_of(&commit));
+                instance.queued = kept;
+                for older in replaced {
                     instance.live_stamps.remove(&older.ctx.stamp);
                     previews.remove_stamp(older.ctx.stamp);
                 }
-                instance.queued = Some(Prepared {
+                instance.queued.push_back(Prepared {
                     ctx: commit,
                     outputs,
                     notes,
@@ -2182,7 +2196,7 @@ impl ExtensionsState {
             }
             // The next write.
             if matches!(self.instances[at].pipeline, Pipeline::Idle) {
-                if let Some(prepared) = self.instances[at].queued.take() {
+                if let Some(prepared) = self.instances[at].queued.pop_front() {
                     effects.merge(self.submit(at, prepared, None, ctx));
                     changed = true;
                 }
@@ -2190,7 +2204,7 @@ impl ExtensionsState {
             let idle = matches!(self.instances[at].pipeline, Pipeline::Idle)
                 && self.instances[at].gesture.is_none()
                 && self.instances[at].commits.is_empty()
-                && self.instances[at].queued.is_none();
+                && self.instances[at].queued.is_empty();
             if idle {
                 changed |= Self::sync_notes(&mut self.instances[at], ctx);
                 changed |= Self::check_stale(&mut self.instances[at], ctx);
@@ -2879,7 +2893,7 @@ fn status_view(
     let busy = matches!(instance.process.status(), Status::Busy { .. })
         || instance.process.pending() > 0
         || !instance.commits.is_empty()
-        || instance.queued.is_some()
+        || !instance.queued.is_empty()
         || matches!(instance.pipeline, Pipeline::Writing(_) | Pipeline::Parked);
     if busy {
         return plain(tr!("extension-status-computing"));

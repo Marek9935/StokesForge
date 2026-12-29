@@ -1858,6 +1858,35 @@ fn without_keep_results_the_next_curve_replaces_the_result() {
     assert_eq!(listed(&fx, id), ["Curve", "Other"]);
 }
 
+/// #767: a commit that waits for the pipeline is replaced by a newer one of
+/// its own curve only. Witness: keep one queued commit for all curves.
+#[test]
+fn a_queued_result_survives_a_commit_on_another_curve() {
+    let (mut fx, id) = two_curves(true);
+    let gain = |fx: &mut Fx, gain: f64| {
+        fx.state.dispatch(Action::ExtensionSetValue {
+            id,
+            widget: "gain".into(),
+            value: ExtensionValue::Number(gain),
+        });
+    };
+    let (x, y) = (fx.x, fx.y);
+    // In flight: submitted by the poll, its report not read yet.
+    gain(&mut fx, 2.0);
+    fx.process().run_pending();
+    fx.state.poll_extensions();
+    // Both finish before the state reads either of them.
+    choose(&mut fx, id, x);
+    gain(&mut fx, 3.0);
+    fx.process().run_pending();
+    choose(&mut fx, id, y);
+    gain(&mut fx, 4.0);
+    fx.process().run_pending();
+    fx.settle();
+    let written: Vec<Vec<f64>> = fx.results().iter().map(|r| fx.values(*r)).collect();
+    assert_eq!(written, [scaled(4.0), scaled(3.0)]);
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();
