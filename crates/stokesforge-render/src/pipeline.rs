@@ -128,7 +128,9 @@ pub const FONT_FAMILY: &str = "sans-serif";
 /// many is impossible; the fallback is described in [`grid_of`].
 pub const MAX_CELLS: usize = 256;
 
-use stokesforge_plot::{GraphBase, GraphText, TextRole, MAX_FRAME_SIZE, MIN_FRAME_SIZE};
+use stokesforge_plot::{
+    GraphBase, GraphText, OverlaySpec, TextRole, MAX_FRAME_SIZE, MIN_FRAME_SIZE,
+};
 pub use stokesforge_plot::{DEFAULT_FIGURE_SIZE, FALLBACK_FRAME, MIN_CELL};
 
 /// Which axes of a drawn layer had data to frame, see [`DrawnPanel::has_data`].
@@ -3470,6 +3472,10 @@ struct BaseFrame<DB: DrawingBackend> {
     /// ticks on them.
     x_count: usize,
     y_count: usize,
+    /// Side of their pole the covered axes show: a layer that follows one
+    /// hides the same points.
+    x_side: scale::Side,
+    y_side: scale::Side,
 }
 
 /// Draws a panel in its cell.
@@ -3540,6 +3546,40 @@ fn draw_panel<DB: DrawingBackend>(
         }
     }
 
+    // The curves of the layers over this one: framed by the axes they follow
+    // (below), and listed in the legend after those of this layer.
+    let layers: Vec<(OverlaySpec, Vec<Prepared<'_>>)> = legend_overlays
+        .iter()
+        .map(|layer| {
+            let own = layer.spec.overlay.unwrap_or_default();
+            let x = if own.x_top {
+                layer.spec.bottom.transform()
+            } else {
+                x_scale
+            };
+            let y = if own.y_right {
+                layer.spec.left.transform()
+            } else {
+                y_scale
+            };
+            let colors = crate::color_bar::value_colors(layer);
+            let series = layer
+                .series
+                .iter()
+                .zip(colors)
+                .filter(|(series, _)| series.spec.visible)
+                .map(|(series, color)| {
+                    let mut prepared = series::prepare(series, x, y);
+                    prepared.value_color = color;
+                    // Drawn on the Y axis of its layer, see above.
+                    prepared.axis = SeriesAxis::Left;
+                    prepared
+                })
+                .collect();
+            (own, series)
+        })
+        .collect();
+
     // Mirror axes (#176), except where a superimposed layer has its own axis.
     let mirror_top = overlay.is_none() && plan.mirror_top() && spec.mirrors_top();
     let mirror_right = overlay.is_none() && plan.mirror_right() && spec.mirrors_right();
@@ -3553,44 +3593,46 @@ fn draw_panel<DB: DrawingBackend>(
 
     // 2 — framing, in the transformed space.
     let margins = figure_texts.margins;
-    let x_data = extent_of(&prepared, series::x_extent_on, None, x_scale);
+    let x_framing = framed_by(&prepared, &layers, |overlay| overlay.x_top);
+    let y_framing = framed_by(&prepared, &layers, |overlay| overlay.y_right);
+    let x_data = extent_of(&x_framing, series::x_extent_on, None, x_scale);
     let y_data = extent_of(
-        &prepared,
+        &y_framing,
         series::y_extent_on,
         Some(SeriesAxis::Left),
         y_scale,
     );
     let y2_data = extent_of(
-        &prepared,
+        &y_framing,
         series::y_extent_on,
         Some(SeriesAxis::Right),
         y2_scale,
     );
     // Points on the far side of a reciprocal pole are clipped by the framing
     // above: they are hidden like the out-of-domain ones (#684).
-    let x_side = framed_side(
-        &prepared,
-        series::x_extent_on,
-        None,
-        &spec.bottom,
-        x_scale,
-        x_own,
-    );
+    let x_side = match base {
+        Some(base) if !x_own => base.x_side,
+        _ => framed_side(&x_framing, series::x_extent_on, None, &spec.bottom, x_scale),
+    };
     let y_sides = [SeriesAxis::Left, SeriesAxis::Right].map(|axis| {
         let (axis_spec, axis_scale) = if axis == SeriesAxis::Left {
             (&spec.left, y_scale)
         } else {
             (&spec.right, y2_scale)
         };
-        framed_side(
-            &prepared,
-            series::y_extent_on,
-            Some(axis),
-            axis_spec,
-            axis_scale,
-            axis == SeriesAxis::Right || y_own,
-        )
+        match base {
+            Some(base) if axis == SeriesAxis::Left && !y_own => base.y_side,
+            _ => framed_side(
+                &y_framing,
+                series::y_extent_on,
+                Some(axis),
+                axis_spec,
+                axis_scale,
+            ),
+        }
     });
+    let y_baseline = needs_baseline(&y_framing, SeriesAxis::Left);
+    let y2_baseline = needs_baseline(&y_framing, SeriesAxis::Right);
     for series in &mut prepared {
         let y_side = y_sides[usize::from(series.axis == SeriesAxis::Right)];
         series::count_far_side(series, x_side, y_side);
@@ -3612,7 +3654,7 @@ fn draw_panel<DB: DrawingBackend>(
             &spec.left,
             y_scale,
             y_data,
-            needs_baseline(&prepared, SeriesAxis::Left),
+            y_baseline,
             AxisRole::Vertical,
             margins,
         ),
@@ -3622,7 +3664,7 @@ fn draw_panel<DB: DrawingBackend>(
             &spec.right,
             y2_scale,
             y2_data,
-            needs_baseline(&prepared, SeriesAxis::Right),
+            y2_baseline,
             AxisRole::Vertical,
             margins,
         )
@@ -4983,38 +5025,11 @@ fn draw_panel<DB: DrawingBackend>(
         .filter(|(_, series)| series.in_legend())
         .map(|(index, _)| source[index])
         .collect();
-    // The curves of the superimposed layers follow, layer by layer (#172);
-    // they have no rank in this panel, hence no pickable row.
-    let overlay_prepared: Vec<Prepared<'_>> = legend_overlays
-        .iter()
-        .flat_map(|layer| {
-            let own = layer.spec.overlay.unwrap_or_default();
-            let x = if own.x_top {
-                layer.spec.bottom.transform()
-            } else {
-                x_scale
-            };
-            let y = if own.y_right {
-                layer.spec.left.transform()
-            } else {
-                y_scale
-            };
-            let colors = crate::color_bar::value_colors(layer);
-            layer
-                .series
-                .iter()
-                .zip(colors)
-                .filter(|(series, _)| series.spec.visible)
-                .map(move |(series, color)| {
-                    let mut prepared = series::prepare(series, x, y);
-                    prepared.value_color = color;
-                    prepared
-                })
-        })
-        .collect();
     let entries: Vec<&Prepared<'_>> = prepared
         .iter()
-        .chain(&overlay_prepared)
+        // The curves of the superimposed layers follow, layer by layer
+        // (#172); they have no rank in this panel, hence no pickable row.
+        .chain(layers.iter().flat_map(|(_, series)| series))
         .filter(|s| s.in_legend())
         .collect();
     let legend_ink = graph_inks.text(&spec.legend.color, ink);
@@ -5248,6 +5263,8 @@ fn draw_panel<DB: DrawingBackend>(
         y_scale,
         x_count,
         y_count,
+        x_side,
+        y_side: y_sides[0],
     };
     Ok((drawn, projection, frame))
 }
@@ -5565,8 +5582,22 @@ fn scale_baseline((low, high): (f64, f64)) -> f64 {
     0.0f64.clamp(bottom, top)
 }
 
+/// The series an axis of a layer frames: those of the layer, then those of the
+/// layers over it that follow this axis, not `has_own` one (#769).
+fn framed_by<'a, 's>(
+    own: &'a [Prepared<'s>],
+    layers: &'a [(OverlaySpec, Vec<Prepared<'s>>)],
+    has_own: fn(OverlaySpec) -> bool,
+) -> Vec<&'a Prepared<'s>> {
+    let followers = layers
+        .iter()
+        .filter(|(overlay, _)| !has_own(*overlay))
+        .flat_map(|(_, series)| series);
+    own.iter().chain(followers).collect()
+}
+
 /// True if at least one series of this axis rests on a baseline.
-fn needs_baseline(prepared: &[Prepared<'_>], axis: SeriesAxis) -> bool {
+fn needs_baseline(prepared: &[&Prepared<'_>], axis: SeriesAxis) -> bool {
     prepared
         .iter()
         .filter(|series| series.axis == axis)
@@ -5578,7 +5609,7 @@ fn needs_baseline(prepared: &[Prepared<'_>], axis: SeriesAxis) -> bool {
 /// `axis` restricts to the series of a given axis (for the ordinates); `None`
 /// takes everything (for the abscissas, common to both vertical axes).
 fn extent_of(
-    prepared: &[Prepared<'_>],
+    prepared: &[&Prepared<'_>],
     extent: impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
     axis: Option<SeriesAxis>,
     scale: AxisTransform,
@@ -5593,22 +5624,19 @@ fn extent_of(
 }
 
 /// The side of its pole a reciprocal axis shows (#684), `Both` when the scale
-/// has no pole or when the axis follows another layer's (`framed` false). A
+/// has no pole. An axis that follows another layer's takes that layer's side
+/// instead. A
 /// typed or frozen range lies on one side of the pole (a range across it is
 /// refused): that is the side shown, and the points on the other one are
 /// hidden by the pole. Under Auto it is the side [`extent_of`] picks from the
 /// data. A point outside a range on the shown side is not hidden by a pole.
 fn framed_side(
-    prepared: &[Prepared<'_>],
+    prepared: &[&Prepared<'_>],
     extent: impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
     axis: Option<SeriesAxis>,
     spec: &AxisSpec,
     scale: AxisTransform,
-    framed: bool,
 ) -> scale::Side {
-    if !framed {
-        return scale::Side::Both;
-    }
     if let Some(((low, _), _)) = explicit_range(spec, scale) {
         return scale::Side::of(scale, low);
     }
@@ -5618,7 +5646,7 @@ fn framed_side(
 
 /// [`extent_of`] on one side of the pole.
 fn extent_on(
-    prepared: &[Prepared<'_>],
+    prepared: &[&Prepared<'_>],
     extent: &impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
     axis: Option<SeriesAxis>,
     side: scale::Side,
