@@ -2842,7 +2842,9 @@ fn cancel_about_another_curve_leaves_the_sliders_of_the_one_shown() {
     let x = fx.x;
     choose(&mut fx, id, x);
     gain(&mut fx, 7.0);
-    fx.settle();
+    // No settle: the second result waits behind the question.
+    fx.process().run_pending();
+    fx.state.poll_extensions();
     assert!(fx.state.extension_overwrite_question().is_some());
     fx.state
         .dispatch(Action::ExtensionAnswer(OverwriteAnswer::Cancel));
@@ -2990,10 +2992,7 @@ fn a_process_that_fails_before_its_hello_keeps_the_rows_for_restart() {
         status(&fx, id).0,
         "The Python packages could not be installed"
     );
-    assert_ne!(
-        fx.state.status().map(|m| m.text.as_str()),
-        Some(NOT_TAKEN)
-    );
+    assert_ne!(fx.state.status().map(|m| m.text.as_str()), Some(NOT_TAKEN));
     declare_rows(&fx, true);
     fx.state.dispatch(Action::ExtensionRestart(id));
     fx.state.poll_extensions();
