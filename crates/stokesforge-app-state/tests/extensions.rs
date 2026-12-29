@@ -1186,6 +1186,133 @@ fn the_curve_picker_names_the_column_of_an_unnamed_row_series() {
     assert_eq!(view.curves[0].label, "Real");
 }
 
+// -- "row" series (#767) ------------------------------------------------------
+
+/// A series plotting row `row` of the fixture's sheet, anchored on `anchor`.
+fn row_series(fx: &Fx, anchor: NodeId, row: usize) -> SeriesSpec {
+    let mut series = SeriesSpec::new_xy(fx.x, anchor);
+    series.name = format!("Row {}", row + 1);
+    series.row = Some(row);
+    series
+}
+
+/// Gives every column an x', which a "row" series needs to have points.
+fn set_x_primes(fx: &mut Fx) {
+    for (at, column) in [fx.x, fx.y].into_iter().enumerate() {
+        let mut meta = fx.state.column_meta(column);
+        meta.x_prime = Some(at as f64 + 1.0);
+        fx.handle()
+            .execute(Command::SetColumnMeta { column, meta })
+            .expect("x prime");
+    }
+    fx.state.refresh();
+}
+
+/// Replaces the series of the single layer of the fixture's graph.
+fn set_series(fx: &mut Fx, series: Vec<SeriesSpec>) {
+    let mut spec = fx.spec();
+    spec.panels.get_mut(0).expect("layer").series = series;
+    fx.state.dispatch(Action::SetPlotSpec {
+        graph: fx.graph,
+        spec,
+    });
+}
+
+/// A second graph plotting `series`, with written ranges.
+fn add_graph(fx: &mut Fx, series: Vec<SeriesSpec>) -> NodeId {
+    let mut panel = PanelSpec {
+        bottom: written(0.0, 5.0),
+        left: written(0.0, 5.0),
+        ..PanelSpec::default()
+    };
+    panel.series = series;
+    let parent = fx.state.snapshot().tree.root();
+    fx.handle()
+        .execute(Command::AddGraph {
+            parent,
+            name: Some("Rows".into()),
+            spec: PlotSpec::default().with_panels(stokesforge_plot::Panels::one(panel)),
+        })
+        .expect("graph");
+    fx.state.refresh();
+    graphs(&fx.state)
+        .into_iter()
+        .find(|graph| *graph != fx.graph)
+        .expect("the second graph")
+}
+
+/// #767: the write leaves the row curves of the source alone. Witness: replace
+/// a row series like a column series.
+#[test]
+fn a_commit_leaves_the_row_curves_anchored_on_the_source_alone() {
+    let mut fx = fixture();
+    set_x_primes(&mut fx);
+    let rows = vec![row_series(&fx, fx.y, 0), row_series(&fx, fx.y, 1)];
+    let second = add_graph(&mut fx, rows);
+    let rows_before = fx.state.plot_spec(second).expect("spec");
+    let id = fx.open();
+    let original = fx.spec();
+    fx.commit(id, 3.0);
+    assert_eq!(fx.state.plot_spec(second).expect("spec"), rows_before);
+    let series = fx.spec().panels[0].series.clone();
+    assert_eq!(series.len(), 2, "the ordinary curve is still replaced");
+    assert!(!series[0].visible);
+    assert_eq!(series[1].y, fx.result());
+    fx.undo();
+    assert_eq!(fx.spec(), original);
+    assert_eq!(fx.state.plot_spec(second).expect("spec"), rows_before);
+    assert!(fx.results().is_empty());
+}
+
+/// #767: a visible row curve does not count as "the source is shown", so a
+/// reopened project still replaces its earlier result. Witness: count the row
+/// series among the visible sources.
+#[test]
+fn a_row_curve_of_the_source_does_not_keep_the_earlier_result_shown() {
+    let mut fx = fixture();
+    set_x_primes(&mut fx);
+    let id = fx.open();
+    fx.commit(id, 3.0);
+    let mut series = fx.spec().panels[0].series.clone();
+    let row = row_series(&fx, fx.y, 0);
+    series.push(row.clone());
+    set_series(&mut fx, series);
+    save_and_reopen(&mut fx);
+    fx.state.dispatch(Action::ExtensionClose(id));
+    let again = fx.open();
+    fx.commit(again, 5.0);
+    let new = fx.results()[1];
+    let series = fx.spec().panels[0].series.clone();
+    let columns: Vec<NodeId> = series
+        .iter()
+        .filter(|s| s.visible && s.row.is_none())
+        .map(|s| s.y)
+        .collect();
+    assert_eq!(columns, vec![new], "the earlier result gave up its place");
+    let rows: Vec<&SeriesSpec> = series.iter().filter(|s| s.row.is_some()).collect();
+    assert_eq!(rows, vec![&row]);
+}
+
+/// #767: a row curve anchored on the result column does not plot the result, so
+/// a rescaling button leaves its graph alone. Witness: count the row series
+/// among the plotted results.
+#[test]
+fn a_rescaling_button_leaves_a_graph_of_row_curves_alone() {
+    let mut fx = fixture();
+    set_x_primes(&mut fx);
+    let id = fx.open();
+    fx.commit(id, 50.0);
+    let row = row_series(&fx, fx.result(), 0);
+    let second = add_graph(&mut fx, vec![row]);
+    let before = fx.state.plot_spec(second).expect("spec");
+    fx.state.dispatch(Action::ExtensionButton {
+        id,
+        widget: "fit".into(),
+    });
+    fx.settle();
+    assert_eq!(fx.state.plot_spec(second).expect("spec"), before);
+}
+
 #[test]
 fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     let mut fx = fixture();

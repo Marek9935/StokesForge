@@ -64,6 +64,7 @@ use stokesforge_extensions::launch::LaunchError;
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::process::{ExtensionProcess, ProcessStarter, UvStarter};
 use stokesforge_extensions::ui::{Control, DescribeError, InputDecl, UiDescription};
+use stokesforge_plot::SeriesSpec;
 use stokesforge_session::{ExtensionWrite, FollowUp, SessionHandle};
 
 use crate::errors::extension as sentences;
@@ -512,6 +513,13 @@ pub struct Replacement {
     pub earlier: Vec<NodeId>,
 }
 
+/// The column whose curve `series` draws. A "row" series draws none: its `y`
+/// only anchors it to its sheet, so it is neither a curve of that column nor
+/// one a result of that column may stand for (#767).
+fn column_of(series: &SeriesSpec) -> Option<NodeId> {
+    series.row.is_none().then_some(series.y)
+}
+
 /// The commands of the follow-up of a write (#617), built from the tree as the
 /// write left it:
 ///
@@ -524,6 +532,8 @@ pub struct Replacement {
 /// - with `rescale`: the axes of the layers that plot a result are put back on
 ///   Auto and frozen again (`frame_sizes::freeze_ranges`, with the user's
 ///   margins). Without it the ranges are never touched.
+///
+/// A "row" series is left as it is everywhere here (`column_of`).
 ///
 /// `copy_hidden` lets a hidden series of the source serve as the template when
 /// no visible one exists (New Column after the source was already hidden). One
@@ -556,7 +566,7 @@ pub fn follow_up_commands(
                     panel
                         .series
                         .iter()
-                        .any(|series| series.visible && series.y == r.source)
+                        .any(|series| series.visible && column_of(series) == Some(r.source))
                 })
                 .collect();
             let mut at = 0;
@@ -569,8 +579,11 @@ pub fn follow_up_commands(
                         continue;
                     };
                     let series = &panel.series[at];
-                    let from_source = series.y == replacement.source;
-                    let from_earlier = !source_shown[n] && replacement.earlier.contains(&series.y);
+                    let Some(column) = column_of(series) else {
+                        continue;
+                    };
+                    let from_source = column == replacement.source;
+                    let from_earlier = !source_shown[n] && replacement.earlier.contains(&column);
                     if !(from_source || from_earlier) || !(series.visible || copy_hidden) {
                         continue;
                     }
@@ -589,7 +602,7 @@ pub fn follow_up_commands(
                 replacements
                     .iter()
                     .filter_map(|r| resolve(r.result))
-                    .any(|result| series.visible && series.y == result)
+                    .any(|result| series.visible && column_of(series) == Some(result))
             });
             if plots_result {
                 layers_with_result.insert(layer);
