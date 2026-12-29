@@ -378,7 +378,7 @@ For a series made from a row of a worksheet, **Row series** chooses between **Ro
 
 New graphs start with the **Legend text from** setting of **File** > **Preferences** > **Display** > **New**, including a **Custom…** template: it is typed once there, and every new graph starts with it.
 
-Drag the legend to move it anywhere on the figure. It stays attached to the frame of the plot from its nearest corner: zooming, panning or typing new axis limits does not move it, and when its names grow it grows away from that corner. Right-click it and choose **Reset Position** to put it back in the corner chosen in **Position**. Right-click the line of one entry and untick **Show in Legend** to take that series out of the legend; the curve stays on the graph. A series taken out does not appear: to bring it back, right-click its curve, on the figure or in the Object Manager, and tick **Show in Legend**.
+Drag the legend to move it anywhere on the figure. It stays attached to the frame of the plot from its nearest corner: zooming, panning or typing new axis limits does not move it, and when its names grow it grows away from that corner. Right-click it and choose **Reset Position** to put it back in the corner chosen in **Position**. Right-click the line of one entry and untick **Show in Legend** to take that series out of the legend; the curve stays on the graph. If that series is one of several selected curves, all of them leave the legend. A series taken out does not appear: to bring it back, right-click its curve, on the figure or in the Object Manager, and tick **Show in Legend**.
 
 ## Color bar
 

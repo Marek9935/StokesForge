@@ -1156,6 +1156,7 @@ fn graph_context_menu(
                 graph_id,
                 entry,
                 hit.target,
+                &selected_manager_set(view),
                 actions,
                 &mut requests,
             ),
@@ -1181,6 +1182,7 @@ fn legend_entry_menu(
     graph_id: NodeId,
     entry: ContextText,
     target: PlotTarget,
+    set: &[VisibilityTarget],
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
 ) {
@@ -1211,7 +1213,8 @@ fn legend_entry_menu(
     });
     sections.section(ui, legend.is_some(), |ui| {
         if let Some((legend, spec)) = legend {
-            // The line of its own curve (#757).
+            // The line of its curve, or of every selected curve when its curve
+            // is one of them (#757).
             if let ContextText::LegendEntry { panel, series } = entry {
                 let curve = stokesforge_plot::SeriesRef::new(panel, series);
                 let checked = spec.series_at(curve).is_some_and(|s| s.show_in_legend);
@@ -1219,7 +1222,13 @@ fn legend_entry_menu(
                     ui,
                     graph_id,
                     spec,
-                    vec![curve],
+                    super::object_manager_ui::set_targets(set, VisibilityTarget::Series(curve))
+                        .into_iter()
+                        .filter_map(|target| match target {
+                            VisibilityTarget::Series(series) => Some(series),
+                            _ => None,
+                        })
+                        .collect(),
                     checked,
                     actions,
                 );
@@ -2361,6 +2370,22 @@ pub(super) mod tests {
             &dyn Fn(&egui::FullOutput, &str) -> egui::FullOutput,
         ),
     ) -> Vec<Action> {
+        with_selected_figure_menu(session, graph, &[], pick, then)
+    }
+
+    /// [`with_figure_menu`] with `selected` curves selected before the right
+    /// click, the first one leading.
+    fn with_selected_figure_menu(
+        session: &Session,
+        graph: NodeId,
+        selected: &[stokesforge_plot::SeriesRef],
+        pick: impl Fn(&GraphView, &PlotSpec, egui::Pos2) -> bool,
+        then: impl FnOnce(
+            &egui::FullOutput,
+            &dyn Fn(&egui::FullOutput, &str) -> egui::FullOutput,
+            &dyn Fn(&egui::FullOutput, &str) -> egui::FullOutput,
+        ),
+    ) -> Vec<Action> {
         use stokesforge_ui_testkit::{context as new_context, frame_of};
         let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
         let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
@@ -2383,6 +2408,10 @@ pub(super) mod tests {
             })
         };
         paint(Vec::new());
+        if let Some((lead, others)) = selected.split_first() {
+            view.borrow_mut()
+                .select_series_set(*lead, others, None, &spec);
+        }
         paint(Vec::new());
         let pos = {
             let view = view.borrow();
@@ -2607,6 +2636,50 @@ pub(super) mod tests {
                 shown: false,
             }]
         );
+        session.shutdown().unwrap();
+    }
+
+    /// #757: on the line of a selected curve the tick acts on every selected
+    /// curve; outside the selection, on the line's curve alone. Witnesses: the
+    /// line's curve alone in the first case; the selection always in the second.
+    #[test]
+    fn show_in_legend_on_a_selected_legend_line_acts_on_the_selection() {
+        use stokesforge_plot::SeriesRef;
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut panel = PanelSpec::at(0, 0);
+        for _ in 0..3 {
+            panel.series.push(SeriesSpec::new_xy(x, y));
+        }
+        let spec = PlotSpec::empty("Figure").with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        // The line aimed at is the first one.
+        for (selected, expected) in [([0, 1], vec![0, 1]), ([1, 2], vec![0])] {
+            let actions = with_selected_figure_menu(
+                &session,
+                graph,
+                &selected.map(|i| SeriesRef::new(0, i)),
+                |view, _, pos| {
+                    matches!(
+                        view.component_at(pos),
+                        Some(PlotComponent::LegendEntry { series: 0, .. })
+                    )
+                },
+                |output, click, _| {
+                    click(output, &tr!("action-show-in-legend"));
+                },
+            );
+            assert_eq!(
+                actions,
+                vec![Action::SetSeriesLegendShown {
+                    graph,
+                    series: expected.into_iter().map(|i| SeriesRef::new(0, i)).collect(),
+                    shown: false,
+                }]
+            );
+        }
         session.shutdown().unwrap();
     }
 

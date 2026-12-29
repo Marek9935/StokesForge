@@ -135,7 +135,7 @@ While the window edits an object of another program's document, **Save** reads �
 | Layer node of the Object Manager (#398) | its own Bring to Front · Send to Back (Free only, grayed out with a reason when already in front / at the back) and Delete |
 | Curve | Show Data (the workbook of **this** curve) ─ Rename · Move Up · Move Down · Show in Legend ☑ · Hide ─ Delete ─ Properties… |
 | Title, axis title | Edit Text · Reset Position ─ Hide (Del) ─ Properties… (inside a set of titles and legends, #732: Reset Position and Hide act on the whole set, in one entry each) |
-| Legend entry | Edit Text · Reset Position ─ Show in Legend ☑ · Hide ─ Properties… (Reset Position and Hide act on the whole legend, #746; Show in Legend on the line's curve, #757) |
+| Legend entry | Edit Text · Reset Position ─ Show in Legend ☑ · Hide ─ Properties… (Reset Position and Hide act on the whole legend, #746; Show in Legend on the line's curve, or on every selected curve when it is one of them, #757) |
 | Legend | Reset Position ─ Hide (Del) ─ Properties… |
 | Axis | Hide ─ Properties… |
 | Free text | Edit Text ─ Hide ─ Delete ─ Properties… |
