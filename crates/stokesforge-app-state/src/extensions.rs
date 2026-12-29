@@ -3046,8 +3046,10 @@ mod tests {
         hidden.visible = false;
         let mut shown = SeriesSpec::new_xy(y, y);
         shown.row = Some(1);
-        let mut panel = PanelSpec::default();
-        panel.series = vec![hidden, shown];
+        let panel = PanelSpec {
+            series: vec![hidden, shown],
+            ..PanelSpec::default()
+        };
         let spec =
             stokesforge_plot::PlotSpec::default().with_panels(stokesforge_plot::Panels::one(panel));
         let graph = project.add_graph(root, Some("Graph1"), spec).unwrap();
