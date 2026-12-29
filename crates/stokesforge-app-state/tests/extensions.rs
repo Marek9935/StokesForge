@@ -1160,32 +1160,6 @@ fn the_curve_picker_names_an_unnamed_curve_like_the_other_lists() {
     assert_eq!(view.curves[0].label, "Y");
 }
 
-/// #766: the picker chooses a whole column, so an unnamed "row" series keeps
-/// the name of its column, not "Row n". Witness: remove the branch of the row
-/// series in the picker.
-#[test]
-fn the_curve_picker_names_the_column_of_an_unnamed_row_series() {
-    let mut fx = fixture();
-    let id = fx.open();
-    let mut spec = match fx.state.tree().node(fx.graph).expect("graph").kind() {
-        NodeKind::Graph { spec, .. } => spec.clone(),
-        _ => panic!("not a graph"),
-    };
-    let series = &mut spec.panels.get_mut(0).expect("layer").series[0];
-    series.name.clear();
-    series.row = Some(0);
-    fx.state.dispatch(Action::SetPlotSpec {
-        graph: fx.graph,
-        spec,
-    });
-    fx.state.dispatch(Action::ExtensionAttach {
-        id,
-        graph: fx.graph,
-    });
-    let view = fx.state.extension_view(id).expect("view");
-    assert_eq!(view.curves[0].label, "Real");
-}
-
 // -- "row" series (#767) ------------------------------------------------------
 
 /// A series plotting row `row` of the fixture's sheet, anchored on `anchor`.
@@ -1239,6 +1213,94 @@ fn add_graph(fx: &mut Fx, series: Vec<SeriesSpec>) -> NodeId {
         .into_iter()
         .find(|graph| *graph != fx.graph)
         .expect("the second graph")
+}
+
+/// Opens the gain extension with `column` as its Data.
+fn open_on_column(fx: &mut Fx, column: NodeId) -> ExtensionId {
+    fx.state.select_column(fx.sheet, column);
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fx.file.clone(),
+        sheet: Some(fx.sheet),
+    });
+    fx.state.poll_extensions();
+    *fx.state.extension_ids().last().expect("an id")
+}
+
+/// #767: a row curve is not offered, so attaching to a graph that holds only
+/// one keeps the Data. Witness: offer the row series in the picker.
+#[test]
+fn attaching_to_a_graph_of_row_curves_keeps_the_data() {
+    let mut fx = fixture();
+    set_x_primes(&mut fx);
+    fx.edit_cells(fx.x, &[10.0, 20.0, 30.0, 40.0]);
+    let row = row_series(&fx, fx.y, 0);
+    set_series(&mut fx, vec![row]);
+    let x = fx.x;
+    let id = open_on_column(&mut fx, x);
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    let view = fx.state.extension_view(id).expect("view");
+    assert!(view.curves.is_empty());
+    assert_eq!(view.inputs[0].text, "Book1 › X");
+    fx.commit(id, 2.0);
+    assert_eq!(fx.values(fx.result()), vec![20.0, 40.0, 60.0, 80.0]);
+}
+
+/// #767: a row curve does not stand for the column it is anchored on. Witness:
+/// offer the row series in the picker.
+#[test]
+fn the_curve_picker_skips_a_row_series_anchored_on_a_plotted_column() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let row = row_series(&fx, fx.y, 0);
+    let mut ordinary = SeriesSpec::new_xy(fx.x, fx.y);
+    ordinary.name = "Curve".into();
+    set_series(&mut fx, vec![row, ordinary]);
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    let view = fx.state.extension_view(id).expect("view");
+    let labels: Vec<&str> = view.curves.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, vec!["Curve"]);
+}
+
+/// #767: a row curve does not count as "the Data is plotted". Witness: count
+/// the row series among the plotted columns.
+#[test]
+fn attaching_takes_a_column_curve_when_the_data_is_only_a_row_anchor() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let row = row_series(&fx, fx.y, 0);
+    let other = SeriesSpec::new_xy(fx.x, fx.x);
+    set_series(&mut fx, vec![row, other]);
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.inputs[0].text, "Book1 › X");
+}
+
+/// #767: choosing the anchor column of a row curve is not a choice. Witness:
+/// offer the row series in the picker.
+#[test]
+fn choosing_the_anchor_of_a_row_curve_changes_nothing() {
+    let mut fx = fixture();
+    let row = row_series(&fx, fx.y, 0);
+    set_series(&mut fx, vec![row]);
+    let x = fx.x;
+    let id = open_on_column(&mut fx, x);
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    fx.state
+        .dispatch(Action::ExtensionChooseCurve { id, column: fx.y });
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.inputs[0].text, "Book1 › X");
 }
 
 /// #767: the write leaves the row curves of the source alone. Witness: replace

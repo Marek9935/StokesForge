@@ -1191,15 +1191,18 @@ impl ExtensionsState {
         }
     }
 
-    /// The Y columns the series of `graph` plot, each once, in order.
+    /// The columns the series of `graph` draw the curves of (`column_of`), each
+    /// once, in order.
     fn plotted_columns(tree: &Tree, graph: NodeId) -> Vec<NodeId> {
         let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
             return Vec::new();
         };
         let mut seen = Vec::new();
         for series in spec.panels.iter().flat_map(|panel| panel.series.iter()) {
-            if !seen.contains(&series.y) {
-                seen.push(series.y);
+            if let Some(column) = column_of(series) {
+                if !seen.contains(&column) {
+                    seen.push(column);
+                }
             }
         }
         seen
@@ -1207,7 +1210,8 @@ impl ExtensionsState {
 
     /// The curves the attached graph offers: the Y columns of its series, but
     /// not this instance's own results, and the current Data even when its
-    /// series is hidden (the result stands in for it).
+    /// series is hidden (the result stands in for it). A "row" series is not
+    /// offered: an extension reads a whole column (#767).
     fn curve_columns(instance: &Instance, tree: &Tree) -> Vec<(NodeId, String)> {
         let Some(graph) = Self::attached_graph(instance) else {
             return Vec::new();
@@ -1222,21 +1226,18 @@ impl ExtensionsState {
             .iter()
             .flat_map(|panel| panel.series.iter().map(move |series| (panel, series)))
         {
-            if curves.iter().any(|(c, _)| *c == series.y) {
+            let Some(y) = column_of(series) else {
                 continue;
-            }
-            let own = instance.result.values().any(|r| *r == series.y);
-            if own || !(series.visible || Some(series.y) == current) {
-                continue;
-            }
-            // The picker hands over the whole column: a "row" series with no
-            // typed name must not give it the name of its row.
-            let label = if series.row.is_some() && series.name.is_empty() {
-                column_label(tree, series.y)
-            } else {
-                crate::state::series_list_label(tree, series, &panel.legend.text)
             };
-            curves.push((series.y, label));
+            if curves.iter().any(|(c, _)| *c == y) {
+                continue;
+            }
+            let own = instance.result.values().any(|r| *r == y);
+            if own || !(series.visible || Some(y) == current) {
+                continue;
+            }
+            let label = crate::state::series_list_label(tree, series, &panel.legend.text);
+            curves.push((y, label));
         }
         curves
     }
