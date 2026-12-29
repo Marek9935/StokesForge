@@ -68,10 +68,8 @@ of `window_detach.rs`; the Python engine stays in the main AppState.
   `graph_properties_menu`) paint the **content**: the top menu
   wraps it in a submenu that names the target, the right-click shows it
   flat. Check boxes are limited to real display toggles and leave the
-  menus open; an action or an exclusive choice closes the chain with its own
-  `ui.close()` (a click beside the entries closes nothing, #764: menus are
-  built only through `context_menu` / `menu_button` / `menu_config` of
-  `menu_sections.rs`). Do not create a parallel mutation path.
+  menus open; an action or an exclusive choice closes the chain (`ui.close()`,
+  #764). Do not create a parallel mutation path.
 - Menu bar (#343): switching on hover from one title to another is a single
   helper, `toggle_on_hover` (`app/menus.rs`), called after all the titles
   (each `*_menu` returns the `Response` of its title); egui does not do it for
