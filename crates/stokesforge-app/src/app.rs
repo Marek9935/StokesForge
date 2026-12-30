@@ -375,6 +375,9 @@ pub struct StokesForgeApp {
     /// [`StokesForgeApp::open_tab`] when the reopened tab was already an
     /// existing floating window (see the top doc of `window_stack.rs`).
     focus_next: Option<Tab>,
+    /// Detached tabs whose OS window [`StokesForgeApp::open_tab`] was asked to
+    /// show (#797), served by [`StokesForgeApp::raise_detached_windows`].
+    raise_detached: Vec<Tab>,
     /// A graph view (and its shape cache, phase R4) per **open** graph — that
     /// is, one that has had a tab at least once, the entry survives the
     /// closing of the tab. One cache per view is the rule
@@ -595,6 +598,7 @@ impl StokesForgeApp {
             cascade_rank: restored.cascade_rank,
             next_cascade: restored.next_cascade,
             focus_next: None,
+            raise_detached: Vec::new(),
             graph_views: HashMap::new(),
             theme_drawings: None,
             collapsed_tabs: restored.collapsed_tabs,
@@ -1800,6 +1804,24 @@ impl StokesForgeApp {
             self.close_detached_tab(*tab);
         }
         self.close_floating_tabs(close_requests);
+        self.raise_detached_windows(ctx);
+    }
+
+    /// Brings forward the detached windows a gesture asked to open (#797).
+    /// Native Wayland ignores `Focus` without an activation token: the
+    /// attention request is what the system shows there.
+    fn raise_detached_windows(&mut self, ctx: &egui::Context) {
+        for tab in std::mem::take(&mut self.raise_detached) {
+            let viewport = egui::ViewportId::from_hash_of(tab);
+            for command in [
+                // A minimised window ignores `Focus`: restore it first (#579).
+                egui::ViewportCommand::Minimized(false),
+                egui::ViewportCommand::Focus,
+                egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational),
+            ] {
+                ctx.send_viewport_cmd_to(viewport, command);
+            }
+        }
     }
 
     /// The open tabs, floating or detached (#327).
@@ -1915,6 +1937,8 @@ impl StokesForgeApp {
         window_band::publish_dialog(ctx, self.state.open_dialog());
         pick_mode::publish(ctx, &self.state);
         self.wake_pick_flash(ctx);
+        // An action may have asked to open a detached tab.
+        self.raise_detached_windows(ctx);
     }
 
     /// A dialog that just opened always belongs to the main window (#472). When
