@@ -750,6 +750,8 @@ mod tests {
         bench
             .app
             .set_figure_offer(Box::new(Fake(Arc::clone(&offered))));
+        // The image copy: on Windows the default is the object alone (#788).
+        bench.app.state.set_copy_object_only(false);
         // Every pass so far was before the gesture; no root pass follows.
         bench.child(Pass::child().events(vec![egui::Event::Copy]));
         let offers = offered.lock().unwrap().clone();
