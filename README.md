@@ -1,31 +1,54 @@
-# StokesForge — `main` branch
+# StokesForge
 
-The reference repository is on GitLab (`gitlab.com/askrzypczak/stokesforge`):
-issues, releases and downloads live there. The GitHub repository is a
-read-only mirror, used for the Linux CI.
+Analysis and plotting of scientific data, on Linux and Windows: workbooks,
+publication figures, curve fitting and Python scripting, in the spirit of
+OriginLab. Free software (GPL-3.0-or-later), written in Rust.
 
-This branch is dedicated to the port of StokesForge to Rust. PyQt/PySide is
-no longer on the agenda here — active development happens in the Cargo
-workspace at the root.
+**[Download](https://gitlab.com/askrzypczak/stokesforge/-/releases)** ·
+**[User manual](https://askrzypczak.gitlab.io/stokesforge/)** ·
+**[Report a problem](https://gitlab.com/askrzypczak/stokesforge/-/issues)**
 
-## Layout
+![The StokesForge main window: Project Manager, a workbook, a graph and the Object Manager](manual/src/images/interface-main-window.png)
 
-- **`crates/`** — the Cargo workspace: fourteen crates, from the data model
-  to the window. The dependency graph and the role of each crate are in
-  [`docs/architecture.md`](docs/architecture.md).
-- **`docs/`** — the code documentation, with [`docs/README.md`](docs/README.md)
-  as the entry point. `docs/archive/` keeps the earlier design documents
-  (specifications, roadmaps, reports): history, not reference.
-- **`manual/`** — the user manual (mdBook), published at
-  <https://askrzypczak.gitlab.io/stokesforge/> with each final release.
-- **`scripts/`** — vendoring of uv, the test interpreter, assembly of the
-  distributions in `dist/`.
-- **`vendor/`** — uv (not versioned) and the embedded fonts.
+## What it does
 
-The old Python/Qt implementation was removed from this branch; it still exists
-under the `legacy-python` tag.
+- **Import** instrument files (CSV, TXT and other text exports) with a live
+  preview, and read the workbooks of Origin projects (`.opj`, `.opju`)
+  ([manual](https://askrzypczak.gitlab.io/stokesforge/guide/import.html)).
+- **Plot** with several layers and axes, then export to SVG, PDF or PNG, or
+  copy the graph into another document
+  ([graphs](https://askrzypczak.gitlab.io/stokesforge/guide/graphs.html), [export](https://askrzypczak.gitlab.io/stokesforge/guide/export.html)).
+- **Analyse**: curve fitting, peak decomposition, deconvolution, baseline,
+  integration ([manual](https://askrzypczak.gitlab.io/stokesforge/guide/analysis.html)).
+- **Script** in Python with `pyst`, numpy and scipy included, and add your own
+  tools as extensions ([console](https://askrzypczak.gitlab.io/stokesforge/scripting/console.html),
+  [extensions](manual/src/guide/extensions.md)).
+
+### Peak decomposition
+
+![The analysis window splitting a spectrum into two Gaussian peaks, with residuals and results](manual/src/images/analysis-peaks.png)
+
+### Import
+
+![The import window recognising a JASCO spectrum and showing what each header line becomes](manual/src/images/import-overview.png)
 
 ## Getting started
+
+[Installation](https://askrzypczak.gitlab.io/stokesforge/getting-started/installation.html), then
+[your first project](https://askrzypczak.gitlab.io/stokesforge/getting-started/first-project.html). The first
+start opens a demonstration project.
+
+## For developers
+
+The reference repository is on
+[GitLab](https://gitlab.com/askrzypczak/stokesforge); the GitHub repository is
+a read-only mirror, used for CI.
+
+- **`crates/`**: the Cargo workspace, from the data model to the window. The
+  role of each crate is in [`docs/architecture.md`](docs/architecture.md).
+- **`docs/`**: the code documentation, starting at
+  [`docs/README.md`](docs/README.md).
+- **`manual/`**: the sources of the user manual (mdBook).
 
 ```sh
 cargo build --workspace
@@ -33,12 +56,9 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-`rust-toolchain.toml` pins the stable toolchain + `rustfmt`/`clippy`.
-
-There is no optional feature and no Python in the application: scripts run in a
-separate Python prepared by uv. Typst (scientific notation) is a hard dependency,
-always compiled. See
-[`docs/architecture.md`](docs/architecture.md#features).
+`rust-toolchain.toml` pins the toolchain. There is no optional feature and no
+Python in the application process: scripts run in a separate Python prepared
+by uv.
 
 ## License and contributions
 
