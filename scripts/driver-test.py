@@ -283,6 +283,16 @@ class Gestures(Base):
             head = ev[:down]
             self.assertEqual([e[0] for e in head[:6]], ["move", "frame"] * 3)
 
+    def test_move_glides_without_a_pause(self):
+        ev = self.d.plan_move(480, 412, 697, 456)
+        moves = [e[1:] for e in ev if e[0] == "move"]
+        self.assertGreaterEqual(len(moves), 20)
+        self.assertEqual(moves[-1], (697, 456))
+        self.assertEqual(moves, sorted(moves))                     # straight on, never back
+        self.assertEqual(ev[-1], ("settle",))
+        self.assertEqual({e[0] for e in ev[:-1]}, {"move", "sleep"})  # no wait on the way
+        self.assertLessEqual(max(e[1] for e in ev if e[0] == "sleep"), 0.02)
+
     def test_drag_plan_waits_for_frames_only_after_the_press(self):
         ev = self.d.plan_drag(100, 100, 200, 160)
         self.assertEqual(self.long_sleeps(ev), [])
