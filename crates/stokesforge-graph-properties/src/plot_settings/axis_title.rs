@@ -3,8 +3,10 @@
 use super::fields::{formula_field, text_size_row, TextBasis};
 use stokesforge_app_state::tr;
 use stokesforge_plot::AxisSpec;
+use stokesforge_widgets::color_picker::color_button;
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::form::Form;
+use stokesforge_widgets::hover_help::help_beside;
 use stokesforge_widgets::target_page::TargetPage;
 
 /// Show axis, the axis colour, then the title with its colour and size.
@@ -27,14 +29,19 @@ pub(super) fn axis_title_rows(
         .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"))
         .changed()
     });
-    commit |= form.color(
-        &tr!("plot-axes-color"),
-        &mut axis.tick_color,
-        ColorUsage::Text,
-        Some(&tr!("plot-color-auto-graph")),
-        env,
-    );
-    form.note(tr!("plot-axes-color-note"));
+    let label = tr!("plot-axes-color");
+    commit |= form.row(&label, |ui| {
+        help_beside(ui, tr!("plot-axes-color", "hint"), |ui| {
+            color_button(
+                ui,
+                &label,
+                &mut axis.tick_color,
+                ColorUsage::Text,
+                Some(&tr!("plot-color-auto-graph")),
+                env,
+            )
+        })
+    });
     // No section heading: it would read « Axis title » above « Axis title »
     // (#506); the group only holds the title and its colour.
     commit |= formula_field(

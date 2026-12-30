@@ -1202,7 +1202,7 @@ mod tests {
     fn the_body_draws_each_tab_from_its_arguments_and_returns_nothing_to_act_on() {
         let context = stokesforge_ui_testkit::context();
         let cases = [
-            (PlotSettingsTab::Graph, tr!("plot-general-dark-note")),
+            (PlotSettingsTab::Graph, tr!("plot-stale-warning")),
             (PlotSettingsTab::Axes, tr!("plot-axes-scale")),
             (PlotSettingsTab::Series, tr!("plot-series-line-width")),
             (PlotSettingsTab::Legend, tr!("plot-legend-show")),

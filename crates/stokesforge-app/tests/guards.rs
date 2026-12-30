@@ -3956,7 +3956,7 @@ const PUB_CAPS: [(&str, usize); 9] = [
     ("import-wizard/", 9),
     ("grid/", 25),
     ("ui-testkit/", 25),
-    ("ui-memory/", 19),
+    ("ui-memory/", 27),
 ];
 
 /// The number of `pub` items (a `pub` not followed by `(`: `pub(crate)`,
@@ -4453,7 +4453,7 @@ enum DoorKind {
 
 /// The egui-memory calls the door guard looks for in a function body, as text:
 /// the direct accesses of the crates not migrated yet (#702). The egui
-/// drag-and-drop state (#710) is read by `MEMORY_WORDS` and `has_drag_call`.
+/// drag payload is `DragPayload` (#728), the dragged widget `has_drag_call`.
 const MEMORY_MARKERS: [&str; 9] = [
     "get_temp",
     "insert_temp",
@@ -4467,18 +4467,17 @@ const MEMORY_MARKERS: [&str; 9] = [
 ];
 
 /// What reaches egui memory through `stokesforge-ui-memory` (#702): the three
-/// storage types written with their turbofish (`Slot::<K>::get`, every call site
+/// storage types and `DragPayload` (#728) written with their turbofish (`Slot::<K>::get`, every call site
 /// of the repo does; a bare `Slot` is also the name of a foreign enum, as in
 /// `analysis_preview::Slot`) and the two functions on egui's own state as whole
 /// identifiers. `SlotKey` or `slot` alone is no marker. A file never renames them
 /// (`every_ui_memory_import_keeps_its_names`).
-const MEMORY_TURBOFISH: [&str; 3] = ["Slot", "Mailbox", "PassLocal"];
-const MEMORY_WORDS: [&str; 3] = ["forget_scroll_areas", "set_panel_state", "DragAndDrop"];
+const MEMORY_TURBOFISH: [&str; 4] = ["Slot", "Mailbox", "PassLocal", "DragPayload"];
+const MEMORY_WORDS: [&str; 2] = ["forget_scroll_areas", "set_panel_state"];
 
-/// Does `text` call an egui drag-and-drop function (#710): an identifier that
-/// starts with `dnd_` (`dnd_hover_payload`, `dnd_set_drag_payload`; the start of
-/// the identifier only, `object_dnd` and `project_dnd` are module names) or
-/// `dragged_id`, followed by `(` or `::<`? A variable of that name is no call.
+/// Does `text` call `Context::dragged_id` (#710)? A variable of that name is no
+/// call. egui's payload functions need no text here: clippy refuses them outside
+/// `stokesforge-ui-memory` (#728).
 fn has_drag_call(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -4490,13 +4489,13 @@ fn has_drag_call(text: &str) -> bool {
         let word = ident_at(&chars, i);
         let mut after = i + word.chars().count();
         i = after;
-        if !(word.starts_with("dnd_") || word == "dragged_id") {
+        if word != "dragged_id" {
             continue;
         }
         while chars.get(after).is_some_and(|c| c.is_whitespace()) {
             after += 1;
         }
-        if chars.get(after) == Some(&'(') || starts_with_at(&chars, after, "::<") {
+        if chars.get(after) == Some(&'(') {
             return true;
         }
     }
@@ -5097,9 +5096,9 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
 /// What it reads: the production functions of [`door_prefixes`] (panel crates, shared pieces and the widget kit), each by its short name; a function reaches memory when its body, or
 /// the body of a same-crate function it mentions, holds `get_temp`,
 /// `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`,
-/// `data_mut(` or `.data(`, `memory.data.`, `remove::<`, or, for the egui
-/// drag-and-drop state (#710), the word `DragAndDrop`, a call to an identifier
-/// that starts with `dnd_`, or a call to `dragged_id`.
+/// `data_mut(` or `.data(`, `memory.data.`, `remove::<`, a storage type of
+/// `stokesforge-ui-memory` or `DragPayload` with its turbofish, or a call to
+/// `dragged_id` (#710, #728).
 ///
 /// Its limits, on purpose: the closure goes by name and by the way the name is
 /// written (`.name(` a method, `name(` a free function, `X::name` either, a
@@ -5349,8 +5348,8 @@ fn bare_pub_key_offenders(sources: &[SourceFile]) -> Vec<String> {
     offenders
 }
 
-/// `src/path:line` of every `use stokesforge_ui_memory::…` or `use egui::DragAndDrop`
-/// that renames something with `as`, and of every `type` alias over `Slot`, `Mailbox` or `PassLocal`
+/// `src/path:line` of every `use stokesforge_ui_memory::…`
+/// that renames something with `as`, and of every `type` alias over `Slot`, `Mailbox`, `PassLocal` or `DragPayload`
 /// (in a file that names the crate): the door guard looks for those and for
 /// `forget_scroll_areas` and `set_panel_state` by their names.
 ///
@@ -5375,9 +5374,7 @@ fn memory_rename_offenders(sources: &[SourceFile]) -> Vec<String> {
             let renames = statement
                 .split(|c: char| !is_ident(c))
                 .any(|word| word == "as");
-            // `use egui::DragAndDrop as D;` hides the word the door guard reads (#710).
-            let drag_rename = renames && has_word(&statement, "DragAndDrop");
-            if (statement.contains("stokesforge_ui_memory") && renames) || drag_rename {
+            if statement.contains("stokesforge_ui_memory") && renames {
                 offenders.push(format!(
                     "src/{}:{}",
                     file.path,
@@ -5397,10 +5394,8 @@ fn memory_rename_offenders(sources: &[SourceFile]) -> Vec<String> {
                 .map_or(mask.len(), |e| i + e);
             let statement: String = mask[i..end].iter().collect();
             let aliases = statement.split_once('=').is_some_and(|(_, rhs)| {
-                rhs.split(|c: char| !is_ident(c)).any(|word| {
-                    word == "DragAndDrop"
-                        || (names_memory && matches!(word, "Slot" | "Mailbox" | "PassLocal"))
-                })
+                rhs.split(|c: char| !is_ident(c))
+                    .any(|word| names_memory && MEMORY_TURBOFISH.contains(&word))
             });
             if aliases {
                 offenders.push(format!(
@@ -5433,9 +5428,8 @@ fn every_ui_memory_import_keeps_its_names() {
     assert!(
         offenders.is_empty(),
         "a `use stokesforge_ui_memory::…` renames an item with `as`, or a `type` alias \
-         names `Slot`, `Mailbox` or `PassLocal`, or `DragAndDrop` is renamed; the door guard reads \
-         `Slot`, `Mailbox`, `PassLocal`, `forget_scroll_areas`, `set_panel_state` and \
-         `DragAndDrop` by their names: {offenders:?}"
+         names `Slot`, `Mailbox`, `PassLocal` or `DragPayload`; the door guard reads \
+         them, `forget_scroll_areas` and `set_panel_state` by their names: {offenders:?}"
     );
 }
 
@@ -5492,6 +5486,7 @@ fn the_key_and_import_guards_see_a_pub_key_and_a_rename() {
         "use stokesforge_ui_memory::Slot;\ntype Cell<K> = Slot<K>;",
         "use stokesforge_ui_memory::*;\npub type Box2 = Mailbox<K>;",
         "use stokesforge_ui_memory::PassLocal;\ntype P = (u8, PassLocal<K>);",
+        "use stokesforge_ui_memory::DragPayload;\ntype D = DragPayload<P>;",
     ] {
         assert_eq!(
             memory_rename_offenders(&[widget(code)]).len(),
@@ -5499,15 +5494,6 @@ fn the_key_and_import_guards_see_a_pub_key_and_a_rename() {
             "alias missed: {code}"
         );
     }
-    assert_eq!(
-        memory_rename_offenders(&[widget("use egui::DragAndDrop as D;")]).len(),
-        1
-    );
-    assert!(memory_rename_offenders(&[widget("use egui::DragAndDrop;")]).is_empty());
-    assert_eq!(
-        memory_rename_offenders(&[widget("type D = egui::DragAndDrop;")]).len(),
-        1
-    );
     for code in [
         "use stokesforge_ui_memory::{Key, Slot};",
         "use std::collections::HashMap as Map;",
@@ -5544,11 +5530,10 @@ fn the_key_and_import_guards_see_a_pub_key_and_a_rename() {
     assert_eq!(door("Slot::<K>::set(ctx, Id::NULL, 1);"), 1);
 }
 
-/// The witness of #710: the door guard sees egui drag-and-drop state. A `pub fn`
-/// of the kit that calls `DragAndDrop`, directly or through one private hop, or a
-/// `dnd_*` or `dragged_id` call, is a door; a module path `object_dnd::`, a
-/// variable of those names, a comment, test code and a `pub(crate)` function are
-/// not.
+/// The witness of #710 and #728: the door guard sees the drag state. A `pub fn`
+/// of the kit that names `DragPayload::<P>`, directly or through one private hop,
+/// or calls `dragged_id`, is a door; another type whose name ends the same way, a
+/// variable, a comment, test code and a `pub(crate)` function are not.
 #[test]
 fn the_door_guard_sees_drag_state() {
     let doors = |code: &str| {
@@ -5557,27 +5542,16 @@ fn the_door_guard_sees_drag_state() {
             .len()
     };
     let body = |body: &str| format!("pub fn f(r: &Response, ctx: &Context) {{ {body} }}");
+    assert_eq!(doors(&body("DragPayload::<P>::is_active(ctx);")), 1);
     assert_eq!(
-        doors(&body("egui::DragAndDrop::has_payload_of_type::<P>(ctx);")),
+        doors("pub fn f(ctx: &Context) { hop(ctx); }\nfn hop(ctx: &Context) { DragPayload::<P>::is_active(ctx); }"),
         1
     );
-    assert_eq!(
-        doors("pub fn f(ctx: &Context) { hop(ctx); }\nfn hop(ctx: &Context) { egui::DragAndDrop::has_payload_of_type::<P>(ctx); }"),
-        1
-    );
-    assert_eq!(doors(&body("r.dnd_hover_payload::<P>();")), 1);
-    // `DragAndDrop` is a whole identifier.
-    assert_eq!(doors(&body("MyDragAndDropState::new();")), 0);
-    assert_eq!(doors(&body("r.dnd_set_drag_payload(P {});")), 1);
     assert_eq!(doors(&body("ctx.dragged_id();")), 1);
     for code in [
-        body("object_dnd::begin(slot);"),
-        body("project_dnd::end(slot);"),
-        body("let dnd_state = 1;"),
-        // `dnd_` inside an identifier is no drag call: the start only counts.
-        body("pre_dnd_hover(r); r.my_dnd_set(1);"),
+        body("ColumnDragPayload::<P>::new();"),
         body("let dragged_id = x;"),
-        body("// ctx.dragged_id(); egui::DragAndDrop::clear_payload(ctx);"),
+        body("// ctx.dragged_id(); DragPayload::<P>::cancel(ctx);"),
         "#[cfg(test)]\nmod tests { pub fn f(ctx: &Context) { ctx.dragged_id(); } }".to_string(),
         "pub(crate) fn f(ctx: &Context) { ctx.dragged_id(); }".to_string(),
     ] {
@@ -5585,166 +5559,78 @@ fn the_door_guard_sees_drag_state() {
     }
 }
 
-/// The egui drag-and-drop calls the payload guard reads, with the position of
-/// the payload argument when it has one (`None`: the type is in the turbofish).
-const PAYLOAD_SETTERS: [(&str, usize); 3] = [
-    ("dnd_set_drag_payload", 0),
-    ("dnd_drag_source", 1),
-    ("set_payload", 1),
-];
-
-/// The payload types of the drag-and-drop calls of one production source, and
-/// the number of set sites whose type is not readable. A type is read from:
-/// the turbofish of `DragAndDrop::payload::<T>` (and `take_payload`,
-/// `has_payload_of_type`, `set_payload`), of `dnd_hover_payload::<T>` and
-/// `dnd_release_payload::<T>`; and, at a `dnd_set_drag_payload(x)`,
-/// `dnd_drag_source(id, x, …)` or `set_payload(ctx, x)`, the head of `x` when it
-/// is a struct literal or a path (`T { … }`, `T::new(…)`). A bare variable
-/// (`payload.clone()`) is not readable: the set site is then counted, and the
-/// file's count must equal its entry in `UNREADABLE_PAYLOAD_SETS`.
+/// The payload types of the `DragPayload::<T>` of one production source
+/// (#728), and the lines that name `DragPayload` any other way outside a `use`
+/// (`DragPayload::begin`, `<DragPayload<T>>::get`), which the guards do not read.
 fn drag_payload_types(file: &SourceFile) -> (Vec<(String, usize)>, Vec<usize>) {
+    const DOOR: &str = "DragPayload";
     let source = file.production();
     let mask = &source.mask;
     let mut types = Vec::new();
-    let mut opaque = Vec::new();
+    let mut untyped = Vec::new();
     for i in 0..mask.len() {
-        if i > 0 && is_ident(mask[i - 1]) {
+        if !word_at(mask, i, DOOR) {
             continue;
-        }
-        let name = ident_at(mask, i);
-        let reads_turbofish = (name.starts_with("dnd_") && name.ends_with("_payload"))
-            || (name.ends_with("payload")
-                || name == "has_payload_of_type"
-                || name == "take_payload")
-                && i >= "DragAndDrop::".len()
-                && starts_with_at(mask, i - "DragAndDrop::".len(), "DragAndDrop::");
-        let after = i + name.chars().count();
-        if reads_turbofish && starts_with_at(mask, after, "::<") {
-            let tail: String = mask[after + 3..]
-                .iter()
-                .take_while(|c| **c != '>')
-                .collect();
-            let ty: String = tail
-                .rsplit("::")
-                .next()
-                .unwrap_or("")
-                .chars()
-                .filter(|c| is_ident(*c))
-                .collect();
-            if !ty.is_empty() {
-                types.push((ty, line_of(&source.original, i)));
-            }
-        }
-        let Some((_, index)) = PAYLOAD_SETTERS.iter().find(|(n, _)| *n == name) else {
-            continue;
-        };
-        if !mask.get(after).is_some_and(|c| *c == '(') {
-            continue;
-        }
-        let Some(close) = closing(mask, after) else {
-            continue;
-        };
-        let args: String = mask[after + 1..close].iter().collect();
-        let mut depth = 0i32;
-        let mut parts = vec![String::new()];
-        for c in args.chars() {
-            match c {
-                '(' | '[' | '{' => depth += 1,
-                ')' | ']' | '}' => depth -= 1,
-                ',' if depth == 0 => {
-                    parts.push(String::new());
-                    continue;
-                }
-                _ => {}
-            }
-            parts.last_mut().expect("one part").push(c);
         }
         let line = line_of(&source.original, i);
-        let arg = parts
-            .get(*index)
-            .map_or("", |a| a.trim())
-            .trim_start_matches('&');
-        let path: String = arg
-            .chars()
-            .take_while(|c| is_ident(*c) || *c == ':')
-            .collect();
-        let head = path
-            .split("::")
-            .find(|s| s.starts_with(|c: char| c.is_uppercase()));
-        match head {
-            Some(ty) => types.push((ty.to_string(), line)),
-            None => opaque.push(line),
+        if !starts_with_at(mask, i + DOOR.len(), "::<") {
+            let start = mask[..i]
+                .iter()
+                .rposition(|c| matches!(c, ';' | '}'))
+                .map_or(0, |end| end + 1);
+            let statement: String = mask[start..i].iter().collect();
+            if !has_word(&statement, "use") {
+                untyped.push(line);
+            }
+            continue;
         }
+        let after = i + DOOR.len() + "::".len();
+        let path: String = mask[after + 1..]
+            .iter()
+            .take_while(|c| !matches!(c, '<' | '>'))
+            .collect();
+        let ty = path.rsplit("::").next().unwrap_or("").trim();
+        types.push((ty.to_string(), line));
     }
-    (types, opaque)
+    (types, untyped)
 }
 
 /// `(offenders, stale)`: the payload types of the covered production sources
-/// that `allowed` does not list (`path:line (type)`), the files whose number of
-/// set sites with an unreadable type differs from `unreadable` (`(path, count)`,
-/// 0 when not listed), and, as stale, the listed types no covered source names
-/// and the listed files with no unreadable set site left.
+/// that `allowed` does not list and the uses without a readable type
+/// (`path:line (type)`), and, as stale, the listed types no covered source names.
 fn drag_payload_offenders(
     sources: &[SourceFile],
     prefixes: &[&str],
     allowed: &[&str],
-    unreadable: &[(&str, usize)],
 ) -> (Vec<String>, Vec<String>) {
     let mut offenders = Vec::new();
     let mut seen: Vec<String> = Vec::new();
-    let mut counted: Vec<&str> = Vec::new();
     for file in sources
         .iter()
         .filter(|f| prefixes.iter().any(|p| f.path.starts_with(p)))
     {
-        let (types, opaque) = drag_payload_types(file);
-        for (ty, line) in &types {
+        let (types, untyped) = drag_payload_types(file);
+        for (ty, line) in types {
             if allowed.contains(&ty.as_str()) {
-                seen.push(ty.clone());
+                seen.push(ty);
             } else {
                 offenders.push(format!("src/{}:{line} ({ty})", file.path));
             }
         }
-        let expected = unreadable
-            .iter()
-            .find(|(path, _)| *path == file.path)
-            .map_or(0, |(_, n)| *n);
-        if !opaque.is_empty() {
-            counted.push(file.path.as_str());
-        }
-        if opaque.len() != expected && !opaque.is_empty() {
+        for line in untyped {
             offenders.push(format!(
-                "src/{}: {} payload set site(s) of unreadable type at lines {opaque:?}, \
-                 UNREADABLE_PAYLOAD_SETS says {expected}",
-                file.path,
-                opaque.len()
+                "src/{}:{line} (write the type: `DragPayload::<T>::`)",
+                file.path
             ));
         }
     }
-    let mut stale: Vec<String> = allowed
+    let stale = allowed
         .iter()
         .filter(|ty| !seen.iter().any(|s| s == *ty))
         .map(|ty| ty.to_string())
         .collect();
-    stale.extend(
-        unreadable
-            .iter()
-            .filter(|(path, _)| !counted.contains(path))
-            .map(|(path, _)| path.to_string()),
-    );
     (offenders, stale)
 }
-
-/// The files that set a drag payload whose type the guard cannot read (a bare
-/// variable, `payload.clone()`), with the exact number of such set sites: the
-/// type is then only named by a turbofish read elsewhere, and a new unreadable
-/// site must be seen. `(path, count, reason)`.
-const UNREADABLE_PAYLOAD_SETS: [(&str, usize, &str); 1] = [(
-    "grid/grid.rs",
-    2,
-    "S5: the column grips and the row grips (`dnd_set_drag_payload(payload.clone())`) set \
-     the payload the state built, a `ColumnDragPayload` and a `RowDragPayload`",
-)];
 
 /// The drag-and-drop payloads a panel crate, a shared piece or the widget kit sets or reads,
 /// which cross to the shell (#698): `(type, reason)`. A drag payload is an exchange through
@@ -5768,20 +5654,16 @@ const PANEL_DRAG_PAYLOADS: [(&str, &str); 3] = [
     ),
 ];
 
-/// A3, the drag payloads (#698, #702): every egui drag-and-drop payload type a panel
-/// crate, a shared piece or the widget kit sets or reads is listed in [`PANEL_DRAG_PAYLOADS`]
-/// with the reason it crosses a crate boundary; an unlisted type and a listed
-/// type no covered source names both fail. How the type is read: see
-/// [`drag_payload_types`].
+/// A3, the drag payloads (#698, #702): every drag payload type a panel crate, a
+/// shared piece or the widget kit sets or reads is listed in
+/// [`PANEL_DRAG_PAYLOADS`] with the reason it crosses a crate boundary; an unlisted
+/// type, a use without its type and a listed type no covered source names all
+/// fail. How the type is read: see [`drag_payload_types`].
 #[test]
 fn every_drag_payload_of_a_panel_crate_is_listed() {
     let allowed: Vec<&str> = PANEL_DRAG_PAYLOADS.iter().map(|(t, _)| *t).collect();
-    let unreadable: Vec<(&str, usize)> = UNREADABLE_PAYLOAD_SETS
-        .iter()
-        .map(|(path, n, _)| (*path, *n))
-        .collect();
     let (offenders, stale) =
-        drag_payload_offenders(&sources::sources(), &door_prefixes(), &allowed, &unreadable);
+        drag_payload_offenders(&sources::sources(), &door_prefixes(), &allowed);
     assert!(
         offenders.is_empty(),
         "a panel crate or a shared piece uses a drag payload not in PANEL_DRAG_PAYLOADS: \
@@ -5789,8 +5671,8 @@ fn every_drag_payload_of_a_panel_crate_is_listed() {
     );
     assert!(
         stale.is_empty(),
-        "PANEL_DRAG_PAYLOADS lists a type, or UNREADABLE_PAYLOAD_SETS a file, that no \
-         covered source has any more (remove the entry): {stale:?}"
+        "PANEL_DRAG_PAYLOADS lists a type that no covered source has any more \
+         (remove the entry): {stale:?}"
     );
     for (_, reason) in PANEL_DRAG_PAYLOADS {
         assert!(!reason.trim().is_empty(), "a payload needs its reason");
@@ -5798,72 +5680,52 @@ fn every_drag_payload_of_a_panel_crate_is_listed() {
 }
 
 /// The witness: an unlisted payload type in a planted `grid/` file is an
-/// offender, whether read from a turbofish or from a struct literal at a set
-/// site; a listed one is not, a listed one nobody names is stale; test code, a
-/// comment and an uncovered crate are not this guard's business.
+/// offender, and so is a use that leaves the type to inference; a listed one is
+/// not, a listed one nobody names is stale; test code, a comment, another type
+/// whose name ends the same way and an uncovered crate are not this guard's
+/// business.
 #[test]
 fn the_drag_payload_guard_sees_a_payload_and_a_stale_entry() {
     let grid = |code: &str| file("grid/a.rs", code);
     let check = |files: &[SourceFile], allowed: &[&str]| {
-        drag_payload_offenders(files, &door_prefixes(), allowed, &[])
+        drag_payload_offenders(files, &door_prefixes(), allowed)
     };
-    let (offenders, stale) = check(
-        &[grid(
-            "fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }",
-        )],
-        &[],
-    );
+    let read = "fn f(c: &Context) { DragPayload::<Foo>::get(c); }";
+    let (offenders, stale) = check(&[grid(read)], &[]);
     assert_eq!(offenders.len(), 1, "{offenders:?}");
     assert!(offenders[0].starts_with("src/grid/a.rs:") && offenders[0].contains("(Foo)"));
     assert!(stale.is_empty());
+    let (offenders, _) = check(
+        &[grid(
+            "fn f(c: &Context) { DragPayload::<crate::Foo<u8>>::get(c); }",
+        )],
+        &[],
+    );
+    assert!(offenders[0].contains("(Foo)"), "{offenders:?}");
+    // The type left to inference, even beside a listed one.
     for code in [
-        "fn f(r: Response) { r.dnd_set_drag_payload(Foo { a: 1 }); }",
-        "fn f(r: Response) { r.dnd_set_drag_payload(Foo::new(1)); }",
-        "fn f(ui: &mut Ui) { ui.dnd_drag_source(id, Foo { a: 1 }, |ui| {}); }",
-        "fn f(ui: &mut Ui) { ui.dnd_hover_payload::<Foo>(); }",
-        "fn f(c: &Context) { egui::DragAndDrop::has_payload_of_type::<crate::Foo>(c); }",
+        "fn f(c: &Context, p: Foo) { DragPayload::begin(c, p); }",
+        "fn f(c: &Context, p: Foo) { DragPayload::<_>::begin(c, p); }",
+        "fn f(c: &Context) { <DragPayload<Foo>>::get(c); }",
     ] {
-        let (offenders, _) = check(&[grid(code)], &[]);
-        assert_eq!(offenders.len(), 1, "not seen: {code}");
+        assert_eq!(
+            check(&[grid(code)], &["Foo"]).0.len(),
+            1,
+            "not seen: {code}"
+        );
     }
     // Listed, stale.
-    let (offenders, stale) = check(
-        &[grid(
-            "fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }",
-        )],
-        &["Foo"],
-    );
+    let (offenders, stale) = check(&[grid(read)], &["Foo"]);
     assert!(offenders.is_empty() && stale.is_empty());
     let (offenders, stale) = check(&[grid("fn f() {}")], &["Foo"]);
     assert!(offenders.is_empty());
     assert_eq!(stale, ["Foo"]);
-    // Unreadable set sites are counted per file, exactly.
-    let site = "fn f(r: Response, p: Foo) { r.dnd_set_drag_payload(p.clone()); }\n";
-    let read = "fn g(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }\n";
-    let counted = |text: &str, n: usize| {
-        drag_payload_offenders(
-            &[grid(text)],
-            &door_prefixes(),
-            &["Foo"],
-            &[("grid/a.rs", n)],
-        )
-    };
-    let two = format!("{site}{read}{}", site.replace("fn f", "fn h"));
-    let (offenders, stale) = counted(&two, 2);
-    assert!(offenders.is_empty() && stale.is_empty(), "{offenders:?}");
-    let three = format!("{two}{}", site.replace("fn f", "fn i"));
-    assert_eq!(counted(&three, 2).0.len(), 1, "a third site goes unseen");
-    assert_eq!(counted(&two, 3).0.len(), 1, "a missing site goes unseen");
-    assert_eq!(
-        check(&[grid(&format!("{site}{read}"))], &["Foo"]).0.len(),
-        1
-    );
-    let (_, stale) = counted(read, 2);
-    assert_eq!(stale, ["grid/a.rs"]);
     // Not this guard's business.
     for text in [
-        "#[cfg(test)]\nmod t { fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); } }",
-        "// egui::DragAndDrop::payload::<Foo>(c)\nfn f() {}",
+        "#[cfg(test)]\nmod t { fn f(c: &Context) { DragPayload::<Foo>::get(c); } }",
+        "// DragPayload::<Foo>::get(c)\nfn f() {}",
+        "fn f() { ColumnDragPayload::new(); }",
+        "fn a() {}\nuse stokesforge_ui_memory::{DragPayload, Key};",
     ] {
         assert!(
             check(&[grid(text)], &[]).0.is_empty(),
@@ -5871,9 +5733,8 @@ fn the_drag_payload_guard_sees_a_payload_and_a_stale_entry() {
         );
     }
     // The widget kit is covered since #702; the shell is not.
-    let payload = "fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }";
-    assert_eq!(check(&[file("widgets/a.rs", payload)], &[]).0.len(), 1);
-    assert!(check(&[file("app/a.rs", payload)], &[]).0.is_empty());
+    assert_eq!(check(&[file("widgets/a.rs", read)], &[]).0.len(), 1);
+    assert!(check(&[file("app/a.rs", read)], &[]).0.is_empty());
 }
 
 /// `crate -> dependency` of every manifest in `manifests` (name, text) that

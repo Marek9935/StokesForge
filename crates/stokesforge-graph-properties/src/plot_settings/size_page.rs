@@ -18,6 +18,7 @@ use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::field_state::{self, FieldIssue};
 use stokesforge_widgets::form::{choice, form_fixed, ChoiceOption, Form};
+use stokesforge_widgets::hover_help::{help_beside, help_text};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::number_field::{
     auto_number_field, format_value, number_field, number_field_noted,
@@ -238,9 +239,7 @@ pub(super) fn size_section(
     }
     form.section(tr!("plot-size"));
     let mut commit = figure_total_row(form, (tree, layout), spec, size_lock, unit);
-    form.note_dimmed(tr!("plot-size-figure-note"));
     commit |= placement_row(form, tree, spec);
-    form.note(tr!("plot-size-note"));
     commit
 }
 
@@ -366,6 +365,7 @@ fn total_row(
                 None => SizeLock::close(image),
             };
         }
+        help_text(ui, tr!("plot-size-total", "hint"));
         commit
     })
 }
@@ -537,7 +537,6 @@ fn free_size_section(
         return placement_row(form, tree, spec);
     };
     let mut commit = figure_total_row(form, (tree, Some(layout)), spec, size_lock, unit);
-    form.note_dimmed(tr!("plot-size-figure-note"));
     commit |= placement_row(form, tree, spec);
     commit
 }
@@ -579,7 +578,6 @@ pub(super) fn free_layer_rows(
     }
     commit |= ended;
     commit |= free_plot_area_rows(form, spec, panel, layout, unit);
-    form.note(tr!("plot-size-free-note"));
     commit
 }
 
@@ -631,8 +629,12 @@ fn free_plot_area_rows(
     for (field, label, points, quantity) in rows {
         let mut shown = unit.from_points(points);
         let id = ("graph_free", panel, field as u8);
-        let changed = form.row(label, |ui| {
-            number_field(ui, id, &mut shown, &quantity).changed
+        let changed = form.row(label, |ui| match field {
+            // The reminder of the two positions, once, on the first of them.
+            FreeField::Left => help_beside(ui, tr!("plot-size-position-left", "hint"), |ui| {
+                number_field(ui, id, &mut shown, &quantity).changed
+            }),
+            _ => number_field(ui, id, &mut shown, &quantity).changed,
         });
         if changed {
             commit |= set_free_field_in_draft(spec, panel, field, unit.to_points(shown));
