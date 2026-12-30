@@ -17,7 +17,7 @@ Subcommands (each call is independent; state lives in $SF_RUN_DIR):
                         is smaller to read (#517)
   click X Y [MODS+]left|right|double   moves the pointer and clicks (MODS: ctrl, shift, alt)
   drag X1 Y1 X2 Y2 [MODS]   hover, press, move in steps, release
-  move X Y              moves the pointer
+  move X Y              glides the pointer to X Y without a pause, then waits for the picture
   key NAME [NAME...]    keys (e.g. ctrl+n, F2, Return, Escape)
   type TEXT             types text
   stop [app]            kills the app, Xwayland and the compositor (process groups);
@@ -520,6 +520,17 @@ def plan_drag(x1, y1, x2, y2, mods=(), steps=30):
     return ev
 
 
+def plan_move(x0, y0, x, y, steps=40):
+    """A glide like a hand's (#787): egui keeps a submenu open only while the pointer moves
+    towards it, so a rest on another entry of the parent menu closes it. No wait on the way."""
+    x0, y0, x, y = int(x0), int(y0), int(x), int(y)
+    ev = []
+    for i in range(1, steps + 1):
+        ev += [("move", x0 + (x - x0) * i // steps, y0 + (y - y0) * i // steps), ("sleep", 0.008)]
+    ev.append(("settle",))
+    return ev
+
+
 def execute(events):
     from Xlib import X, XK
     from Xlib.ext import xtest
@@ -556,7 +567,8 @@ def drag(x1, y1, x2, y2, mods=()):
 
 
 def move(x, y):
-    execute([("move", int(x), int(y)), ("settle",)])
+    here = xconn().screen().root.query_pointer()
+    execute(plan_move(here.root_x, here.root_y, x, y))
 
 
 def press(d, keysym_name, mods=()):
