@@ -2702,7 +2702,7 @@ mod tests {
 
     /// #407: a width above what the figure allows, though the field accepts it,
     /// is brought back to that maximum and the field says why. Witness: only
-    /// the minimum flagged in `flag_total`.
+    /// the minimum answered in `typed_total_issue`.
     #[test]
     fn a_graph_width_above_the_maximum_is_lowered_with_its_reason() {
         let context = stokesforge_ui_testkit::context();
@@ -2745,7 +2745,7 @@ mod tests {
 
     /// #407: with the lock closed, a width whose ratio asks for a height below
     /// what the axes need turns the **height** field orange, with its sentence.
-    /// Witness: the other field not flagged in `type_total`.
+    /// Witness: no issue for the other field in `type_total`.
     #[test]
     fn a_height_raised_by_the_lock_is_flagged_on_the_height_field() {
         let context = stokesforge_ui_testkit::context();
@@ -2789,6 +2789,69 @@ mod tests {
             frames[0]
         );
         let hovered = hover_label(&context, &mut harness.state, &shown_minimum);
+        assert!(
+            is_painted(&hovered, &reason),
+            "{reason:?} not in {hovered:?}"
+        );
+    }
+
+    /// #755: the note on the Figure size field leaves with Escape, with the next
+    /// accepted value, and by itself after its two seconds. Witnesses:
+    /// `note_over` not read in `total_row`, or the deadline not read in
+    /// `active_note`.
+    #[test]
+    fn the_note_of_a_figure_size_leaves_on_escape_on_commit_and_in_time() {
+        #[derive(Debug)]
+        enum End {
+            Escape,
+            Commit,
+            Time,
+        }
+        let unit = stokesforge_app_state::length_unit::LengthUnit::Cm;
+        for end in [End::Escape, End::Commit, End::Time] {
+            let context = stokesforge_ui_testkit::context();
+            let mut harness = sized_harness();
+            harness.open(PlotSettingsTab::Size, None);
+            let minimum = minimum_width(&harness.model());
+            let shown = format_value(round_up_in_unit(minimum, unit), unit.decimals());
+            type_into(&context, &mut harness, &total_text(480.0), "0.5");
+            let orange = orange_frames(&context, &mut harness.state);
+            assert_eq!(orange.len(), 1, "{end:?}: {orange:?}");
+            match end {
+                End::Escape => {
+                    focus_field(&context, &mut harness.state, &shown);
+                    one_frame(&context, &mut harness.state, vec![key(egui::Key::Escape)]);
+                }
+                End::Commit => type_into(&context, &mut harness, &shown, "10"),
+                End::Time => {
+                    for _ in 0..150 {
+                        one_frame(&context, &mut harness.state, Vec::new());
+                    }
+                }
+            }
+            let orange = orange_frames(&context, &mut harness.state);
+            assert!(orange.is_empty(), "{end:?}: {orange:?}");
+        }
+    }
+
+    /// #755: a width above what the field itself accepts is brought back twice,
+    /// by the field then by the figure: the bubble gives the figure's maximum,
+    /// which the field shows. Witness: the lent note after the remembered state
+    /// in `edit_text_with_arrow`.
+    #[test]
+    fn a_width_above_the_bound_of_the_field_says_the_maximum_of_the_figure() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = sized_harness();
+        harness.open(PlotSettingsTab::Size, None);
+        type_into(&context, &mut harness, &total_text(480.0), "100000");
+        let unit = stokesforge_app_state::length_unit::LengthUnit::Cm;
+        let shown = total_text(image_size(&harness.model()).0);
+        let reason = tr!(
+            "plot-size-total-lowered",
+            maximum = shown.clone(),
+            unit = unit.symbol()
+        );
+        let hovered = hover_label(&context, &mut harness.state, &shown);
         assert!(
             is_painted(&hovered, &reason),
             "{reason:?} not in {hovered:?}"

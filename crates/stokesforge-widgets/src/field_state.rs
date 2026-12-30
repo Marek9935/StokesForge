@@ -19,7 +19,9 @@
 //!    title, S-T3).
 //! 2. [`flag`] — egui's memory (per field identifier) of a state that must
 //!    outlive the input: the 2 s orange frame, the red frame of an abandoned
-//!    input. Only the kit reads and clears it.
+//!    input. Private to the kit: a caller that brings a value back by a rule of
+//!    its own keeps its note and lends it to the field
+//!    ([`number_field_noted`](crate::number_field::number_field_noted), #755).
 //! 3. [`edit_text`] — the full cycle of a validated text field (draft,
 //!    Enter, focus loss, Escape) around a reading function
 //!    ([`Verdict`]). The "number" (#220) and "text" (#224) building blocks
@@ -153,7 +155,7 @@ impl Key for FlagKey {
 /// Remembers `issue` for field `id` for `seconds` ([`CLAMPED_SECONDS`] or
 /// [`REWRITTEN_SECONDS`]) starting from `now`, and wakes the interface at its
 /// deadline.
-pub fn flag(ctx: &egui::Context, id: egui::Id, issue: FieldIssue, now: f64, seconds: f64) {
+pub(crate) fn flag(ctx: &egui::Context, id: egui::Id, issue: FieldIssue, now: f64, seconds: f64) {
     Slot::<FlagKey>::set(
         ctx,
         id,
@@ -271,7 +273,7 @@ impl Key for DraftKey {
 /// ordinary page: that of its `TextEdit` and of its remembered state. On the
 /// page of a target it also holds the target
 /// ([`TargetPage::field_id`](crate::target_page::TargetPage::field_id)).
-pub fn field_id(ui: &egui::Ui, id_salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+pub(crate) fn field_id(ui: &egui::Ui, id_salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
     ui.make_persistent_id(id_salt)
 }
 
@@ -301,6 +303,9 @@ pub(crate) fn discard_draft(ctx: &egui::Context, id: egui::Id) {
 pub struct Edited<T> {
     pub value: Option<T>,
     pub response: egui::Response,
+    /// The field dropped or replaced this pass the state it showed: a note the
+    /// caller lent is over ([`edit_text_with_arrow`]).
+    pub(crate) note_over: bool,
 }
 
 /// A one-line text field following the standard's cycle: `current` is the value
@@ -339,7 +344,7 @@ pub fn edit_text_hinted<T>(
         id_salt,
         (width, 0.0),
         (current, current),
-        hint,
+        (hint, None),
         parse,
     )
 }
@@ -354,21 +359,28 @@ pub fn edit_text_hinted<T>(
 /// number shown rounded when closed and whole when open: the draft made on
 /// the frame the focus arrives must hold the whole text, or leaving without
 /// typing would write the rounded one back.
+///
+/// `aside` is `(hint, note)`: the greyed-out text of an empty field, and what
+/// the caller has to say about the value (#755). The note shows like the
+/// remembered state, and before it: the caller wrote it on the commit that set
+/// that state, or later. An unreadable draft still shows first.
 pub(crate) fn edit_text_with_arrow<T>(
     ui: &mut egui::Ui,
     page: Option<&TargetPage>,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     size: (f32, f32),
     texts: (&str, &str),
-    hint: &str,
+    aside: (&str, Option<&FieldIssue>),
     parse: impl Fn(&str) -> Verdict<T>,
 ) -> Edited<T> {
+    let (hint, note) = aside;
     let (shown, opened) = texts;
     let (width, arrow_room) = size;
     let id = field_id_in(ui, page, id_salt);
     let ctx = ui.ctx().clone();
     let now = ui.input(|input| input.time);
 
+    let mut note_over = false;
     let mut draft = Slot::<DraftKey>::get(&ctx, id);
     // A draft outlives neither its focus nor the egui announcement of its
     // loss: one left behind (field not drawn for a while, target changed)
@@ -383,6 +395,7 @@ pub(crate) fn edit_text_with_arrow<T>(
     {
         Slot::<DraftKey>::remove(&ctx, id);
         clear(&ctx, id);
+        note_over = true;
         draft = None;
     }
     // Leaving the field counts only for an open input: egui may
@@ -439,6 +452,15 @@ pub(crate) fn edit_text_with_arrow<T>(
     if !matches!(step, Step::Keep) {
         ctx.request_repaint();
     }
+    // The steps below that clear or replace the remembered state.
+    note_over |= !matches!(
+        step,
+        Step::Keep
+            | Step::Reject {
+                stay_open: true,
+                ..
+            }
+    );
     let mut committed = None;
     match step {
         Step::Keep => {
@@ -492,12 +514,14 @@ pub(crate) fn edit_text_with_arrow<T>(
             _ => None,
         })
         .flatten();
-    if let Some(issue) = live.or_else(|| active(&ctx, id, now)) {
+    let lent = note.filter(|_| !note_over).cloned();
+    if let Some(issue) = live.or(lent).or_else(|| active(&ctx, id, now)) {
         show_issue(ui, &response, &issue);
     }
     Edited {
         value: committed,
         response,
+        note_over,
     }
 }
 

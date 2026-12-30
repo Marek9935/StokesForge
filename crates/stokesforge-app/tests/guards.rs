@@ -3609,9 +3609,10 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// they would give the field an identifier without the target (#498).
 /// `slider_field` is absent on purpose: it is the extension parameter slider,
 /// whose number field is `number_field` (listed) and which no target page draws.
-const ORDINARY_DRAFT_FIELDS: [&str; 7] = [
+const ORDINARY_DRAFT_FIELDS: [&str; 8] = [
     "number_field",
     "number_field_checked",
+    "number_field_noted",
     "auto_number_field",
     "auto_number_field_effective",
     "font_field",
@@ -4881,12 +4882,6 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
-        "flag",
-        DoorKind::Write,
-        "#711: writes the remembered issue of a field under the field's id; only graph-properties writes it (its own refusals), the kit reads it",
-    ),
-    (
-        "widgets/",
         "dragging",
         DoorKind::Read,
         "#710: reads the kit's `RowDrag` drag payload (egui drag-and-drop state, not memory) for shared-pieces `object_dnd::live`, to know a row drag is under way; the payload is set by `reorder_row_with` (also called directly by the Object Manager and the series window); `object_dnd::set_item` and `end_of_frame` reach it through `object_dnd::live` and are not listed, because the door closure stops at the crate boundary",
@@ -5025,6 +5020,12 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "number_field_checked",
         DoorKind::Entry,
         "`number_field` with a check: the same private state",
+    ),
+    (
+        "widgets/",
+        "number_field_noted",
+        DoorKind::Entry,
+        "`number_field` that shows a note its caller keeps and lends (#755): the same private state",
     ),
     (
         "widgets/",
