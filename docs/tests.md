@@ -289,6 +289,10 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `the_last_clicked_column_is_per_sheet` (witness: sheet left out of the `Id`),
   `long_texts_of_the_left_panel_are_never_cut` (pseudo-locale `en-XA`, window of the least width: « Mark as Checked » and the « To check » tags end inside the panel);
   every decision (what is a doubt, what a role does, which template fits) is tested in `stokesforge-app-state`
+- `stokesforge-app/src/app/plot_settings.rs` (tests), #755:
+  the note Graph Properties lends to a Figure size field (`number_field_noted`): raised, lowered, on the other field under the lock;
+  gone on Escape, on commit and after 2 s (`the_note_of_a_figure_size_leaves_on_escape_on_commit_and_in_time`);
+  shown before the field's own state (`a_width_above_the_bound_of_the_field_says_the_maximum_of_the_figure`)
 - `stokesforge-app/src/app/project_manager.rs` (tests), `stokesforge-app-state/tests/project_objects.rs`:
   selectable folders (#170, point 4; the plain click and the double-click are the #423 tests of the keyboard navigation entry): `a_click_on_an_open_folder_selects_it_without_collapsing_it`,
   `the_triangle_collapses_an_open_folder`,
@@ -433,7 +437,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   keyboard and mouse (#231): guards `no_consume_key_outside_the_registry` and `no_cursor_outside_the_cursors_module` (witnesses), every consumed constant appears in `HELP`, shortcuts window, Help menu, double-click in the Project Manager (activates, never closes, two Ctrl-clicks do not open)
 - `stokesforge-app/tests/guards.rs`:
   no function that holds a target page draws an ordinary draft field (`no_ordinary_draft_field_in_a_function_that_holds_a_target_page`, #706): a holder is a production function whose signature names `TargetPage` or `DraftFields`, or whose body holds `TargetPage::`;
-  rule 1: it calls no free `number_field`, `number_field_checked`, `auto_number_field`, `auto_number_field_effective`, `font_field`, `edit_text`, `edit_text_hinted` (a method `page.number_field(…)` is the right call) and names no `Plain`;
+  rule 1: it calls no free `number_field`, `number_field_checked`, `number_field_noted`, `auto_number_field`, `auto_number_field_effective`, `font_field`, `edit_text`, `edit_text_hinted` (a method `page.number_field(…)` is the right call) and names no `Plain`;
   rule 2: it calls no function of its crate without the page in its signature whose call closure reaches one (short-name match, may overreach, never misses);
   not seen: a target page that never makes its `TargetPage`, a raw `TextEdit`, a closure handed to another crate, a holder calling a function of another crate (kit, shared pieces) that draws an ordinary draft field (rule 2 stops at the crate boundary);
   witnesses `the_target_page_guard_sees_an_ordinary_field_in_a_holder`, `the_target_page_guard_sees_a_pageless_helper_that_draws_a_field`, `the_target_page_guard_lets_a_page_method_and_other_code_pass`;

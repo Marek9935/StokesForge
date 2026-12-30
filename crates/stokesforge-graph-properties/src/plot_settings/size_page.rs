@@ -20,7 +20,9 @@ use stokesforge_widgets::field_state::{self, FieldIssue};
 use stokesforge_widgets::form::{choice, form_fixed, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::{help_beside, help_text};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
-use stokesforge_widgets::number_field::{auto_number_field, format_value, number_field};
+use stokesforge_widgets::number_field::{
+    auto_number_field, format_value, number_field, number_field_noted,
+};
 
 /// What `dialog_layout` last measured: the draft, the revision and the language
 /// it was measured for, and the layout.
@@ -35,6 +37,23 @@ struct LayoutMemoKey;
 
 impl Key for LayoutMemoKey {
     type Value = LayoutMemo;
+}
+
+/// What the panel says about a Figure size field whose value it brought back,
+/// until `until` (egui time). The panel keeps it and lends it to the field (#755).
+#[derive(Clone, Debug)]
+struct TotalNote {
+    issue: FieldIssue,
+    until: f64,
+}
+
+/// The notes of the width and of the height.
+type TotalNotes = [Option<TotalNote>; 2];
+
+struct TotalNotesKey;
+
+impl Key for TotalNotesKey {
+    type Value = TotalNotes;
 }
 
 /// The layout the size fields read: the one the graph's view last published
@@ -300,17 +319,36 @@ fn total_row(
     let quantity = quantities::figure_total(unit, 0.0, stokesforge_plot::MAX_FIGURE_EXTENT);
     form.row(tr!("plot-size-total", unit = unit.symbol()), |ui| {
         let mut commit = false;
+        let notes_id = ui.make_persistent_id("graph_total_notes");
+        let mut notes = Slot::<TotalNotesKey>::get(ui.ctx(), notes_id).unwrap_or_default();
         let fields = [(SizeAxis::Width, image.0), (SizeAxis::Height, image.1)];
         for (index, (axis, points)) in fields.into_iter().enumerate() {
             if index == 1 {
                 ui.label(tr!("plot-size-total-by"));
             }
             let mut shown = round_to_unit(unit.from_points(points), unit);
-            let response = number_field(ui, ("graph_total", index), &mut shown, &quantity);
+            let note = active_note(ui, &mut notes[index]);
+            let id = ("graph_total", index);
+            let response = number_field_noted(ui, id, &mut shown, &quantity, note.as_ref());
+            if response.note_over {
+                notes[index] = None;
+            }
             if response.changed {
-                commit |= type_total(ui, tree, spec, size_lock, axis, unit.to_points(shown), unit);
+                let target = unit.to_points(shown);
+                let (changed, issues) = type_total(tree, spec, size_lock, axis, target, unit);
+                commit |= changed;
+                for (note, issue) in notes.iter_mut().zip(issues) {
+                    if let Some(issue) = issue {
+                        *note = Some(new_note(ui, issue));
+                    }
+                }
                 ui.ctx().request_repaint();
             }
+        }
+        if notes.iter().any(Option::is_some) {
+            Slot::<TotalNotesKey>::set(ui.ctx(), notes_id, notes);
+        } else {
+            Slot::<TotalNotesKey>::remove(ui.ctx(), notes_id);
         }
         let (icon, role, tooltip) = if size_lock.is_some() {
             (
@@ -332,21 +370,47 @@ fn total_row(
     })
 }
 
-/// A total typed along `axis`, in points: fits the draft, tells the lock, and
-/// flags the field(s) the value was brought back in.
+/// A note on `issue` that shows for the time of a brought-back value.
+fn new_note(ui: &egui::Ui, issue: FieldIssue) -> TotalNote {
+    let seconds = field_state::CLAMPED_SECONDS;
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(seconds));
+    TotalNote {
+        issue,
+        until: ui.input(|input| input.time) + seconds,
+    }
+}
+
+/// What `note` still has to say, forgotten past its deadline. The interface is
+/// woken at the deadline, without which the frame would stay painted.
+fn active_note(ui: &egui::Ui, note: &mut Option<TotalNote>) -> Option<FieldIssue> {
+    let now = ui.input(|input| input.time);
+    let left = note.as_ref()?.until - now;
+    if left <= 0.0 {
+        *note = None;
+        return None;
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(left));
+    note.as_ref().map(|note| note.issue.clone())
+}
+
+/// A total typed along `axis`, in points: fits the draft and tells the lock.
+/// Returns whether the draft changed, and what to say on the width and on the
+/// height when their value was brought back.
 fn type_total(
-    ui: &egui::Ui,
     tree: &Tree,
     spec: &mut PlotSpec,
     size_lock: &mut Option<SizeLock>,
     axis: SizeAxis,
     target: f64,
     unit: LengthUnit,
-) -> bool {
+) -> (bool, [Option<FieldIssue>; 2]) {
+    let mut issues = [None, None];
     let before = spec.clone();
     let ratio = size_lock.map(|lock| lock.ratio);
     let Some(fit) = set_total_in_draft(tree, spec, axis, target, ratio) else {
-        return false;
+        return (false, issues);
     };
     if let Some(lock) = size_lock.as_mut() {
         lock.adopt_next();
@@ -363,7 +427,7 @@ fn type_total(
             round_down_in_unit(range.1, unit)
         })
     };
-    flag_total(ui, typed, &fit, target, unit);
+    issues[typed] = typed_total_issue(&fit, target, unit);
     if fit.raised {
         let raised = target < fit.range.0;
         set_total_in_draft(tree, spec, axis, shown_end(fit.range, raised), ratio);
@@ -380,38 +444,33 @@ fn type_total(
             }
         });
         let below = applied.is_some_and(|size| (size - low).abs() <= (size - high).abs());
-        flag_total_bound(ui, 1 - typed, below, (low, high), unit);
+        issues[1 - typed] = Some(total_bound_issue(below, (low, high), unit));
         set_total_in_draft(tree, spec, other_axis, shown_end((low, high), below), None);
     }
-    *spec != before
+    (*spec != before, issues)
 }
 
-/// Flags the typed field when `fit` brought the value back.
-fn flag_total(ui: &egui::Ui, field: usize, fit: &TotalFit, target: f64, unit: LengthUnit) {
+/// What the typed field says when `fit` brought its value back.
+fn typed_total_issue(fit: &TotalFit, target: f64, unit: LengthUnit) -> Option<FieldIssue> {
     // A tolerance: the minimum shown rounded up in the unit must not turn
     // orange when it is typed back.
     const EPSILON: f64 = 1e-6;
     if !fit.raised {
-        return;
+        return None;
     }
     if target < fit.range.0 - EPSILON {
-        flag_total_bound(ui, field, true, fit.range, unit);
+        Some(total_bound_issue(true, fit.range, unit))
     } else if target > fit.range.1 + EPSILON {
-        flag_total_bound(ui, field, false, fit.range, unit);
+        Some(total_bound_issue(false, fit.range, unit))
+    } else {
+        None
     }
 }
 
-fn flag_total_bound(
-    ui: &egui::Ui,
-    field: usize,
-    raised: bool,
-    range: (f64, f64),
-    unit: LengthUnit,
-) {
-    let (id, symbol) = (
-        field_state::field_id(ui, ("graph_total", field)),
-        unit.symbol(),
-    );
+/// The sentence of a total raised to the minimum, or lowered to the maximum, of
+/// `range` (points).
+fn total_bound_issue(raised: bool, range: (f64, f64), unit: LengthUnit) -> FieldIssue {
+    let symbol = unit.symbol();
     let message = if raised {
         tr!(
             "plot-size-total-raised",
@@ -425,14 +484,7 @@ fn flag_total_bound(
             unit = symbol
         )
     };
-    let now = ui.ctx().input(|input| input.time);
-    field_state::flag(
-        ui.ctx(),
-        id,
-        FieldIssue::Clamped { message },
-        now,
-        field_state::CLAMPED_SECONDS,
-    );
+    FieldIssue::Clamped { message }
 }
 
 /// `value` rounded to the decimals the unit shows.

@@ -315,7 +315,10 @@ like `color_picker`), three stages that the "number" (#220) and
   **only** painting of a field defect, also for an error coming from elsewhere
   (Typst, S-T3);
 - `flag`: the state that survives the input (orange 2 s, `CLAMPED_SECONDS`);
-  `active` and `clear`, which read and forget it, are the kit's own;
+  it is the kit's own, with `active` and `clear`, which read and forget it. A
+  caller that brings a value back by a rule of its own (Figure size) keeps its
+  note and lends it through `number_field_noted`; it forgets it when
+  `NumberResponse::note_over` says so (#755);
 - `edit_text(ui, sel, valeur_affichée, lecture)`: the full cycle of a validated
   field, `lecture` returning a `Verdict` (`Valid`, `Clamped`, `Refused`);
   `decide` is its pure decision.

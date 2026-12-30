@@ -46,7 +46,7 @@
 
 use stokesforge_core::number_format::{format_exact, format_grid};
 
-use crate::field_state::{self, Bound, Verdict};
+use crate::field_state::{self, Bound, FieldIssue, Verdict};
 use crate::keys;
 use crate::list_frame;
 use crate::target_page::TargetPage;
@@ -105,6 +105,19 @@ pub struct NumberResponse {
     /// The user asked for Auto this frame (emptied field or the word `auto`,
     /// depending on [`AutoKind`]): the caller gives back the automatic value or group.
     pub auto: bool,
+    /// The note lent to the field ([`number_field_noted`]) is over: the entry was
+    /// confirmed, given back or dropped, or the value moved without typing. The
+    /// caller forgets it, before it writes one for the new value.
+    pub note_over: bool,
+}
+
+/// What a caller adds to a field from outside its quantity.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Extras<'a> {
+    /// One more refusal ([`number_field_checked`]).
+    pub(crate) check: Option<&'a dyn Fn(f64) -> Option<String>>,
+    /// What the caller says about the value ([`number_field_noted`]).
+    pub(crate) note: Option<&'a FieldIssue>,
 }
 
 /// What an entry says: a number, or Auto (#221).
@@ -138,7 +151,22 @@ pub fn number_field<T: Number>(
     value: &mut T,
     quantity: &Quantity,
 ) -> NumberResponse {
-    number_field_core(ui, None, id_salt, value, quantity, (None, None), None)
+    number_field_noted(ui, id_salt, value, quantity, None)
+}
+
+/// [`number_field`] that shows `note`, what the caller has to say about the
+/// value (#755): a figure size brought back by a rule the quantity does not
+/// know. The caller keeps the note and its deadline, and forgets it when
+/// [`NumberResponse::note_over`] says so.
+pub fn number_field_noted<T: Number>(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    value: &mut T,
+    quantity: &Quantity,
+    note: Option<&FieldIssue>,
+) -> NumberResponse {
+    let extras = Extras { check: None, note };
+    number_field_core(ui, None, id_salt, value, quantity, (None, None), extras)
 }
 
 /// [`number_field`] with one more refusal that depends on something outside
@@ -159,7 +187,10 @@ pub fn number_field_checked<T: Number>(
         value,
         quantity,
         (None, None),
-        Some(check),
+        Extras {
+            check: Some(check),
+            note: None,
+        },
     )
 }
 
@@ -211,7 +242,7 @@ pub(crate) fn auto_number_field_in<T: Number>(
         &mut scratch,
         quantity,
         (shown_auto, effective),
-        None,
+        Extras::default(),
     );
     if response.auto {
         *value = None;
@@ -224,7 +255,7 @@ pub(crate) fn auto_number_field_in<T: Number>(
 
 /// The one body of every number field. `page` is the page of the target the
 /// field belongs to (`None`: an ordinary page); `auto_values` is the Auto hint
-/// and the value Auto stands for.
+/// and the value Auto stands for; `extras` is what the caller adds.
 pub(crate) fn number_field_core<T: Number>(
     ui: &mut egui::Ui,
     page: Option<&TargetPage>,
@@ -232,8 +263,9 @@ pub(crate) fn number_field_core<T: Number>(
     value: &mut T,
     quantity: &Quantity,
     auto_values: (Option<&str>, Option<f64>),
-    check: Option<&dyn Fn(f64) -> Option<String>>,
+    extras: Extras<'_>,
 ) -> NumberResponse {
+    let Extras { check, note } = extras;
     let (auto_hint, auto_effective) = auto_values;
     let ctx = ui.ctx().clone();
     let id = field_state::field_id_in(ui, page, id_salt);
@@ -342,7 +374,7 @@ pub(crate) fn number_field_core<T: Number>(
         id_salt,
         (width, arrow_room),
         (&shown, &opened),
-        auto_hint.unwrap_or(""),
+        (auto_hint.unwrap_or(""), note),
         |text| {
             let verdict = read(quantity, text);
             match (&verdict, check) {
@@ -460,6 +492,7 @@ pub(crate) fn number_field_core<T: Number>(
         response,
         changed,
         auto,
+        note_over: edited.note_over || (changed && !typed),
     }
 }
 

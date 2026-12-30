@@ -1319,7 +1319,8 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
   the layers) on the draft, so the frame fields read the new frames the same
   frame, and the commit is one `SetPlotSpec`. A value outside the range the fit
   reports is brought to its nearest end: the field turns orange with the bubble
-  `plot-size-total-raised` / `-lowered` (the minimum shown **rounded up** in the
+  `plot-size-total-raised` / `-lowered`, a note the panel keeps for 2 s and lends to
+  the field (`TotalNote`, #755) (the minimum shown **rounded up** in the
   unit, so typing it back is accepted). The padlock is `PlotEdit::size_lock:
   Option<SizeLock>`: window state like `selected_series`, `None` when the window
   opens, kept by the draft realignment and Undo, never in the `.stf`. Closed, it

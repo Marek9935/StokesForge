@@ -250,7 +250,7 @@ impl DraftFields for TargetPage<'_> {
             value,
             quantity,
             (None, None),
-            None,
+            number_field::Extras::default(),
         )
     }
 
@@ -269,7 +269,10 @@ impl DraftFields for TargetPage<'_> {
             value,
             quantity,
             (None, None),
-            Some(check),
+            number_field::Extras {
+                check: Some(check),
+                note: None,
+            },
         )
     }
 
@@ -370,7 +373,7 @@ mod tests {
                 "field",
                 (80.0, 0.0),
                 ("1", "1"),
-                "",
+                ("", None),
                 read,
             );
             if let Some(value) = edited.value {
