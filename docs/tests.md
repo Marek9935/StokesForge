@@ -22,6 +22,7 @@
 - [Cell input and paste: a single rule (#258)](#cell-input-and-paste-a-single-rule-258)
 - [Composition of graphs (#257)](#composition-of-graphs-257)
 - [Column used by a calculation (#306)](#column-used-by-a-calculation-306)
+- [Transposed sheet affected (#773)](#transposed-sheet-affected-773)
 - [Formulas by identifier (#321, #320)](#formulas-by-identifier-321-320)
 - [Column width (#325)](#column-width-325)
 - [Wide sheet (#534)](#wide-sheet-534)
