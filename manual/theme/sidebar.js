@@ -1,7 +1,7 @@
 // The page tree of the sidebar (#781). mdBook builds it on DOMContentLoaded and
 // only folds third-level headings, shut until scrolled to. Here everything is
-// open, any entry with three or more children can be folded, and so can the
-// current chapter (its arrow, or its name clicked again).
+// open, any heading with three or more children can be folded, and so can the
+// current chapter, by clicking its name again (no arrow on its row).
 document.addEventListener('DOMContentLoaded', () => {
     const box = document.querySelector('mdbook-sidebar-scrollbox');
     const tree = box && box.querySelector('.on-this-page');
@@ -24,7 +24,6 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         button.addEventListener('click', flip);
         row.appendChild(button);
-        return flip;
     }
 
     tree.querySelectorAll('li.header-item').forEach(item => {
@@ -35,7 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const row = tree.previousElementSibling;
     if (tree.querySelectorAll(':scope > ol > li').length >= 3) {
-        const flip = addFold(row.parentElement, row);
+        const flip = () => row.parentElement.classList.toggle('sf-folded');
         row.querySelector('a').addEventListener('click', event => {
             // Ctrl or Shift click still opens the page elsewhere.
             if (event.ctrlKey || event.metaKey || event.shiftKey) {
