@@ -284,7 +284,7 @@ const SHOTS: &[Shot] = &[
         crop: Crop::Rect(dialog_rect),
     },
     Shot {
-        name: "graphs-properties-general",
+        name: "graphs-properties-size",
         setup: |h| {
             empty_workspace(h);
             let graph = h.state().ids.graph1;
@@ -308,7 +308,7 @@ const SHOTS: &[Shot] = &[
                 h,
                 Action::OpenPlotSettings {
                     graph,
-                    tab: PlotSettingsTab::Graph,
+                    tab: PlotSettingsTab::Size,
                     axis: None,
                     section: None,
                 },
