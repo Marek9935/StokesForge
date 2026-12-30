@@ -675,7 +675,9 @@ impl StokesForgeApp {
     /// bring it to the front.
     pub(super) fn open_tab(&mut self, tab: Tab) {
         if self.is_tab_detached(tab) {
-            self.raise_detached = Some(tab);
+            // The menus target it even where the system keeps the focus here.
+            self.active_detached = Some(tab);
+            self.raise_detached.push(tab);
             return;
         }
         self.active_detached = None;

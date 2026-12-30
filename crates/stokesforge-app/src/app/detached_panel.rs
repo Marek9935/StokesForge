@@ -1160,6 +1160,7 @@ mod tests {
             );
             assert!(bench.app.is_tab_detached(tab), "{tab:?} stays detached");
             assert!(raised, "{tab:?}: its window is asked to come forward");
+            assert_eq!(bench.app.active_detached, Some(tab), "the menus target it");
             bench.finish();
         }
     }

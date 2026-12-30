@@ -69,7 +69,7 @@ open_tab` is the only place that decides "open" vs "focus" (clicking
 the same Project Manager entry a second time never duplicates its
 tab, it is brought to the front). A detached tab gets no second view in the
 main window (#797): its OS window is restored and asked to come forward
-(`raise_detached_window`; native Wayland only shows the attention request).
+(`raise_detached_windows`; native Wayland only shows the attention request).
 One `Tab::Graph` tab per open
 graph keeps its own `stokesforge_render_egui::GraphView` (hence its own
 shape cache — `StokesForgeApp::graph_views` is a table indexed by
