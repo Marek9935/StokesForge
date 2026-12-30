@@ -859,7 +859,7 @@ mod tests {
             let mut input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1400.0, 320.0),
+                    egui::vec2(1400.0, 260.0),
                 )),
                 events,
                 ..Default::default()
@@ -875,7 +875,7 @@ mod tests {
             paint(&mut harness, Vec::new());
         }
         let before = paint(&mut harness, Vec::new());
-        let row = tr!("plot-axes-show-axis");
+        let row = tr!("plot-axes-show-tick-labels");
         let at = text_exact(&before, &row).center;
         paint(
             &mut harness,
@@ -926,7 +926,7 @@ mod tests {
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
             let context = fresh_context();
             for section in [
-                AxisSection::Title,
+                AxisSection::Axis,
                 AxisSection::Scale,
                 AxisSection::Ticks,
                 AxisSection::Labels,
@@ -1102,7 +1102,7 @@ mod tests {
     fn the_top_tab_of_an_overlaid_layer_edits_its_x_axis() {
         let overlay = stokesforge_plot::OverlaySpec::new(true, true);
         let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
-        harness.show(AxisSection::Labels);
+        harness.show(AxisSection::Axis);
         let context = stokesforge_ui_testkit::context();
         let before = harness.draft();
         click_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
@@ -1125,7 +1125,7 @@ mod tests {
         let layer = harness.draft().panels.get(1).unwrap().clone();
         assert_eq!(layer.overlay.map(|o| o.x_top), Some(false));
         assert_eq!(harness.model().panels.get(1), Some(&layer), "committed");
-        harness.show(AxisSection::Labels);
+        harness.show(AxisSection::Axis);
         let reason = tr!("disabled-axis-own-scale-off");
         let hovered = hover_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
         assert!(is_painted(&hovered, &reason), "{reason:?}");
@@ -1295,7 +1295,10 @@ mod tests {
         })
         .iter()
         .filter_map(|shape| match &shape.shape {
-            egui::Shape::Rect(r) if r.rect.size() == egui::Vec2::splat(side) && r.fill == fill => {
+            // A square centred on a fraction of a point is not exactly `side`.
+            egui::Shape::Rect(r)
+                if (r.rect.size() - egui::Vec2::splat(side)).length() < 0.01 && r.fill == fill =>
+            {
                 Some(r.rect.center())
             }
             _ => None,
@@ -1417,7 +1420,9 @@ mod tests {
         harness.show(AxisSection::Labels);
         let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
-        let scale = text_exact(&painted, &tr!("plot-axes-show-axis")).center.y;
+        let scale = text_exact(&painted, &tr!("plot-axes-show-tick-labels"))
+            .center
+            .y;
         let row = text_exact(&painted, &tr!("plot-axes-label-notation"))
             .center
             .y;
@@ -1470,7 +1475,7 @@ mod tests {
             harness.open(tab, axis);
             if tab == PlotSettingsTab::Axes {
                 harness.show(if label == tr!("plot-axes-title-size") {
-                    AxisSection::Title
+                    AxisSection::Axis
                 } else {
                     AxisSection::Labels
                 });
@@ -1492,7 +1497,7 @@ mod tests {
     fn a_typed_axis_title_size_is_kept_under_a_scale_and_shown_as_typed() {
         let mut harness = harness(|spec| spec.text_scale = Some(1.5));
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
-        harness.show(AxisSection::Title);
+        harness.show(AxisSection::Axis);
         let context = stokesforge_ui_testkit::context();
         type_into(&context, &mut harness, "24 (auto)", "10");
         let model = harness.model();
@@ -1512,8 +1517,400 @@ mod tests {
         assert!(!is_painted(&painted, "15"));
     }
 
-    /// #176: the tab of a mirror axis offers neither title nor color, only
-    /// to show it and to keep or not the tick labels.
+    // -- One question per sub-tab (#776) --------------------------------------
+
+    /// The row labels of the axis pages painted, top to bottom.
+    fn axis_rows(painted: &[Text]) -> Vec<String> {
+        let known = [
+            tr!("plot-axes-show-axis"),
+            tr!("plot-axes-color"),
+            tr!("plot-axes-title"),
+            tr!("plot-title-color"),
+            tr!("plot-axes-title-size"),
+            tr!("plot-axes-show-mirror"),
+            tr!("plot-axes-top-unit"),
+            tr!("plot-axes-top-title"),
+            tr!("plot-axes-own-scale"),
+            tr!("plot-axes-scale"),
+            tr!("plot-axes-from"),
+            tr!("plot-axes-show-ticks"),
+            tr!("plot-axes-tick-direction"),
+            tr!("plot-axes-show-minor-ticks"),
+            tr!("plot-axes-minor-tick-count"),
+            tr!("plot-axes-show-gridlines"),
+            tr!("common-advanced"),
+            tr!("plot-axes-show-tick-labels"),
+            tr!("plot-axes-tick-label-size"),
+            tr!("plot-axes-label-every"),
+            tr!("plot-axes-label-factor"),
+            tr!("plot-axes-label-notation"),
+            tr!("plot-axes-label-digits"),
+            tr!("plot-axes-decimal-comma"),
+        ];
+        let mut rows: Vec<&Text> = painted.iter().filter(|t| known.contains(&t.text)).collect();
+        rows.sort_by(|a, b| a.center.y.total_cmp(&b.center.y));
+        rows.into_iter().map(|t| t.text.clone()).collect()
+    }
+
+    /// #776: each sub-tab of the Bottom axis holds exactly its rows, in order.
+    /// Witness: the gridlines left in Labels, or drawn after Advanced.
+    #[test]
+    fn each_sub_tab_of_an_axis_holds_its_rows_in_order() {
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        let context = stokesforge_ui_testkit::context();
+        let pages = [
+            (
+                AxisSection::Axis,
+                vec![
+                    tr!("plot-axes-show-axis"),
+                    tr!("plot-axes-color"),
+                    tr!("plot-axes-title"),
+                    tr!("plot-title-color"),
+                    tr!("plot-axes-title-size"),
+                ],
+            ),
+            (
+                AxisSection::Scale,
+                vec![tr!("plot-axes-scale"), tr!("plot-axes-from")],
+            ),
+            (
+                AxisSection::Ticks,
+                vec![
+                    tr!("plot-axes-show-ticks"),
+                    tr!("plot-axes-tick-direction"),
+                    tr!("plot-axes-show-minor-ticks"),
+                    tr!("plot-axes-minor-tick-count"),
+                    tr!("plot-axes-show-gridlines"),
+                    tr!("common-advanced"),
+                ],
+            ),
+            (
+                AxisSection::Labels,
+                vec![
+                    tr!("plot-axes-show-tick-labels"),
+                    tr!("plot-axes-tick-label-size"),
+                    tr!("plot-axes-label-every"),
+                    tr!("plot-axes-label-factor"),
+                    tr!("plot-axes-label-notation"),
+                    tr!("plot-axes-label-digits"),
+                    tr!("plot-axes-decimal-comma"),
+                ],
+            ),
+        ];
+        for (section, rows) in pages {
+            harness.show(section);
+            let painted = paint_window(&context, &mut harness.state, Vec::new());
+            assert_eq!(axis_rows(&painted), rows, "{section:?}");
+        }
+    }
+
+    /// #776: Axis color (on Axis) and Show gridlines (on Ticks) write their own
+    /// field, one undo step each. Witness: the row bound to another field.
+    #[test]
+    fn the_moved_rows_commit_their_own_field_in_one_undo_step() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = harness(|_| {});
+        let original = harness.model();
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Axis);
+        let click_at = |state: &mut AppState, pos| {
+            click(&context, pos, egui::PointerButton::Primary, |ui| {
+                run_window(ui.ctx(), state, &mut None)
+            });
+        };
+        // Automatic colors draw a white square: the axis color is the first.
+        let buttons = squares(&context, &mut harness.state, 12.0, egui::Color32::WHITE);
+        click_at(&mut harness.state, buttons[0]);
+        // One of the text inks of the picker.
+        let hex = "#8b1a1a";
+        let [r, g, b, _] = stokesforge_widgets::color_picker::parse_hex(hex).unwrap();
+        let swatch = squares(
+            &context,
+            &mut harness.state,
+            18.0,
+            egui::Color32::from_rgb(r, g, b),
+        );
+        click_at(&mut harness.state, swatch[0]);
+        paint_window(&context, &mut harness.state, Vec::new());
+        // The first commit of the window also writes the drawn ranges: only the
+        // axis is compared, its ranges aside.
+        let without_range = |spec: PlotSpec| {
+            let mut axis = spec.panels[0].bottom.clone();
+            (axis.auto_range, axis.range_min, axis.range_max) = (true, None, None);
+            axis
+        };
+        let written = without_range(harness.model());
+        assert_eq!(written.tick_color.to_lowercase(), hex.to_lowercase());
+        let mut expected = without_range(original.clone());
+        expected.tick_color = written.tick_color.clone();
+        assert_eq!(written, expected, "nothing else moved");
+        harness.state.close_plot_settings();
+        harness.state.dispatch(Action::Undo);
+        assert_eq!(harness.model(), original, "one undo step");
+
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Ticks);
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-show-gridlines"),
+        );
+        let mut expected = without_range(original.clone());
+        expected.grid = !expected.grid;
+        assert_eq!(without_range(harness.model()), expected);
+        harness.state.close_plot_settings();
+        harness.state.dispatch(Action::Undo);
+        assert_eq!(harness.model(), original, "one undo step");
+    }
+
+    /// #776: a mirror side has Axis, Ticks and Labels; "Show mirror axis" and
+    /// the note are on Axis, the unit on the Top's Axis only; the decimal comma
+    /// stays on Labels. Witness: the box left at the head of every sub-tab.
+    #[test]
+    fn a_mirror_side_has_three_sub_tabs_and_its_box_on_axis_only() {
+        let context = stokesforge_ui_testkit::context();
+        for axis in [PlotAxis::Top, PlotAxis::Right] {
+            let mut harness = harness(|_| {});
+            harness.open(PlotSettingsTab::Axes, Some(axis));
+            for section in [AxisSection::Axis, AxisSection::Ticks, AxisSection::Labels] {
+                harness.show(section);
+                let painted = paint_window(&context, &mut harness.state, Vec::new());
+                let on_axis = section == AxisSection::Axis;
+                for tab in [AxisSection::Axis, AxisSection::Ticks, AxisSection::Labels] {
+                    assert!(is_painted(&painted, &tab.label()), "{axis:?} {tab:?}");
+                }
+                assert!(!is_painted(&painted, &AxisSection::Scale.label()));
+                for (wanted, shown) in [
+                    (tr!("plot-axes-show-mirror"), on_axis),
+                    (tr!("plot-axes-mirror-note"), on_axis),
+                    (tr!("plot-axes-top-unit"), on_axis && axis == PlotAxis::Top),
+                    (
+                        tr!("plot-axes-decimal-comma"),
+                        section == AxisSection::Labels,
+                    ),
+                ] {
+                    assert_eq!(
+                        is_painted(&painted, &wanted),
+                        shown,
+                        "{axis:?} {section:?} {wanted:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// #776: the box on Axis writes `mirror`, one undo step. Witness: the box
+    /// bound to `visible`.
+    #[test]
+    fn the_mirror_box_on_the_axis_sub_tab_writes_the_mirror() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = harness(|_| {});
+        let original = harness.model();
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Right));
+        harness.show(AxisSection::Axis);
+        click_label(&context, &mut harness.state, &tr!("plot-axes-show-mirror"));
+        let mut expected = original.panels[0].right.clone();
+        expected.mirror = !expected.mirror;
+        assert_eq!(harness.model().panels[0].right, expected);
+        harness.state.close_plot_settings();
+        harness.state.dispatch(Action::Undo);
+        assert_eq!(harness.model(), original, "one undo step");
+    }
+
+    /// #776: with the mirror off, every row of Ticks and Labels says where the
+    /// box is, and a click does nothing; the mirror off wins over the ticks
+    /// off. Witness: the reason dropped from Label every, or the ticks-off
+    /// reason first on Tick direction.
+    #[test]
+    fn a_mirror_off_greys_every_row_with_the_way_to_the_box() {
+        let context = stokesforge_ui_testkit::context();
+        let reason = tr!("disabled-mirror-off");
+        let ticks = [
+            (tr!("plot-axes-show-ticks"), tr!("plot-axes-show-ticks")),
+            (tr!("plot-axes-tick-direction"), tr!("plot-axes-tick-in")),
+            (
+                tr!("plot-axes-show-minor-ticks"),
+                tr!("plot-axes-show-minor-ticks"),
+            ),
+            (
+                tr!("plot-axes-minor-tick-count"),
+                tr!("plot-axes-minor-tick-count", "auto"),
+            ),
+        ];
+        let labels = [
+            (
+                tr!("plot-axes-show-tick-labels"),
+                tr!("plot-axes-show-tick-labels"),
+            ),
+            (tr!("plot-axes-label-every"), "1".to_string()),
+        ];
+        for ticks_on in [true, false] {
+            let mut harness = harness(move |spec| first_panel(spec).right.ticks = ticks_on);
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Right));
+            for (section, rows) in [
+                (AxisSection::Ticks, &ticks[..]),
+                (AxisSection::Labels, &labels[..]),
+            ] {
+                harness.show(section);
+                for (row, widget) in rows {
+                    let painted = paint_window(&context, &mut harness.state, Vec::new());
+                    let at = in_the_row(&painted, row, widget).center;
+                    context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+                    // Away first: the tooltip of the row above closes.
+                    paint_window(
+                        &context,
+                        &mut harness.state,
+                        vec![egui::Event::PointerMoved(egui::Pos2::ZERO)],
+                    );
+                    paint_window(
+                        &context,
+                        &mut harness.state,
+                        vec![egui::Event::PointerMoved(at)],
+                    );
+                    let hovered = paint_window(
+                        &context,
+                        &mut harness.state,
+                        vec![egui::Event::PointerMoved(at)],
+                    );
+                    assert!(is_painted(&hovered, &reason), "{row:?} ({ticks_on})");
+                    let before = harness.draft();
+                    click(&context, at, egui::PointerButton::Primary, |ui| {
+                        run_window(ui.ctx(), &mut harness.state, &mut None)
+                    });
+                    paint_window(&context, &mut harness.state, Vec::new());
+                    assert_eq!(harness.draft(), before, "{row:?}: greyed");
+                }
+            }
+        }
+        // Mirror on, labels off: Label every says why.
+        let mut harness = harness(|spec| {
+            let right = &mut first_panel(spec).right;
+            right.mirror = true;
+            right.tick_labels = false;
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Right));
+        harness.show(AxisSection::Labels);
+        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        let at = in_the_row(&painted, &tr!("plot-axes-label-every"), "1").center;
+        paint_window(
+            &context,
+            &mut harness.state,
+            vec![egui::Event::PointerMoved(at)],
+        );
+        let hovered = paint_window(
+            &context,
+            &mut harness.state,
+            vec![egui::Event::PointerMoved(at)],
+        );
+        assert!(is_painted(&hovered, &tr!("disabled-tick-labels-off")));
+    }
+
+    /// #776: the greyed minor tick count says what to fix: the minor ticks,
+    /// or the mirror first when it is off too. Witness: the reason of
+    /// `minor_ticks_rows` passed to the row unchanged.
+    #[test]
+    fn a_greyed_minor_tick_count_says_which_box_is_off() {
+        let context = stokesforge_ui_testkit::context();
+        for (axis, mirror, reason) in [
+            (PlotAxis::Bottom, false, tr!("disabled-minor-ticks-off")),
+            (PlotAxis::Right, true, tr!("disabled-minor-ticks-off")),
+            (PlotAxis::Right, false, tr!("disabled-mirror-off")),
+        ] {
+            let mut harness = harness(move |spec| {
+                let panel = first_panel(spec);
+                panel.bottom.minor_ticks = false;
+                panel.right.minor_ticks = false;
+                panel.right.mirror = mirror;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(axis));
+            harness.show(AxisSection::Ticks);
+            context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+            // Away first: the tooltip of the case above closes.
+            paint_window(
+                &context,
+                &mut harness.state,
+                vec![egui::Event::PointerMoved(egui::Pos2::ZERO)],
+            );
+            let painted = paint_window(&context, &mut harness.state, Vec::new());
+            let at = in_the_row(
+                &painted,
+                &tr!("plot-axes-minor-tick-count"),
+                &tr!("plot-axes-minor-tick-count", "auto"),
+            )
+            .center;
+            paint_window(
+                &context,
+                &mut harness.state,
+                vec![egui::Event::PointerMoved(at)],
+            );
+            let hovered = paint_window(
+                &context,
+                &mut harness.state,
+                vec![egui::Event::PointerMoved(at)],
+            );
+            assert!(is_painted(&hovered, &reason), "{axis:?} mirror {mirror}");
+        }
+    }
+
+    /// #776: a mirror opened while Scale is the choice shows Axis, and the
+    /// choice is kept for the next axis. Witness: the fallback written into
+    /// the choice.
+    #[test]
+    fn a_mirror_shows_axis_instead_of_scale_without_forgetting_scale() {
+        let context = stokesforge_ui_testkit::context();
+        for mirror in [true, false] {
+            let mut harness = harness(move |spec| first_panel(spec).top.mirror = mirror);
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+            let painted = paint_window(&context, &mut harness.state, Vec::new());
+            assert!(is_painted(&painted, &tr!("plot-axes-show-mirror")));
+            let painted = click_label(&context, &mut harness.state, &axis_row(PlotAxis::Left));
+            assert!(is_painted(&painted, &tr!("plot-axes-scale")), "{mirror}");
+        }
+    }
+
+    /// #776: the sub-tab stays from an ordinary axis to a mirror one.
+    /// Witness: the choice reset on a mirror side.
+    #[test]
+    fn the_axis_sub_tab_stays_from_bottom_to_right() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Axis);
+        let painted = click_label(&context, &mut harness.state, &axis_row(PlotAxis::Right));
+        assert!(is_painted(&painted, &tr!("plot-axes-show-mirror")));
+        assert_eq!(
+            harness.state.plot_settings().unwrap().section,
+            AxisSection::Axis
+        );
+    }
+
+    /// #776: the Top and Right of an overlaid layer are ordinary axes, with
+    /// four sub-tabs and no mirror box.
+    #[test]
+    fn an_overlaid_layers_own_axes_have_four_sub_tabs_and_no_mirror_box() {
+        let context = stokesforge_ui_testkit::context();
+        let overlay = stokesforge_plot::OverlaySpec::new(true, true);
+        for axis in [PlotAxis::Top, PlotAxis::Right] {
+            let mut harness = open_with_overlay(overlay, 1, Some(axis), |_| {});
+            harness.show(AxisSection::Axis);
+            let painted = paint_window(&context, &mut harness.state, Vec::new());
+            for tab in [
+                AxisSection::Axis,
+                AxisSection::Scale,
+                AxisSection::Ticks,
+                AxisSection::Labels,
+            ] {
+                assert!(is_painted(&painted, &tab.label()), "{axis:?} {tab:?}");
+            }
+            assert!(!is_painted(&painted, &tr!("plot-axes-show-mirror")));
+        }
+    }
+
+    /// #176: a mirror axis offers neither title nor color; its Labels sub-tab
+    /// keeps only the tick label rows, the box that shows it being on Axis
+    /// (#776).
     #[test]
     fn the_tab_of_a_mirror_axis_offers_only_display() {
         let mut harness = harness(|_| {});
@@ -1521,13 +1918,13 @@ mod tests {
         harness.show(AxisSection::Labels);
         let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
-        assert!(is_painted(&painted, &tr!("plot-axes-show-mirror")));
+        assert!(!is_painted(&painted, &tr!("plot-axes-show-mirror")));
         assert!(is_painted(&painted, &tr!("plot-axes-show-tick-labels")));
         assert!(!is_painted(&painted, &tr!("plot-axes-title")));
         assert!(!is_painted(&painted, &tr!("plot-axes-color")));
 
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        harness.show(AxisSection::Title);
+        harness.show(AxisSection::Axis);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-axes-title")));
         assert!(!is_painted(&painted, &tr!("plot-axes-show-mirror")));
@@ -1561,17 +1958,16 @@ mod tests {
         assert_eq!(rows(None), (false, false));
     }
 
-    /// #657: the Unit list and the title of the derived top axis sit in the
-    /// Advanced block of the Top tab of an ordinary layer (closed by default),
-    /// the list commits the preset, and an overlaid layer's own Top tab has
-    /// neither. Witness: the rows drawn for every axis, or left out of
-    /// `mirror_axis_editor`.
+    /// #657: the Unit list and the title of the derived top axis sit on the
+    /// Axis sub-tab of the Top axis of an ordinary layer, the list commits the
+    /// preset, and an overlaid layer's own Top tab has neither. Witness: the
+    /// rows drawn for every axis, or left out of `mirror_axis_editor`.
     #[test]
     fn the_top_axis_of_an_ordinary_layer_offers_a_derived_unit() {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| first_panel(spec).top.mirror = true);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
-        harness.show(AxisSection::Title);
+        harness.show(AxisSection::Axis);
         let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
         assert!(is_painted(&painted, &tr!("plot-axes-top-unit")));
         assert!(is_painted(&painted, &tr!("plot-axes-top-title")));
@@ -1624,7 +2020,7 @@ mod tests {
                 top.derived = derived;
             });
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
-            harness.show(AxisSection::Title);
+            harness.show(AxisSection::Axis);
             let _ = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
             type_into(&context, &mut harness, "WN", "X");
             harness.model().panels[0].top.label.clone()
@@ -3546,7 +3942,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        harness.show(AxisSection::Labels);
+        harness.show(AxisSection::Axis);
         let before = harness.model();
         click_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
         assert_ne!(harness.model(), before, "witness: the setting committed");
@@ -3621,6 +4017,7 @@ mod tests {
         // The top mirror, short page: all the controls are painted.
         let mut harness = harness(|spec| first_panel(spec).top.mirror = true);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+        harness.show(AxisSection::Ticks);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-axes-show-ticks")));
         assert!(is_painted(&painted, &tr!("plot-axes-tick-direction")));
@@ -5981,7 +6378,7 @@ mod tests {
         context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         let mut h = harness(|_| {});
         h.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        h.show(AxisSection::Title);
+        h.show(AxisSection::Axis);
         paint_window(&context, &mut h.state, Vec::new());
         assert!(
             memo_on_the_axis_title_row(&mut h, &context),
@@ -6956,7 +7353,8 @@ mod tests {
     }
 
     /// The page of each sub-tab of the axis `axis`; `fields` in the order
-    /// Title, Scale, Ticks, Labels (`None`: the side has no such sub-tab).
+    /// Axis, Scale, Ticks, Labels (`None`: no such sub-tab, or no field to
+    /// sweep on it).
     fn axes_pages(
         name: &'static str,
         adjust: fn(&mut PlotSpec),
@@ -6966,7 +7364,7 @@ mod tests {
         fields: [Option<usize>; 4],
     ) -> Vec<Page> {
         [
-            AxisSection::Title,
+            AxisSection::Axis,
             AxisSection::Scale,
             AxisSection::Ticks,
             AxisSection::Labels,
