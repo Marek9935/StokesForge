@@ -3690,6 +3690,93 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// #773: a deletion can make an automatic fit drop below R² 0.6, whose box
+    /// opens in the same pass as the "transposed sheet affected" window, a modal
+    /// of the same order. The box stays in front, so that it can be answered.
+    /// Witness: without `move_to_top` the window stays above it.
+    #[test]
+    fn the_low_r2_box_stays_in_front_of_the_window_after_a_deletion() {
+        use stokesforge_analysis::model::Model;
+        use stokesforge_app_state::analysis::Preset;
+
+        let mut project = Project::new("P").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        // Row 2 reads 0, 1, 2, 3, 4: a perfect line. Without the first cell of
+        // the second column it reads 0, 9, 2, 3, 4.
+        for c in 0..5u32 {
+            let third = if c == 1 { 9.0 } else { f64::from(c) };
+            let mut column = Column::from_f64(&[0.0, f64::from(c), third, 0.0]);
+            column.set_meta(stokesforge_core::ColumnMeta {
+                x_prime: Some(f64::from(c)),
+                ..Default::default()
+            });
+            project.add_column(sheet, None, None, column).unwrap();
+        }
+        let columns = project.tree().children(sheet).unwrap().to_vec();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let context = egui::Context::default();
+        context.set_fonts(stokesforge_render_egui::font_definitions());
+        theme::install(&context);
+        egui_extras::install_image_loaders(&context);
+        app.state.dispatch(Action::OpenRowAnalysis {
+            preset: Preset::Fit(Model::Linear),
+            rows: vec![(sheet, 1)],
+        });
+        app.state.dispatch(Action::ApplyAnalysis);
+        assert!(app.state.alert().is_none(), "a perfect fit");
+        app.state.select_cell(sheet, columns[1], 0);
+        app.state.dispatch(Action::DeleteSelectedCells { sheet });
+        assert!(
+            app.state
+                .alert()
+                .is_some_and(|a| a.kind == stokesforge_app_state::state::AlertKind::LowRSquared),
+            "witness: the box is raised"
+        );
+        assert!(app.state.column_use_lines().is_some(), "witness: window");
+
+        let window = egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("stokesforge_column_use"),
+        );
+        let frame = |app: &mut StokesForgeApp, raise_window: bool| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 700.0),
+                    )),
+                    ..egui::RawInput::default()
+                },
+                |ui| {
+                    let mut actions = Vec::new();
+                    app.show_edit_dialogs(ui.ctx(), &mut actions);
+                    if raise_window {
+                        ui.ctx().move_to_top(window);
+                    }
+                    app.blocking_confirmations(ui.ctx(), &mut actions);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        frame(&mut app, false);
+        // The window is above the box, as when it was first shown after it.
+        frame(&mut app, true);
+        frame(&mut app, false);
+        let top = context.memory(|memory| memory.layer_ids().last());
+        assert_eq!(
+            top,
+            Some(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("stokesforge_alert")
+            )),
+            "the low R² box is the top layer"
+        );
+        session.shutdown().unwrap();
+    }
+
     /// The first column of the detached workbook's first sheet, and its text at row 1.
     fn detached_first_cell(app: &mut StokesForgeApp, book: NodeId) -> (NodeId, String) {
         let sheet = app.state.selected_sheet_in(book).unwrap();

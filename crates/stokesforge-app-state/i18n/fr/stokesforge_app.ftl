@@ -2807,6 +2807,10 @@ column-use-message = Cette suppression touche { $count } calcul(s) :
 column-use-formula = { $name } (formule)
 column-use-calculation = { $kind } → { $output }
 column-use-calculation-bare = { $kind }
+row-shift-title = Feuille transposée touchée
+row-shift-message = Cette suppression change les données lues par :
+row-shift-line = { $sheet } : { $rows }
+row-shift-note = Une feuille transposée suit un numéro de ligne, pas son contenu.
 dialog-undo =
     Annuler
     .hint = Annule la suppression

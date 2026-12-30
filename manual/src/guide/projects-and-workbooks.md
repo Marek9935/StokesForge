@@ -290,6 +290,8 @@ A decimal comma is accepted: `1,5` is read as 1.5. The status bar tells you when
 
 The right-click menu has **Clear** and **Delete and Shift Up**. **Delete and Shift Up** acts at once. It is offered for a single block of cells.
 
+A sheet is a table: its rows have no identity of their own, only a number. A transposed sheet follows a row number, not its content: deleting rows above changes what is read. When a deletion moves data under a [transposed sheet](#linked-sheets), a window **Transposed sheet affected** names the sheets and rows touched, with **Undo** and **Close**.
+
 ### Copy and paste
 
 | Command | Shortcut | What it does |
@@ -458,6 +460,8 @@ A sheet name in a pasted formula is read again in the destination: `Sheet3!B` pa
 Some sheets are created for you from another sheet.
 
 When you analyse the rows of a sheet (see [Analysis](analysis.md)), StokesForge creates a transposed sheet named after its source, for example `Sheet1ᵀ`. It holds the x' values and one column per row analysed.
+
+A sheet is a table: its rows have no identity of their own, only a number. A transposed sheet follows a row number, not its content: deleting rows above changes what is read.
 
 A band at the top of this sheet tells you where it comes from, and holds the box **Recalculate automatically**, checked by default: the sheet then follows its source by itself. Uncheck it to keep a snapshot of the source:
 

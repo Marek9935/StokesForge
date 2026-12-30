@@ -2808,6 +2808,10 @@ column-use-message = This deletion affects { $count } calculation(s):
 column-use-formula = { $name } (formula)
 column-use-calculation = { $kind } → { $output }
 column-use-calculation-bare = { $kind }
+row-shift-title = Transposed sheet affected
+row-shift-message = This deletion changes the data read by:
+row-shift-line = { $sheet }: { $rows }
+row-shift-note = A transposed sheet follows a row number, not its content.
 dialog-undo =
     Undo
     .hint = Reverses the deletion

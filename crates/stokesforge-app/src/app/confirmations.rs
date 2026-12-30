@@ -68,6 +68,14 @@ pub(super) fn theme_delete_window(
     }
 }
 
+/// Puts the alert box and its backdrop above the other modals of its order.
+fn bring_alert_to_front(ctx: &egui::Context) {
+    let alert_id = egui::Id::new("stokesforge_alert");
+    for layer_id in [alert_id.with("backdrop"), alert_id] {
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, layer_id));
+    }
+}
+
 /// Paints the pending blocking dialog, if there is one, and pushes its answer.
 pub(super) fn show(ctx: &egui::Context, state: &AppState, actions: &mut Vec<Action>) {
     if let Some(gesture) = state.unsaved_pending() {
@@ -76,6 +84,11 @@ pub(super) fn show(ctx: &egui::Context, state: &AppState, actions: &mut Vec<Acti
     if let Some(alert) = state.alert().filter(|a| a.kind == AlertKind::LowRSquared) {
         // A warning, not a failure (#288): nothing to retry, Close alone
         // (Enter, Escape, cross) closes it.
+        // A deletion can raise it in the same frame as the window that follows
+        // the gesture (#773): keep it in front, its answer comes first.
+        if state.column_use_lines().is_some() {
+            bring_alert_to_front(ctx);
+        }
         let outcome = modal_read_only(
             ctx,
             egui::Id::new("stokesforge_alert"),
@@ -99,10 +112,7 @@ pub(super) fn show(ctx: &egui::Context, state: &AppState, actions: &mut Vec<Acti
         // It is raised in the same frame as the analysis window, itself a
         // modal of the same order: keep it in front, else it hides behind that
         // window and its (blocking) answer can never be given.
-        let alert_id = egui::Id::new("stokesforge_alert");
-        for layer_id in [alert_id.with("backdrop"), alert_id] {
-            ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, layer_id));
-        }
+        bring_alert_to_front(ctx);
         let outcome = modal_read_only_with(
             ctx,
             egui::Id::new("stokesforge_alert"),
