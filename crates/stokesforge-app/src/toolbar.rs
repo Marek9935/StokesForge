@@ -1029,6 +1029,12 @@ pub(crate) fn align_buttons(
     }
 }
 
+/// The icon in front of a text size field, instead of a written label (#756),
+/// in the Format bar and in the bar of the free-text editor.
+pub(crate) fn size_icon(ui: &mut egui::Ui, tooltip: impl FnOnce(egui::Response)) {
+    tooltip(ui.add(icon_image(Icon::TextSize, IconRole::Neutral).sense(egui::Sense::hover())));
+}
+
 /// Why the format bar buttons are greyed out: with no graph in the
 /// foreground, the same advice as the "Tools" bar (#108); with a
 /// graph, what has to be selected.
@@ -1115,6 +1121,13 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         } else {
             tr!("format-size")
         };
+        size_icon(ui, |response| {
+            on_hover(
+                response,
+                tr!("format-size"),
+                Some(tr!("format-size", "hint")),
+            );
+        });
         let field = page.auto_number_field_effective(
             ui,
             "stokesforge_format_size",
