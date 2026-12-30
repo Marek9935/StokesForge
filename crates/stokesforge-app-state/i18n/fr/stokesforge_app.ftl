@@ -422,7 +422,7 @@ status-paste-fields-dropped =
        *[other] { $count } champs d'en-tête ne tenaient pas dans la feuille et n'ont pas été collés
     }
 status-formula-comma-rewritten = Lu comme la plage de { $from } à { $to } et réécrit { $rewritten }. Pour le nombre { $decimal }, l'écrire avec un point
-status-graph-copy-refused-selection = Graphique non copié : un de ses éléments est sélectionné. Appuie sur Échap pour désélectionner, puis copie de nouveau
+status-graph-copy-refused-selection = Graphique non copié : un de ses éléments est sélectionné. Appuyez sur Échap pour désélectionner, puis copiez de nouveau
 status-graph-copied = Graphique copié en { $formats }
 status-graph-copied-partly = Graphique copié en { $formats } ; { $missing } n'a pas pu être préparé
 status-graph-copied-data = Graphique copié en { $formats } et en objet LibreOffice qui porte ses données
