@@ -1,6 +1,6 @@
 [package]
 name = "stokesforge-extensions"
-version = "1.2.0"
+version = "1.3.0"
 edition.workspace = true
 license.workspace = true
 description = "Runs a StokesForge extension as a separate process: framed protocol over its stdin/stdout, mailbox, status, and the session client that applies its results."
