@@ -304,6 +304,22 @@ has its "Auto" entry (editable list, S-C4).
 
 History: #221.
 
+### Several values (Format bar, #756)
+
+In place. A field of the Format bar that acts on several selected texts, shapes
+or curves shows a setting only when all of them agree, Auto and the same
+explicit value counting as different. Otherwise: the font and size fields are
+empty with a greyed « Multiple » (`format-multiple`), no alignment button is
+lit, Bold and Italic are unpressed, a colour swatch shows a dash (tooltip
+« Multiple ») and the line width field is empty with the same hint. Leaving such
+a field, Enter on it, a wheel notch or ↑/↓ change nothing (never Auto); opening
+and closing its colour picker changes nothing. A typed or picked value applies
+to every member in one history entry. The draft of a field belongs to the set:
+it changes when the set does (#498). Kit: `TargetPage::multiple`,
+`color_picker::mixed_color_icon_button`; state: `TextFormatState::merged`.
+A click on Bold or Italic over several texts still follows the lead (#705,
+#732).
+
 ## Input refused or brought back
 
 Building block: `stokesforge_widgets::field_state` (`stokesforge-widgets/src/field_state.rs`, public module

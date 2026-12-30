@@ -339,15 +339,16 @@ pub enum FormatTarget {
 /// shows them (issue #64).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectFormatState {
-    /// Which object it is (kind, layer, rank): the target of the thickness
-    /// field, so a draft typed for one object is never committed into
-    /// another (#498).
-    pub target: (u8, usize, usize),
+    /// Which object or set of objects it is: the target of the thickness
+    /// field, so a draft typed for one is never committed into another
+    /// (#498).
+    pub target: egui::Id,
     /// True for a rectangle or an ellipse: only those can be filled.
     pub closed: bool,
-    pub line_color: String,
-    pub fill_color: String,
-    pub line_width: f64,
+    /// `None` in the three: the selected objects differ (#756).
+    pub line_color: Option<String>,
+    pub fill_color: Option<String>,
+    pub line_width: Option<f64>,
 }
 
 /// Format read from the selection, never the last value chosen (#97).
@@ -374,9 +375,62 @@ pub struct TextFormatState {
     pub bold: bool,
     /// The same for I and italic.
     pub italic: bool,
+    /// The selected texts differ in this setting (#756): the field reads
+    /// « Multiple » and leaving it changes nothing.
+    pub(crate) mixed_family: bool,
+    pub(crate) mixed_size: bool,
+    pub(crate) mixed_color: bool,
 }
 
 impl TextFormatState {
+    /// The bar of a set (#756), from the state of each member, the lead first;
+    /// a member says whether it has a text of its own (it takes an alignment,
+    /// bold and italic) and whether it takes a colour. A setting is shown when
+    /// every member that takes it agrees, Auto and the same explicit value
+    /// counting as different.
+    pub(crate) fn merged(members: &[(TextFormatState, bool, bool)], source: egui::Id) -> Self {
+        fn differ<'a, T: PartialEq>(mut values: impl Iterator<Item = T> + 'a) -> bool {
+            let first = values.next();
+            values.any(|value| Some(&value) != first.as_ref())
+        }
+        let Some((lead, ..)) = members.first() else {
+            return Self::default();
+        };
+        let mut merged = lead.clone();
+        merged.source = Some(source);
+        let states = || members.iter().map(|(state, ..)| state);
+        let texts = || {
+            members
+                .iter()
+                .filter(|(_, text, _)| *text)
+                .map(|(state, ..)| state)
+        };
+        let colored = || {
+            members
+                .iter()
+                .filter(|(_, _, color)| *color)
+                .map(|(state, ..)| state)
+        };
+        if differ(states().map(|s| (s.auto_family, &s.family))) {
+            (merged.family, merged.auto_family, merged.mixed_family) = (None, false, true);
+        }
+        if differ(states().map(|s| (s.auto_size, s.size))) {
+            (merged.size, merged.auto_size, merged.mixed_size) = (None, false, true);
+        }
+        if let Some(first) = colored().next() {
+            merged.color = first.color.clone();
+            if differ(colored().map(|s| &s.color)) {
+                (merged.color, merged.mixed_color) = (None, true);
+            }
+        }
+        if let Some(first) = texts().next() {
+            merged.align = first.align.filter(|_| !differ(texts().map(|s| s.align)));
+        }
+        merged.bold = texts().next().is_some() && texts().all(|s| s.bold);
+        merged.italic = texts().next().is_some() && texts().all(|s| s.italic);
+        merged
+    }
+
     /// The B and I state of `range` of `text` (character indices), read like
     /// the click does (`stokesforge_app_state::text_format::styles_at`).
     pub fn with_styles(mut self, text: &str, range: std::ops::Range<usize>) -> Self {
@@ -873,11 +927,11 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
     let state = env.object_format.clone();
     let enabled = state.is_some();
     let state = state.unwrap_or(ObjectFormatState {
-        target: (0, 0, 0),
+        target: egui::Id::NULL,
         closed: false,
-        line_color: String::new(),
-        fill_color: String::new(),
-        line_width: stokesforge_plot::ShapeSpec::DEFAULT_WIDTH,
+        line_color: Some(String::new()),
+        fill_color: Some(String::new()),
+        line_width: Some(stokesforge_plot::ShapeSpec::DEFAULT_WIDTH),
     });
     let ctx = ui.ctx().clone();
     ui.add_enabled_ui(enabled, |ui| {
@@ -901,52 +955,48 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
         };
 
         // Stroke.
-        let mut line_color = state.line_color.clone();
-        ui.scope(|ui| {
-            stokesforge_widgets::color_picker::color_icon_button(
-                ui,
-                (Icon::LineColor, &tr!("format-object-line-color")),
-                "stokesforge_object_line_color_button",
-                &mut line_color,
-                ColorUsage::Curves,
-                Some(&tr!("plot-color-auto-contrast")),
-                &mut picker,
-            );
-        })
-        .response
-        .on_hover_text(format!(
+        let color = ui
+            .scope(|ui| {
+                swatch(
+                    ui,
+                    (Icon::LineColor, &tr!("format-object-line-color")),
+                    "stokesforge_object_line_color_button",
+                    state.line_color.as_deref(),
+                    &tr!("plot-color-auto-contrast"),
+                    &mut picker,
+                )
+            })
+            .inner;
+        color.0.on_hover_text(format!(
             "{}\n{}",
             tr!("format-object-line-color"),
             tr!("format-object-line-color", "hint")
         ));
-        if line_color != state.line_color {
+        if let Some(line_color) = color.1 {
             requests.push(ToolbarRequest::FormatObject(ObjectFormat::LineColor(
                 line_color,
             )));
         }
 
         // Fill: greyed out for a line or an arrow.
-        let mut fill_color = state.fill_color.clone();
-        ui.add_enabled_ui(state.closed || !enabled, |ui| {
-            ui.scope(|ui| {
-                stokesforge_widgets::color_picker::color_icon_button(
+        let color = ui
+            .add_enabled_ui(state.closed || !enabled, |ui| {
+                swatch(
                     ui,
                     (Icon::FillColor, &tr!("format-object-fill-color")),
                     "stokesforge_object_fill_color_button",
-                    &mut fill_color,
-                    ColorUsage::Curves,
-                    Some(&tr!("format-object-no-fill")),
+                    state.fill_color.as_deref(),
+                    &tr!("format-object-no-fill"),
                     &mut picker,
-                );
+                )
             })
-            .response
-            .on_hover_text(format!(
-                "{}\n{}",
-                tr!("format-object-fill-color"),
-                tr!("format-object-fill-color", "hint")
-            ));
-        });
-        if fill_color != state.fill_color {
+            .inner;
+        color.0.on_hover_text(format!(
+            "{}\n{}",
+            tr!("format-object-fill-color"),
+            tr!("format-object-fill-color", "hint")
+        ));
+        if let Some(fill_color) = color.1 {
             requests.push(ToolbarRequest::FormatObject(ObjectFormat::FillColor(
                 fill_color,
             )));
@@ -957,22 +1007,68 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
 
         // Thickness: an editable numeric field with its current values
         // (pick 3 or type 2.5), S-N9.
+        let page = TargetPage::keyed(state.target).multiple(state.line_width.is_none());
         let mut width = state.line_width;
-        let field = TargetPage::keyed(state.target).number_field(
-            ui,
-            "stokesforge_object_line_width",
-            &mut width,
-            &quantities::SHAPE_LINE_WIDTH,
-        );
+        let field = match width.as_mut() {
+            Some(width) => page.number_field(
+                ui,
+                "stokesforge_object_line_width",
+                width,
+                &quantities::SHAPE_LINE_WIDTH,
+            ),
+            None => page.auto_number_field(
+                ui,
+                "stokesforge_object_line_width",
+                &mut width,
+                &quantities::SHAPE_LINE_WIDTH,
+                &tr!("format-multiple"),
+            ),
+        };
         on_hover(
             field.response.clone(),
             tr!("format-object-line-width"),
             Some(tr!("format-object-line-width", "hint")),
         );
-        if field.changed {
+        if let Some(width) = width.filter(|_| field.changed) {
             requests.push(ToolbarRequest::FormatObject(ObjectFormat::LineWidth(width)));
         }
     });
+}
+
+/// A swatch of the object bar: `value` is `None` when the selected objects
+/// differ (#756). Returns its response and the colour chosen this pass.
+fn swatch(
+    ui: &mut egui::Ui,
+    icon: (Icon, &str),
+    id_salt: &str,
+    value: Option<&str>,
+    auto_label: &str,
+    picker: &mut PickerEnv,
+) -> (egui::Response, Option<String>) {
+    let inner = ui.scope(|ui| match value {
+        Some(value) => {
+            let mut color = value.to_owned();
+            stokesforge_widgets::color_picker::color_icon_button(
+                ui,
+                icon,
+                id_salt,
+                &mut color,
+                ColorUsage::Curves,
+                Some(auto_label),
+                picker,
+            );
+            (color != value).then_some(color)
+        }
+        None => stokesforge_widgets::color_picker::mixed_color_icon_button(
+            ui,
+            icon,
+            id_salt,
+            ColorUsage::Curves,
+            Some(auto_label),
+            picker,
+        ),
+    });
+    (inner.response, inner.inner)
 }
 
 struct FormatBarRectKey;
@@ -1075,7 +1171,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         };
         // The font and the size are fields of the same target: the one the
         // bar is aimed at (#498).
-        let page = TargetPage::keyed(env.text_style.source);
+        let page = TargetPage::keyed(env.text_style.source).multiple(env.text_style.mixed_family);
         let font = page.font_field(
             ui,
             "stokesforge_format_font",
@@ -1105,7 +1201,9 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         } else {
             env.text_style.size
         };
-        let hint = if env.text_style.auto_size {
+        let hint = if env.text_style.mixed_size {
+            tr!("format-multiple")
+        } else if env.text_style.auto_size {
             // The size actually applied stays readable: "Auto (12)".
             match env.text_style.size {
                 Some(effective) => format!(
@@ -1128,6 +1226,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
                 Some(tr!("format-size", "hint")),
             );
         });
+        let page = TargetPage::keyed(env.text_style.source).multiple(env.text_style.mixed_size);
         let field = page.auto_number_field_effective(
             ui,
             "stokesforge_format_size",
@@ -1154,60 +1253,77 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         // #99: the color comes from the selected area. Only a field being
         // edited keeps a draft until the end of the gesture: setting it on
         // every character would stack Typst tags in the passage.
-        let draft_id = egui::Id::new("stokesforge_text_color_picker_draft");
-        let mut color = env.text_style.color.clone().unwrap_or_default();
-        if env.text_format == FormatTarget::Field {
-            if let Some((source, draft)) =
-                stokesforge_ui_memory::Slot::<ColorDraftKey>::get(&ctx, draft_id)
-            {
-                if source == env.text_style.source {
-                    color = draft;
-                }
-            }
-        } else {
-            stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
-        }
-        let before = color.clone();
         let (project, user) = saved_colors(&ctx).unwrap_or_default();
         let mut picker = PickerEnv {
             project,
             user,
             requests: Vec::new(),
         };
-        // Also on a selected area (title, axis, legend): its whole color,
-        // not a passage (#90).
-        let chosen = ui.add_enabled_ui(enabled, |ui| {
-            stokesforge_widgets::color_picker::color_icon_button(
-                ui,
-                (Icon::TextColor, &tr!("format-color")),
-                "stokesforge_format_color_button",
-                &mut color,
-                ColorUsage::Text,
-                Some(&tr!("plot-color-auto-graph")),
-                &mut picker,
-            )
-        });
-        let committed = chosen.inner;
-        chosen.response.on_hover_text(tr!("format-color"));
-        for request in picker.requests {
-            requests.push(ToolbarRequest::Action(Box::new(request.into_action())));
-        }
-        let field = env.text_format == FormatTarget::Field;
-        if field {
-            if committed {
-                stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
+        if env.text_style.mixed_color {
+            let chosen = ui.add_enabled_ui(enabled, |ui| {
+                stokesforge_widgets::color_picker::mixed_color_icon_button(
+                    ui,
+                    (Icon::TextColor, &tr!("format-color")),
+                    "stokesforge_format_color_button",
+                    ColorUsage::Text,
+                    Some(&tr!("plot-color-auto-graph")),
+                    &mut picker,
+                )
+            });
+            chosen.response.on_hover_text(tr!("format-color"));
+            if let Some(color) = chosen.inner {
+                requests.push(ToolbarRequest::FormatText(TextFormat::Color(color)));
+            }
+        } else {
+            let draft_id = egui::Id::new("stokesforge_text_color_picker_draft");
+            let mut color = env.text_style.color.clone().unwrap_or_default();
+            if env.text_format == FormatTarget::Field {
+                if let Some((source, draft)) =
+                    stokesforge_ui_memory::Slot::<ColorDraftKey>::get(&ctx, draft_id)
+                {
+                    if source == env.text_style.source {
+                        color = draft;
+                    }
+                }
             } else {
-                stokesforge_ui_memory::Slot::<ColorDraftKey>::set(
-                    &ctx,
-                    draft_id,
-                    (env.text_style.source, color.clone()),
-                );
+                stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
+            }
+            let before = color.clone();
+            // Also on a selected area (title, axis, legend): its whole color,
+            // not a passage (#90).
+            let chosen = ui.add_enabled_ui(enabled, |ui| {
+                stokesforge_widgets::color_picker::color_icon_button(
+                    ui,
+                    (Icon::TextColor, &tr!("format-color")),
+                    "stokesforge_format_color_button",
+                    &mut color,
+                    ColorUsage::Text,
+                    Some(&tr!("plot-color-auto-graph")),
+                    &mut picker,
+                )
+            });
+            let committed = chosen.inner;
+            chosen.response.on_hover_text(tr!("format-color"));
+            let field = env.text_format == FormatTarget::Field;
+            if field {
+                if committed {
+                    stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
+                } else {
+                    stokesforge_ui_memory::Slot::<ColorDraftKey>::set(
+                        &ctx,
+                        draft_id,
+                        (env.text_style.source, color.clone()),
+                    );
+                }
+            }
+            if (field && committed)
+                || (!field && (color != before || (committed && env.text_style.color.is_none())))
+            {
+                requests.push(ToolbarRequest::FormatText(TextFormat::Color(color)));
             }
         }
-        if (field && committed)
-            || (!field && (color != before || (committed && env.text_style.color.is_none())))
-        {
-            requests.push(ToolbarRequest::FormatText(TextFormat::Color(color)));
+        for request in picker.requests {
+            requests.push(ToolbarRequest::Action(Box::new(request.into_action())));
         }
 
         ui.separator();
@@ -1678,11 +1794,11 @@ mod tests {
     fn object_bar_env(rank: usize, width: f64) -> BarEnv {
         BarEnv {
             object_format: Some(ObjectFormatState {
-                target: (1, 0, rank),
+                target: egui::Id::new(rank),
                 closed: true,
-                line_color: "#000000".into(),
-                fill_color: String::new(),
-                line_width: width,
+                line_color: Some("#000000".into()),
+                fill_color: Some(String::new()),
+                line_width: Some(width),
             }),
             ..Default::default()
         }

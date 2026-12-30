@@ -471,9 +471,11 @@ pub fn color_button(
     let current = parse_hex(value);
     let (cell, response) = ui.allocate_exact_size(BUTTON_SWATCH, Sense::click());
     let rect = Rect::from_center_size(cell.center(), Vec2::splat(SWATCH_SIDE));
+    let mixed = value == MIXED;
     let response = response.on_hover_text(match current {
         Some([_, _, _, 0]) => tr!("color-none"),
         Some(rgba) => to_hex(rgba),
+        None if mixed => tr!("format-multiple"),
         None => auto_label.map_or_else(|| tr!("common-auto"), str::to_string),
     });
     if ui.is_rect_visible(rect) {
@@ -481,6 +483,11 @@ pub fn color_button(
         let stroke = ui.visuals().widgets.inactive.fg_stroke;
         match current {
             Some(rgba) => paint_swatch(painter, rect, rgba),
+            None if mixed => {
+                painter.rect_filled(rect, 2.0, Color32::WHITE);
+                let inner = rect.shrink(3.0);
+                painter.line_segment([inner.left_center(), inner.right_center()], stroke);
+            }
             // Undefined color = automatic: a light square crossed by a red
             // stroke (#89).
             None => {
@@ -568,6 +575,27 @@ pub fn color_icon_button(
         color_button(ui, id_salt, value, usage, auto_label, env)
     })
     .inner
+}
+
+/// The value standing for « several different colours » inside the swatch:
+/// no colour can spell it, so any choice made in the picker replaces it.
+const MIXED: &str = "\u{0}mixed";
+
+/// [`color_icon_button`] for several targets whose colours differ (#756): the
+/// swatch shows a dash and « Multiple ». Returns the colour only when one was
+/// chosen in the picker (`Some("")` is automatic); opening and closing it
+/// changes nothing.
+pub fn mixed_color_icon_button(
+    ui: &mut egui::Ui,
+    icon: (crate::icons::Icon, &str),
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    usage: ColorUsage,
+    auto_label: Option<&str>,
+    env: &mut PickerEnv,
+) -> Option<String> {
+    let mut value = MIXED.to_owned();
+    color_icon_button(ui, icon, id_salt, &mut value, usage, auto_label, env);
+    (value != MIXED).then_some(value)
 }
 
 /// Whether the picker `popup_id` is open.
@@ -1164,6 +1192,85 @@ fn value_bar(ui: &mut egui::Ui, h: f32, s: f32, v: &mut f32) -> PickerGesture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #756: a mixed swatch opened and closed without a choice reports
+    /// nothing; choosing Auto reports the empty colour. Witness: the value
+    /// reported on the commit of a closing picker.
+    #[test]
+    fn a_mixed_swatch_reports_only_a_chosen_color() {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        let frame = |events: Vec<egui::Event>| {
+            let mut chosen = None;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(600.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let mut env = PickerEnv {
+                    project: Default::default(),
+                    user: Default::default(),
+                    requests: Vec::new(),
+                };
+                chosen = mixed_color_icon_button(
+                    ui,
+                    (crate::icons::Icon::TextColor, "Color"),
+                    "mixed",
+                    ColorUsage::Text,
+                    Some("Automatic"),
+                    &mut env,
+                );
+            });
+            output.textures_delta.clear();
+            (output, chosen)
+        };
+        let click = |pos: egui::Pos2| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let mut all = Vec::new();
+            for event in [egui::Event::PointerMoved(pos), button(true), button(false)] {
+                all.push(frame(vec![event]).1);
+            }
+            all.push(frame(Vec::new()).1);
+            all
+        };
+        let (output, _) = frame(Vec::new());
+        let swatch = output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Rect(rect) if (rect.rect.width() - SWATCH_SIDE).abs() < 0.01 => {
+                    Some(rect.rect.center())
+                }
+                _ => None,
+            })
+            .expect("the swatch");
+        assert!(click(swatch).iter().all(Option::is_none), "opening");
+        let closing = click(egui::pos2(590.0, 690.0));
+        assert!(closing.iter().all(Option::is_none), "closing: {closing:?}");
+
+        click(swatch);
+        let (output, _) = frame(Vec::new());
+        let auto = output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "Automatic" => {
+                    Some(text.pos + text.galley.rect.center().to_vec2())
+                }
+                _ => None,
+            })
+            .expect("the automatic entry");
+        assert!(click(auto).contains(&Some(String::new())));
+    }
 
     #[test]
     fn hexadecimal_reads_and_writes_with_opacity() {

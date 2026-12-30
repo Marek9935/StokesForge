@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- With several texts, free texts or shapes selected, the **Text format** and object format toolbars show only the settings they all share: a differing font, size or line width reads **Multiple** (greyed, empty field), no alignment button is lit, **Bold** and **Italic** are unpressed and a colour swatch shows a dash. Leaving such a field changes nothing; a typed or picked value applies to all of them (#756).
+
 ## [1.3.0] - undated
 
 ### Changed

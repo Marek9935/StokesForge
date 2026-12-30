@@ -264,7 +264,9 @@ pub(crate) fn font_field_in(
         (None, Some(draft)) => draft.clone(),
         _ => shown.to_owned(),
     };
-    let hint = if current.is_none() {
+    let hint = if page.is_some_and(TargetPage::is_multiple) {
+        tr!("format-multiple")
+    } else if current.is_none() {
         tr!("format-font")
     } else {
         String::new()

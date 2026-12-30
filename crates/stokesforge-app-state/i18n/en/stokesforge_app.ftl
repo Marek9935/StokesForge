@@ -1721,6 +1721,7 @@ font-list-no-match = No font name contains "{ $text }". Clear the text to see al
 format-size = Size
     .hint = Sets the size, in points, of the selected text
 format-color = Text color
+format-multiple = Multiple
 
 action-object-manager = Object Manager
     .hint = Show or hide the objects of the active graph.

@@ -1720,6 +1720,7 @@ font-list-no-match = Aucun nom de police ne contient « { $text } ». Effacez 
 format-size = Taille
     .hint = Règle la taille, en points, du texte sélectionné
 format-color = Couleur du texte
+format-multiple = Plusieurs
 
 action-object-manager = Gestionnaire d'objets
     .hint = Afficher ou masquer les objets du graphique actif.

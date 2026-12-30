@@ -66,6 +66,120 @@ fn linked_set(view: &GraphView) -> Vec<stokesforge_plot::TextTarget> {
     }
 }
 
+/// The free texts of the selection, the lead first (#705).
+fn annotation_set(view: &GraphView) -> Vec<stokesforge_plot::AnnotationRef> {
+    let lead = view.selected_annotation();
+    let mut all: Vec<_> = view
+        .selected_object_set()
+        .into_iter()
+        .filter_map(|object| match object {
+            stokesforge_render_egui::ObjectRef::Annotation(a) => Some(a),
+            _ => None,
+        })
+        .collect();
+    all.sort_by_key(|a| Some(*a) != lead);
+    all
+}
+
+/// The shapes the object bar acts on: the selected ones, `lead` first (#705).
+fn shape_set(
+    view: &GraphView,
+    lead: stokesforge_plot::ShapeRef,
+) -> Vec<stokesforge_plot::ShapeRef> {
+    let mut all: Vec<_> = view
+        .selected_object_set()
+        .into_iter()
+        .filter_map(|object| match object {
+            stokesforge_render_egui::ObjectRef::Shape(shape) => Some(shape),
+            _ => None,
+        })
+        .collect();
+    if !all.contains(&lead) {
+        all.push(lead);
+    }
+    all.sort_by_key(|shape| *shape != lead);
+    all
+}
+
+/// The value every member shares, `None` when they differ (#756).
+fn common<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.all(|value| value == first).then_some(first)
+}
+
+/// The settings of a free text as the format bar shows them, B and I read on
+/// `range` of its text.
+fn annotation_style(
+    ctx: &egui::Context,
+    spec: &stokesforge_plot::PlotSpec,
+    annotation: &stokesforge_plot::AnnotationSpec,
+    field: Option<egui::Id>,
+) -> crate::toolbar::TextFormatState {
+    crate::toolbar::TextFormatState {
+        family: Some(
+            annotation
+                .resolved_family(spec.graph_text())
+                .unwrap_or(stokesforge_render_egui::FontSet::default().sans_family_name())
+                .into(),
+        ),
+        size: Some(annotation.resolved_size(spec.graph_text())),
+        color: Some(annotation.color.clone()),
+        auto_family: annotation.font.trim().is_empty(),
+        auto_size: annotation.follows_graph_size,
+        align: Some(annotation.align),
+        ..Default::default()
+    }
+    .with_markup(&annotation.text)
+    .with_styles(&annotation.text, style_range(ctx, field, &annotation.text))
+}
+
+/// The settings of the title, legend or colour bar `target` as the format bar
+/// shows them: `text` is its markup (empty for one without a text of its own),
+/// B and I read on the selection of `field`, else on all of it.
+fn zone_style(
+    ctx: &egui::Context,
+    spec: &stokesforge_plot::PlotSpec,
+    target: TextTarget,
+    text: &str,
+    field: Option<egui::Id>,
+) -> Option<crate::toolbar::TextFormatState> {
+    // The stored font decides what is Auto; the shown one (the colour bar
+    // follows the legend field by field, #614) what is drawn.
+    let font = target.font(spec)?;
+    let shown = target.shown_font(spec)?;
+    use stokesforge_plot::TextRole;
+    let role = match target {
+        TextTarget::Title => TextRole::Title,
+        TextTarget::PanelTitle { .. } => TextRole::PanelTitle,
+        TextTarget::AxisTitle { .. } => TextRole::AxisTitle,
+        TextTarget::Legend { .. } => TextRole::Label,
+        // The bar's title, which the toolbar edits (#614).
+        TextTarget::ColorBar { .. } => TextRole::AxisTitle,
+    };
+    // The size an Auto text starts from: the graph's base (#634).
+    let default_size = spec.graph_text().base_size(role);
+    Some(
+        crate::toolbar::TextFormatState {
+            family: Some(
+                shown
+                    .resolved_family(spec.graph_text())
+                    .unwrap_or(stokesforge_render_egui::FontSet::default().sans_family_name())
+                    .into(),
+            ),
+            // The size actually drawn: the graph text scale included (#545),
+            // so "Auto (N)" shows the real N.
+            size: Some(shown.resolved_size(spec.graph_text(), default_size)),
+            color: target.color(spec),
+            auto_family: font.family().is_none(),
+            auto_size: font.size.is_none(),
+            align: Some(font.align),
+            ..Default::default()
+        }
+        .with_markup(text)
+        .with_styles(text, style_range(ctx, field, text)),
+    )
+}
+
 impl StokesForgeApp {
     /// What the contextual bar shows for the foreground window.
     pub(super) fn tools_context(&self, active_tab: Option<Tab>) -> crate::toolbar::ToolsContext {
@@ -126,11 +240,22 @@ impl StokesForgeApp {
 
     /// Reads the settings of the targeted zone and the defaults of the shared
     /// pipeline. The draft being edited takes precedence over the model, in a
-    /// detached window too.
+    /// detached window too. Several selected texts show what they share
+    /// (#756).
     pub(super) fn text_format_state(
         &self,
         ctx: &egui::Context,
         active_tab: Option<Tab>,
+    ) -> crate::toolbar::TextFormatState {
+        self.read_text_format(ctx, active_tab, true)
+    }
+
+    /// [`Self::text_format_state`], of the lead alone unless `merge`.
+    fn read_text_format(
+        &self,
+        ctx: &egui::Context,
+        active_tab: Option<Tab>,
+        merge: bool,
     ) -> crate::toolbar::TextFormatState {
         use crate::toolbar::TextFormatState;
         let Some(graph) = active_graph(active_tab_kind(active_tab)) else {
@@ -154,48 +279,33 @@ impl StokesForgeApp {
                             .and_then(|target| target.get(&spec))
                     });
                 if let Some(annotation) = annotation {
-                    return Some(
-                        TextFormatState {
-                            source: Some(egui::Id::new((
-                                graph,
-                                annotation_editor
-                                    .as_ref()
-                                    .map(|e| e.target)
-                                    .or_else(|| view.selected_annotation()),
-                                annotation_editor.is_some(),
-                            ))),
-                            family: Some(
-                                annotation
-                                    .resolved_family(spec.graph_text())
-                                    .unwrap_or(
-                                        stokesforge_render_egui::FontSet::default()
-                                            .sans_family_name(),
-                                    )
-                                    .into(),
-                            ),
-                            size: Some(annotation.resolved_size(spec.graph_text())),
-                            color: Some(annotation.color.clone()),
-                            auto_family: annotation.font.trim().is_empty(),
-                            auto_size: annotation.follows_graph_size,
-                            edit_field: annotation_editor
+                    let set = annotation_set(view);
+                    if merge && annotation_editor.is_none() && set.len() > 1 {
+                        let members: Vec<_> = set
+                            .iter()
+                            .filter_map(|target| target.get(&spec))
+                            .map(|member| (annotation_style(ctx, &spec, member, None), true, true))
+                            .collect();
+                        let source = egui::Id::new((graph, &set));
+                        return Some(TextFormatState::merged(&members, source));
+                    }
+                    let field = annotation_editor
+                        .as_ref()
+                        .map(|_| annotation_editor_id(view).with("field"));
+                    return Some(TextFormatState {
+                        source: Some(egui::Id::new((
+                            graph,
+                            annotation_editor
                                 .as_ref()
-                                .and_then(|_| edit_field_of(annotation_editor_id(view), detached)),
-                            align: Some(annotation.align),
-                            bold: false,
-                            italic: false,
-                        }
-                        .with_markup(&annotation.text)
-                        .with_styles(
-                            &annotation.text,
-                            style_range(
-                                ctx,
-                                annotation_editor
-                                    .as_ref()
-                                    .map(|_| annotation_editor_id(view).with("field")),
-                                &annotation.text,
-                            ),
-                        ),
-                    );
+                                .map(|e| e.target)
+                                .or_else(|| view.selected_annotation()),
+                            annotation_editor.is_some(),
+                        ))),
+                        edit_field: annotation_editor
+                            .as_ref()
+                            .and_then(|_| edit_field_of(annotation_editor_id(view), detached)),
+                        ..annotation_style(ctx, &spec, annotation, field)
+                    });
                 }
                 let editor = text_editor(ctx, view);
                 let target = editor
@@ -209,74 +319,44 @@ impl StokesForgeApp {
                         TextEditTarget::GroupName(_) => None,
                     })
                     .unwrap_or_else(|| view.selected_text())?;
-                // The stored font decides what is Auto; the shown one (the
-                // colour bar follows the legend field by field, #614) what is drawn.
-                let font = target.font(&spec)?;
-                let shown = target.shown_font(&spec)?;
-                use stokesforge_plot::TextRole;
-                let role = match target {
-                    TextTarget::Title => TextRole::Title,
-                    TextTarget::PanelTitle { .. } => TextRole::PanelTitle,
-                    TextTarget::AxisTitle { .. } => TextRole::AxisTitle,
-                    TextTarget::Legend { .. } => TextRole::Label,
-                    // The bar's title, which the toolbar edits (#614).
-                    TextTarget::ColorBar { .. } => TextRole::AxisTitle,
-                };
-                // The size an Auto text starts from: the graph's base (#634).
-                let default_size = spec.graph_text().base_size(role);
+                let set = linked_set(view);
+                if merge && editor.is_none() && set.len() > 1 {
+                    let members: Vec<_> = set
+                        .iter()
+                        .filter_map(|member| {
+                            let text = member.text(&spec);
+                            let style = zone_style(
+                                ctx,
+                                &spec,
+                                *member,
+                                text.as_deref().unwrap_or_default(),
+                                None,
+                            )?;
+                            // The colour bar takes no colour of its own.
+                            let colored = !matches!(member, TextTarget::ColorBar { .. });
+                            Some((style, text.is_some(), colored))
+                        })
+                        .collect();
+                    let source = egui::Id::new((graph, &set));
+                    return Some(TextFormatState::merged(&members, source));
+                }
                 let text = editor
                     .as_ref()
                     .map(|editor| editor.buffer.clone())
                     .or_else(|| target.text(&spec))
                     .unwrap_or_default();
-                // Bold and Italic show the state of the lead, or of the first
-                // member of a set that has a text (#732).
-                let styled = if editor.is_none() && target.text(&spec).is_none() {
-                    linked_set(view)
-                        .iter()
-                        .find_map(|member| member.text(&spec))
-                        .unwrap_or_default()
-                } else {
-                    text.clone()
-                };
-                Some(
-                    TextFormatState {
-                        source: Some(egui::Id::new((
-                            graph,
-                            target,
-                            editor.as_ref().map(|editor| editor.target),
-                        ))),
-                        family: Some(
-                            shown
-                                .resolved_family(spec.graph_text())
-                                .unwrap_or(
-                                    stokesforge_render_egui::FontSet::default().sans_family_name(),
-                                )
-                                .into(),
-                        ),
-                        // The size actually drawn: the graph text scale
-                        // included (#545), so "Auto (N)" shows the real N.
-                        size: Some(shown.resolved_size(spec.graph_text(), default_size)),
-                        color: target.color(&spec),
-                        auto_family: font.family().is_none(),
-                        auto_size: font.size.is_none(),
-                        edit_field: editor
-                            .as_ref()
-                            .and_then(|_| edit_field_of(text_editor_id(view), detached)),
-                        align: Some(font.align),
-                        bold: false,
-                        italic: false,
-                    }
-                    .with_markup(&text)
-                    .with_styles(
-                        &styled,
-                        style_range(
-                            ctx,
-                            editor.as_ref().map(|_| text_editor_id(view).with("field")),
-                            &styled,
-                        ),
-                    ),
-                )
+                let field = editor.as_ref().map(|_| text_editor_id(view).with("field"));
+                Some(TextFormatState {
+                    source: Some(egui::Id::new((
+                        graph,
+                        target,
+                        editor.as_ref().map(|editor| editor.target),
+                    ))),
+                    edit_field: editor
+                        .as_ref()
+                        .and_then(|_| edit_field_of(text_editor_id(view), detached)),
+                    ..zone_style(ctx, &spec, target, &text, field)?
+                })
             })
             .flatten();
         state.unwrap_or_default()
@@ -301,7 +381,8 @@ impl StokesForgeApp {
         Some((graph, target, shape))
     }
 
-    /// What the object format bar shows.
+    /// What the object format bar shows: what the selected curves or shapes
+    /// share (#756).
     pub(super) fn object_format_state(
         &self,
         active_tab: Option<Tab>,
@@ -309,22 +390,38 @@ impl StokesForgeApp {
         let graph = active_graph(active_tab_kind(active_tab))?;
         if let Some(target) = self.selected_series(graph) {
             let spec = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)?;
-            let series = spec.series_at(target)?;
+            let lead = spec.series_at(target)?;
+            let set = self
+                .read_graph_view(graph, GraphView::selected_series_set)
+                .unwrap_or_default();
+            let lines = || set.iter().filter_map(|member| spec.series_at(*member));
             return Some(crate::toolbar::ObjectFormatState {
-                target: (0, target.panel, target.index),
+                target: egui::Id::new((graph, target, &set)),
                 closed: false,
-                line_color: series.line.color.clone(),
-                fill_color: String::new(),
-                line_width: series.line.width,
+                line_color: common(lines().map(|s| &s.line.color))
+                    .cloned()
+                    .or_else(|| (set.len() < 2).then(|| lead.line.color.clone())),
+                fill_color: Some(String::new()),
+                line_width: common(lines().map(|s| s.line.width))
+                    .or_else(|| (set.len() < 2).then_some(lead.line.width)),
             });
         }
         let (_, target, shape) = self.selected_object(active_tab)?;
+        let spec = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)?;
+        let set = self.read_graph_view(graph, |view| shape_set(view, target))?;
+        let shapes = || set.iter().filter_map(|member| member.get(&spec));
+        // Only a closed shape takes a fill: the others are not compared.
+        let fills = || shapes().filter(|s| s.kind.is_closed());
         Some(crate::toolbar::ObjectFormatState {
-            target: (1, target.panel, target.index),
+            target: egui::Id::new((graph, &set)),
             closed: shape.kind.is_closed(),
-            line_color: shape.line_color,
-            fill_color: shape.fill_color,
-            line_width: shape.line_width,
+            line_color: common(shapes().map(|s| &s.line_color)).cloned(),
+            fill_color: if fills().next().is_some() {
+                common(fills().map(|s| &s.fill_color)).cloned()
+            } else {
+                Some(shape.fill_color)
+            },
+            line_width: common(shapes().map(|s| s.line_width)),
         })
     }
 
@@ -356,21 +453,9 @@ impl StokesForgeApp {
         };
         // Every selected shape takes the format, the lead first, in one
         // history entry (#705).
-        let mut targets: Vec<stokesforge_plot::ShapeRef> = self
-            .read_graph_view(graph, |view| {
-                view.selected_object_set()
-                    .into_iter()
-                    .filter_map(|object| match object {
-                        stokesforge_render_egui::ObjectRef::Shape(shape) => Some(shape),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        if !targets.contains(&lead) {
-            targets.push(lead);
-        }
-        targets.sort_by_key(|target| *target != lead);
+        let targets = self
+            .read_graph_view(graph, |view| shape_set(view, lead))
+            .unwrap_or_else(|| vec![lead]);
         let Some(spec) = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
         else {
             return;
@@ -681,8 +766,9 @@ impl StokesForgeApp {
         if !matches!(format, TextFormat::Bold | TextFormat::Italic) {
             return;
         }
-        // Read before the text changes: the family of the zone being formatted.
-        let Some(family) = self.text_format_state(ctx, active_tab).family else {
+        // Read before the text changes: the family of the zone being formatted,
+        // the lead's when several are.
+        let Some(family) = self.read_text_format(ctx, active_tab, false).family else {
             return;
         };
         // The click removes the style (the button shows pressed): nothing to
@@ -822,20 +908,8 @@ impl StokesForgeApp {
 
     /// The selected free texts, the lead first (#705).
     fn selected_annotations(&self, graph: NodeId) -> Vec<stokesforge_plot::AnnotationRef> {
-        self.read_graph_view(graph, |view| {
-            let lead = view.selected_annotation();
-            let mut all: Vec<stokesforge_plot::AnnotationRef> = view
-                .selected_object_set()
-                .into_iter()
-                .filter_map(|object| match object {
-                    stokesforge_render_egui::ObjectRef::Annotation(a) => Some(a),
-                    _ => None,
-                })
-                .collect();
-            all.sort_by_key(|a| Some(*a) != lead);
-            all
-        })
-        .unwrap_or_default()
+        self.read_graph_view(graph, annotation_set)
+            .unwrap_or_default()
     }
 
     /// Edits every free text of `targets` with `edit` in ONE action: a single
@@ -2524,7 +2598,7 @@ mod tests {
             app.object_format_state(Some(Tab::Graph(graph)))
                 .unwrap()
                 .line_width,
-            4.0
+            Some(4.0)
         );
         app.state.dispatch(Action::Undo);
         assert_eq!(
@@ -3021,6 +3095,213 @@ mod tests {
         app.state.dispatch(Action::Undo);
         let back = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
         assert!(back.panels[0].shapes.iter().all(|s| s.line_width != 3.0));
+        session.shutdown().unwrap();
+    }
+
+    // — Different values across the selection (#756). —
+
+    /// Titles and legend that differ in font read as mixed, Auto against the
+    /// same explicit value included, and equal values are shown; the draft key
+    /// of the set is not the lead's. Witnesses: the state read from the lead
+    /// alone; Auto compared by its drawn value only.
+    #[test]
+    fn differing_fonts_of_a_set_read_as_mixed_and_equal_values_as_themselves() {
+        let (session, mut app, graph, ctx) = set_of_titles("Title");
+        let tab = Some(Tab::Graph(graph));
+        let targets = [
+            TextTarget::Title,
+            TextTarget::PanelTitle { panel: 0 },
+            TextTarget::Legend { panel: 0 },
+        ];
+        let set_font = |app: &mut StokesForgeApp, target, family: &str| {
+            app.state.dispatch(Action::SetTextFont {
+                graph,
+                target,
+                font: TextFont {
+                    family: family.into(),
+                    size: Some(20.0),
+                    ..Default::default()
+                },
+            });
+        };
+        for target in targets {
+            set_font(&mut app, target, "Libertinus Sans");
+        }
+        let equal = app.text_format_state(&ctx, tab);
+        assert_eq!(equal.family.as_deref(), Some("Libertinus Sans"));
+        assert_eq!(equal.size, Some(20.0));
+        assert!(!equal.mixed_family && !equal.mixed_size && !equal.mixed_color);
+        assert_eq!(equal.align, Some(stokesforge_plot::TextAlign::Center));
+
+        set_font(&mut app, targets[1], "");
+        let mixed = app.text_format_state(&ctx, tab);
+        assert!(mixed.mixed_family && !mixed.auto_family);
+        assert_eq!(mixed.family, None);
+        assert_eq!((mixed.mixed_size, mixed.size), (false, Some(20.0)));
+
+        // Auto against the very font Auto draws.
+        let drawn = stokesforge_render_egui::FontSet::default().sans_family_name();
+        for target in targets {
+            set_font(&mut app, target, drawn);
+        }
+        set_font(&mut app, targets[2], "");
+        assert!(app.text_format_state(&ctx, tab).mixed_family);
+
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        let set_source = app.text_format_state(&ctx, tab).source;
+        app.with_graph_view(graph, |view| view.select_text(Some(targets[0]), &spec));
+        assert_ne!(app.text_format_state(&ctx, tab).source, set_source);
+        session.shutdown().unwrap();
+    }
+
+    /// Color, alignment, bold and italic of a set: a differing one lights no
+    /// align button and leaves B unpressed. Witness: the lead's values.
+    #[test]
+    fn differing_free_texts_show_no_alignment_bold_or_color() {
+        let (session, mut app, graph, ctx) = setup();
+        let mut second = AnnotationSpec::new("#strong[Other]", 1.0, 1.0);
+        second.color = "#ff0000".into();
+        second.align = stokesforge_plot::TextAlign::Right;
+        let other = AnnotationRef { panel: 0, index: 1 };
+        app.state.dispatch(Action::SetAnnotation {
+            graph,
+            target: other,
+            annotation: Box::new(second),
+        });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_render_egui::ObjectRef::Annotation(other),
+                &[stokesforge_render_egui::ObjectRef::Annotation(FREE_TEXT)],
+                None,
+                &spec,
+            )
+        });
+        let state = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
+        assert!(state.mixed_color && state.color.is_none());
+        assert_eq!(
+            (state.align, state.bold, state.italic),
+            (None, false, false)
+        );
+        assert!(!state.mixed_family && !state.mixed_size);
+        session.shutdown().unwrap();
+    }
+
+    /// The size field of titles of different sizes reads « Multiple »; leaving
+    /// it, Enter on it and the wheel over it change nothing; a typed 14 is one
+    /// action for all. Witnesses: an emptied field read as Auto, the wheel
+    /// stepping from nothing, the lead's size shown.
+    #[test]
+    fn a_mixed_size_field_changes_nothing_until_a_value_is_typed() {
+        let (session, mut app, graph, _) = set_of_titles("Title");
+        app.state.dispatch(Action::SetTextFont {
+            graph,
+            target: TextTarget::Title,
+            font: TextFont {
+                size: Some(30.0),
+                ..Default::default()
+            },
+        });
+        let now = |app: &StokesForgeApp| {
+            stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap()
+        };
+        let before = now(&app);
+        let mut screen = Screen::new();
+        app.open_tab(Tab::Graph(graph));
+        screen.settle(&mut app);
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_render_egui::ObjectRef::Text(TextTarget::Title),
+                &[
+                    stokesforge_render_egui::ObjectRef::Text(TextTarget::PanelTitle { panel: 0 }),
+                    stokesforge_render_egui::ObjectRef::Text(TextTarget::Legend { panel: 0 }),
+                ],
+                None,
+                &before,
+            )
+        });
+        screen.settle(&mut app);
+        let field = find_text_center(&screen.output.shapes, &tr!("format-multiple"));
+        screen.paint(&mut app, vec![egui::Event::PointerMoved(field)]);
+        screen.paint(
+            &mut app,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, 1.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        screen.settle(&mut app);
+        assert_eq!(now(&app), before, "wheel");
+        for key in [egui::Key::Tab, egui::Key::Enter, egui::Key::ArrowUp] {
+            screen.click(&mut app, field);
+            screen.press(&mut app, key);
+            assert_eq!(now(&app), before, "{key:?}");
+        }
+
+        screen.click(&mut app, field);
+        screen.type_text(&mut app, "14");
+        screen.press(&mut app, egui::Key::Enter);
+        let spec = now(&app);
+        for target in [
+            TextTarget::Title,
+            TextTarget::PanelTitle { panel: 0 },
+            TextTarget::Legend { panel: 0 },
+        ] {
+            assert_eq!(target.font(&spec).unwrap().size, Some(14.0), "{target:?}");
+        }
+        app.state.dispatch(Action::Undo);
+        assert_eq!(now(&app), before, "one Undo");
+        session.shutdown().unwrap();
+    }
+
+    /// Shapes of different widths and line colours read as mixed in the object
+    /// bar, a shared fill as itself. Witness: the lead's values.
+    #[test]
+    fn differing_shapes_read_as_mixed_in_the_object_bar() {
+        let mut project = Project::new("Objects").unwrap();
+        let mut spec = PlotSpec::empty("Objects");
+        for i in 0..2 {
+            let mut shape = ShapeSpec::new(
+                ShapeKind::Rectangle,
+                f64::from(i),
+                0.0,
+                f64::from(i) + 1.0,
+                1.0,
+            );
+            shape.line_width = f64::from(i) + 1.0;
+            shape.line_color = ["#000000", "#ff0000"][i as usize].into();
+            shape.fill_color = "#00ff00".into();
+            spec.panels.get_mut(0).unwrap().shapes.push(shape);
+        }
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let tab = Some(Tab::Graph(graph));
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_render_egui::ObjectRef::Shape(ShapeRef { panel: 0, index: 0 }),
+                &[stokesforge_render_egui::ObjectRef::Shape(ShapeRef {
+                    panel: 0,
+                    index: 1,
+                })],
+                None,
+                &spec,
+            )
+        });
+        let mixed = app.object_format_state(tab).unwrap();
+        assert_eq!((mixed.line_width, mixed.line_color), (None, None));
+        assert_eq!(mixed.fill_color.as_deref(), Some("#00ff00"));
+        app.with_graph_view(graph, |view| {
+            view.select_shape(Some(ShapeRef { panel: 0, index: 1 }))
+        });
+        let one = app.object_format_state(tab).unwrap();
+        assert_eq!(one.line_width, Some(2.0));
+        assert_ne!(one.target, mixed.target, "the draft key follows the set");
         session.shutdown().unwrap();
     }
 }
