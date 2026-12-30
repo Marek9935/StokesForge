@@ -18,7 +18,7 @@
 //!   registers a plugin carries `#[allow(clippy::disallowed_methods)]` with a `//`
 //!   reason on the same line, listed in `PLUGIN_SITES` as `(file, function, why)`.
 //!   Only files of `stokesforge-app` are accepted; the function must hold a plugin or
-//!   cache call (else stale) and no `IdTypeMap` access, because the allow is
+//!   cache call (else stale) and no `IdTypeMap` or drag payload access, because the allow is
 //!   lint-wide and would re-open the map there.
 //!   The crate-root allow of `stokesforge-ui-memory` opens plugins and caches there
 //!   too: a plugin or cache in that crate is seen by review only.
@@ -83,7 +83,8 @@ const ROOT_ALLOW: &str = "#![allow(clippy::disallowed_methods)]";
 const ITEM_ALLOW: &str = "#[allow(clippy::disallowed_methods)]";
 
 /// What an access to the `IdTypeMap` looks like in masked code: closures over
-/// `Context::data`/`data_mut`, the `memory.data` field, the map's own methods.
+/// `Context::data`/`data_mut`, the `memory.data` field, the map's own methods; and
+/// egui's drag payload functions (#728), refused by the same lint.
 const ACCESS_MARKERS: &[&str] = &[
     ".data(|",
     ".data_mut(|",
@@ -106,6 +107,8 @@ const ACCESS_MARKERS: &[&str] = &[
     ".remove_temp(",
     ".remove_temp_raw(",
     ".remove_by_type::<",
+    "DragAndDrop::",
+    ".dnd_",
 ];
 
 /// What a call to a plugin or cache entry point looks like in masked code.
@@ -963,13 +966,19 @@ fn witness_a_listed_plugin_site_with_its_allow_is_clean() {
 
 #[test]
 fn witness_a_plugin_site_that_reaches_the_memory_map_is_refused() {
-    let files = tree(&[(
-        "stokesforge-app/src/m.rs",
-        "#[allow(clippy::disallowed_methods)] // #725: plugin\npub(super) fn install(ctx: &egui::Context) { ctx.add_plugin(P); ctx.data(|d| d.get_temp::<u8>(id)); }\n",
-    )]);
-    let errors = plugin_errors(&files);
-    assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert!(errors[0].contains("reaches egui memory"));
+    for access in [
+        "ctx.data(|d| d.get_temp::<u8>(id));",
+        "egui::DragAndDrop::clear_payload(ctx);",
+        "r.dnd_set_drag_payload(1u8);",
+    ] {
+        let code = format!(
+            "#[allow(clippy::disallowed_methods)] // #725: plugin\npub(super) fn install(ctx: &egui::Context) {{ ctx.add_plugin(P); {access} }}\n"
+        );
+        let files = tree(&[("stokesforge-app/src/m.rs", code.as_str())]);
+        let errors = plugin_errors(&files);
+        assert_eq!(errors.len(), 1, "{access}: {errors:#?}");
+        assert!(errors[0].contains("reaches egui memory"));
+    }
 }
 
 #[test]

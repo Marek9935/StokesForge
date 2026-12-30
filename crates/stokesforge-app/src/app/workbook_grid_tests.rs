@@ -19,6 +19,7 @@ use stokesforge_app_state::state::*;
 use stokesforge_core::{Column, Project};
 use stokesforge_grid::grid::*;
 use stokesforge_session::Session;
+use stokesforge_ui_memory::DragPayload;
 use stokesforge_widgets::theme;
 
 /// The header text of a column role, as the catalogue spells it (the grid's own
@@ -3549,7 +3550,7 @@ fn the_other_gestures_and_the_release_do_not_scroll() {
     let from = bench.center_of(&cell_text_of(0)).unwrap();
     let to = egui::pos2(from.x + 30.0, from.y);
     press_and_drag(&mut bench, from, to);
-    egui::DragAndDrop::set_payload(
+    DragPayload::<ColumnDragPayload>::begin(
         &bench.context,
         ColumnDragPayload {
             sheet: bench.sheet,
