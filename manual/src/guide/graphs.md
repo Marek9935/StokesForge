@@ -296,7 +296,7 @@ The **Axis** sub-tab holds:
 
 - **Show axis**
 - **Axis color**, which sets the line, the ticks and the tick labels. Gridlines use the same color, faded. An axis of an overlay layer has its own gridlines, at its own ticks.
-- **Title**, its color and its size (see below).
+- **Axis title**, **Title color** and **Axis title size** (see below).
 
 ### Axis title
 

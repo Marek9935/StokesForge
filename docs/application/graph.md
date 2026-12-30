@@ -284,8 +284,8 @@ context menu).
   (`bottom`), **Right** its Y axis (`left`); **Bottom** and **Left** belong to the
   covered layer and are greyed out. Its `top` and `right` fields are never drawn
   and never edited. These two tabs carry the layer's **Own scale** box
-  (`OverlaySpec::x_top` / `y_right`, on Scale) and, like every ordinary axis, **Show axis** (`AxisSpec::visible`, on Axis):
-  unticked, the scale fields and Show axis are greyed (tooltip
+  (`OverlaySpec::x_top` / `y_right`, on Scale) and, like every ordinary axis, **Show axis** (`AxisSpec::visible`, on Axis).
+  With Own scale unticked, the scale fields and Show axis are greyed (tooltip
   `disabled-axis-own-scale-off`) because the layer follows the covered layer.
   Hiding the axis never moves the curves: the scale is kept.
 - A side is **taken** when another layer draws there: the Top / Right of the
