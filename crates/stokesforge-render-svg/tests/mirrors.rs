@@ -732,4 +732,49 @@ fn a_right_mirror_keeps_the_colour_of_the_left_axis() {
         "right tick marks: {red_strokes:?}"
     );
     assert_eq!(occurrences(&red, "30"), occurrences(&plain, "30"));
+    assert_eq!(occurrences(&red, "800"), occurrences(&plain, "800"));
+    // The top mirror follows the bottom axis, numbers included; the right
+    // numbers, like the left ones, do not.
+    assert_eq!(red_texts(&red, "800"), 2, "both X scales are red");
+    assert_eq!(red_texts(&red, "30"), 0, "neither Y scale is red");
+    let top = top_line(&red);
+    assert!(
+        red_strokes.iter().any(|s| s.1 == top && s.3 == top),
+        "top line: {red_strokes:?}"
+    );
+}
+
+/// The number texts `value` written in the red of these tests.
+fn red_texts(svg: &str, value: &str) -> usize {
+    svg.split("<text")
+        .skip(1)
+        .filter(|t| {
+            t.split("</text>")
+                .next()
+                .is_some_and(|t| t.contains("#FF0000") && t.contains(&format!("\n{value}\n")))
+        })
+        .count()
+}
+
+/// #782: each mirror takes the number size of the axis it repeats. Witness:
+/// both mirrors at the size of the bottom axis.
+#[test]
+fn a_right_mirror_keeps_the_number_size_of_the_left_axis() {
+    let sizes = |svg: &str, value: &str| {
+        let mut sizes: Vec<String> = svg
+            .split("<text")
+            .skip(1)
+            .filter_map(|t| t.split("</text>").next())
+            .filter(|t| t.contains(&format!("\n{value}\n")))
+            .filter_map(|t| t.split("font-size=\"").nth(1)?.split('"').next())
+            .map(str::to_owned)
+            .collect();
+        sizes.sort();
+        sizes.dedup();
+        sizes
+    };
+    let svg = closed_frame("mirror-sizes", |p| p.bottom.tick_label_size = Some(24.0));
+    assert_eq!(sizes(&svg, "800").len(), 1, "both X scales alike");
+    assert_eq!(sizes(&svg, "30").len(), 1, "both Y scales alike");
+    assert_ne!(sizes(&svg, "800"), sizes(&svg, "30"));
 }

@@ -343,7 +343,11 @@ fn mirror_axis_editor(
     let mut commit = false;
     match section {
         AxisSection::Axis => {
-            commit |= form.checkbox(&mut axis.mirror, tr!("plot-axes-show-mirror"), None);
+            commit |= form.checkbox(
+                &mut axis.mirror,
+                tr!("plot-axes-show-mirror"),
+                Some(tr!("plot-axes-show-mirror", "hint")),
+            );
             if let Some(bottom_scale) = bottom_scale {
                 commit |= derived_unit_rows(
                     form,
@@ -353,7 +357,6 @@ fn mirror_axis_editor(
                     tr!("disabled-mirror-off"),
                 );
             }
-            form.note(tr!("plot-axes-mirror-note"));
         }
         // Not offered: a mirror side takes the scale of the opposite one.
         AxisSection::Scale => {}
