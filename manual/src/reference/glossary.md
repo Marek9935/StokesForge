@@ -24,7 +24,7 @@ This page defines the terms you meet in StokesForge, in alphabetical order. Each
 
 **Column**. A series of values of one type in a sheet. A column has a letter, a type, a role and a header. See [Columns](../guide/projects-and-workbooks.md#columns).
 
-**Column type**. The kind of values a column holds: **Numeric**, **Text**, **Mixed** or **Date/Time**. A **Mixed** column holds numbers, text and empty cells, each cell by itself. See [Column type](../guide/projects-and-workbooks.md#column-type).
+**Column type**. The kind of values a column holds: **Numeric**, **Mixed** or **Date/Time**. A **Mixed** column holds numbers, text and empty cells, each cell by itself. See [Column type](../guide/projects-and-workbooks.md#column-type).
 
 **Comments**. A free text attached to a column, in the header. See [The column header](../guide/projects-and-workbooks.md#the-column-header).
 
@@ -146,7 +146,7 @@ This page defines the terms you meet in StokesForge, in alphabetical order. Each
 
 **Template** (import). The settings of an import, saved under a name with the conditions a file must meet to be read with them. A template can choose itself for a file. See [Templates](../guide/import.md#templates).
 
-**Theme**. A list of chosen parts of a graph's look (**Colours**, **Fonts**, **Axes**, **Legend**, **Curves**, **Size**) kept under a name; **Light**, **Dark**, **Article**, **Slides** and **Slides Dark** come with StokesForge. See [Graph themes](../guide/graphs.md#graph-themes).
+**Theme**. A list of chosen parts of a graph's look (**Colours**, **Fonts**, **Axes**, **Legend**, **Curves**, **Size**) kept under a name; **Work**, **Light**, **Dark**, **Article**, **Slides** and **Slides Dark** come with StokesForge. See [Graph themes](../guide/graphs.md#graph-themes).
 
 **To check** (import). What the Import window is not sure of, listed as sentences. **Mark as Checked** accepts a point, **Check Now** goes through them. See [Points to check](../guide/import.md#points-to-check).
 

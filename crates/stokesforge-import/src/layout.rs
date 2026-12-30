@@ -106,7 +106,7 @@ pub(crate) fn analyze<'a>(text: &'a str, recipe: &ImportRecipe) -> Result<Layout
     let mut idx = start;
     let subheader_start;
     // Two header modes: as soon as `header_layout` counts a line, it
-    // replaces `recipe.header` (see `docs/import-preview-work-package.md`).
+    // replaces `recipe.header` (see `docs/archive/import-preview-work-package.md`).
     if recipe.header_layout.main_header_lines > 0
         || recipe.header_layout.subheader_lines > 0
         || recipe.main_until_marker.is_some()
