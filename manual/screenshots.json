@@ -47,7 +47,7 @@
   {
     "image": "graphs-properties-overlay-axes.png",
     "page": "guide/graphs.md",
-    "shows": "The Graph Properties window on its Axes tab for an overlay layer (Layer 2): Top tab selected with Own scale and Show axis, Bottom and Left grayed out."
+    "shows": "The Graph Properties window on its Axes tab for an overlay layer (Layer 2): Top Axis selected on its Scale sub-tab with Own scale, Bottom and Left grayed out."
   },
   {
     "image": "graphs-properties-legend.png",
@@ -122,7 +122,7 @@
   {
     "image": "graphs-axes-log-scale.png",
     "page": "guide/graphs.md",
-    "shows": "The Graph Properties window, Axes tab, Bottom axis with Log scale ticked, the axes as vertical tabs at the left."
+    "shows": "The Graph Properties window, Axes tab, Bottom axis on its Scale sub-tab with Log10 picked, the tree at the left."
   },
   {
     "image": "analysis-baseline.png",

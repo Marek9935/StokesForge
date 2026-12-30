@@ -634,9 +634,9 @@ Choose **Graph ▸ New Axis Layer**, or right-click the background or the plot a
 
 Each plot area can hold up to four overlay layers. After that, the three choices are disabled.
 
-On an overlay layer, the **Top Axis** and **Right Axis** pages of Graph Properties each have an **Own scale** box. Ticked, the layer has its own scale on that side. Unticked, the layer follows the layer it covers, and the scale fields and **Show axis** are grayed out. **Show axis** only hides the axis: the curves stay where they are.
+On an overlay layer, the **Top Axis** and **Right Axis** pages of Graph Properties each have an **Own scale** box on their **Scale** sub-tab. Ticked, the layer has its own scale on that side. Unticked, the layer follows the layer it covers, and the scale fields and **Show axis** (on the **Axis** sub-tab) are grayed out. **Show axis** only hides the axis: the curves stay where they are.
 
-<img src="../images/graphs-properties-overlay-axes.png" alt="The Graph Properties window for an overlay layer: Top Axis is chosen in the tree, with Own scale and Show axis; Bottom and Left are grayed out." width="480">
+<img src="../images/graphs-properties-overlay-axes.png" alt="The Graph Properties window for an overlay layer: Top Axis is chosen in the tree, with Own scale on its Scale sub-tab; Bottom and Left are grayed out." width="480">
 
 ### Graphs saved with an earlier version
 
