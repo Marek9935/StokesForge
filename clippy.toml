@@ -8,6 +8,9 @@
 # #725: egui plugins (`Context::add_plugin` and the other entry points) and
 # `CacheStorage::cache` are fenced too; the two shell functions that register a
 # plugin carry an item allow listed in `PLUGIN_SITES` of `stokesforge-arch-guard`.
+# #728: the drag payload egui carries is reached only through `DragPayload` of
+# `stokesforge-ui-memory`. `Context::dragged_id` (which widget is dragged, no
+# payload) is not listed: the door guard of the shell reads it by name.
 # #686: `Ui::small_button` grows on hover; the one small button is
 # `stokesforge_widgets::theme::small_button`.
 # The tag values a `Ui` hands to its children (`UiStackInfo::with_tag_value`,
@@ -45,5 +48,16 @@ disallowed-methods = [
     { path = "egui::UiTags::insert", reason = "egui Ui tag values are fenced (#725)" },
     { path = "egui::UiTags::get_downcast", reason = "egui Ui tag values are fenced (#725)" },
     { path = "egui::UiTags::get_any", reason = "egui Ui tag values are fenced (#725)" },
+    { path = "egui::DragAndDrop::set_payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::DragAndDrop::clear_payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::DragAndDrop::payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::DragAndDrop::take_payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::DragAndDrop::has_payload_of_type", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::DragAndDrop::has_any_payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::Response::dnd_set_drag_payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::Response::dnd_hover_payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::Response::dnd_release_payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::Ui::dnd_drag_source", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::Ui::dnd_drop_zone", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
     { path = "egui::Ui::small_button", reason = "use stokesforge_widgets::theme::small_button (#686)" },
 ]

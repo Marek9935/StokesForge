@@ -60,11 +60,20 @@
 //! [`set_panel_state`] still stores the way egui does (`insert_persisted`), so
 //! egui's `PanelState::load` reads it back.
 //!
+//! # Drag and drop
+//!
+//! egui holds **one** drag payload per context, of any type (#728). [`DragPayload`] is
+//! the typed door to it: `DragPayload::<P>` names the payload type at every call, so the
+//! guards can read which payload crosses crates. Unlike a [`Key`], a payload type
+//! may be public: a drag from the grid to a graph window crosses crates by
+//! nature, and `PANEL_DRAG_PAYLOADS` lists those. egui empties the place itself on
+//! Escape and at the end of the pass of the release.
+//!
 //! # Where egui is named
 //!
 //! The implementation is confined to `egui_store.rs`: the reads and writes of the
-//! `IdTypeMap`, the pass counters and the viewport identifier. The public API
-//! takes egui's own `Context`, `Id` and `PanelState` (the signatures name the real
+//! `IdTypeMap`, the pass counters, the viewport identifier and the drag payload. The public API
+//! takes egui's own `Context`, `Id`, `Response` and `PanelState` (the signatures name the real
 //! types, so rustdoc and the IDE show what to pass). The rules of the mailboxes
 //! and pass-local values (`rules.rs`, pure functions tested without a context),
 //! and the `Key` trait name nothing of egui. Porting to another UI
@@ -89,9 +98,10 @@ mod egui_store;
 mod rules;
 
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use egui::containers::panel::PanelState;
-use egui::{Context as Ctx, Id};
+use egui::{Context as Ctx, Id, Response};
 use egui_store::Viewport;
 use rules::{Posted, Stamped};
 
@@ -250,6 +260,53 @@ impl<K: Key> PassLocal<K> {
         );
         Self::set(ctx, id, value);
         result
+    }
+}
+
+/// The drag in progress when it carries a `P`; a drag of another payload type is
+/// invisible to it and untouched by it. Always written with its type
+/// (`DragPayload::<P>::…`): the payload guard reads it there.
+pub struct DragPayload<P>(PhantomData<fn() -> P>);
+
+impl<P: Send + Sync + 'static> DragPayload<P> {
+    /// Starts carrying `payload`, in place of whatever was dragged.
+    pub fn begin(ctx: &Ctx, payload: P) {
+        egui_store::set_drag(ctx, payload);
+    }
+
+    /// Makes `handle` a drag handle: `payload` is carried from the pass its drag
+    /// starts. Also sets the Grab cursor while `handle` is hovered, unless it
+    /// senses clicks too.
+    pub fn begin_from(handle: &Response, payload: P) {
+        egui_store::set_drag_from(handle, payload);
+    }
+
+    /// The payload, during the drag and on the pass of the release.
+    pub fn get(ctx: &Ctx) -> Option<Arc<P>> {
+        egui_store::drag(ctx)
+    }
+
+    /// Is a `P` being dragged (or released in this pass)?
+    pub fn is_active(ctx: &Ctx) -> bool {
+        Self::get(ctx).is_some()
+    }
+
+    /// Is a `P` being dragged over `target`?
+    pub fn is_over(target: &Response) -> bool {
+        egui_store::drag_over::<P>(target).is_some()
+    }
+
+    /// The payload, and the end of the drag. A payload of another type stays
+    /// (egui's own `take_payload` would drop it).
+    pub fn take(ctx: &Ctx) -> Option<Arc<P>> {
+        let payload = Self::get(ctx)?;
+        egui_store::clear_drag(ctx);
+        Some(payload)
+    }
+
+    /// Ends the drag if it carries a `P`.
+    pub fn cancel(ctx: &Ctx) {
+        Self::take(ctx);
     }
 }
 
@@ -616,5 +673,39 @@ mod tests {
         let seen = Slot::<Count>::update(&ctx, id(), || 0, |_| Slot::<Count>::get(&ctx, id()));
         assert_eq!(seen, None);
         assert_eq!(Slot::<Count>::get(&ctx, id()), Some(3));
+    }
+
+    struct Rows(u32);
+    struct Columns(u32);
+
+    #[test]
+    fn a_drag_is_seen_only_under_its_own_type() {
+        let ctx = Context::default();
+        assert!(!DragPayload::<Rows>::is_active(&ctx));
+        DragPayload::<Rows>::begin(&ctx, Rows(3));
+        assert_eq!(DragPayload::<Rows>::get(&ctx).map(|rows| rows.0), Some(3));
+        assert!(!DragPayload::<Columns>::is_active(&ctx));
+        // One place: a second drag replaces the first.
+        DragPayload::<Columns>::begin(&ctx, Columns(4));
+        assert!(!DragPayload::<Rows>::is_active(&ctx));
+        assert_eq!(
+            DragPayload::<Columns>::get(&ctx).map(|columns| columns.0),
+            Some(4)
+        );
+    }
+
+    /// Witness: `take` written with egui's `take_payload`, which empties the place
+    /// before it looks at the type.
+    #[test]
+    fn taking_or_cancelling_another_type_leaves_the_drag() {
+        let ctx = Context::default();
+        DragPayload::<Rows>::begin(&ctx, Rows(3));
+        assert!(DragPayload::<Columns>::take(&ctx).is_none());
+        DragPayload::<Columns>::cancel(&ctx);
+        assert_eq!(DragPayload::<Rows>::take(&ctx).map(|rows| rows.0), Some(3));
+        assert!(!DragPayload::<Rows>::is_active(&ctx));
+        DragPayload::<Rows>::begin(&ctx, Rows(5));
+        DragPayload::<Rows>::cancel(&ctx);
+        assert!(!DragPayload::<Rows>::is_active(&ctx));
     }
 }

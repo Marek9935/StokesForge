@@ -451,20 +451,19 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `.data.`,
   `remove::<`) or through the turbofish forms `Slot::<`,
   `Mailbox::<`,
-  `PassLocal::<` (every call site of the repo uses them) and the whole identifiers `forget_scroll_areas`,
+  `PassLocal::<`, `DragPayload::<` (every call site of the repo uses them) and the whole identifiers `forget_scroll_areas`,
   `set_panel_state` of `stokesforge-ui-memory` (`SlotKey` alone is no door;
-  for the egui drag-and-drop state (#710), the word `DragAndDrop`, a call to an identifier that starts with `dnd_` (`dnd_hover_payload`, `dnd_set_drag_payload`;
-  `object_dnd` and `project_dnd` are module names, no door) or a call to `dragged_id` is a door, so `widgets/` `dragging` and `reorder_move` are listed `Read` doors;
-  `every_ui_memory_import_keeps_its_names` refuses a `use … as …` of the crate, a `use egui::DragAndDrop as …` and a `type` alias over `Slot`, `Mailbox` or `PassLocal`;
+  a call to `dragged_id` is a door too (#710), so `widgets/` `dragging` and `reorder_move` are listed `Read` doors;
+  `every_ui_memory_import_keeps_its_names` refuses a `use … as …` of the crate and a `type` alias over `Slot`, `Mailbox`, `PassLocal` or `DragPayload`;
   not seen, on purpose: a private wrapper `fn` that takes or returns a storage type by value, called under another name from another crate);
   it is a named list, not a proof, and two same-name functions of one crate merge;
   `no_memory_key_type_is_bare_pub` refuses a bare `pub` type that implements `stokesforge_ui_memory::Key`, the type read as the last segment of a path (the key stays private to its crate);
-  the root `clippy.toml` forbids the `IdTypeMap` methods (`disallowed-methods`) outside `stokesforge-ui-memory`, and `stokesforge-arch-guard/tests/memory_allow.rs` keeps the allows of the lint to the listed places (its own entry);
+  the root `clippy.toml` forbids the `IdTypeMap` methods and egui's drag payload functions (`disallowed-methods`, #728) outside `stokesforge-ui-memory`, and `stokesforge-arch-guard/tests/memory_allow.rs` keeps the allows of the lint to the listed places (its own entry);
   `every_drag_payload_of_a_panel_crate_is_listed` does the same for the egui drag-and-drop payload types a panel or shared piece sets or reads (`PANEL_DRAG_PAYLOADS`: `ColumnDragPayload`, `RowDragPayload`, the kit's `RowDrag`;
-  the type comes from a turbofish or the head of a struct literal at the set site, a bare variable at a set site is unreadable and is counted per file, exactly, in `UNREADABLE_PAYLOAD_SETS`: `grid/grid.rs` 2, another count or a stale file fails);
-  witnesses `the_memory_door_guard_sees_a_door_and_a_stale_entry`, `the_door_guard_sees_drag_state` (a `DragAndDrop` call, directly or through one private hop, a `dnd_*` and a `dragged_id` call are doors;
-  `object_dnd::`, a variable named `dnd_state` or `dragged_id`, a comment, test code and a `pub(crate) fn` are not;
-  witness mutations: `DragAndDrop` dropped from the family, `dnd_` matched as a substring), `the_key_and_import_guards_see_a_pub_key_and_a_rename`, `the_drag_payload_guard_sees_a_payload_and_a_stale_entry`;
+  the type is read in `DragPayload::<T>::`, and a use written any other way fails);
+  witnesses `the_memory_door_guard_sees_a_door_and_a_stale_entry`, `the_door_guard_sees_drag_state` (a `DragPayload::<T>`, directly or through one private hop, and a `dragged_id` call are doors;
+  a variable of that name, a comment, test code and a `pub(crate) fn` are not),
+  `the_key_and_import_guards_see_a_pub_key_and_a_rename`, `the_drag_payload_guard_sees_a_payload_and_a_stale_entry`;
   proven mutants: `forget_gutter_width` removed from `MEMORY_DOORS`,
   `RowDragPayload` and `RowDrag` removed from `PANEL_DRAG_PAYLOADS`,
   a word marker matched as a substring,
@@ -472,11 +471,9 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a bare `pub` key,
   a payload read of an unlisted type added in the grid, #710:
   `("widgets/", "dragging")` removed from `MEMORY_DOORS`,
-  a `pub fn` in `grid/` reading `DragAndDrop::payload::<ColumnDragPayload>`,
+  a `pub fn` in `grid/` reading `DragPayload::<ColumnDragPayload>`,
   `dragging` moved to `OWN_STATE_DOORS` as a `Read`,
-  `DragAndDrop` dropped from the words,
-  `DragAndDrop` matched as a substring,
-  `dnd_` matched as a substring, the `use … as` check on `DragAndDrop` removed, the `type` alias check on `DragAndDrop` removed) and depends on no other panel (`no_panel_crate_depends_on_another_panel`, list `PANEL_CRATES`;
+  `DragPayload` dropped from the family) and depends on no other panel (`no_panel_crate_depends_on_another_panel`, list `PANEL_CRATES`;
   `stokesforge-widgets` and `stokesforge-shared-pieces` name no panel either;
   witness `the_panel_dependency_guard_sees_a_panel_naming_another`);
   no icon loaded outside `widgets/icons.rs` (`no_icon_outside_the_component`,
@@ -1200,6 +1197,7 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   a `Mailbox` value within N passes is read, then expired and gone (`peek`), `take` consumes;
   a `PassLocal` is empty in the next pass;
   the caller's closures run outside the lock (they may use the context).
+  `DragPayload` (#728): a drag is seen only under its own type, and `take` or `cancel` of another type leaves it (witness: `take` written with egui's `take_payload`).
   Proven mutants: the value stored under its own type instead of the key's, `<=` turned into `<` in `is_live`, `take` that keeps the value, a pass-local value that survives the pass, a closure run under the lock;
   cross-viewport: a mailbox value ages by its poster viewport's counter, a pass-local is current only for the viewport and pass that stamped it;
   a nested write of the same key and `Id` inside an `update` closure trips a `debug_assert!`.

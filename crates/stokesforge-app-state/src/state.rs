@@ -2866,8 +2866,7 @@ pub struct PendingRowDrop {
 /// Payload of the drag and drop of a selection of workbook columns
 /// to an open graph — work package "drag a selection to a graph"
 /// (see [`Action::AddSeriesToGraph`]). Typed rather than a string: this is what
-/// `egui::Response::dnd_set_drag_payload`/`dnd_hover_payload`/
-/// `dnd_release_payload` require (`Any + Send + Sync`), and what [`drop_payload_action`]
+/// `stokesforge_ui_memory::DragPayload` requires (`Send + Sync + 'static`), and what [`drop_payload_action`]
 /// rereads at the drop to build the action. `Clone`: `stokesforge_app::app` clones it
 /// once per grid edge tested (left then right) before knowing
 /// which one actually started the drag.

@@ -45,7 +45,7 @@ use super::object_manager_ui::{
 use crate::toolbar::saved_colors;
 use stokesforge_graph_properties::plot_settings::PanelBounds;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
-use stokesforge_ui_memory::{Key, Slot};
+use stokesforge_ui_memory::{DragPayload, Key, Slot};
 use stokesforge_widgets::color_picker::SavedColorRequest;
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
@@ -67,8 +67,8 @@ use stokesforge_widgets::menu_sections::{context_menu, menu_button, MenuEntry, M
 /// (#386), nothing inside the content. A release over it pushes
 /// [`stokesforge_app_state::state::drop_payload_action`] into `actions`, converted into
 /// [`Action::AddSeriesToGraph`]. Releasing anywhere other than over a graph
-/// pushes nothing: `dnd_release_payload` answers only if the pointer is
-/// inside this rectangle at the moment of release.
+/// pushes nothing: the payload is taken only if the pointer is inside
+/// this rectangle at the moment of release.
 pub(super) fn graph_drop_target(
     ui: &mut egui::Ui,
     state: &AppState,
@@ -86,14 +86,13 @@ pub(super) fn graph_drop_target(
     // to be a widget: reading the pointer and egui's payload is enough.
     let pointer_in_tab = ui.rect_contains_pointer(tab_rect);
     let hovering = pointer_in_tab
-        && (egui::DragAndDrop::has_payload_of_type::<ColumnDragPayload>(ui.ctx())
-            || egui::DragAndDrop::has_payload_of_type::<RowDragPayload>(ui.ctx()));
+        && (DragPayload::<ColumnDragPayload>::is_active(ui.ctx())
+            || DragPayload::<RowDragPayload>::is_active(ui.ctx()));
     // Columns dropped on one of the four edge bands of the figure make a new
     // cell beside the one nearest the pointer (#357, #503); dropped on the line
     // between two graphs, a new cell between them (#504).
     let pointer = ui.input(|input| input.pointer.latest_pos());
-    let columns_over =
-        pointer_in_tab && egui::DragAndDrop::has_payload_of_type::<ColumnDragPayload>(ui.ctx());
+    let columns_over = pointer_in_tab && DragPayload::<ColumnDragPayload>::is_active(ui.ctx());
     let place = pointer.filter(|_| columns_over).and_then(|pos| {
         graph_views
             .get(&graph_id)
@@ -101,32 +100,29 @@ pub(super) fn graph_drop_target(
     });
     if pointer_in_tab && ui.input(|input| input.pointer.any_released()) {
         // Targeted layer: the active layer of the graph (#161).
-        // `has_payload_of_type` before `take_payload`: the latter empties the
-        // payload even when its type does not match (rows used to get lost).
-        if egui::DragAndDrop::has_payload_of_type::<ColumnDragPayload>(ui.ctx()) {
-            if let Some(payload) = egui::DragAndDrop::take_payload::<ColumnDragPayload>(ui.ctx()) {
-                if let Some(place) = place {
-                    actions.push(match place.anchor {
-                        DropAnchor::Cell { row, column } => Action::AddCellAt {
-                            graph: graph_id,
-                            row,
-                            column,
-                            side: place.side,
-                            columns: payload.columns.clone(),
-                        },
-                        DropAnchor::Panel(panel) => Action::AddCell {
-                            graph: graph_id,
-                            panel,
-                            side: place.side,
-                            columns: payload.columns.clone(),
-                        },
-                    });
-                } else {
-                    let panel = published_active_panel(ui.ctx(), graph_id);
-                    actions.push(drop_payload_action(&payload, graph_id, panel));
-                }
+        // `take` leaves a payload of another type (rows used to get lost).
+        if let Some(payload) = DragPayload::<ColumnDragPayload>::take(ui.ctx()) {
+            if let Some(place) = place {
+                actions.push(match place.anchor {
+                    DropAnchor::Cell { row, column } => Action::AddCellAt {
+                        graph: graph_id,
+                        row,
+                        column,
+                        side: place.side,
+                        columns: payload.columns.clone(),
+                    },
+                    DropAnchor::Panel(panel) => Action::AddCell {
+                        graph: graph_id,
+                        panel,
+                        side: place.side,
+                        columns: payload.columns.clone(),
+                    },
+                });
+            } else {
+                let panel = published_active_panel(ui.ctx(), graph_id);
+                actions.push(drop_payload_action(&payload, graph_id, panel));
             }
-        } else if let Some(payload) = egui::DragAndDrop::take_payload::<RowDragPayload>(ui.ctx()) {
+        } else if let Some(payload) = DragPayload::<RowDragPayload>::take(ui.ctx()) {
             // Rows (#166): the state decides the axis, and asks the question
             // if the graph already has an X.
             let panel = published_active_panel(ui.ctx(), graph_id);
@@ -3911,7 +3907,7 @@ pub(super) mod tests {
             };
             let mut output = context.run_ui(input, |ui| {
                 if drag {
-                    egui::DragAndDrop::set_payload(ui.ctx(), payload.clone());
+                    DragPayload::<ColumnDragPayload>::begin(ui.ctx(), payload.clone());
                 }
                 // Through the real window frame: the drop border is the
                 // window's, not a stroke inside the content (#386).
@@ -4043,13 +4039,13 @@ pub(super) mod tests {
         );
 
         // Rows (#166): the drop produces the rows action. Regression:
-        // `take_payload::<ColumnDragPayload>` emptied the rows payload before
+        // taking a `ColumnDragPayload` emptied the rows payload before
         // it was read, and nothing got plotted.
         let rows = RowDragPayload {
             sheet: NodeId::from_raw(7),
             rows: vec![0, 2],
         };
-        egui::DragAndDrop::set_payload(&context, rows.clone());
+        DragPayload::<RowDragPayload>::begin(&context, rows.clone());
         paint(vec![egui::Event::PointerMoved(inside)], false);
         let (_, actions) = paint(vec![release(inside)], false);
         assert_eq!(
@@ -4103,7 +4099,7 @@ pub(super) mod tests {
             };
             let mut output = context.run_ui(input, |ui| {
                 if drag {
-                    egui::DragAndDrop::set_payload(ui.ctx(), payload.clone());
+                    DragPayload::<ColumnDragPayload>::begin(ui.ctx(), payload.clone());
                 }
                 show_floating_window(
                     ui.ctx(),
@@ -4198,7 +4194,7 @@ pub(super) mod tests {
                 };
                 let mut output = context.run_ui(input, |ui| {
                     if drag {
-                        egui::DragAndDrop::set_payload(ui.ctx(), payload.clone());
+                        DragPayload::<ColumnDragPayload>::begin(ui.ctx(), payload.clone());
                     }
                     show_floating_window(
                         ui.ctx(),
