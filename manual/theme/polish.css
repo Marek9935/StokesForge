@@ -71,6 +71,50 @@ html.rust .sidebar {
     border-inline-start-width: 2px;
 }
 
+/* Folding (theme/sidebar.js): every heading is open until its arrow says otherwise. */
+.chapter .on-this-page li.header-item > ol {
+    display: block;
+}
+.chapter .on-this-page li.sf-folded > ol,
+.chapter li.sf-folded > .on-this-page {
+    display: none;
+}
+.chapter .chapter-link-wrapper > a {
+    min-width: 0;
+}
+.sf-fold {
+    flex: none;
+    align-self: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--sidebar-fg);
+    cursor: pointer;
+}
+.sf-fold:hover {
+    background: var(--sf-tint);
+    color: var(--sf-accent);
+}
+/* A chevron drawn with two borders: pointing down when open, right when folded. */
+.sf-fold::before {
+    content: "";
+    display: block;
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
+    margin: 0 auto;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 0.15s;
+}
+.sf-folded > .chapter-link-wrapper > .sf-fold::before {
+    transform: translateX(-2px) rotate(-45deg);
+}
+
 /* Top bar: a thin accent line, a firmer title, buttons that answer the mouse. */
 #mdbook-menu-bar,
 #mdbook-menu-bar.bordered {
