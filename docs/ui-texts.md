@@ -353,7 +353,7 @@ Book*; a dimensionless quantity (absorbance) carries no unit. Axis title:
 | Results | Résultats | Pane under the grid: kept calculations and their values | Sorties | D |
 | Calculation | Calcul | A saved processing, with its output columns | Opération | D |
 | Out of date | Pas à jour | Calculation whose input has changed or disappeared | Périmé, Obsolète | D |
-| Transposed sheet | Feuille transposée | Sheet « Sheet1ᵀ » that carries the rows of a sheet as columns (x' then « Row N ») in order to analyze them; recomputable snapshot (#253) | Feuille inversée, Pivot | — |
+| Transposed sheet | Feuille transposée | Sheet « Sheet1ᵀ » that carries the rows of a sheet as columns (x' then « Row N ») in order to analyze them; recomputable snapshot (#253); it follows row numbers, not their content (window « Transposed sheet affected », #773) | Feuille inversée, Pivot | — |
 | Relink | Relier de nouveau | Rewrite the linked columns of a transposed sheet whose values have been edited (#253) | Reset, Resynchroniser | — |
 | Recalculate | Recalculer | Redo a calculation on the current data | Rafraîchir | D |
 | Low R² warning | Avertir quand R² est faible | Checkbox of the calculation: dialog box when the R² of a fit is very low (#288) | Alerte | D |
