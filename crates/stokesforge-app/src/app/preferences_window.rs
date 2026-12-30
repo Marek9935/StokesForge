@@ -705,6 +705,12 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
                     ui.checkbox(&mut object.on, format_name(CopyFormat::Object));
                 });
             });
+            // In plain sight, not behind the "?" (#788): ticked by default, it
+            // takes the images away, but only where the object is copied alone
+            // (Windows); elsewhere there is nothing to say.
+            if state.copy_object_only() {
+                rows.note(tr!("preferences-copy-object-note"));
+            }
         }
         let module = state.office_module();
         if module.shown() {
@@ -1365,13 +1371,9 @@ mod tests {
                 (CopyFormat::Svg, true),
                 (CopyFormat::Png, false),
                 (CopyFormat::Pdf, false),
-                (CopyFormat::Object, false)
+                (CopyFormat::Object, true)
             ]
         );
-        harness
-            .get_by_label(&tr!("preferences-copy-object"))
-            .click();
-        harness.run();
         harness.get_by_label("SVG").click();
         harness.run();
         let list = order(&harness);
@@ -1382,18 +1384,34 @@ mod tests {
         assert!(list.contains(&(CopyFormat::Object, true)), "{list:?}");
     }
 
-    /// The object checkbox sits under the list: unticked by default, tickable
-    /// and untickable, never locked (even with one image left), and the list
-    /// above stays the three images (witness: lock it like the images).
+    /// The Windows note is written right under the object checkbox where the
+    /// object is copied alone, and nowhere else (#788; witness: paint it always).
+    #[test]
+    fn the_object_note_shows_only_where_the_object_is_copied_alone() {
+        for alone in [true, false] {
+            let mut harness = bench();
+            harness.state_mut().state.set_copy_object_only(alone);
+            go_to_export(&mut harness);
+            let checkbox = harness.get_by_label(&tr!("preferences-copy-object")).rect();
+            let note = harness
+                .query_by_label(&tr!("preferences-copy-object-note"))
+                .map(|note| note.rect());
+            assert_eq!(note.is_some(), alone);
+            if let Some(note) = note {
+                assert!(note.top() >= checkbox.center().y, "{note:?} {checkbox:?}");
+            }
+        }
+    }
+
+    /// The object checkbox sits under the list: ticked by default (#788),
+    /// tickable and untickable, never locked (even with one image left), and
+    /// the list above stays the three images (witness: lock it like the images).
     #[test]
     fn the_object_checkbox_ticks_and_never_locks() {
         let mut harness = bench();
         go_to_export(&mut harness);
-        assert_eq!(order(&harness)[3], (CopyFormat::Object, false));
-        let object = tr!("preferences-copy-object");
-        harness.get_by_label(&object).click();
-        harness.run();
         assert_eq!(order(&harness)[3], (CopyFormat::Object, true));
+        let object = tr!("preferences-copy-object");
         harness.get_by_label(&object).click();
         harness.run();
         assert_eq!(order(&harness)[3], (CopyFormat::Object, false));
@@ -1452,10 +1470,6 @@ mod tests {
     fn the_object_stays_last_when_the_images_are_dragged() {
         let mut harness = bench();
         go_to_export(&mut harness);
-        harness
-            .get_by_label(&tr!("preferences-copy-object"))
-            .click();
-        harness.run();
         drag_row(&mut harness, "SVG", "PDF");
         assert_eq!(
             order(&harness),
