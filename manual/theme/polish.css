@@ -1,19 +1,23 @@
-/* A light polish of the default mdBook look (#781), with the colours of the logo
-   (assets/logo/00-final/): orange for where you are, green as a second touch.
-   No fonts or images: nothing here is fetched. */
+/* A light polish of the default mdBook look (#781), with the accent green of
+   the application. No fonts or images: nothing here is fetched. */
 
-/* Accents: dark enough to read on the light themes, bright on the dark ones. */
+/* #1e7a3c is ACCENT in crates/stokesforge-widgets/src/theme.rs. The application
+   has no dark theme: on dark backgrounds, the logo's lighter green (#4cc074). */
 html {
-    --sf-accent: #b34e0e;
-    --sf-tint: rgba(224, 101, 26, 0.12);
+    --sf-accent: #1e7a3c;
+    --sf-tint: rgba(30, 122, 60, 0.09);
     --sf-line: rgba(128, 128, 128, 0.28);
-    --sf-green: #4cc074;
+}
+/* The rust theme's grey page needs a slightly darker green to stay readable. */
+html.rust {
+    --sf-accent: #17622f;
 }
 html.coal,
 html.navy,
-html.ayu {
-    --sf-accent: #f4913f;
-    --sf-tint: rgba(244, 145, 63, 0.16);
+html.ayu,
+html.rust .sidebar {
+    --sf-accent: #4cc074;
+    --sf-tint: rgba(76, 192, 116, 0.12);
 }
 html.light,
 html.rust,
@@ -21,6 +25,11 @@ html.coal,
 html.navy,
 html.ayu,
 html:not(.js) {
+    --links: var(--sf-accent);
+    --sidebar-active: var(--sf-accent);
+    --sidebar-header-border-color: var(--sf-accent);
+}
+html.rust .sidebar {
     --sidebar-active: var(--sf-accent);
     --sidebar-header-border-color: var(--sf-accent);
 }
@@ -62,11 +71,10 @@ html:not(.js) {
     border-inline-start-width: 2px;
 }
 
-/* Top bar: a thin orange-to-green line, a firmer title, buttons that answer the mouse. */
+/* Top bar: a thin accent line, a firmer title, buttons that answer the mouse. */
 #mdbook-menu-bar,
 #mdbook-menu-bar.bordered {
-    border-block-end: 2px solid transparent;
-    border-image: linear-gradient(90deg, #e0651a, #f4913f 55%, var(--sf-green)) 1;
+    border-block-end: 2px solid var(--sf-accent);
 }
 .menu-title {
     font-size: 1.8rem;
