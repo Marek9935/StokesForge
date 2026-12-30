@@ -1,22 +1,28 @@
-//! The display rows of an axis and its tick labels.
+//! The tick label rows of an axis.
 
 use super::fields::{text_size_row, TextBasis};
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
 use stokesforge_plot::AxisSpec;
-use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::form::{choice, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_text;
 use stokesforge_widgets::target_page::DraftFields;
 use stokesforge_widgets::target_page::TargetPage;
 
-/// "Label every" (#344): grayed out when the labels are hidden.
+/// "Label every" (#344): grayed out when the labels are hidden. `enabled`
+/// false (mirror off) grays it out too, with `reason`, which wins.
 pub(super) fn label_every_row(
     form: &mut Form<'_>,
     page: &TargetPage<'_>,
     axis: &mut AxisSpec,
     enabled: bool,
+    reason: String,
 ) -> bool {
+    let reason = if enabled {
+        tr!("disabled-tick-labels-off")
+    } else {
+        reason
+    };
     form.row(tr!("plot-axes-label-every"), |ui| {
         let shown = ui.add_enabled_ui(enabled && axis.tick_labels, |ui| {
             page.number_field(
@@ -27,6 +33,7 @@ pub(super) fn label_every_row(
             )
             .changed
         });
+        shown.response.on_disabled_hover_text(reason);
         shown.inner
     })
 }
@@ -182,24 +189,15 @@ pub(super) fn label_digits_row(
     })
 }
 
-/// The display rows: the axis, its tick labels, the grid and the colour.
+/// The rows of the Labels sub-tab: the numbers of the ticks.
 pub(super) fn axis_display_rows(
     form: &mut Form<'_>,
     page: &TargetPage<'_>,
     axis: &mut AxisSpec,
     scale: TextBasis,
     scale_enabled: bool,
-    env: &mut PickerEnv,
 ) -> bool {
     let mut commit = false;
-    commit |= form.field(|ui| {
-        ui.add_enabled(
-            scale_enabled,
-            egui::Checkbox::new(&mut axis.visible, tr!("plot-axes-show-axis")),
-        )
-        .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"))
-        .changed()
-    });
     commit |= form.checkbox(
         &mut axis.tick_labels,
         tr!("plot-axes-show-tick-labels"),
@@ -217,18 +215,9 @@ pub(super) fn axis_display_rows(
         scale,
         axis.tick_labels,
     );
-    commit |= label_every_row(form, page, axis, true);
+    commit |= label_every_row(form, page, axis, true, String::new());
     commit |= label_factor_rows(form, page, axis, scale_enabled);
     commit |= label_notation_row(form, axis, scale_enabled);
     commit |= label_digits_row(form, page, axis, scale_enabled);
-    commit |= form.checkbox(&mut axis.grid, tr!("plot-axes-show-gridlines"), None);
-    commit |= form.color(
-        &tr!("plot-axes-color"),
-        &mut axis.tick_color,
-        ColorUsage::Text,
-        Some(&tr!("plot-color-auto-graph")),
-        env,
-    );
-    form.note(tr!("plot-axes-color-note"));
     commit
 }
