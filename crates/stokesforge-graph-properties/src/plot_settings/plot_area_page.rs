@@ -5,7 +5,7 @@ use super::size_page::free_layer_rows;
 use super::LABEL_WIDTH;
 use stokesforge_app_state::length_unit::LengthUnit;
 use stokesforge_app_state::tr;
-use stokesforge_plot::{LayerPlacement, PlotSpec};
+use stokesforge_plot::{LayerPlacement, OverlaySpec, PlotSpec};
 use stokesforge_render_egui::FigureLayout;
 use stokesforge_widgets::color_picker::PickerEnv;
 use stokesforge_widgets::form::form_fixed;
@@ -51,16 +51,26 @@ pub(super) fn plot_area_settings_page(
             return commit;
         };
         form.section(tr!("plot-area-gridlines"));
-        commit |= form.checkbox(
-            &mut panel.bottom.grid,
-            tr!("plot-area-gridlines-vertical"),
-            None,
-        );
-        commit |= form.checkbox(
-            &mut panel.left.grid,
-            tr!("plot-area-gridlines-horizontal"),
-            None,
-        );
+        // An overlaid layer draws no grid along an axis it does not own (#782).
+        let own = |own: fn(&OverlaySpec) -> bool| panel.overlay.as_ref().is_none_or(own);
+        let (own_x, own_y) = (own(|o| o.x_top), own(|o| o.y_right));
+        for (enabled, value, label) in [
+            (
+                own_x,
+                &mut panel.bottom.grid,
+                tr!("plot-area-gridlines-vertical"),
+            ),
+            (
+                own_y,
+                &mut panel.left.grid,
+                tr!("plot-area-gridlines-horizontal"),
+            ),
+        ] {
+            let row = form.enabled(enabled, |form| form.checkbox(value, label, None));
+            row.response
+                .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"));
+            commit |= row.inner;
+        }
         commit
     })
 }

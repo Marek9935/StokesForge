@@ -35,9 +35,9 @@
     "shows": "The Series Properties window of Graph1 on the curve page of the first series: series list, then Curve (name, plot type, Y axis, Y error and X error, Show in legend), Group, line and symbol settings."
   },
   {
-    "image": "graphs-properties-general.png",
+    "image": "graphs-properties-size.png",
     "page": "guide/graphs.md",
-    "shows": "The Graph Properties window on its General tab for a graph with two layers side by side: title, colors, and the Size section with the plot area width of each column, the plot area height of the row, the distance from the left and top edges of the graph to the first plot area (Left stored, Top Auto) and the size of the graph in centimeters (two fields, width and height, with a padlock beside them), then the Advanced block opened on Figure size. The Size section also shows the Layer placement choice (Regular grid selected)."
+    "shows": "The Graph Properties window on its Page page for a graph with two layers side by side: the size of the figure in centimeters (two fields, width and height, with a padlock beside them), the Layer placement choice (Regular grid selected), then the opened Advanced block with the plot area width of each column, the plot area height of the row, the distance from the left and top edges of the graph to the first plot area (Left stored, Top Auto) and When axes are added."
   },
   {
     "image": "graphs-properties-axes.png",
@@ -52,12 +52,12 @@
   {
     "image": "graphs-properties-legend.png",
     "page": "guide/graphs.md",
-    "shows": "The Graph Properties window on its Legend tab for a graph with a two-column legend: Show legend, Position, Text from, then the Text section (Font, Font size, Text color), the Frame section (Show frame, Frame color red, Frame width 2 pt, Background white at 50 % opacity) and the Layout section (Columns 2, row and column gaps, Line sample length 40 pt)."
+    "shows": "The Graph Properties window on its Legend page for a graph with a two-column legend: Show legend, Position, Text from, then the Text section (Font, Font size, Text color), the Frame section (Show frame, Frame color red, Frame width 2 pt, Background white at 50 % opacity) and the Layout section (Columns 2, row and column gaps, Line sample length 40 pt)."
   },
   {
     "image": "graphs-properties-color-bar.png",
     "page": "guide/graphs.md",
-    "shows": "The Graph Properties window on its Legend tab, scrolled to the open Color bar section: Show color bar ticked, then four blocks: Groups (a table with a tick box, the gradient and the From and to range of each group, Kinetics ticked), Breaks (the label of each break and Chain the segments, shown with two groups on the bar), Value (Value from, Scale) and Look (Position, Orientation, Ticks, Title)."
+    "shows": "The Graph Properties window on its Color bar page: Show color bar ticked, then four blocks: Groups (a table with a tick box, the gradient and the From and to range of each group, Kinetics ticked), Breaks (the label of each break and Chain the segments, shown with two groups on the bar), Value (Value from, Scale) and Look (Position, Orientation, Ticks, Title)."
   },
   {
     "image": "graphs-formula-title.png",
