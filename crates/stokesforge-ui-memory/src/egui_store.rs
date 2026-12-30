@@ -1,7 +1,7 @@
 //! The one module of this crate that touches egui's memory: the reads and writes
-//! of the `IdTypeMap`, the pass counters, the viewport identifier and the
-//! egui-owned states the crate may touch. The public signatures of `lib.rs` take
-//! egui's own `Context`, `Id` and `PanelState`; the rules and the `Key` trait name
+//! of the `IdTypeMap`, the pass counters, the viewport identifier, the drag
+//! payload and the egui-owned states the crate may touch. The public signatures of `lib.rs` take
+//! egui's own `Context`, `Id`, `Response` and `PanelState`; the rules and the `Key` trait name
 //! nothing of egui.
 //!
 //! Every entry of the crate's own is stored as a [`Tagged`] value: the `TypeId`

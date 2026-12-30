@@ -5559,8 +5559,8 @@ fn the_door_guard_sees_drag_state() {
 }
 
 /// The payload types of the `DragPayload::<T>` of one production source
-/// (#728), and the lines that name `DragPayload::` without its type (an inferred
-/// one, which the guard cannot read).
+/// (#728), and the lines that name `DragPayload` any other way outside a `use`
+/// (`DragPayload::begin`, `<DragPayload<T>>::get`), which the guards do not read.
 fn drag_payload_types(file: &SourceFile) -> (Vec<(String, usize)>, Vec<usize>) {
     const DOOR: &str = "DragPayload";
     let source = file.production();
@@ -5568,15 +5568,22 @@ fn drag_payload_types(file: &SourceFile) -> (Vec<(String, usize)>, Vec<usize>) {
     let mut types = Vec::new();
     let mut untyped = Vec::new();
     for i in 0..mask.len() {
-        if !word_at(mask, i, DOOR) || !starts_with_at(mask, i + DOOR.len(), "::") {
+        if !word_at(mask, i, DOOR) {
             continue;
         }
         let line = line_of(&source.original, i);
-        let after = i + DOOR.len() + "::".len();
-        if mask.get(after) != Some(&'<') {
-            untyped.push(line);
+        if !starts_with_at(mask, i + DOOR.len(), "::<") {
+            let start = mask[..i]
+                .iter()
+                .rposition(|c| matches!(c, ';' | '}'))
+                .map_or(0, |end| end + 1);
+            let statement: String = mask[start..i].iter().collect();
+            if !has_word(&statement, "use") {
+                untyped.push(line);
+            }
             continue;
         }
+        let after = i + DOOR.len() + "::".len();
         let path: String = mask[after + 1..]
             .iter()
             .take_while(|c| !matches!(c, '<' | '>'))
@@ -5698,6 +5705,7 @@ fn the_drag_payload_guard_sees_a_payload_and_a_stale_entry() {
     for code in [
         "fn f(c: &Context, p: Foo) { DragPayload::begin(c, p); }",
         "fn f(c: &Context, p: Foo) { DragPayload::<_>::begin(c, p); }",
+        "fn f(c: &Context) { <DragPayload<Foo>>::get(c); }",
     ] {
         assert_eq!(
             check(&[grid(code)], &["Foo"]).0.len(),
@@ -5716,6 +5724,7 @@ fn the_drag_payload_guard_sees_a_payload_and_a_stale_entry() {
         "#[cfg(test)]\nmod t { fn f(c: &Context) { DragPayload::<Foo>::get(c); } }",
         "// DragPayload::<Foo>::get(c)\nfn f() {}",
         "fn f() { ColumnDragPayload::new(); }",
+        "fn a() {}\nuse stokesforge_ui_memory::{DragPayload, Key};",
     ] {
         assert!(
             check(&[grid(text)], &[]).0.is_empty(),

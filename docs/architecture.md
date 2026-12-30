@@ -32,8 +32,8 @@ stokesforge-script   stokesforge-render-egui (core, plot, render, session, ui-me
 (analysis, commands, core, extensions, import, importer, plot, render-svg, session)
 
 stokesforge-ui-memory (egui only, no workspace dependency) — a leaf below the screen backend (render-egui) and the UI crates: the typed door to egui memory
-               (#702): `Slot`, `Mailbox`, `PassLocal`; the only crate allowed to touch the
-               `IdTypeMap` (clippy `disallowed-methods`, root `clippy.toml`)
+               (#702) and drag payload (#728): `Slot`, `Mailbox`, `PassLocal`, `DragPayload`; the only
+               crate allowed to touch the `IdTypeMap` and egui's drag payload functions (clippy `disallowed-methods`, root `clippy.toml`)
 
 stokesforge-extensions (id, session) — the process of an extension (#616) and of
                the script runner (#639): framed protocol over the child's

@@ -460,8 +460,10 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `no_memory_key_type_is_bare_pub` refuses a bare `pub` type that implements `stokesforge_ui_memory::Key`, the type read as the last segment of a path (the key stays private to its crate);
   the root `clippy.toml` forbids the `IdTypeMap` methods and egui's drag payload functions (`disallowed-methods`, #728) outside `stokesforge-ui-memory`, and `stokesforge-arch-guard/tests/memory_allow.rs` keeps the allows of the lint to the listed places (its own entry);
   `every_drag_payload_of_a_panel_crate_is_listed` does the same for the egui drag-and-drop payload types a panel or shared piece sets or reads (`PANEL_DRAG_PAYLOADS`: `ColumnDragPayload`, `RowDragPayload`, the kit's `RowDrag`;
-  the type is read in `DragPayload::<T>::`, and a use that leaves it to inference fails);
-  witnesses `the_memory_door_guard_sees_a_door_and_a_stale_entry`, `the_door_guard_sees_drag_state` (a `DragPayload::<T>`, directly or through one private hop, and a `dragged_id` call are doors; a variable of that name, a comment, test code and a `pub(crate) fn` are not), `the_key_and_import_guards_see_a_pub_key_and_a_rename`, `the_drag_payload_guard_sees_a_payload_and_a_stale_entry`;
+  the type is read in `DragPayload::<T>::`, and a use written any other way fails);
+  witnesses `the_memory_door_guard_sees_a_door_and_a_stale_entry`, `the_door_guard_sees_drag_state` (a `DragPayload::<T>`, directly or through one private hop, and a `dragged_id` call are doors;
+  a variable of that name, a comment, test code and a `pub(crate) fn` are not),
+  `the_key_and_import_guards_see_a_pub_key_and_a_rename`, `the_drag_payload_guard_sees_a_payload_and_a_stale_entry`;
   proven mutants: `forget_gutter_width` removed from `MEMORY_DOORS`,
   `RowDragPayload` and `RowDrag` removed from `PANEL_DRAG_PAYLOADS`,
   a word marker matched as a substring,

@@ -72,8 +72,8 @@
 //! # Where egui is named
 //!
 //! The implementation is confined to `egui_store.rs`: the reads and writes of the
-//! `IdTypeMap`, the pass counters and the viewport identifier. The public API
-//! takes egui's own `Context`, `Id` and `PanelState` (the signatures name the real
+//! `IdTypeMap`, the pass counters, the viewport identifier and the drag payload. The public API
+//! takes egui's own `Context`, `Id`, `Response` and `PanelState` (the signatures name the real
 //! types, so rustdoc and the IDE show what to pass). The rules of the mailboxes
 //! and pass-local values (`rules.rs`, pure functions tested without a context),
 //! and the `Key` trait name nothing of egui. Porting to another UI
