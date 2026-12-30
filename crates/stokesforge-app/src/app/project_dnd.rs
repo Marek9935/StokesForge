@@ -22,6 +22,7 @@ use stokesforge_app_state::tree_drop::{
     drop_on_empty_area, drop_target, hover_opens_folder, DropTarget, MovePlace,
 };
 use stokesforge_core::NodeId;
+use stokesforge_ui_memory::DragPayload;
 
 /// What the drag carries: the rows, in reading order.
 pub(super) struct PmDrag {
@@ -30,12 +31,17 @@ pub(super) struct PmDrag {
 
 /// The rows grabbed, as the payload of the drag in progress.
 pub(super) fn begin(ctx: &egui::Context, ids: Vec<NodeId>) {
-    egui::DragAndDrop::set_payload(ctx, PmDrag { ids });
+    DragPayload::<PmDrag>::begin(ctx, PmDrag { ids });
 }
 
 /// The rows being dragged, if a Project Manager drag is in progress.
 pub(super) fn dragged(ctx: &egui::Context) -> Option<std::sync::Arc<PmDrag>> {
-    egui::DragAndDrop::payload::<PmDrag>(ctx)
+    DragPayload::<PmDrag>::get(ctx)
+}
+
+/// Ends the Project Manager drag in progress, once its release is handled.
+pub(super) fn end(ctx: &egui::Context) {
+    DragPayload::<PmDrag>::cancel(ctx);
 }
 
 /// Where the pointer is for the tree: the row it is over, and how far down it.

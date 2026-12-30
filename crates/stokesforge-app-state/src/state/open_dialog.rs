@@ -58,6 +58,8 @@ pub enum OpenDialog {
     Preferences,
     /// The list of the "column in use" users.
     ColumnUse,
+    /// The "transposed sheet affected" window (#773).
+    RowShift,
     /// The recovery list.
     Recovery,
     /// A question waiting for an answer: confirmations, alerts, choices.
@@ -83,6 +85,7 @@ impl OpenDialog {
             | Self::About
             | Self::Preferences
             | Self::ColumnUse
+            | Self::RowShift
             | Self::Recovery => DialogKind::CloseOnly,
             Self::Question => DialogKind::Question,
         }
@@ -106,6 +109,7 @@ impl OpenDialog {
             Self::About => tr!("about-title"),
             Self::Preferences => tr!("preferences-title"),
             Self::ColumnUse => tr!("column-use-title"),
+            Self::RowShift => tr!("row-shift-title"),
             Self::Recovery => tr!("recovery-title"),
             Self::Question => String::new(),
         }
@@ -177,7 +181,11 @@ impl AppState {
             (self.formula_functions_open(), OpenDialog::FormulaFunctions),
             (self.about_open(), OpenDialog::About),
             (self.preferences_open(), OpenDialog::Preferences),
-            (self.column_use.is_some(), OpenDialog::ColumnUse),
+            (
+                self.column_use.is_some() && !self.column_use_is_alert(),
+                OpenDialog::ColumnUse,
+            ),
+            (self.column_use_is_alert(), OpenDialog::RowShift),
             (self.recovery_list_open(), OpenDialog::Recovery),
         ];
         open.into_iter()

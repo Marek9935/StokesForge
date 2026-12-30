@@ -1,14 +1,18 @@
-//! "Column used by a calculation" (#306): after deleting columns (or a
-//! sheet, a workbook) that a calculation reads, an information window says
-//! which ones, with two answers: `Close` does nothing, `Undo` undoes the
-//! gesture.
+//! The information window that opens after a deletion, with two answers:
+//! `Close` does nothing, `Undo` undoes the gesture. One window, one slot, two
+//! contents:
+//! - "Column used by a calculation" (#306): columns (or a sheet, a workbook)
+//!   that a calculation reads were deleted;
+//! - "Transposed sheet affected" (#773): cells were deleted at or above a row
+//!   that a followed transposed sheet reads. A sheet is a table: a row has no
+//!   identity, only a number, and nothing tracks it.
 //!
 //! The gesture is never blocked nor confirmed beforehand: it stays undoable
 //! (invariant 1), the list is computed on the tree from **before** (a deleted
 //! column has no name any more) and the window opens afterwards, only if the
 //! gesture succeeded. The texts are `tr!` here, never in the crates below.
 //!
-//! Four kinds of readers, and a single exclusion:
+//! For the columns read: four kinds of readers, and a single exclusion:
 //! - a **formula** column, of any sheet (#403), that reads a deleted column
 //!   (#321: a formula keeps columns by identifier, the following letters no
 //!   longer slide; the formula displays `#REF`);
@@ -24,9 +28,9 @@ use std::collections::BTreeSet;
 
 use stokesforge_analysis::ops::OperationKind;
 use stokesforge_commands::HistoryLabel;
-use stokesforge_core::{Node, NodeId, NodeKind, Tree};
+use stokesforge_core::{Column, ColumnRole, Node, NodeId, NodeKind, Tree};
 
-use super::AppState;
+use super::{AppState, RECALC_WAIT};
 use crate::analysis::kind_title;
 use crate::tr;
 
@@ -56,12 +60,31 @@ pub(super) enum ColumnUser {
     },
 }
 
+/// A followed transposed sheet whose rows now read other data (#773).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ShiftedSheet {
+    /// `[Workbook]Sheet`.
+    sheet: String,
+    /// The names of its "Row N" columns touched, by row number.
+    rows: Vec<String>,
+}
+
+/// What the window lists.
+#[derive(Debug, Clone)]
+enum NoticeBody {
+    ColumnsRead(Vec<ColumnUser>),
+    RowsShifted(Vec<ShiftedSheet>),
+}
+
 /// The open window: what it lists, and the undo label of **this** gesture,
 /// so that `Undo` undoes nothing else.
 #[derive(Debug, Clone)]
 pub(super) struct ColumnUseNotice {
-    users: Vec<ColumnUser>,
+    body: NoticeBody,
     undo_label: Option<HistoryLabel>,
+    /// The recalculation outlasted the command wait: the snapshot does not
+    /// hold the label of this gesture yet, it is read when it catches up.
+    label_pending: bool,
 }
 
 /// The columns (data sheets) under `ids`, `ids` included.
@@ -154,10 +177,100 @@ pub(super) fn column_users(tree: &Tree, deleted: &[NodeId]) -> Vec<ColumnUser> {
 /// `[Workbook]Sheet!Column`, `None` if the column has no sheet.
 fn column_path(tree: &Tree, column: NodeId) -> Option<String> {
     let node = tree.node(column)?;
-    let sheet = tree.node(node.parent()?)?;
-    let book = tree.node(sheet.parent()?)?;
-    (matches!(sheet.kind(), NodeKind::Worksheet { .. }))
-        .then(|| format!("[{}]{}!{}", book.name(), sheet.name(), node.name()))
+    let sheet = sheet_path(tree, node.parent()?)?;
+    Some(format!("{sheet}!{}", node.name()))
+}
+
+/// `[Workbook]Sheet`, `None` if `sheet` is not a sheet of a workbook.
+fn sheet_path(tree: &Tree, sheet: NodeId) -> Option<String> {
+    let node = tree.node(sheet)?;
+    let book = tree.node(node.parent()?)?;
+    (matches!(node.kind(), NodeKind::Worksheet { .. }))
+        .then(|| format!("[{}]{}", book.name(), node.name()))
+}
+
+/// The columns of `source` whose cells end up in a transposed row: the Y
+/// columns without formula, and what the Y formula columns read, step by
+/// step, **inside that sheet** (a chain through another sheet is a documented
+/// limit). A formula column is never one of them: its cells are computed.
+fn row_feeders(tree: &Tree, source: NodeId) -> BTreeSet<NodeId> {
+    let mut stack: Vec<NodeId> = tree
+        .children(source)
+        .unwrap_or_default()
+        .iter()
+        .copied()
+        .filter(|&id| {
+            tree.node(id)
+                .and_then(Node::as_column)
+                .is_some_and(|c| c.meta().role == ColumnRole::Y)
+        })
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut feeders = BTreeSet::new();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) || tree.parent(id).ok().flatten() != Some(source) {
+            continue;
+        }
+        let Some(column) = tree.node(id).and_then(Node::as_column) else {
+            continue;
+        };
+        match column.meta().formula.as_ref() {
+            None => {
+                feeders.insert(id);
+            }
+            Some(formula) => {
+                if let Ok(compiled) = formula.compile() {
+                    stack.extend(tree.formula_inputs(id, formula, &compiled).dependencies());
+                }
+            }
+        }
+    }
+    feeders
+}
+
+/// The followed transposed sheets whose data change when the cells of
+/// `columns` from row `at` on move up (#773), to compute **before** the
+/// deletion. No value is compared: the recalculation may not have run.
+pub(super) fn shifted_rows(
+    tree: &Tree,
+    source: NodeId,
+    columns: &[NodeId],
+    at: usize,
+) -> Vec<ShiftedSheet> {
+    let feeders = row_feeders(tree, source);
+    // The longest deleted column that feeds the rows: a row beyond its end
+    // has no cell to lose.
+    let reach = columns
+        .iter()
+        .filter(|id| feeders.contains(id))
+        .filter_map(|&id| tree.node(id).and_then(Node::as_column))
+        .map(Column::len)
+        .max()
+        .unwrap_or(0);
+    tree.transposes()
+        .iter()
+        .filter(|(_, link)| link.source == source && link.auto_recalc && !link.state(tree).modified)
+        .filter_map(|(&sheet, link)| {
+            let mut rows: Vec<(usize, String)> = link
+                .rows
+                .iter()
+                .filter(|r| at <= r.row && r.row < reach)
+                .filter_map(|r| {
+                    let node = tree.node(r.column)?;
+                    node.as_column()?;
+                    Some((r.row, node.name().to_string()))
+                })
+                .collect();
+            rows.sort();
+            if rows.is_empty() {
+                return None;
+            }
+            Some(ShiftedSheet {
+                sheet: sheet_path(tree, sheet)?,
+                rows: rows.into_iter().map(|(_, name)| name).collect(),
+            })
+        })
+        .collect()
 }
 
 impl AppState {
@@ -171,21 +284,50 @@ impl AppState {
     /// Opens the window after a successful gesture that orphaned `users`.
     /// Nothing if the list is empty or if the gesture failed.
     pub(super) fn open_column_use(&mut self, users: Vec<ColumnUser>) {
-        if users.is_empty() || self.gesture_failed() {
+        if !users.is_empty() {
+            self.open_notice(NoticeBody::ColumnsRead(users));
+        }
+    }
+
+    /// Opens the window after a successful deletion of cells that moved the
+    /// data read by `sheets` (#773).
+    pub(super) fn open_row_shift(&mut self, sheets: Vec<ShiftedSheet>) {
+        if !sheets.is_empty() {
+            self.open_notice(NoticeBody::RowsShifted(sheets));
+        }
+    }
+
+    fn open_notice(&mut self, body: NoticeBody) {
+        if self.gesture_failed() {
             return;
         }
         self.column_use = Some(ColumnUseNotice {
-            users,
+            body,
             undo_label: self.snapshot.history.undo_label.clone(),
+            label_pending: self.recalc_since.is_some(),
         });
     }
 
-    /// The lines of the "column used" window, open or not.
+    /// The recalculation of a gesture is over: reads its undo label if the
+    /// window was waiting for it. A stopped recalculation has undone the
+    /// gesture, so there is nothing left to say.
+    pub(super) fn column_use_caught_up(&mut self, stopped: bool) {
+        let Some(notice) = self.column_use.as_mut().filter(|n| n.label_pending) else {
+            return;
+        };
+        if stopped {
+            self.column_use = None;
+        } else {
+            notice.undo_label = self.snapshot.history.undo_label.clone();
+            notice.label_pending = false;
+        }
+    }
+
+    /// The lines of the window after a deletion, open or not.
     pub fn column_use_lines(&self) -> Option<Vec<String>> {
         let notice = self.column_use.as_ref()?;
-        Some(
-            notice
-                .users
+        Some(match &notice.body {
+            NoticeBody::ColumnsRead(users) => users
                 .iter()
                 .map(|user| match user {
                     ColumnUser::Formula { name } => {
@@ -204,6 +346,53 @@ impl AppState {
                     }
                 })
                 .collect(),
+            NoticeBody::RowsShifted(sheets) => sheets
+                .iter()
+                .map(|shifted| {
+                    let rows = shifted.rows.join(", ");
+                    tr!(
+                        "row-shift-line",
+                        sheet = shifted.sheet.as_str(),
+                        rows = rows.as_str()
+                    )
+                })
+                .collect(),
+        })
+    }
+
+    /// The title of that window.
+    pub fn column_use_title(&self) -> Option<String> {
+        Some(match self.column_use.as_ref()?.body {
+            NoticeBody::ColumnsRead(_) => tr!("column-use-title"),
+            NoticeBody::RowsShifted(_) => tr!("row-shift-title"),
+        })
+    }
+
+    /// The sentence above its list.
+    pub fn column_use_message(&self) -> Option<String> {
+        Some(match &self.column_use.as_ref()?.body {
+            NoticeBody::ColumnsRead(users) => tr!(
+                "column-use-message",
+                count = i64::try_from(users.len()).unwrap_or(i64::MAX)
+            ),
+            NoticeBody::RowsShifted(_) => tr!("row-shift-message"),
+        })
+    }
+
+    /// The explanation below its list, if it has one.
+    pub fn column_use_note(&self) -> Option<String> {
+        self.column_use_is_alert().then(|| tr!("row-shift-note"))
+    }
+
+    /// Whether its sentence is painted in the error colour: data were moved
+    /// under an analysis (#773).
+    pub fn column_use_is_alert(&self) -> bool {
+        matches!(
+            self.column_use,
+            Some(ColumnUseNotice {
+                body: NoticeBody::RowsShifted(_),
+                ..
+            })
         )
     }
 
@@ -215,6 +404,15 @@ impl AppState {
     /// `Undo`: undoes the gesture, and only it; if the stack no longer has its
     /// label on top, close without undoing anything.
     pub(super) fn undo_column_use(&mut self) {
+        // Answered before the end of the recalculation: it is stopped, which
+        // undoes the gesture and closes the window, so that the interface does
+        // not freeze until its end. If it ends before the stop takes, its label
+        // becomes readable and the gesture is undone below.
+        if self.column_use.as_ref().is_some_and(|n| n.label_pending) {
+            self.stop_recalc();
+            while !self.handle.wait_recalc(RECALC_WAIT) {}
+            self.finish_recalc();
+        }
         let Some(notice) = self.column_use.take() else {
             return;
         };

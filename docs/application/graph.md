@@ -68,11 +68,11 @@ placed after the table (so above the cells) but exist only on these
 edges: the selection-extending drag of `cell_widget` keeps the whole
 surface of the cells. The cursor is `Grab` on hover and `Grabbing` during the drag;
 a marker (icon from the icon component + number of columns) follows the
-pointer; Esc cancels (`egui::DragAndDrop::clear_payload`).
+pointer; Esc cancels (`DragPayload::cancel`).
 
 **Payload.** A typed `state::ColumnDragPayload { sheet, columns }` (not a
 string), carried by the native mechanism of egui 0.36
-(`egui::Response::dnd_set_drag_payload`, `egui::DragAndDrop`).
+through `stokesforge_ui_memory::DragPayload` (#728).
 
 **Target.** Each `Tab::Graph` is wrapped by `app::graph_window::graph_drop_target`
 (called by `tab_contents`, the only entry point shared by the dock and the

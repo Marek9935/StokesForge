@@ -11,7 +11,7 @@
 //! properties window is a modal dialog where egui keeps only one popup window
 //! at a time (#9), whereas a tooltip lives in its own layer.
 
-use crate::icons::{icon_image, Icon, IconRole};
+use crate::icons::{icon_image, Icon, IconRole, ICON_SIZE};
 use crate::theme;
 
 /// Places the help icon at the end of the current row; `contents` paints the
@@ -43,7 +43,15 @@ pub fn help_beside<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     ui.horizontal(|ui| {
-        let out = add(ui);
+        // The field wraps before the icon's room, never under the edge (#782).
+        let icon = ICON_SIZE + ui.spacing().item_spacing.x;
+        let width = (ui.available_width() - icon).max(0.0);
+        let out = ui
+            .scope(|ui| {
+                ui.set_max_width(width);
+                add(ui)
+            })
+            .inner;
         help_text(ui, text);
         out
     })

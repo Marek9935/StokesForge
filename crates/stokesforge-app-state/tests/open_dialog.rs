@@ -85,6 +85,7 @@ fn open(s: &mut Setup, which: OpenDialog) {
         OpenDialog::LowR2List
         | OpenDialog::DocumentGraphs
         | OpenDialog::ColumnUse
+        | OpenDialog::RowShift
         | OpenDialog::Recovery
         | OpenDialog::OriginImport => unreachable!(),
     }

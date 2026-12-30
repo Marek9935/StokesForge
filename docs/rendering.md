@@ -925,6 +925,10 @@ secondary axis line only inside a label area that exists, so the drawn mirror
 with no band takes a one-unit area paid back by the margin (`top_hair` /
 `right_hair` in `draw_panel`'s builder): the plot area does not move and the
 line stays (`mirrors.rs::a_bare_stroke_keeps_the_line_without_tick_marks_or_numbers`). Test: `stokesforge-render-svg/tests/mirrors.rs`.
+A mirror writes in the colours and number size of the axis it repeats, the top
+from `bottom` and the right from `left` (#782). Plotters styles both secondary
+axes at once: when the two differ, `pipeline` writes each side's numbers in its
+own pass without ink and draws the two lines itself (`draw_mirror_line`).
 **Derived top axis (#657).** The top mirror of an ordinary layer can show a unit
 computed point for point from the bottom axis (`AxisSpec::derived`, an
 `AxisDerivation` preset: nm to cm⁻¹ and eV, cm⁻¹ to nm and eV, eV to nm; pure

@@ -65,11 +65,19 @@ took its place. **Deliberate choice (#307, G1, 2026-10-21)**: a row has no
 identity other than its number, so there is neither deletion of the series nor a
 "broken reference" state; a calculation already done keeps its old values until
 Recalculate. A re-import that shortens a sheet falls under the same choice.
-`DeleteCells` moves no sheet row and does not touch the series: deleting cells in
+`DeleteCells` does not touch the series either: deleting from the grid, whole rows
+included, moves data under a row number. Deleting cells in
 only some of the columns (G2) leaves a "row" series mixing cells from two
 original rows, **left as is**, a rare case. Do not "fix" it without reopening
 G1/G2. `NodeCopy::capture` embeds all the x' columns of the sheet when a copied
 graph has such a series.
+
+**A transposed sheet follows a row number too (#773).** `TransposeLink::rows`
+holds numbers that no command shifts: after a grid deletion at or above a
+followed row the sheet reads other data. Nothing tracks rows; the application
+names the sheets touched in a window (`state/column_use.rs`, `shifted_rows`),
+for the grid deletion only: not for scripts, and not for a deletion in another
+sheet that a formula of the source reads.
 
 **Series group (#177).** `SeriesSpec::group: Option<u32>`: the series of a layer
 that carry the same number form a group. It is born when two or more series are

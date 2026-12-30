@@ -1035,6 +1035,7 @@ plot-axes-title-size = Taille du titre de l'axe
 plot-axes-tick-label-size = Taille des étiquettes de graduation
     .hint = Taille des nombres de cet axe, en points. Auto suit l'échelle du texte
 plot-general-background = Fond
+    .hint = Sur fond sombre, les couleurs Auto passent au blanc
 plot-general-text-color = Couleur du texte
 plot-general-axes-color = Couleur des axes
 plot-general-reset-parts = Réinitialiser les parties aux réglages du graphe
@@ -1046,7 +1047,6 @@ plot-general-own-colors-note = { $count ->
 plot-general-text-scale =
     Échelle du texte (%)
     .hint = Multiplie la taille de chaque texte laissé en Auto : titres, nombres des graduations, légende, barre de couleurs et nouveaux textes libres. Une taille réglée à la main garde sa valeur
-plot-general-dark-note = Les couleurs auto passent au blanc sur fond sombre
 plot-stale-warning = Avertir si des données ne sont pas à jour
     .hint = Grise les courbes des calculs pas à jour et les marque, à l'écran et dans les exports
 
@@ -1058,7 +1058,7 @@ plot-size-row-height = Hauteur de la zone de tracé, ligne { $n } ({ $unit })
 plot-size-layer-background = Fond du calque
 plot-size-layer-background-auto = Auto (seulement sur un autre calque)
 plot-size-total = Taille de la figure ({ $unit })
-plot-size-figure-note = Ajouter des axes ou des titres agrandit la figure ; la zone de tracé reste. Avancé > Quand on ajoute des axes = Fixe garde la figure. Pour déplacer ou redimensionner à la souris, utiliser le Mode mise en page.
+    .hint = Saisir une taille redimensionne les zones de tracé. Un axe ou un titre ajouté agrandit la figure, pas elles (sauf en mode Fixe, dans Avancé). À la souris : Mode mise en page
 plot-size-total-by = ×
 plot-size-total-raised = Les axes et le titre demandent au moins { $minimum } ({ $unit }) : la valeur a été remontée à ce minimum
 plot-size-total-lowered = Une figure peut faire { $maximum } ({ $unit }) au plus ici : la valeur a été ramenée à ce maximum
@@ -1068,13 +1068,12 @@ plot-size-left = Zone de tracé, depuis le bord gauche ({ $unit })
 plot-size-top = Zone de tracé, depuis le bord haut ({ $unit })
 plot-size-left-raised = Les axes demandent au moins { $minimum } ({ $unit }) à gauche : la valeur a été remontée à ce minimum
 plot-size-top-raised = Les axes et le titre demandent au moins { $minimum } ({ $unit }) en haut : la valeur a été remontée à ce minimum
-plot-size-note = Les axes et le titre s'ajoutent autour de la zone de tracé : en ajouter ou en retirer agrandit ou réduit la figure, jamais la zone de tracé. Les autres colonnes et lignes gardent leur taille. Saisir une taille de figure redimensionne toutes les zones de tracé en proportion ; les axes et le titre gardent la leur. Les tailles des zones de tracé sont dans Avancé.
 plot-size-placement = Placement des calques
 plot-size-placement-grid = Grille régulière
 plot-size-placement-free = Libre
 plot-size-position-left = Position, gauche ({ $unit })
+    .hint = Gauche et Haut : position sur la page, parfois négative. Une nouvelle taille de figure met les calques à l'échelle depuis le coin en haut à gauche
 plot-size-position-top = Position, haut ({ $unit })
-plot-size-free-note = Gauche et Haut sont des positions sur la page : elles ne changent pas quand un autre calque bouge, et elles peuvent être négatives. La figure grandit ou rétrécit autour des calques. Saisir une taille de figure met à l'échelle chaque calque et sa position, depuis le coin en haut à gauche.
 
 plot-figure-size = Quand on ajoute des axes
     .hint = Grandit avec les axes : un axe ou un titre ajouté agrandit l'image. Fixe : la place de quatre axes est gardée d'avance, donc ajouter un axe laisse l'image et la zone de tracé telles quelles
@@ -1185,9 +1184,9 @@ plot-axes-tick-out = Vers l'extérieur
 plot-axes-tick-in = Vers l'intérieur
 plot-axes-tick-both = Des deux côtés
 plot-axes-show-mirror = Afficher l'axe miroir
-plot-axes-mirror-note = Reprend l'échelle de l'axe opposé (bas ou gauche). Seul l'axe du haut peut avoir un titre, une fois une unité choisie
+    .hint = Même échelle que l'axe opposé. Seul celui du haut peut avoir un titre, avec une unité
 plot-axes-color = Couleur de l'axe
-plot-axes-color-note = Trait de l'axe, graduations et étiquettes de graduation. Le quadrillage la reprend, estompée
+    .hint = Trait, graduations et nombres de l'axe ; le quadrillage la reprend, estompée
 
 # Onglet Séries
 
@@ -2807,6 +2806,10 @@ column-use-message = Cette suppression touche { $count } calcul(s) :
 column-use-formula = { $name } (formule)
 column-use-calculation = { $kind } → { $output }
 column-use-calculation-bare = { $kind }
+row-shift-title = Feuille transposée touchée
+row-shift-message = Cette suppression change les données lues par :
+row-shift-line = { $sheet } : { $rows }
+row-shift-note = Une feuille transposée suit un numéro de ligne, pas son contenu.
 dialog-undo =
     Annuler
     .hint = Annule la suppression

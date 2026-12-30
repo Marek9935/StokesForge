@@ -5,8 +5,10 @@ use super::LABEL_WIDTH;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
 use stokesforge_plot::PlotSpec;
+use stokesforge_widgets::color_picker::color_button;
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::form::{form_fixed, Form};
+use stokesforge_widgets::hover_help::help_beside;
 use stokesforge_widgets::number_field::auto_number_field_effective;
 use stokesforge_widgets::target_page::Plain;
 
@@ -145,17 +147,22 @@ pub(super) fn graph_settings_page(
             scale,
             true,
         );
-        commit |= form.color(
-            &tr!("plot-general-background"),
-            &mut spec.background,
-            ColorUsage::Background,
-            Some(&tr!("plot-color-auto-white")),
-            env,
-        );
+        let label = tr!("plot-general-background");
+        commit |= form.row(&label, |ui| {
+            help_beside(ui, tr!("plot-general-background", "hint"), |ui| {
+                color_button(
+                    ui,
+                    &label,
+                    &mut spec.background,
+                    ColorUsage::Background,
+                    Some(&tr!("plot-color-auto-white")),
+                    env,
+                )
+            })
+        });
         commit |= global_color_rows(form, spec, env);
         commit |= global_text_rows(form, spec);
         commit |= reset_parts_button(form, spec);
-        form.note(tr!("plot-general-dark-note"));
         commit |= form.checkbox(
             &mut spec.stale_warning,
             tr!("plot-stale-warning"),

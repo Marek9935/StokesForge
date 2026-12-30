@@ -666,6 +666,27 @@ mod tests {
         assert_eq!(paint(long).x, short.x);
     }
 
+    /// #782: a long checkbox label wraps and leaves its "?" inside the
+    /// form. Witness: a label wrapped on the whole width, the icon past it.
+    #[test]
+    fn a_long_checkbox_keeps_its_help_icon_inside_the_form() {
+        let context = context();
+        let text = "A checkbox label much too long for a narrow form column";
+        let mut overflow = f32::MAX;
+        for _ in 0..2 {
+            let _ = image(&context, Vec::new(), |ui| {
+                ui.set_max_width(260.0);
+                form_fixed(ui, 100.0, |form| {
+                    let right = form.ui.max_rect().right();
+                    let mut value = false;
+                    form.checkbox(&mut value, text, Some("Help".into()));
+                    overflow = form.ui.min_rect().right() - right;
+                });
+            });
+        }
+        assert!(overflow <= 0.5, "{overflow}");
+    }
+
     /// S-C1, S-C2: 2–3 options as radios, side by side as long as each label
     /// fits in 3 words; 4 and more as a list, whatever their length.
     #[test]

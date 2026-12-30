@@ -19,7 +19,7 @@
 
 use crate::cursors::grab_handle;
 use crate::icons::{icon_image, Icon, IconRole};
-use stokesforge_ui_memory::{Key, Slot};
+use stokesforge_ui_memory::{DragPayload, Key, Slot};
 
 /// The payload of a drag: the grabbed row.
 struct RowDrag {
@@ -47,7 +47,7 @@ pub struct RowOutcome {
 /// A row drag is in progress (or was just released, on the frame of the
 /// release).
 pub fn dragging(ctx: &egui::Context) -> bool {
-    egui::DragAndDrop::has_payload_of_type::<RowDrag>(ctx)
+    DragPayload::<RowDrag>::is_active(ctx)
 }
 
 /// Paints a row: the handle (`grip_alt` for accessibility, `grip_tip` as a
@@ -60,7 +60,7 @@ pub fn reorder_row(
     grip_tip: &str,
     body: impl FnOnce(&mut egui::Ui),
 ) -> bool {
-    let dragged = egui::DragAndDrop::payload::<RowDrag>(ui.ctx()).is_some_and(|drag| drag.id == id);
+    let dragged = DragPayload::<RowDrag>::get(ui.ctx()).is_some_and(|drag| drag.id == id);
     reorder_row_with(ui, id, dragged, |ui| {
         let grip = ui.add(
             icon_image(Icon::Grip, IconRole::Neutral)
@@ -103,7 +103,7 @@ pub fn reorder_row_badged(
     let started = std::cell::Cell::new(false);
     let content = |ui: &mut egui::Ui| {
         if let Some(handle) = body(ui) {
-            handle.dnd_set_drag_payload(RowDrag { id });
+            DragPayload::<RowDrag>::begin_from(&handle, RowDrag { id });
             started.set(handle.drag_started());
         }
     };
@@ -139,10 +139,7 @@ pub fn reorder_row_badged(
         }
     }
     RowOutcome {
-        hover: row
-            .dnd_hover_payload::<RowDrag>()
-            .is_some()
-            .then_some(row.rect),
+        hover: DragPayload::<RowDrag>::is_over(&row).then_some(row.rect),
         grabbed: started.get(),
     }
 }
@@ -181,7 +178,7 @@ pub fn reorder_move(
     over: Option<usize>,
 ) -> Option<(usize, usize)> {
     let over = over?;
-    let drag = egui::DragAndDrop::payload::<RowDrag>(ctx)?;
+    let drag = DragPayload::<RowDrag>::get(ctx)?;
     let from = ids.iter().position(|id| *id == drag.id)?;
     Some((from, if over > from { over + 1 } else { over }))
 }

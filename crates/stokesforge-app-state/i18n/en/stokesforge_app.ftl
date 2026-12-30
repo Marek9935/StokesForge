@@ -1036,6 +1036,7 @@ plot-axes-title-size = Axis title size
 plot-axes-tick-label-size = Tick label size
     .hint = Size of the numbers of this axis, in points. Auto follows the Text scale
 plot-general-background = Background
+    .hint = On a dark background, Auto colors turn white
 plot-general-text-color = Text color
 plot-general-axes-color = Axes color
 plot-general-reset-parts = Reset Parts to Graph Settings
@@ -1047,7 +1048,6 @@ plot-general-own-colors-note = { $count ->
 plot-general-text-scale =
     Text scale (%)
     .hint = Multiplies the size of every text left on Auto: titles, tick numbers, legend, color bar and new free texts. A size set by hand keeps its value
-plot-general-dark-note = Auto colors turn white on a dark background
 plot-stale-warning = Warn about out-of-date data
     .hint = Greys out the curves of calculations that are out of date and marks them, on screen and in exports
 
@@ -1059,7 +1059,7 @@ plot-size-row-height = Plot area height, row { $n } ({ $unit })
 plot-size-layer-background = Layer Background
 plot-size-layer-background-auto = Auto (only over another layer)
 plot-size-total = Figure size ({ $unit })
-plot-size-figure-note = Adding axes or titles grows the figure; the plot area stays. Advanced > When axes are added = Fixed keeps the figure. To move or resize with the mouse, use Page Layout Mode.
+    .hint = Typing a size resizes the plot areas. Added axes and titles enlarge the figure, not the plot areas (except in Fixed mode, under Advanced). With the mouse: Page Layout Mode
 plot-size-total-by = ×
 plot-size-total-raised = The axes and the title need at least { $minimum } ({ $unit }): the value was raised to it
 plot-size-total-lowered = A figure can be at most { $maximum } ({ $unit }) here: the value was lowered to it
@@ -1069,13 +1069,12 @@ plot-size-left = Plot area, from the left edge ({ $unit })
 plot-size-top = Plot area, from the top edge ({ $unit })
 plot-size-left-raised = The axes need at least { $minimum } ({ $unit }) on the left: the value was raised to it
 plot-size-top-raised = The axes and the title need at least { $minimum } ({ $unit }) at the top: the value was raised to it
-plot-size-note = The axes and the title are added around the plot area: adding or removing one grows or shrinks the figure, never the plot area. The other columns and rows keep their size. Typing a figure size resizes every plot area in proportion; the axes and the title keep theirs. The plot area sizes are in Advanced.
 plot-size-placement = Layer placement
 plot-size-placement-grid = Regular grid
 plot-size-placement-free = Free
 plot-size-position-left = Position, left ({ $unit })
+    .hint = Left and Top: position on the page, may be negative. A new figure size scales the layers from the top left corner
 plot-size-position-top = Position, top ({ $unit })
-plot-size-free-note = Left and Top are positions on the page: they do not change when another layer moves, and they can be negative. The figure grows or shrinks around the layers. Typing a figure size scales every layer and its position about the top left corner.
 
 plot-figure-size = When axes are added
     .hint = Grows with the axes: an added axis or title makes the image larger. Fixed: room for four axes is kept from the start, so adding an axis leaves the image and the plot area as they are
@@ -1186,9 +1185,9 @@ plot-axes-tick-out = Outward
 plot-axes-tick-in = Inward
 plot-axes-tick-both = Both sides
 plot-axes-show-mirror = Show mirror axis
-plot-axes-mirror-note = Repeats the scale of the opposite axis (bottom or left). Only the top axis can have a title, once a unit is chosen
+    .hint = Same scale as the opposite axis. Only the top one can have a title, with a unit
 plot-axes-color = Axis color
-plot-axes-color-note = Axis line, ticks and tick labels. Gridlines use it, faded
+    .hint = Axis line, ticks and numbers; gridlines use it, faded
 
 # Series tab
 
@@ -2808,6 +2807,10 @@ column-use-message = This deletion affects { $count } calculation(s):
 column-use-formula = { $name } (formula)
 column-use-calculation = { $kind } → { $output }
 column-use-calculation-bare = { $kind }
+row-shift-title = Transposed sheet affected
+row-shift-message = This deletion changes the data read by:
+row-shift-line = { $sheet }: { $rows }
+row-shift-note = A transposed sheet follows a row number, not its content.
 dialog-undo =
     Undo
     .hint = Reverses the deletion

@@ -284,7 +284,7 @@ const SHOTS: &[Shot] = &[
         crop: Crop::Rect(dialog_rect),
     },
     Shot {
-        name: "graphs-properties-general",
+        name: "graphs-properties-size",
         setup: |h| {
             empty_workspace(h);
             let graph = h.state().ids.graph1;
@@ -308,7 +308,7 @@ const SHOTS: &[Shot] = &[
                 h,
                 Action::OpenPlotSettings {
                     graph,
-                    tab: PlotSettingsTab::Graph,
+                    tab: PlotSettingsTab::Size,
                     axis: None,
                     section: None,
                 },
@@ -1340,6 +1340,20 @@ fn render_manual_screenshots() {
             image.height(),
             if changed { "written" } else { "unchanged" }
         );
+    }
+}
+
+/// #782: the steps of the Graph Properties shots still find their controls
+/// (a moved page made the script fail for weeks, unseen: the capture itself is
+/// local only). Nothing is rendered, so no GPU is needed.
+#[test]
+fn the_graph_properties_shots_reach_their_controls() {
+    let _lock = capture_lock();
+    let _language = i18n::test_language(Language::English);
+    for shot in SHOTS {
+        if shot.name.starts_with("graphs-properties-") {
+            (shot.setup)(&mut harness(0.0));
+        }
     }
 }
 

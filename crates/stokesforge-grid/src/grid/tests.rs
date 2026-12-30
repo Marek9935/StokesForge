@@ -1003,7 +1003,7 @@ fn right_edge(bench: &Bench, last: usize, y: f32) -> egui::Pos2 {
 }
 
 fn payload_set(bench: &Bench) -> bool {
-    egui::DragAndDrop::has_payload_of_type::<ColumnDragPayload>(&bench.context)
+    DragPayload::<ColumnDragPayload>::is_active(&bench.context)
 }
 
 /// Presses at `start` then drags 30 pt to the right.
@@ -1036,8 +1036,7 @@ fn grabbing_the_edge_of_a_column_block_carries_the_whole_selection() {
     drag_from(&mut bench, start);
 
     assert!(payload_set(&bench), "the block edge starts the drag");
-    let payload =
-        egui::DragAndDrop::payload::<ColumnDragPayload>(&bench.context).expect("payload set");
+    let payload = DragPayload::<ColumnDragPayload>::get(&bench.context).expect("payload set");
     assert_eq!(payload.sheet, bench.sheet);
     assert_eq!(payload.columns, bench.columns[..2]);
 }
@@ -1575,7 +1574,7 @@ fn the_width_follows_the_moved_column() {
 // --- Row drag to a graph (#166) ------------------------------------
 
 fn row_payload_set(bench: &Bench) -> bool {
-    egui::DragAndDrop::has_payload_of_type::<RowDragPayload>(&bench.context)
+    DragPayload::<RowDragPayload>::is_active(&bench.context)
 }
 
 /// Gives an x' value to the first column of the bench.
@@ -1610,8 +1609,7 @@ fn grabbing_the_edge_of_a_row_block_carries_the_whole_selection() {
 
     assert!(row_payload_set(&bench), "the block edge starts the drag");
     assert!(!payload_set(&bench), "this is not a column drag");
-    let payload =
-        egui::DragAndDrop::payload::<RowDragPayload>(&bench.context).expect("payload set");
+    let payload = DragPayload::<RowDragPayload>::get(&bench.context).expect("payload set");
     assert_eq!(
         (payload.sheet, payload.rows.clone()),
         (bench.sheet, vec![0, 1])

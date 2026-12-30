@@ -2866,8 +2866,7 @@ pub struct PendingRowDrop {
 /// Payload of the drag and drop of a selection of workbook columns
 /// to an open graph — work package "drag a selection to a graph"
 /// (see [`Action::AddSeriesToGraph`]). Typed rather than a string: this is what
-/// `egui::Response::dnd_set_drag_payload`/`dnd_hover_payload`/
-/// `dnd_release_payload` require (`Any + Send + Sync`), and what [`drop_payload_action`]
+/// `stokesforge_ui_memory::DragPayload` requires (`Send + Sync + 'static`), and what [`drop_payload_action`]
 /// rereads at the drop to build the action. `Clone`: `stokesforge_app::app` clones it
 /// once per grid edge tested (left then right) before knowing
 /// which one actually started the drag.
@@ -10428,6 +10427,7 @@ impl AppState {
         self.recalc_since = None;
         let end = self.handle.take_recalc_end();
         self.refresh();
+        self.column_use_caught_up(end == Some(RecalcEnd::Stopped));
         if end == Some(RecalcEnd::Stopped) {
             self.notice(tr!("status-recalc-stopped"));
         }
@@ -12789,7 +12789,11 @@ impl AppState {
             self.clear_selected_cells(sheet);
             return;
         }
+        // The followed transposed sheets that lose their data, on the tree from
+        // before (#773).
+        let shifted = column_use::shifted_rows(&self.snapshot.tree, sheet, &columns, at);
         self.execute(Command::DeleteCells { columns, at, count });
+        self.open_row_shift(shifted);
     }
 
     /// See [`Action::MoveColumns`]: the sequence of `Command::Move` computed
