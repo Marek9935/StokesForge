@@ -255,6 +255,10 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   `the_last_clicked_column_is_per_sheet` (witness: sheet left out of the `Id`),
   `long_texts_of_the_left_panel_are_never_cut` (pseudo-locale `en-XA`, window of the least width: « Mark as Checked » and the « To check » tags end inside the panel);
   every decision (what is a doubt, what a role does, which template fits) is tested in `stokesforge-app-state`
+- `stokesforge-app/src/app/plot_settings.rs` (tests), #755:
+  the note Graph Properties lends to a Figure size field (`number_field_noted`): raised, lowered, on the other field under the lock;
+  gone on Escape, on commit and after 2 s (`the_note_of_a_figure_size_leaves_on_escape_on_commit_and_in_time`);
+  shown before the field's own state (`a_width_above_the_bound_of_the_field_says_the_maximum_of_the_figure`)
 - `stokesforge-app/src/app/project_manager.rs` (tests), `stokesforge-app-state/tests/project_objects.rs`:
   selectable folders (#170, point 4; the plain click and the double-click are the #423 tests of the keyboard navigation entry): `a_click_on_an_open_folder_selects_it_without_collapsing_it`,
   `the_triangle_collapses_an_open_folder`,
@@ -1214,10 +1218,6 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
 - `stokesforge-widgets/src/field_state.rs` (tests):
   field state (#219): pure decision of the cycle (`decide`), red/orange frame and bubble read in the painted shapes, old value given back on exit, orange cleared after 2 s, witness "valid input → no frame";
   proven mutants (color, field kept open, deadline, exit without change, bubble)
-- `stokesforge-app/src/app/plot_settings.rs` (tests), #755:
-  the note Graph Properties lends to a Figure size field (`number_field_noted`): raised, lowered, on the other field under the lock;
-  gone on Escape, on commit and after 2 s (`the_note_of_a_figure_size_leaves_on_escape_on_commit_and_in_time`);
-  shown before the field's own state (`a_width_above_the_bound_of_the_field_says_the_maximum_of_the_figure`)
 - `stokesforge-widgets/src/font_list.rs` (module `tests`) and the shell, #707:
   `a_pick_with_an_editor_returns_its_request_on_that_pass_only` and `an_escape_with_an_editor_returns_its_request_on_that_pass_only` (mutant: the request returned on every pass fails),
   `a_pick_without_an_editor_returns_nothing_and_the_field_keeps_the_focus` (mutant: branches swapped fails),
