@@ -45,7 +45,7 @@ use stokesforge_app_state::state::{
     HeaderField, MoveDirection, RowDragPayload,
 };
 use stokesforge_app_state::tr;
-use stokesforge_ui_memory::{Key, Slot};
+use stokesforge_ui_memory::{DragPayload, Key, Slot};
 use stokesforge_widgets::icons;
 
 use super::send_to_graph::{
@@ -3486,11 +3486,11 @@ fn grid_column_drag_source(
     beyond: (Option<NodeId>, Option<NodeId>),
 ) {
     let ctx = ui.ctx().clone();
-    let dragging = egui::DragAndDrop::payload::<ColumnDragPayload>(&ctx)
-        .filter(|payload| payload.sheet == sheet);
+    let dragging =
+        DragPayload::<ColumnDragPayload>::get(&ctx).filter(|payload| payload.sheet == sheet);
     if let Some(payload) = &dragging {
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-            egui::DragAndDrop::clear_payload(&ctx);
+            DragPayload::<ColumnDragPayload>::cancel(&ctx);
         } else {
             stokesforge_widgets::cursors::grabbing(&ctx);
             column_drag_marker(&ctx, sheet, payload.columns.len());
@@ -3527,7 +3527,7 @@ fn grid_column_drag_source(
             stokesforge_widgets::cursors::grab(&ctx);
         }
         if response.drag_started() {
-            response.dnd_set_drag_payload(payload.clone());
+            DragPayload::<ColumnDragPayload>::begin_from(&response, payload.clone());
         }
     }
 }
@@ -3549,10 +3549,10 @@ fn grid_row_drag_source(
 ) {
     let ctx = ui.ctx().clone();
     let dragging =
-        egui::DragAndDrop::payload::<RowDragPayload>(&ctx).filter(|payload| payload.sheet == sheet);
+        DragPayload::<RowDragPayload>::get(&ctx).filter(|payload| payload.sheet == sheet);
     if let Some(payload) = &dragging {
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-            egui::DragAndDrop::clear_payload(&ctx);
+            DragPayload::<RowDragPayload>::cancel(&ctx);
         } else {
             stokesforge_widgets::cursors::grabbing(&ctx);
             row_drag_marker(&ctx, sheet, payload.rows.len());
@@ -3578,7 +3578,7 @@ fn grid_row_drag_source(
             stokesforge_widgets::cursors::grab(&ctx);
         }
         if response.drag_started() {
-            response.dnd_set_drag_payload(payload.clone());
+            DragPayload::<RowDragPayload>::begin_from(&response, payload.clone());
         }
     }
 }
@@ -4409,8 +4409,8 @@ fn display_cell_widget(
 /// hovering other boxes no longer extends the selection: otherwise it would be
 /// replaced "on the fly" by a cell selection (#160, #166).
 fn grid_drag_in_progress(ctx: &egui::Context) -> bool {
-    egui::DragAndDrop::has_payload_of_type::<ColumnDragPayload>(ctx)
-        || egui::DragAndDrop::has_payload_of_type::<RowDragPayload>(ctx)
+    DragPayload::<ColumnDragPayload>::is_active(ctx)
+        || DragPayload::<RowDragPayload>::is_active(ctx)
 }
 
 /// True if the current press started in `rect`. The selection extension on

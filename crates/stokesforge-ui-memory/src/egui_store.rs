@@ -10,6 +10,7 @@
 //! persisted.
 
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use egui::util::id_type_map::RawKey;
 use egui::util::IdTypeMap;
@@ -17,6 +18,7 @@ use egui::util::IdTypeMap;
 type Ctx = egui::Context;
 type Id = egui::Id;
 type PanelState = egui::containers::panel::PanelState;
+type Response = egui::Response;
 
 /// The identifier of a viewport (a window of the application).
 pub(crate) type Viewport = egui::ViewportId;
@@ -109,4 +111,30 @@ pub(crate) fn forget_scroll_areas(ctx: &Ctx) {
 /// (`insert_persisted`), so `PanelState::load` reads it back.
 pub(crate) fn set_panel_state(ctx: &Ctx, id: Id, state: PanelState) {
     ctx.data_mut(|data| data.insert_persisted(id, state));
+}
+
+/// Puts `payload` in egui's one drag-and-drop place, replacing any other.
+pub(crate) fn set_drag<P: Send + Sync + 'static>(ctx: &Ctx, payload: P) {
+    egui::DragAndDrop::set_payload(ctx, payload);
+}
+
+/// egui's own gesture for a drag handle: sets the payload on the pass the drag
+/// starts, and the Grab cursor while the handle is hovered.
+pub(crate) fn set_drag_from<P: Send + Sync + 'static>(handle: &Response, payload: P) {
+    handle.dnd_set_drag_payload(payload);
+}
+
+/// The payload being dragged, if it is a `P`.
+pub(crate) fn drag<P: Send + Sync + 'static>(ctx: &Ctx) -> Option<Arc<P>> {
+    egui::DragAndDrop::payload::<P>(ctx)
+}
+
+/// The payload being dragged over `target`, if it is a `P`.
+pub(crate) fn drag_over<P: Send + Sync + 'static>(target: &Response) -> Option<Arc<P>> {
+    target.dnd_hover_payload::<P>()
+}
+
+/// Empties egui's drag-and-drop place, whatever the type it holds.
+pub(crate) fn clear_drag(ctx: &Ctx) {
+    egui::DragAndDrop::clear_payload(ctx);
 }

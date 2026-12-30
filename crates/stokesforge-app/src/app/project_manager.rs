@@ -773,7 +773,7 @@ fn drive_drag(
                 edit_memory(ctx, memory_key, |memory| memory.reveal.push(target.parent));
             }
         }
-        egui::DragAndDrop::clear_payload(ctx);
+        super::project_dnd::end(ctx);
         return;
     }
     if let Some(target) = frame.target {
