@@ -1824,6 +1824,7 @@ mod tests {
     }
 
     /// #776: the sub-tab stays from an ordinary axis to a mirror one.
+    /// Witness: the choice reset on a mirror side.
     #[test]
     fn the_axis_sub_tab_stays_from_bottom_to_right() {
         let context = stokesforge_ui_testkit::context();
@@ -1832,6 +1833,10 @@ mod tests {
         harness.show(AxisSection::Axis);
         let painted = click_label(&context, &mut harness.state, &axis_row(PlotAxis::Right));
         assert!(is_painted(&painted, &tr!("plot-axes-show-mirror")));
+        assert_eq!(
+            harness.state.plot_settings().unwrap().section,
+            AxisSection::Axis
+        );
     }
 
     /// #776: the Top and Right of an overlaid layer are ordinary axes, with
