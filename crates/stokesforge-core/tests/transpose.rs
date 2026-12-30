@@ -1114,3 +1114,108 @@ fn a_loop_through_the_x_column_of_another_sheet_is_refused() {
         .columns_reading_followed_sheet()
         .contains_key(&back));
 }
+
+/// A sheet `X (unit), S0, S1` with x' on the two Y columns.
+fn with_x(unit: &str, x: &[f64]) -> (Project, NodeId, NodeId) {
+    let mut project = Project::new("P").unwrap();
+    let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    let mut column = Column::from_f64(x);
+    column.set_meta(ColumnMeta {
+        role: ColumnRole::X,
+        unit: unit.into(),
+        ..ColumnMeta::default()
+    });
+    let x_id = project
+        .add_column(sheet, None, Some("Wavelength"), column)
+        .unwrap();
+    for i in 0..2 {
+        let data: Vec<f64> = (0..x.len()).map(|r| (10 * i + r) as f64).collect();
+        let mut column = Column::from_f64(&data);
+        column.set_meta(ColumnMeta {
+            x_prime: Some(10.0 * i as f64),
+            ..ColumnMeta::default()
+        });
+        project
+            .add_column(sheet, None, Some(&format!("S{i}")), column)
+            .unwrap();
+    }
+    (project, sheet, x_id)
+}
+
+fn x_prime(p: &Project, column: NodeId) -> Option<f64> {
+    p.tree()
+        .node(column)
+        .unwrap()
+        .as_column()
+        .unwrap()
+        .meta()
+        .x_prime
+}
+
+/// (#784) The column of a row keeps the X value: name, long name and x'.
+/// Witness: the x' not written.
+#[test]
+fn the_row_column_keeps_the_x_value_in_its_name_and_x_prime() {
+    let (mut project, sheet, _) = with_x("nm", &[400.0, 450.5, 450.5]);
+    let t = project.transpose_rows(sheet, &[1, 2]).unwrap();
+    let cols = children(&project, t);
+    assert_eq!(name(&project, cols[1]), "450.5 nm");
+    assert_eq!(long_name(&project, cols[1]), "450.5 nm of Sheet1");
+    assert_eq!(x_prime(&project, cols[1]), Some(450.5));
+    // The same value a second time.
+    assert_eq!(name(&project, cols[2]), "450.5 nm (2)");
+    assert_eq!(long_name(&project, cols[2]), "450.5 nm (2) of Sheet1");
+    assert_eq!(values(&project, cols[0]), vec![0.0, 10.0]);
+}
+
+/// (#784) No unit: the number alone. A unit a name cannot hold stays in the
+/// long name only.
+#[test]
+fn the_name_of_a_value_column_without_a_usable_unit_is_the_number() {
+    for (unit, long) in [("", "450 of Sheet1"), ("1/cm", "450 1/cm of Sheet1")] {
+        let (mut project, sheet, _) = with_x(unit, &[450.0]);
+        let t = project.transpose_rows(sheet, &[0]).unwrap();
+        let column = children(&project, t)[1];
+        assert_eq!(name(&project, column), "450", "{unit}");
+        assert_eq!(long_name(&project, column), long);
+    }
+}
+
+/// (#784) No usable X on the row: the column is named after the row number.
+#[test]
+fn a_row_without_a_usable_x_keeps_its_row_number() {
+    let (mut nan, sheet, _) = with_x("nm", &[400.0, f64::NAN]);
+    let t = nan.transpose_rows(sheet, &[1]).unwrap();
+    let column = children(&nan, t)[1];
+    assert_eq!(name(&nan, column), "Row 2");
+    assert_eq!(x_prime(&nan, column), None);
+
+    let (mut text, sheet, x) = with_x("nm", &[400.0, 450.0]);
+    text.restore_column(
+        x,
+        ColumnType::Mixed,
+        stokesforge_core::ColumnValues::Mixed(std::sync::Arc::new(vec![
+            MixedCell::Number(400.0),
+            MixedCell::Text("dark".into()),
+        ])),
+    )
+    .unwrap();
+    let t = text.transpose_rows(sheet, &[1]).unwrap();
+    assert_eq!(name(&text, children(&text, t)[1]), "Row 2");
+
+    let mut bare = fixture();
+    let t = bare.project.transpose_rows(bare.sheet, &[1]).unwrap();
+    assert_eq!(name(&bare.project, children(&bare.project, t)[1]), "Row 2");
+}
+
+/// (#784) A column the user renamed is never renamed back.
+#[test]
+fn a_renamed_value_column_keeps_its_name() {
+    let (mut project, sheet, _) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows(sheet, &[1]).unwrap();
+    let column = children(&project, t)[1];
+    project.rename(column, "Peak").unwrap();
+    project.recalculate_transpose(t).unwrap();
+    assert_eq!(name(&project, column), "Peak");
+}

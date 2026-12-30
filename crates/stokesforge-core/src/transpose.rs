@@ -3,7 +3,10 @@
 //!
 //! Analysis stays entirely in columns. A sheet "`<Source>ᵀ`" carries
 //! an x' column (the x' of the source columns) then one column per requested
-//! row ("Row 10"). A source with no x' on any Y column is read in **index
+//! row. A row whose X is a number keeps it (#784): the column is named after
+//! it ("450 nm") and holds it as x'. The value is that of the X of the leftmost
+//! Y column; without one (no X, text, empty or date-time cell) the column is
+//! named after the row number ("Row 10"). A source with no x' on any Y column is read in **index
 //! mode** (#493): the x' column holds the rank 1, 2, 3... of the Y columns,
 //! only in the transposed sheet (the link keeps `NaN` bits; the source is never
 //! written). The link is a **recomputable snapshot**: it remembers what
@@ -33,8 +36,9 @@ use crate::column::{Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, Mi
 use crate::compose::x_for;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NodeId;
-use crate::name::same_name_ignoring_case;
+use crate::name::{check_name, same_name_ignoring_case};
 use crate::node::NodeKind;
+use crate::number_format::format_exact;
 use crate::project::{spreadsheet_name, Project};
 use crate::tree::Tree;
 
@@ -331,6 +335,38 @@ pub fn transposed_name(source_name: &str) -> String {
     format!("{source_name}{TRANSPOSE_MARK}")
 }
 
+/// The value of X a clicked row stands for (#784), with the unit of its column.
+struct ClickedX {
+    value: f64,
+    unit: String,
+}
+
+/// The cell of row `row` in the X of the leftmost Y column. `None` without an
+/// X, on a text or empty cell, and on a date-time column (its number is a
+/// timestamp nobody reads in a column name).
+fn clicked_x(tree: &Tree, inputs: &[TransposeSourceColumn], row: usize) -> Option<ClickedX> {
+    let x = x_for(tree, inputs.first()?.column)?;
+    let column = tree.node(x)?.as_column()?;
+    if column.column_type() == ColumnType::DateTime {
+        return None;
+    }
+    let value = column.numeric_view()?.get(row).copied()?;
+    value.is_finite().then(|| ClickedX {
+        value,
+        unit: column.meta().unit.clone(),
+    })
+}
+
+/// "450 nm", or "450" without a unit: the shortest exact number.
+fn value_label(value: f64, unit: &str) -> String {
+    let number = format_exact(value);
+    if unit.is_empty() {
+        number
+    } else {
+        format!("{number} {unit}")
+    }
+}
+
 impl Project {
     /// Creates or completes the transposed sheet of `source` with the rows
     /// `rows` (0 = the first) and returns that sheet. Atomic.
@@ -338,8 +374,9 @@ impl Project {
     /// - The sheet is named "`<Source>ᵀ`"; if that name is taken by a
     ///   sheet not linked to `source`, "`<Source>ᵀ 2`", etc. Only
     ///   a sheet already linked to `source` is reused.
-    /// - A row already present reuses its column; otherwise a column
-    ///   "Row N" is added at the end of the sheet.
+    /// - A row already present reuses its column; otherwise a column named
+    ///   after its X value, or "Row N" without one (module doc, #784), is added
+    ///   at the end of the sheet.
     /// - Only columns with the Y role are transposed (the others are skipped).
     /// - Every Y column of `source` must be numeric, and carry an x' if any
     ///   other does: otherwise the refusal names the column
@@ -648,6 +685,18 @@ impl Project {
 
     /// `base`, or "`base` 2", "`base` 3"…: the first free name.
     fn free_child_name(&self, parent: NodeId, base: &str) -> CoreResult<String> {
+        self.first_free_name(parent, |n| match n {
+            1 => base.to_string(),
+            n => format!("{base} {n}"),
+        })
+    }
+
+    /// The first of `candidate(1)`, `candidate(2)`… no child of `parent` has.
+    fn first_free_name(
+        &self,
+        parent: NodeId,
+        candidate: impl Fn(u32) -> String,
+    ) -> CoreResult<String> {
         let taken = |name: &str| {
             self.tree().children(parent).is_ok_and(|kids| {
                 kids.iter()
@@ -655,13 +704,11 @@ impl Project {
                     .any(|n| same_name_ignoring_case(n.name(), name))
             })
         };
-        let mut candidate = base.to_string();
-        let mut n = 2u32;
-        while taken(&candidate) {
-            candidate = format!("{base} {n}");
+        let mut n = 1u32;
+        while taken(&candidate(n)) {
             n += 1;
         }
-        Ok(candidate)
+        Ok(candidate(n))
     }
 
     /// Writes the columns of the link. `refresh`: all of them (x' and rows already there),
@@ -728,15 +775,16 @@ impl Project {
                 if !fresh_rows.contains(&row) && !refresh {
                     continue;
                 }
+                let (name, long_name, x_prime) =
+                    self.row_column_names(sheet, &source_name, inputs, row)?;
                 let mut created = Column::from_f64(&data);
                 created.set_meta(ColumnMeta {
                     role: ColumnRole::Y,
                     unit: unit.clone(),
-                    long_name: format!("Row {} of {source_name}", row.saturating_add(1)),
+                    long_name,
+                    x_prime,
                     ..ColumnMeta::default()
                 });
-                let name =
-                    self.free_child_name(sheet, &format!("Row {}", row.saturating_add(1)))?;
                 let id = self.add_column(sheet, None, Some(&name), created)?;
                 link.rows[index].column = id;
                 link.rows[index].stamp = self.stamp_of(id)?;
@@ -746,6 +794,41 @@ impl Project {
             }
         }
         Ok(())
+    }
+
+    /// Name, long name and x' of a new "row" column (#784). The name is frozen
+    /// here: neither a recalculation nor a follow rewrites it.
+    fn row_column_names(
+        &self,
+        sheet: NodeId,
+        source_name: &str,
+        inputs: &[TransposeSourceColumn],
+        row: usize,
+    ) -> CoreResult<(String, String, Option<f64>)> {
+        let Some(x) = clicked_x(self.tree(), inputs, row) else {
+            let number = row.saturating_add(1);
+            let name = self.free_child_name(sheet, &format!("Row {number}"))?;
+            return Ok((name, format!("Row {number} of {source_name}"), None));
+        };
+        let label = value_label(x.value, &x.unit);
+        // A unit such as "1/cm" cannot be part of a name: the number alone.
+        let base = if check_name(&format!("{label} (99)")).is_ok() {
+            label.clone()
+        } else {
+            format_exact(x.value)
+        };
+        let numbered = |base: &str, n: u32| match n {
+            1 => base.to_string(),
+            n => format!("{base} ({n})"),
+        };
+        let name = self.first_free_name(sheet, |n| numbered(&base, n))?;
+        // The long name is free text: it keeps the unit a name cannot hold.
+        let suffix = &name[base.len()..];
+        Ok((
+            name.clone(),
+            format!("{label}{suffix} of {source_name}"),
+            Some(x.value),
+        ))
     }
 
     /// Gives the x' column the long name of the mode it is in (#493), unless
