@@ -4,7 +4,9 @@
 //! gesture). Nothing else opens it: a row is only known by its number.
 
 use stokesforge_app_state::i18n::{self, Language};
-use stokesforge_app_state::state::{Action, AppState};
+use stokesforge_app_state::state::open_dialog::OpenDialog;
+use stokesforge_app_state::state::{Action, AppState, HeaderField};
+use stokesforge_app_state::tr;
 use stokesforge_commands::{Command, MacroKind};
 use stokesforge_core::{
     Column, ColumnFormula, ColumnMeta, ColumnRole, ColumnType, FormulaPart, NodeId, Project,
@@ -153,6 +155,7 @@ fn the_window_says_its_own_title_sentence_and_note_in_red() {
         Some("A transposed sheet follows a row number, not its content.")
     );
     assert!(s.state.column_use_is_alert());
+    assert_eq!(s.state.open_dialog(), Some(OpenDialog::RowShift));
 }
 
 #[test]
@@ -173,6 +176,39 @@ fn only_a_column_that_feeds_the_rows_counts() {
     let mut s = setup_with(|p, _, c, _| set_formula(p, c[3], c[0]));
     let c = s.cols.clone();
     delete_cells(&mut s, c[0], 0, 0);
+    assert_eq!(s.state.column_use_lines(), lines("Row 2, Row 3"));
+}
+
+#[test]
+fn cells_deleted_in_a_formula_column_alone_open_nothing() {
+    let mut s = setup_with(|p, _, c, _| set_formula(p, c[3], c[0]));
+    let c = s.cols.clone();
+    delete_cells(&mut s, c[3], 0, 0);
+    assert!(!s.state.status().unwrap().is_error(), "witness: accepted");
+    assert_eq!(s.state.column_use_lines(), None);
+}
+
+/// The rows are compared with the lengths from before the deletion: the last
+/// row falls past the end once the row above it is gone, and still counts.
+#[test]
+fn a_followed_last_row_is_named_when_a_row_above_is_deleted() {
+    let mut s = setup_with(|p, sheet, _, _| {
+        p.transpose_rows(sheet, &[4]).unwrap();
+    });
+    delete_row(&mut s, 3);
+    assert_eq!(s.state.column_use_lines(), lines("Row 5"));
+}
+
+/// The Delete key: the first press only clears, the second one deletes.
+#[test]
+fn only_the_second_delete_opens_the_window() {
+    let mut s = setup();
+    s.state.select_row(s.sheet, 0);
+    let first = s.state.consume_delete_key(s.sheet).unwrap();
+    s.state.dispatch(first);
+    assert_eq!(s.state.column_use_lines(), None, "first press");
+    let second = s.state.consume_delete_key(s.sheet).unwrap();
+    s.state.dispatch(second);
     assert_eq!(s.state.column_use_lines(), lines("Row 2, Row 3"));
 }
 
@@ -215,14 +251,15 @@ fn a_sheet_that_does_not_follow_is_not_listed() {
 fn clearing_scripts_and_formula_removal_open_nothing() {
     let mut s = setup_with(|p, _, c, _| set_formula(p, c[3], c[0]));
     let c = s.cols.clone();
-    // The first Delete, Backspace and Cut clear without moving anything.
+    // Backspace and Cut clear without moving anything.
     s.state.select_row(s.sheet, 0);
     s.state
         .dispatch(Action::ClearSelectedCells { sheet: s.sheet });
     assert_eq!(s.state.column_use_lines(), None, "clear");
-    s.state.select_column(s.sheet, c[3]);
-    s.state
-        .dispatch(Action::RemoveFormulaKeepData { sheet: s.sheet });
+    // Emptying the Formula field deletes the computed cells of the column.
+    s.state.begin_header_edit(c[3], HeaderField::Formula);
+    s.state.header_editing_mut().unwrap().buffer = String::new();
+    s.state.commit_header_edit();
     assert_eq!(s.state.column_use_lines(), None, "remove formula");
     // What a script does: the command, not the gesture of the grid.
     s.state.dispatch(Action::DeleteRows {
@@ -255,6 +292,7 @@ fn whole_columns_keep_the_window_of_the_columns_read() {
     assert_eq!(s.state.column_use_title().as_deref(), Some("Column in use"));
     assert!(!s.state.column_use_is_alert());
     assert_eq!(s.state.column_use_note(), None);
+    assert_eq!(s.state.open_dialog(), Some(OpenDialog::ColumnUse));
 }
 
 #[test]
@@ -278,32 +316,66 @@ fn close_changes_nothing_and_undo_restores_source_and_rows_in_one_step() {
     assert!(!s.state.can_undo(), "one step");
 }
 
+/// A source column `S0` read by the formula column `G`, itself read by many
+/// formula columns as long as `S1`: deleting cells of `S0`, or the column,
+/// starts a recalculation that outlasts the command wait.
+fn slow_to_recalculate(p: &mut Project, sheet: NodeId, c: &[NodeId]) {
+    let big: Vec<f64> = (0..200_000).map(f64::from).collect();
+    p.set_values(c[1], 0, ValueBlock::Float(big.clone()))
+        .unwrap();
+    p.set_values(c[2], 0, ValueBlock::Float(big)).unwrap();
+    let mut add = |name: &str, formula: Vec<FormulaPart>| {
+        let id = p
+            .add_column(sheet, None, Some(name), Column::new(ColumnType::Numeric))
+            .unwrap();
+        p.set_column_meta(
+            id,
+            ColumnMeta {
+                formula: Some(ColumnFormula::from_parts(formula)),
+                ..ColumnMeta::default()
+            },
+        )
+        .unwrap();
+        id
+    };
+    let g = add("G", vec![FormulaPart::Column(c[1])]);
+    for index in 0..150 {
+        add(
+            &format!("F{index}"),
+            vec![
+                FormulaPart::Column(g),
+                FormulaPart::Text("*2+".into()),
+                FormulaPart::Column(c[2]),
+            ],
+        );
+    }
+}
+
 /// The recalculation outlasts the command wait, so the snapshot does not yet
 /// hold the label of the deletion when the window opens. Undo must still undo
-/// it, whether pressed before or after the recalculation ends. Witness: keep
-/// the label read when the window opens.
+/// it: after the end by its label, before the end by stopping the
+/// recalculation, never by waiting for it. Witnesses: keep the label read when
+/// the window opens; wait without stopping.
 #[test]
 fn undo_still_works_after_a_long_recalculation() {
-    for wait_first in [true, false] {
-        let mut s = setup_with(|p, sheet, c, _| {
-            let big: Vec<f64> = (0..200_000).map(f64::from).collect();
-            p.set_values(c[1], 0, ValueBlock::Float(big)).unwrap();
-            for index in 0..150 {
-                let column = p
-                    .add_column(
-                        sheet,
-                        None,
-                        Some(&format!("F{index}")),
-                        Column::new(ColumnType::Numeric),
-                    )
-                    .unwrap();
-                set_formula(p, column, c[1]);
-            }
-        });
+    for (whole_column, wait_first) in [(false, true), (false, false), (true, true), (true, false)] {
+        let case = format!("whole column {whole_column}, wait {wait_first}");
+        let mut s = setup_with(|p, sheet, c, _| slow_to_recalculate(p, sheet, c));
         let c = s.cols.clone();
-        delete_cells(&mut s, c[1], 0, 0);
-        assert!(s.state.recalc_work().is_some(), "witness: still running");
-        assert_eq!(s.state.column_use_lines(), lines("Row 2, Row 3"));
+        if whole_column {
+            s.state.select_column(s.sheet, c[1]);
+            s.state
+                .dispatch(Action::DeleteSelectedCells { sheet: s.sheet });
+        } else {
+            delete_cells(&mut s, c[1], 0, 0);
+        }
+        assert!(s.state.recalc_work().is_some(), "{case}: still running");
+        let expected = if whole_column {
+            Some(vec!["G (formula)".to_string()])
+        } else {
+            lines("Row 2, Row 3")
+        };
+        assert_eq!(s.state.column_use_lines(), expected, "{case}");
         if wait_first {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
             while s.state.recalc_work().is_some() {
@@ -313,7 +385,10 @@ fn undo_still_works_after_a_long_recalculation() {
             }
         }
         s.state.dispatch(Action::UndoColumnUse);
-        assert!(s.state.snapshot().history.can_redo, "undone");
-        assert!(!s.state.can_undo(), "the deletion, nothing else");
+        assert_eq!(s.state.column_use_lines(), None, "{case}");
+        let stopped = s.state.status().unwrap().text == tr!("status-recalc-stopped");
+        assert_eq!(stopped, !wait_first, "{case}: {:?}", s.state.status());
+        assert!(s.state.snapshot().history.can_redo, "{case}: undone");
+        assert!(!s.state.can_undo(), "{case}: the deletion, nothing else");
     }
 }

@@ -2523,8 +2523,8 @@ Limits: moving a column (#319) opens no window: the witness is `column_move.rs` 
 | Rule | Witness |
 |---|---|
 | a deletion above a followed row, or of it, names the sheet and the rows; below, nothing | `deleting_a_row_above_or_a_followed_row_names_the_sheet_and_its_rows` |
-| only a column that feeds a row counts: a Y column without formula, or one a Y formula reads; its cell at the row must exist | `only_a_column_that_feeds_the_rows_counts`, `a_row_beyond_the_end_of_the_deleted_column_has_nothing_to_lose` |
-| no window for an unchecked or edited sheet, a clear, a script, a refused deletion, whole columns | `a_sheet_that_does_not_follow_is_not_listed`, `clearing_scripts_and_formula_removal_open_nothing`, `a_refused_deletion_opens_nothing`, `whole_columns_keep_the_window_of_the_columns_read` |
+| only a column that feeds a row counts: a Y column without formula, or one a Y formula reads; its cell at the row must exist | `only_a_column_that_feeds_the_rows_counts`, `cells_deleted_in_a_formula_column_alone_open_nothing`, `a_followed_last_row_is_named_when_a_row_above_is_deleted`, `a_row_beyond_the_end_of_the_deleted_column_has_nothing_to_lose` |
+| no window for an unchecked or edited sheet, a clear, a script, a refused deletion, whole columns | `a_sheet_that_does_not_follow_is_not_listed`, `clearing_scripts_and_formula_removal_open_nothing`, `a_refused_deletion_opens_nothing`, `whole_columns_keep_the_window_of_the_columns_read`, `only_the_second_delete_opens_the_window` |
 | Close changes nothing; Undo restores in one step, also after a long recalculation | `close_changes_nothing_and_undo_restores_source_and_rows_in_one_step`, `undo_still_works_after_a_long_recalculation` |
 | the sentence is in the error colour, that of #306 is not; the low R² box stays in front | `app/column_use.rs` (`the_row_shift_message_is_red`, `the_column_use_message_is_not_red`), `app.rs` (`the_low_r2_box_stays_in_front_of_the_window_after_a_deletion`) |
 

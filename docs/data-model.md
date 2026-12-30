@@ -76,8 +76,8 @@ graph has such a series.
 holds numbers that no command shifts: after a grid deletion at or above a
 followed row the sheet reads other data. Nothing tracks rows; the application
 names the sheets touched in a window (`state/column_use.rs`, `shifted_rows`),
-for the grid deletion only: not for scripts, and not through a source formula
-that reads another sheet.
+for the grid deletion only: not for scripts, and not for a deletion in another
+sheet that a formula of the source reads.
 
 **Series group (#177).** `SeriesSpec::group: Option<u32>`: the series of a layer
 that carry the same number form a group. It is born when two or more series are

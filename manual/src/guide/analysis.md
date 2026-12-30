@@ -409,7 +409,7 @@ Analyses work on columns. To analyse a row, for example a spectrum recorded acro
 
 StokesForge adds a linked sheet named like the source with a `ᵀ` suffix. A formula can call it with a plain capital `T`: `Sheet1T!B` reads `Sheet1ᵀ!B` (see [Projects and workbooks](projects-and-workbooks.md)). It holds the x' values and one column per row, called **Row N**. The analysis then runs on those columns like on any other. If you cancel the analysis window, nothing is added.
 
-A sheet is a table: its rows have no identity of their own, only a number. A transposed sheet follows a row number, not its content: deleting rows above changes what is read. With **Recalculate automatically** checked, a deletion at or above a followed row opens a window, **Transposed sheet affected**, which names the sheets and rows touched: **Undo** takes the deletion back, **Close** keeps it. It does not appear for a sheet whose values you edited, for a script, or when a formula of the source reads another sheet.
+A sheet is a table: its rows have no identity of their own, only a number. A transposed sheet follows a row number, not its content: deleting rows above changes what is read. With **Recalculate automatically** checked, a deletion at or above a followed row opens a window, **Transposed sheet affected**, which names the sheets and rows touched: **Undo** takes the deletion back, **Close** keeps it. It does not appear for a sheet whose values you edited, for a script, or for a deletion in another sheet that a formula of the source reads.
 
 Only numeric columns can be transposed. A message names the column, by its letter, when it contains text, or when it has no x' value while other columns have one.
 

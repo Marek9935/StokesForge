@@ -404,9 +404,12 @@ impl AppState {
     /// `Undo`: undoes the gesture, and only it; if the stack no longer has its
     /// label on top, close without undoing anything.
     pub(super) fn undo_column_use(&mut self) {
-        // Answered before the end of the recalculation: `undo` would wait for
-        // it anyway, and only then is the label of the gesture readable.
+        // Answered before the end of the recalculation: it is stopped, which
+        // undoes the gesture and closes the window, so that the interface does
+        // not freeze until its end. If it ends before the stop takes, its label
+        // becomes readable and the gesture is undone below.
         if self.column_use.as_ref().is_some_and(|n| n.label_pending) {
+            self.stop_recalc();
             while !self.handle.wait_recalc(RECALC_WAIT) {}
             self.finish_recalc();
         }
