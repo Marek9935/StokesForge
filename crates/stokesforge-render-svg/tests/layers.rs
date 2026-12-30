@@ -46,6 +46,8 @@ fn export_with(overlay: Option<OverlaySpec>, tune: impl Fn(&mut PanelSpec)) -> S
         top.series.push(SeriesSpec::new_xy(x2, y2));
         tune(&mut top);
         panels.push(top);
+    } else {
+        tune(&mut panels[0]);
     }
     let spec = PlotSpec::empty("").with_panels(Panels::new(panels));
     let plot = resolve_spec(project.tree(), &spec);
@@ -900,4 +902,55 @@ fn a_shared_axis_draws_no_second_grid() {
         layer.bottom.grid = true;
     });
     assert!(grid_lines(&svg, "#FF0000").is_empty());
+}
+
+/// #774: the gridlines of an ordinary axis do not depend on its numbers or on
+/// its tick marks: without numbers, tick marks of its own (inward, none, a
+/// length) keep the grid of the default ones, the axis shown or hidden.
+/// Witness: no box ticked, no line.
+#[test]
+fn gridlines_stay_without_tick_labels_whatever_the_tick_marks() {
+    use stokesforge_plot::{AxisSpec, TickDirection};
+
+    const RED: &str = "#FF0000";
+    let grid = |bottom: bool, tune: &dyn Fn(&mut AxisSpec)| -> Vec<String> {
+        let svg = export_with(None, |panel| {
+            let axis = if bottom {
+                &mut panel.bottom
+            } else {
+                &mut panel.left
+            };
+            axis.tick_color = RED.to_owned();
+            axis.tick_labels = false;
+            tune(axis);
+        });
+        svg.lines()
+            .filter(|line| line.contains(RED) && !line.contains(" opacity=\"1\""))
+            .filter(|line| line.starts_with("<line") || line.starts_with("<polyline"))
+            .map(str::to_owned)
+            .collect()
+    };
+    let custom: [fn(&mut AxisSpec); 3] = [
+        |axis| axis.tick_direction = TickDirection::In,
+        |axis| axis.ticks = false,
+        |axis| axis.tick_length = Some(8.0),
+    ];
+    for bottom in [true, false] {
+        assert!(grid(bottom, &|_| {}).is_empty(), "no box, no line");
+        for visible in [true, false] {
+            let shown = |axis: &mut AxisSpec| (axis.grid, axis.visible) = (true, visible);
+            let default = grid(bottom, &shown);
+            assert!(!default.is_empty());
+            for (rank, rule) in custom.iter().enumerate() {
+                let lines = grid(bottom, &|axis| {
+                    shown(axis);
+                    rule(axis);
+                });
+                assert_eq!(
+                    lines, default,
+                    "bottom {bottom}, rule {rank}, shown {visible}"
+                );
+            }
+        }
+    }
 }

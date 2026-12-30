@@ -5777,7 +5777,7 @@ fn custom_ticks(axis: &AxisSpec, base: Option<&GraphBase>, plot_size: (u32, u32)
 struct MeshPass {
     /// Grid and title: a single pass draws them.
     rest: bool,
-    /// The numbers are written (otherwise no tick is requested).
+    /// Ticks are requested, with what the formatter writes (otherwise none).
     labels: bool,
     /// The axis line is drawn (otherwise of zero alpha).
     line: bool,
@@ -5819,9 +5819,11 @@ fn mesh_passes(custom: bool, labels: bool) -> Vec<MeshPass> {
                 zero_ticks: true,
             },
         ],
+        // The ticks are still requested, the formatter writing nothing:
+        // Plotters takes its grid lines from their number (#774).
         (true, false) => vec![MeshPass {
             rest: true,
-            labels: false,
+            labels: true,
             line: true,
             zero_ticks: true,
         }],
