@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use stokesforge_core::{
-    NodeId, TransposeLink, TransposeSourceColumn, TransposedRow, Tree as ModelTree,
+    NodeId, TransposeLink, TransposeSourceColumn, TransposeXInput, TransposedRow, Tree as ModelTree,
 };
 
 /// A "row" column of the transposed sheet: the row of the source, the
@@ -33,6 +33,14 @@ pub(crate) struct TransposeInputRecord {
     pub(crate) x_prime_bits: u64,
 }
 
+/// The X column of a Y column as the link read it (#784).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TransposeXInputRecord {
+    pub(crate) y: u64,
+    pub(crate) x: u64,
+    pub(crate) version: u64,
+}
+
 /// The link of a transposed sheet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct TransposeRecord {
@@ -50,6 +58,10 @@ pub(crate) struct TransposeRecord {
     /// box existed: unchecked, the sheet stays the snapshot it was.
     #[serde(default)]
     pub(crate) auto_recalc: bool,
+    /// The X columns read (#784). Absent in an older file: an edit of an X
+    /// does not make the sheet stale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) x_inputs: Option<Vec<TransposeXInputRecord>>,
 }
 
 /// The links of the tree, in the order of their sheet (two saves of the same
@@ -97,6 +109,15 @@ fn links_to_records<'a>(
                 })
                 .collect(),
             auto_recalc: link.auto_recalc,
+            x_inputs: link.x_inputs.as_ref().map(|read| {
+                read.iter()
+                    .map(|r| TransposeXInputRecord {
+                        y: r.y.raw(),
+                        x: r.x.raw(),
+                        version: r.version,
+                    })
+                    .collect()
+            }),
         })
         .collect()
 }
@@ -113,7 +134,12 @@ pub(crate) fn records_to_transposes(
         let ids = [record.sheet, record.source, record.x_column];
         let in_bounds = ids.iter().all(|id| *id <= max_id)
             && record.rows.iter().all(|r| r.column <= max_id)
-            && record.inputs.iter().all(|i| i.column <= max_id);
+            && record.inputs.iter().all(|i| i.column <= max_id)
+            && record
+                .x_inputs
+                .iter()
+                .flatten()
+                .all(|r| r.y <= max_id && r.x <= max_id);
         let sheet = NodeId::from_raw(record.sheet);
         let source = NodeId::from_raw(record.source);
         let is_sheet = |id: NodeId| tree.node(id).is_some_and(|n| n.kind().is_worksheet());
@@ -143,6 +169,15 @@ pub(crate) fn records_to_transposes(
                 })
                 .collect(),
             auto_recalc: record.auto_recalc,
+            x_inputs: record.x_inputs.map(|read| {
+                read.iter()
+                    .map(|r| TransposeXInput {
+                        y: NodeId::from_raw(r.y),
+                        x: NodeId::from_raw(r.x),
+                        version: r.version,
+                    })
+                    .collect()
+            }),
         };
         out.insert(sheet, Arc::new(link));
     }
@@ -163,6 +198,7 @@ mod tests {
             rows: Vec::new(),
             inputs: Vec::new(),
             auto_recalc: false,
+            x_inputs: None,
         }
     }
 

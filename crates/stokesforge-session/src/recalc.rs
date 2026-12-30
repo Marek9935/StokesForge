@@ -219,7 +219,13 @@ pub(crate) struct Recalculator {
     /// as the file had it; the hold ends the moment the source differs from it
     /// (a real change), and the sheet follows from then on. Never in the
     /// history nor the `.stf`.
-    follow_hold: HashMap<NodeId, Vec<stokesforge_core::TransposeSourceColumn>>,
+    follow_hold: HashMap<
+        NodeId,
+        (
+            Vec<stokesforge_core::TransposeSourceColumn>,
+            Vec<stokesforge_core::TransposeXInput>,
+        ),
+    >,
     /// Formula columns the pass decided to compute, monotonic (#439): one per
     /// column written by the pass or rewritten as a `NaN` block (cycle,
     /// unreadable formula), none for a clean column in targeted mode. The

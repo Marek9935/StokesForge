@@ -30,6 +30,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::column::{Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, MixedCell};
+use crate::compose::x_for;
 use crate::error::{CoreError, CoreResult};
 use crate::id::NodeId;
 use crate::name::same_name_ignoring_case;
@@ -57,6 +58,19 @@ pub struct TransposeSourceColumn {
     pub x_prime_bits: u64,
 }
 
+/// The X column a source Y column is paired with, as the link read it (#784).
+/// Kept apart from [`TransposeSourceColumn`] so that an older build, which
+/// ignores it, does not see the sheet stale and rewrite it by row number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransposeXInput {
+    /// The Y column.
+    pub y: NodeId,
+    /// Its X column, by the rule of the graphs ([`crate::compose::x_for`]).
+    pub x: NodeId,
+    /// The version of the X column as read.
+    pub version: u64,
+}
+
 /// A "row" column of the transposed sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TransposedRow {
@@ -82,6 +96,9 @@ pub struct TransposeLink {
     /// The source columns as the link read them, in the order
     /// of the sheet.
     pub inputs: Vec<TransposeSourceColumn>,
+    /// The X columns of those Y columns (#784). `None`: a link written before
+    /// they were read, which an edit of an X does not make stale.
+    pub x_inputs: Option<Vec<TransposeXInput>>,
     /// The "Recalculate automatically" box (#463): the sheet follows its
     /// source by itself. A new link is checked; a file written before the box
     /// existed opens unchecked.
@@ -101,14 +118,24 @@ pub struct TransposeState {
 /// file (persistence does not touch the link fields one by one).
 impl TransposeLink {
     /// The source columns as the link would read them in `tree` now.
-    pub fn current_inputs(&self, tree: &Tree) -> Vec<TransposeSourceColumn> {
-        read_inputs(tree, self.source)
+    pub fn current_inputs(
+        &self,
+        tree: &Tree,
+    ) -> (Vec<TransposeSourceColumn>, Vec<TransposeXInput>) {
+        (
+            read_inputs(tree, self.source),
+            read_x_inputs(tree, self.source),
+        )
     }
 
     /// The state of the link in `tree`.
     pub fn state(&self, tree: &Tree) -> TransposeState {
         let current = read_inputs(tree, self.source);
-        let stale = current != self.inputs;
+        let stale = current != self.inputs
+            || self
+                .x_inputs
+                .as_ref()
+                .is_some_and(|read| *read != read_x_inputs(tree, self.source));
         let changed = |column: NodeId, stamp: u64| {
             tree.node(column)
                 .and_then(|n| n.as_column())
@@ -276,6 +303,22 @@ fn read_inputs(tree: &Tree, source: NodeId) -> Vec<TransposeSourceColumn> {
         .collect()
 }
 
+/// The X column of each Y column of `source` that has one, in sheet order.
+fn read_x_inputs(tree: &Tree, source: NodeId) -> Vec<TransposeXInput> {
+    read_inputs(tree, source)
+        .into_iter()
+        .filter_map(|input| {
+            let x = x_for(tree, input.column)?;
+            let version = tree.node(x)?.as_column()?.version();
+            Some(TransposeXInput {
+                y: input.column,
+                x,
+                version,
+            })
+        })
+        .collect()
+}
+
 fn is_numeric(column: &Column) -> bool {
     match column.values() {
         ColumnValues::Float(_) => true,
@@ -338,6 +381,7 @@ impl Project {
                     x_stamp: 0,
                     rows: Vec::new(),
                     inputs: Vec::new(),
+                    x_inputs: None,
                     auto_recalc: true,
                 };
                 (sheet, link, true)
@@ -385,6 +429,7 @@ impl Project {
         self.write_transpose(sheet, &mut link, &inputs, refresh, &seen)?;
         if refresh {
             link.inputs = inputs;
+            link.x_inputs = Some(read_x_inputs(self.tree(), source));
         }
         Arc::make_mut(self.tree_arc_mut())
             .transposes_mut()
@@ -419,6 +464,7 @@ impl Project {
         let rows: Vec<usize> = link.rows.iter().map(|r| r.row).collect();
         self.write_transpose(sheet, &mut link, &inputs, true, &rows)?;
         link.inputs = inputs;
+        link.x_inputs = Some(read_x_inputs(self.tree(), link.source));
         Arc::make_mut(self.tree_arc_mut())
             .transposes_mut()
             .insert(sheet, Arc::new(link));
@@ -502,6 +548,7 @@ impl Project {
             link.rows[index].stamp = self.stamp_of(column)?;
         }
         link.inputs = inputs;
+        link.x_inputs = Some(read_x_inputs(self.tree(), link.source));
         Arc::make_mut(self.tree_arc_mut())
             .transposes_mut()
             .insert(sheet, Arc::new(link));

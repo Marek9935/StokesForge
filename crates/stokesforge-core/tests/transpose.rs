@@ -1030,3 +1030,87 @@ fn a_renamed_long_name_of_the_x_column_survives_a_mode_switch() {
     f.project.recalculate_transpose(sheet).unwrap();
     assert_eq!(long_name(&f.project, x), "Wavelength");
 }
+
+/// Two X grids `X1, S0, X2, S1`: 450 is on row 1 of X1 and on row 2 of X2.
+struct Grids {
+    project: Project,
+    sheet: NodeId,
+    x1: NodeId,
+    x2: NodeId,
+}
+
+fn grids() -> Grids {
+    let mut project = Project::new("P").unwrap();
+    let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    let mut add = |name: &str, role, x_prime, unit: &str, data: &[f64]| {
+        let mut column = Column::from_f64(data);
+        column.set_meta(ColumnMeta {
+            role,
+            x_prime,
+            unit: unit.into(),
+            ..ColumnMeta::default()
+        });
+        project.add_column(sheet, None, Some(name), column).unwrap()
+    };
+    let x1 = add("X1", ColumnRole::X, None, "nm", &[400.0, 450.0, 500.0]);
+    add("S0", ColumnRole::Y, Some(0.0), "", &[1.0, 2.0, 3.0]);
+    let x2 = add("X2", ColumnRole::X, None, "nm", &[350.0, 400.0, 450.0]);
+    add("S1", ColumnRole::Y, Some(10.0), "", &[4.0, 5.0, 6.0]);
+    Grids {
+        project,
+        sheet,
+        x1,
+        x2,
+    }
+}
+
+fn set_cell(p: &mut Project, column: NodeId, row: usize, value: f64) {
+    p.set_values(column, row, ValueBlock::Float(vec![value]))
+        .unwrap();
+}
+
+/// (#784, invariant 11) The X columns are read, so an edit of one of them
+/// alone makes the sheet stale. Witness: `state` without the X inputs.
+#[test]
+fn an_edit_of_an_x_column_alone_makes_the_sheet_stale() {
+    for which in [0, 1] {
+        let mut g = grids();
+        let t = g.project.transpose_rows(g.sheet, &[1]).unwrap();
+        assert_eq!(state(&g.project, t), (false, false));
+        let x = if which == 0 { g.x1 } else { g.x2 };
+        set_cell(&mut g.project, x, 0, 401.0);
+        assert_eq!(state(&g.project, t), (true, false));
+        g.project.recalculate_transpose(t).unwrap();
+        assert_eq!(state(&g.project, t), (false, false));
+    }
+}
+
+/// (#784) The followed sheet depends on the X columns it reads, so a loop that
+/// goes through the X of a second sheet is seen. Witness: the X columns left
+/// out of the dependencies.
+#[test]
+fn a_loop_through_the_x_column_of_another_sheet_is_refused() {
+    let mut g = grids();
+    let t = g.project.transpose_rows(g.sheet, &[1]).unwrap();
+    let book = g.project.tree().parent(g.sheet).unwrap().unwrap();
+    let other = g.project.add_worksheet(book, Some("Other")).unwrap();
+    let mut x = Column::from_f64(&[1.0, 2.0]);
+    x.set_meta(ColumnMeta {
+        role: ColumnRole::X,
+        ..ColumnMeta::default()
+    });
+    let x = g.project.add_column(other, None, Some("X"), x).unwrap();
+    y_column(&mut g.project, other, "Y");
+    let text = format!("max('{}'!B)", name(&g.project, t));
+    store_kept(&mut g.project, x, &text, ColumnRole::X, None);
+    let t2 = g.project.transpose_rows(other, &[0]).unwrap();
+    let back = y_column(&mut g.project, g.sheet, "Back");
+    let text = format!("max('{}'!B)", name(&g.project, t2));
+    formula(&mut g.project, back, &text);
+    assert!(g
+        .project
+        .tree()
+        .columns_reading_followed_sheet()
+        .contains_key(&back));
+}
