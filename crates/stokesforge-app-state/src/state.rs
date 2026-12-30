@@ -11507,6 +11507,12 @@ impl AppState {
         self.copy_object_only = on;
     }
 
+    /// Whether the object is copied alone, without the images (Windows):
+    /// Preferences writes it under the checkbox (#788).
+    pub fn copy_object_only(&self) -> bool {
+        self.copy_object_only
+    }
+
     /// The OLE object of the copy with data just prepared, to offer next to
     /// [`AppState::take_figure_clipboard`]; read only once.
     pub fn take_figure_object(&mut self) -> Option<FigureObject> {

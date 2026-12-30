@@ -473,8 +473,10 @@ be built, leave the plain image and an orange message.
 
 **The optional "Editable STF graph" checkbox** (#661,
 `CopyFormat::Object`, label and hover `preferences-copy-object`; default state in
-the one function `default_copy_object_entry`: unticked; an older list reads it
-unticked, and an old `"data"` entry of a trial is skipped by
+the one function `default_copy_object_entry`: ticked since #788, with the Windows note
+`preferences-copy-object-note` in plain sight under it (only where the object is copied
+alone, `copy_object_only`: the Windows build); an older list without it reads it
+ticked, a saved state is kept, and an old `"data"` entry of a trial is skipped by
 `read_copy_formats`). It is stored as the last entry of the list but is not a
 row: the three images stay the draggable rows (`reorder_list.rs`), the checkbox
 sits under them and `normalize_copy_formats` keeps it last. It never counts as

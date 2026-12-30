@@ -134,20 +134,21 @@ pub struct CopyFormatEntry {
 }
 
 /// Where the object entry sits when it is added to a list (new users, and an
-/// old list that lacks it): its index (the end) and its state (unticked). The
-/// one place to change the default state (#661).
+/// old list that lacks it): its index (the end) and its state (ticked since #788:
+/// Word and PowerPoint are the main use). The one place to change the default
+/// state (#661).
 pub fn default_copy_object_entry(list_len: usize) -> (usize, CopyFormatEntry) {
     (
         list_len,
         CopyFormatEntry {
             format: CopyFormat::Object,
-            on: false,
+            on: true,
         },
     )
 }
 
 /// The default order and state: the three images, offered, then the OLE object,
-/// not offered.
+/// offered too (#788).
 pub fn default_copy_formats() -> Vec<CopyFormatEntry> {
     let mut list: Vec<CopyFormatEntry> = CopyFormat::IMAGES
         .map(|format| CopyFormatEntry { format, on: true })
@@ -175,7 +176,7 @@ pub fn normalize_copy_formats(entries: &[CopyFormatEntry]) -> Vec<CopyFormatEntr
         }
     }
     // The object checkbox is not a row of the list: it stays last, with its
-    // state (unticked when missing).
+    // state (the default when missing).
     let object = list
         .iter()
         .position(|kept| kept.format == CopyFormat::Object)
@@ -2195,7 +2196,7 @@ mod object_manager_tests {
 
     /// An entry this version does not know (a "data" row written during a trial
     /// of #661, or by a newer version) is skipped silently: the known ones keep
-    /// their order and state, and the OLE object row is appended unticked
+    /// their order and state, and the OLE object row is appended ticked
     /// (witness: parse the list strictly again).
     #[test]
     fn an_unknown_copy_format_entry_is_skipped() {
@@ -2214,17 +2215,17 @@ mod object_manager_tests {
                 (CopyFormat::Pdf, true),
                 (CopyFormat::Svg, false),
                 (CopyFormat::Png, true),
-                (CopyFormat::Object, false)
+                (CopyFormat::Object, true)
             ]
         );
     }
 
     /// An older preferences file (three images) gets the object appended,
-    /// unticked (witness: insert it first or ticked); the images keep their
+    /// ticked (#788; witness: insert it first or unticked); the images keep their
     /// order and state. A listed object entry is moved to the end, keeping its state
-    /// or not. A new install: the three images, then the object unticked (#661).
+    /// or not. A new install: the three images, then the object ticked.
     #[test]
-    fn an_old_three_format_list_gets_the_object_last_unticked() {
+    fn an_old_three_format_list_gets_the_object_last_ticked() {
         let on = |format| CopyFormatEntry { format, on: true };
         let old = [
             on(CopyFormat::Pdf),
@@ -2244,7 +2245,7 @@ mod object_manager_tests {
                 (CopyFormat::Pdf, true),
                 (CopyFormat::Svg, false),
                 (CopyFormat::Png, true),
-                (CopyFormat::Object, false)
+                (CopyFormat::Object, true)
             ]
         );
         let placed = [
@@ -2277,7 +2278,7 @@ mod object_manager_tests {
                 (CopyFormat::Svg, true),
                 (CopyFormat::Png, true),
                 (CopyFormat::Pdf, true),
-                (CopyFormat::Object, false)
+                (CopyFormat::Object, true)
             ]
         );
     }
