@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- <kbd>Esc</kbd> on a graph now deselects whatever is selected (legend, title, curve, text, shape, colour bar, layers).
+
 ## [1.3.0] - undated
 
 ### Changed

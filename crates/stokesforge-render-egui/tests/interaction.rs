@@ -4126,3 +4126,100 @@ fn a_hidden_title_does_not_break_the_set_drag() {
     assert_eq!(moved, vec![a, b]);
     assert_eq!(view.selected_object_set().len(), 3, "the set stays");
 }
+
+/// `has_selection` and `clear_selection` (#791) count and drop every kind of
+/// selection, alone or several at once, and leave the tool and the active layer
+/// alone. Witness: `clear_selection` clears the lead only.
+#[test]
+fn clearing_the_selection_drops_every_kind_of_it() {
+    use stokesforge_plot::{
+        AnnotationSpec, ColorBarSpec, LayerPlacement, SeriesRef, ShapeKind, ShapeRef, ShapeSpec,
+        TextTarget,
+    };
+    use stokesforge_render_egui::{AnnotationRef, GraphTool, ObjectRef, TreeNode};
+
+    let (session, graph) = fixture();
+    let snapshot = session.handle().snapshot().unwrap();
+    let base = stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).unwrap();
+    let mut panel = base.panels[0].clone();
+    panel.title = "Layer".into();
+    panel.color_bar = Some(ColorBarSpec::default());
+    let mut curve = panel.series[0].clone();
+    curve.group = Some(1);
+    panel.series = vec![panel.series[0].clone(), curve.clone(), curve];
+    panel
+        .annotations
+        .push(AnnotationSpec::new("Peak", 1.0, 1.0));
+    panel.annotations.push(AnnotationSpec::new("Dip", 2.0, 2.0));
+    panel
+        .shapes
+        .push(ShapeSpec::new(ShapeKind::Line, 0.0, 0.0, 1.0, 1.0));
+    let mut second = panel.clone();
+    second.column = 1;
+    let mut spec = PlotSpec::empty("Title").with_panels(panel);
+    spec.panels.push(second);
+    spec.title_visible = true;
+    spec.layer_placement = LayerPlacement::Free;
+
+    let text = |index| ObjectRef::Annotation(AnnotationRef { panel: 0, index });
+    let shape = ObjectRef::Shape(ShapeRef { panel: 0, index: 0 });
+    let legend = ObjectRef::Text(TextTarget::Legend { panel: 0 });
+    let title = ObjectRef::Text(TextTarget::Title);
+    let curves = [SeriesRef::new(0, 0), SeriesRef::new(0, 1)];
+    type Select<'a> = Box<dyn Fn(&mut GraphView) + 'a>;
+    let spec = &spec;
+    let object = |lead: ObjectRef, others: Vec<ObjectRef>| -> Select<'_> {
+        Box::new(move |view| view.select_object_set(lead, &others, None, spec))
+    };
+    let cases: Vec<(&str, Select<'_>)> = vec![
+        ("curve", object(ObjectRef::Series(curves[0]), vec![])),
+        (
+            "curves",
+            object(
+                ObjectRef::Series(curves[0]),
+                vec![ObjectRef::Series(curves[1])],
+            ),
+        ),
+        (
+            "group",
+            object(
+                ObjectRef::Group(stokesforge_plot::SeriesGroupRef::new(0, 1)),
+                vec![],
+            ),
+        ),
+        ("text", object(text(0), vec![])),
+        ("shape", object(shape, vec![])),
+        ("texts and shape", object(text(0), vec![text(1), shape])),
+        ("title", object(title, vec![])),
+        ("legend", object(legend, vec![])),
+        (
+            "colour bar",
+            object(ObjectRef::Text(TextTarget::ColorBar { panel: 0 }), vec![]),
+        ),
+        ("linked texts", object(title, vec![legend])),
+        (
+            "other layers",
+            Box::new(move |view| view.toggle_extra_layer(1, spec)),
+        ),
+        (
+            "tree node",
+            Box::new(|view| view.choose_tree_node(Some(TreeNode::Axes(0)))),
+        ),
+    ];
+    for (name, select) in cases {
+        let mut view = GraphView::new();
+        assert!(!view.has_selection(spec), "{name}: a new view");
+        select(&mut view);
+        assert!(view.has_selection(spec), "{name}: selected");
+        view.set_tool(GraphTool::ZoomBox);
+        let layer = view.active_panel(spec);
+        view.clear_selection();
+        assert!(!view.has_selection(spec), "{name}: cleared");
+        assert_eq!(view.selected_object(), None, "{name}");
+        assert!(view.selected_object_set().is_empty(), "{name}");
+        assert_eq!(view.selected_anchor(), None, "{name}");
+        assert_eq!(view.tool(), GraphTool::ZoomBox, "{name}: the tool stays");
+        assert_eq!(view.active_panel(spec), layer, "{name}: the layer stays");
+    }
+    session.shutdown().unwrap();
+}

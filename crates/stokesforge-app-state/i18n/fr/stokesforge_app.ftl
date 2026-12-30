@@ -2709,6 +2709,7 @@ help-zoom = Zoomer
 help-layout-snap = Activer ou désactiver l'aimantation (mode mise en page)
 help-layout-nudge = Décaler les graphiques sélectionnés ou, sur une grille régulière, déplacer le graphique sélectionné d'une cellule (mode mise en page)
 help-layout-nudge-ten = Décaler de dix pas (mode mise en page)
+help-deselect = Désélectionner
 help-layout-leave = Quitter le mode mise en page
 help-rename = Renommer
 help-delete-selection = Supprimer la sélection
