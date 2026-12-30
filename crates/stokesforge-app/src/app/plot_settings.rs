@@ -609,7 +609,7 @@ mod tests {
     /// a section and a plot type).
     fn own_labels() -> [(PlotSettingsTab, String); 9] {
         [
-            (PlotSettingsTab::Graph, tr!("plot-general-dark-note")),
+            (PlotSettingsTab::Graph, tr!("plot-stale-warning")),
             (
                 PlotSettingsTab::PlotArea,
                 tr!("plot-area-gridlines-vertical"),
@@ -1133,6 +1133,62 @@ mod tests {
         let before = harness.draft();
         click_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
         assert_eq!(harness.draft(), before);
+    }
+
+    /// #782: with no tick mark drawn, the greyed "Tick color" says why.
+    /// Witness: a greyed row with no bubble.
+    #[test]
+    fn the_greyed_tick_color_says_to_show_the_ticks_first() {
+        let mut harness = harness(|spec| {
+            let panel = spec.panels.get_mut(0).unwrap();
+            panel.bottom.ticks = false;
+            panel.bottom.minor_ticks = false;
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        harness.show(AxisSection::Ticks);
+        let context = stokesforge_ui_testkit::context();
+        click_label(&context, &mut harness.state, &tr!("common-advanced"));
+        let reason = tr!("disabled-ticks-off");
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        assert!(!is_painted(&painted, &reason), "witness: no bubble yet");
+        let hovered = hover_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-tick-mark-color"),
+        );
+        assert!(is_painted(&hovered, &reason), "{reason:?}");
+    }
+
+    /// #782: an overlaid layer without its own scale draws no grid along that
+    /// axis: the box is greyed with the way out, on the axis page and on the
+    /// layer page. Witness: a box that ticks and draws nothing.
+    #[test]
+    fn gridlines_are_greyed_on_an_axis_without_its_own_scale() {
+        let overlay = stokesforge_plot::OverlaySpec::new(false, true);
+        let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
+        harness.show(AxisSection::Ticks);
+        let context = stokesforge_ui_testkit::context();
+        let reason = tr!("disabled-axis-own-scale-off");
+        let label = tr!("plot-axes-show-gridlines");
+        let before = harness.draft();
+        click_label(&context, &mut harness.state, &label);
+        assert_eq!(harness.draft(), before, "greyed on the axis page");
+        let hovered = hover_label(&context, &mut harness.state, &label);
+        assert!(is_painted(&hovered, &reason), "{reason:?}");
+
+        // The layer page: the horizontal grid, of the Y scale the layer owns,
+        // stays live; the vertical one is greyed.
+        harness.open(PlotSettingsTab::PlotArea, None);
+        let own = tr!("plot-area-gridlines-horizontal");
+        let before = harness.draft();
+        click_label(&context, &mut harness.state, &own);
+        assert_ne!(harness.draft(), before, "its own scale: still live");
+        let label = tr!("plot-area-gridlines-vertical");
+        let before = harness.draft();
+        click_label(&context, &mut harness.state, &label);
+        assert_eq!(harness.draft(), before, "greyed on the layer page");
+        let hovered = hover_label(&context, &mut harness.state, &label);
+        assert!(is_painted(&hovered, &reason), "{reason:?}");
     }
 
     /// #396: the Top of the ordinary layer is greyed while an overlaid layer
@@ -1683,7 +1739,6 @@ mod tests {
                 assert!(!is_painted(&painted, &AxisSection::Scale.label()));
                 for (wanted, shown) in [
                     (tr!("plot-axes-show-mirror"), on_axis),
-                    (tr!("plot-axes-mirror-note"), on_axis),
                     (tr!("plot-axes-top-unit"), on_axis && axis == PlotAxis::Top),
                     (
                         tr!("plot-axes-decimal-comma"),
@@ -2559,9 +2614,12 @@ mod tests {
         let output = image(context, Vec::new(), |ui| {
             run_window(ui.ctx(), &mut harness.state, &mut None)
         });
+        // The row ends with the lock, then the "?" of its reminder.
         let lock = super::super::window_chrome::tests::find_icon_centers(&output)
             .into_iter()
-            .rfind(|center| (-8.0..40.0).contains(&(center.y - row)))
+            .filter(|center| (-8.0..40.0).contains(&(center.y - row)))
+            .rev()
+            .nth(1)
             .expect("the lock icon on the Graph size row");
         // The test window is narrow: the icon is half clipped, press its visible part.
         let lock = egui::pos2(lock.x - 4.0, lock.y);
@@ -4501,7 +4559,7 @@ mod tests {
         let typed = harness.draft().title;
         assert!(typed.contains('Z'), "the keystroke reached the draft");
         assert_eq!(harness.model(), original, "no commit while typing");
-        click_label(&context, &mut harness.state, &tr!("plot-general-dark-note"));
+        click_label(&context, &mut harness.state, &tr!("plot-title-color"));
         assert_eq!(harness.model().title, typed);
         assert!(
             harness.state.plot_settings().is_some(),
