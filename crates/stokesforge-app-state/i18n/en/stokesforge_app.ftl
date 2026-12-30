@@ -420,6 +420,7 @@ status-paste-fields-dropped =
        *[other] { $count } header fields did not fit and were not pasted
     }
 status-formula-comma-rewritten = Read as the range from { $from } to { $to } and rewritten { $rewritten }. For the number { $decimal }, write it with a point
+status-graph-copy-refused-selection = Graph not copied: something on it is selected. Press Esc to deselect, then copy again
 status-graph-copied = Graph copied as { $formats }
 status-graph-copied-partly = Graph copied as { $formats }; { $missing } could not be prepared
 status-graph-copied-data = Graph copied as { $formats } and as a LibreOffice object that carries its data

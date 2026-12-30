@@ -89,7 +89,7 @@ To paste a graph into a word processor, a presentation or a vector editor, copy 
 - Choose **Graph ▸ Export ▸ Copy Graph**, or right-click the plot area and use **Export ▸ Copy Graph**; or
 - click an empty part of the graph so that no object is selected, then press <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>Cmd</kbd>+<kbd>C</kbd> on macOS).
 
-The shortcut copies the whole graph only when **no object is selected** in the graph (no curve, text, shape, title or legend) and no text field has the focus. With an object selected, use the menu.
+The shortcut copies the whole graph only when **no object is selected** in the graph (no curve, text, shape, title or legend) and no text field has the focus. With an object selected, the shortcut copies nothing and a message says so: press <kbd>Esc</kbd> to deselect, then copy again, or use the menu.
 
 The copy has the same content, zoom and size as an export.
 

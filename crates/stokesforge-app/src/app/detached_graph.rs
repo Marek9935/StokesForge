@@ -738,6 +738,40 @@ mod tests {
         }
     }
 
+    /// #791: a Ctrl+C refused by a selection in a detached graph says so in its
+    /// own window, as a warning. Witness: push nothing on the refusal.
+    #[test]
+    fn a_refused_ctrl_c_shows_in_the_detached_window() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = Bench::new();
+        bench.start();
+        let graph = bench.graph;
+        let spec =
+            stokesforge_core::compose::current_plot_spec(bench.app.state.tree(), graph).unwrap();
+        bench
+            .app
+            .detached_graphs
+            .get_mut(&graph)
+            .unwrap()
+            .view
+            .select_text(
+                Some(stokesforge_plot::TextTarget::Legend { panel: 0 }),
+                &spec,
+            );
+        bench.child(Pass::child().events(vec![egui::Event::Copy]));
+        let (band, _) = super::super::window_band::text_at(
+            &bench.ctx,
+            bench.child_id(),
+            std::time::Instant::now(),
+        )
+        .expect("the band of the window");
+        assert!(band.contains("Esc"), "{band}");
+        assert!(bench.app.state.take_figure_clipboard().is_none());
+        bench.finish();
+    }
+
     /// T8: Ctrl+C in the detached graph's pass alone prepares the figure, and
     /// that same pass offers it to the clipboard (the display was captured by
     /// the root, a window's pass has no `Frame`). Witness: offer at the root

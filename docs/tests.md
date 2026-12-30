@@ -329,7 +329,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   Esc deselects the figure (every kind in one press, tool kept, no action) and is
   left to a field, the pick mode, the Page Layout Mode, a focused Project Manager,
   a press in progress, an open menu, the Properties window of a shape, the name
-  editor and a graph behind; a detached graph reads its own
+  editor and a graph behind; a detached graph reads its own; a refused Ctrl+C says
+  so, in the detached window too (`app/figure_copy.rs`, `app/detached_graph.rs`)
   (`stokesforge-render-egui/tests/interaction.rs` for `clear_selection`);
 - `stokesforge-app/src/app/{dialogs,preferences_window,window_band,file_drop,analysis_dialog}.rs` (tests, #724: the shell's dialogs and windows reach egui memory only through `stokesforge-ui-memory`, key types private to each module):
   `a_claim_with_no_drop_in_the_frame_gives_no_action` (witness: `Slot::update` at the claim in `claim_file_drop`: the inserted default is taken for a drop, the end of the frame emits an action;
