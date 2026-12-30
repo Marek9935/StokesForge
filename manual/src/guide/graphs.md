@@ -128,7 +128,7 @@ While the window is open, your changes show on the graph at once. Click **OK** t
 | **Graph** | **Title**, **Title color**, **Title size**, **Background**, **Text color**, **Axes color**, **Font**, **Text scale (%)**, **Warn about out-of-date data** |
 | **Page** | **Figure size**, **Layer placement**, and the closed **Advanced** block (plot area sizes and **When axes are added**) |
 | **Layer 1**, **Layer 2**… | The plot area of the layer: **Layer title**, **Layer title size**, vertical and horizontal **Gridlines**; in **Free** placement, its position, size and **Layer Background** |
-| **Bottom Axis**, **Left Axis**, **Right Axis**, **Top Axis** | One axis of the layer, with the sub-pages **Title**, **Scale**, **Ticks** and **Labels** |
+| **Bottom Axis**, **Left Axis**, **Right Axis**, **Top Axis** | One axis of the layer, with the sub-pages **Axis**, **Scale**, **Ticks** and **Labels** |
 | **Reference lines** | The reference lines of the Bottom, Left and Right axes of the layer |
 | **Legend** | **Show legend**, **Position**, **Text from**, the **Text**, **Frame** and **Layout** settings of the layer |
 | **Color bar** | The color bar of the layer |
@@ -282,7 +282,7 @@ To change the order, select the group header or a curve and use **Move Up** and 
 
 ## Axes
 
-In the tree, pick **Bottom Axis**, **Left Axis**, **Right Axis** or **Top Axis** under the layer, then the sub-page **Title**, **Scale**, **Ticks** or **Labels**. Or double-click an axis on the figure. Every layer shows the four sides, and each axis is named where it is drawn.
+In the tree, pick **Bottom Axis**, **Left Axis**, **Right Axis** or **Top Axis** under the layer, then the sub-page **Axis**, **Scale**, **Ticks** or **Labels**. Or double-click an axis on the figure. Every layer shows the four sides, and each axis is named where it is drawn.
 
 A side that another layer of the same plot area already uses is grayed out. Hover it to see which layer uses it and what to do. An [overlay layer](#overlay-layers) draws its X axis at the top and its Y axis on the right, so its settings are on **Top** and **Right**; **Bottom** and **Left** belong to the layer it covers.
 
