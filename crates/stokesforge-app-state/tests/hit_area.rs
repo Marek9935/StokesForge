@@ -50,6 +50,8 @@ fn has_marker(bytes: &[u8]) -> bool {
 #[test]
 fn copy_graph_of_a_transparent_graph_has_no_hit_rectangle_in_its_svg() {
     let (_session, mut state, graph, spec) = started();
+    // The image copy: on Windows the default is the object alone (#788).
+    state.set_copy_object_only(false);
     state.dispatch(Action::CopyGraphFigure {
         graph,
         spec: Box::new(spec),
@@ -66,6 +68,8 @@ fn copy_graph_of_a_transparent_graph_has_no_hit_rectangle_in_its_svg() {
 fn copy_graph_with_a_background_has_no_hit_rectangle() {
     let (_session, mut state, graph, mut spec) = started();
     spec.background = "#ffffff".to_owned();
+    // The image copy: on Windows the default is the object alone (#788).
+    state.set_copy_object_only(false);
     state.dispatch(Action::CopyGraphFigure {
         graph,
         spec: Box::new(spec),
