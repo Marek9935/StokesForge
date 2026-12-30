@@ -666,13 +666,20 @@ impl Workspace<'_> {
 }
 
 impl StokesForgeApp {
-    /// Opens the tab `tab`, or focuses it if it is already open.
+    /// Opens the tab `tab`, or focuses it if it is already open, floating or
+    /// detached (#797): a detached one only has its OS window brought forward.
     ///
     /// The only place that decides between the two, for every kind of
     /// window (workbook, graph, matrix, note): clicking the same Project
     /// Manager entry a second time must never duplicate its tab, only
     /// bring it to the front.
     pub(super) fn open_tab(&mut self, tab: Tab) {
+        if self.is_tab_detached(tab) {
+            // The menus target it even where the system keeps the focus here.
+            self.active_detached = Some(tab);
+            self.raise_detached.push(tab);
+            return;
+        }
         self.active_detached = None;
         if let Some(pos) = self.floating_tabs.iter().position(|t| *t == tab) {
             self.floating_tabs.remove(pos);
