@@ -45,6 +45,7 @@ mod plot_edit_resync;
 mod project_objects;
 mod python_environments;
 mod row_analysis;
+mod row_shift;
 mod theme_apply;
 mod theme_gestures;
 mod themes;

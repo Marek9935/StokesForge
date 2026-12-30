@@ -10428,6 +10428,7 @@ impl AppState {
         self.recalc_since = None;
         let end = self.handle.take_recalc_end();
         self.refresh();
+        self.column_use_caught_up(end == Some(RecalcEnd::Stopped));
         if end == Some(RecalcEnd::Stopped) {
             self.notice(tr!("status-recalc-stopped"));
         }
@@ -12789,7 +12790,11 @@ impl AppState {
             self.clear_selected_cells(sheet);
             return;
         }
+        // The followed transposed sheets that lose their data, on the tree from
+        // before (#773).
+        let shifted = column_use::shifted_rows(&self.snapshot.tree, sheet, &columns, at);
         self.execute(Command::DeleteCells { columns, at, count });
+        self.open_row_shift(shifted);
     }
 
     /// See [`Action::MoveColumns`]: the sequence of `Command::Move` computed
