@@ -319,6 +319,7 @@ The options are:
 | `group_name` | The name of the group, when `y` is a list |
 | `title`, `x_title`, `y_title` | Titles. They accept the same formatting as the graph properties. A new graph whose axis title you do not give gets the same default as the application: the column's long name, then ` / units` when it has some. |
 | `x_scale`, `y_scale` | `"linear"`, `"log"` (or `"log10"`), `"ln"`, `"log2"`, `"reciprocal"`, `"offset_reciprocal"`, `"probability"`, `"probit"` or `"logit"` |
+| `x_scale_offset`, `y_scale_offset` | The offset of `"offset_reciprocal"`, -1/(x + offset). 273.15 by default. |
 | `x_from`, `x_to`, `y_from`, `y_to` | Axis range. Give both bounds of an axis together. A reversed range (`from` greater than `to`) reverses the axis. |
 | `axis` | `"left"` (default) or `"right"`: which Y axis the series uses. See [The right Y axis](#the-right-y-axis). |
 | `x_error`, `y_error` | Handle of an error column (one series only) |
@@ -362,7 +363,7 @@ pyst.plot(y2, x, graph=g, line_style="dash", label="Blank")
 | `x_tick_label_factor`, `y_tick_label_factor` | A number above 0: the tick labels show the values times this number (`100` shows 0.5 as 50), as **Multiply labels by** on the Labels page of an axis in Graph Properties. The data and the ranges you give stay as they are. Applies on the `"linear"`, `"reciprocal"`, `"offset_reciprocal"`, `"probability"` and `"logit"` scales and is ignored on the others. `y_tick_label_factor` follows `axis`. |
 | `x_top_unit`, `x_top_title` | The top axis shows a unit computed from the bottom one, as **Unit** and **Top axis title** in Graph Properties › Top Axis › Axis. `x_top_unit` is `"same"` (default), `"nm_to_wavenumber"`, `"nm_to_ev"`, `"wavenumber_to_nm"`, `"wavenumber_to_ev"` or `"ev_to_nm"`; a unit turns the top mirror axis on. Refused when the bottom axis is neither `"linear"` nor `"log"`, or when an overlaid layer of the graph cell has its own top axis. `x_top_title` is the title above the top numbers (empty by default). |
 | `x_reference_lines`, `y_reference_lines` | A list: the values where the axis draws a reference line, as on the Reference lines page of Graph Properties. An item is a number, or a dict `{"value": 0, "color": "#cc0000", "line_style": "dash"}` to give its line a color (`""` is Auto) and a dash (`"solid"`, `"dash"` or `"dot"`). The list replaces the one the axis has; `[]` removes them all. `y_reference_lines` follows `axis` (`"left"` or `"right"`). A value the axis scale cannot show (0 on a log axis) stays in the list and is not drawn. |
-| `text_font` | The font family of the graph; `""` is the font bundled with StokesForge. A text with its own font keeps it. |
+| `text_font` | The font family of the graph; `""` is Auto. A text with its own font keeps it. |
 | `text_scale` | The text size of the graph in percent, from 25 to 400; `None` is 100 %. A size you set by hand is not scaled. |
 | `legend_visible` | `True` or `False` |
 | `legend_position` | `"top_left"`, `"top_right"`, `"bottom_left"`, `"bottom_right"` |
@@ -469,16 +470,19 @@ print(pyst.series(g, axis="right"))
 |---|---|
 | `groups` | List of group numbers from `pyst.series_groups`. The bar always follows the order of the groups in the graph. |
 | `value_from` | The header row that gives the values: `"x_prime"` (default), `"comments"`, `"long_name"`, `"short_name"` or `"units"` |
-| `row_column` | For series made from rows: the column they read. `None` clears it. |
-| `scale` | `"linear"` or `"log"` |
-| `orientation` | `"horizontal"` or `"vertical"` |
-| `position` | `"top_left"`, `"top_right"`, `"bottom_left"`, `"bottom_right"`, `"below"` or `"right"` |
-| `ticks` | `"breaks"` or `"auto"` |
+| `row_column` | For series made from rows: a column handle, the column they read. `None` clears it. |
+| `scale` | `"linear"` (default) or `"log"` |
+| `orientation` | `"horizontal"` (default) or `"vertical"`. It applies to the four corner positions: `"below"` is always horizontal and `"right"` always vertical. |
+| `position` | `"top_left"`, `"top_right"`, `"bottom_left"`, `"bottom_right"`, `"below"` (default) or `"right"` |
+| `ticks` | `"breaks"` (default) or `"auto"` |
+| `chain` | `True` starts each segment where the previous one ends. `False` by default. |
 | `title` | Text |
 | `labels` | One text per group: the label of the break after it |
 | `ranges` | One `(from, to)` per group; `None` is automatic |
-| `length`, `thickness` | Size of the strip in points |
+| `length`, `thickness` | Size of the strip in points: length from 20 to 4000, thickness from 4 to 4000. A value outside is brought back to the limit. The length applies only to a bar inside the frame. |
 | `visible` | `False` hides the bar and gives the curves their own colors back |
+
+For a graph whose curves are grouped (`y` given as a list):
 
 ```python
 groups = [group["id"] for group in pyst.series_groups(g)]
@@ -489,7 +493,7 @@ pyst.color_bar(g, groups, position="right")
 
 `pyst.apply_theme(graph, theme, *, families=None, add_missing_layers=False)` applies a graph theme to a graph, in the undo group of the script. `pyst.themes()` lists the themes a script can name: a list of dictionaries with `name`, `key`, `source` (`"builtin"`, `"user"` or `"project"`) and `modified` (always `False` now: a built-in never changes, your own theme of the same name is a `user` theme). A graph made by `pyst.plot` does not take your default theme: apply one when you want it.
 
-- `theme` is the name of a built-in theme (`"Slides Dark"`, or its key `"presentation-dark"`, or its name in French; the built-in themes are Light, Dark, Article, Slides and Slides Dark), of a theme of your user settings, or of a theme saved in the project. Capitals and extra spaces do not matter. Start the name with `builtin:`, `user:` or `project:` to look in one place only.
+- `theme` is the name of a built-in theme (`"Slides Dark"`, or its key `"presentation-dark"`, or its name in French; the built-in themes are Work, Light, Dark, Article, Slides and Slides Dark), of a theme of your user settings, or of a theme saved in the project. Capitals and extra spaces do not matter. Start the name with `builtin:`, `user:` or `project:` to look in one place only.
 - `families` lists what to copy: `"background"`, `"texts"`, `"title-fonts"`, `"axes"`, `"axis-ranges"`, `"size-and-page"`, `"legend"`, `"curves"`, `"color-bar"`, or the names the Apply Theme window shows, in English or in French whatever the language of the application (`"Curves"`, `"Courbes"`, `"Size"`, `"Polices des titres"`); `"style"` stands for the six parts of the Style box. Accents matter. Without it, everything is copied except the texts and the axis ranges, as for the default theme of new graphs. An empty list or an unknown name raises `InvalidValueError`.
 - `add_missing_layers=True` adds empty layers when the theme has more layers than the graph.
 - A name that no theme has raises `pyst.UnknownThemeError`; nothing is changed. If several themes have the same name, the project theme is applied before the user theme, and the user theme before the built-in. A warning tells which one was applied and which were ignored (`Theme 'Poster': project:Poster applied, user:Poster ignored`). Start the name with `builtin:`, `user:` or `project:` to choose.
@@ -614,7 +618,7 @@ The result holds `param.w1` … `param.wN` with their errors, the statistics, an
 
 ### Check before you run
 
-`pyst.analysis.readiness(kind, **options)` says whether a calculation can start, without reading data or changing anything. `kind` is `"baseline"`, `"integrate"` or `"fit"`, with the same options as the function of the same name. The result has `ready` (`True` or `False`), `reason` (`None` when ready; otherwise `"needs_points"`, `"needs_zone"`, `"bad_expression"`, `"no_parameter"` or `"invalid"`) and `message` in English.
+`pyst.analysis.readiness(kind, **options)` says whether a calculation can start, without reading data or changing anything. `kind` is `"baseline"`, `"integrate"` or `"fit"`, with the same options as the function of the same name. It also takes `"correct"`, `"smooth"`, `"peaks"`, `"reconvolve"`, `"deconvolve"` and `"combination"`, which have no options and are always ready. The result has `ready` (`True` or `False`), `reason` (`None` when ready; otherwise `"needs_points"`, `"needs_zone"`, `"bad_expression"`, `"no_parameter"` or `"invalid"`) and `message` in English.
 
 ### scipy
 

@@ -265,7 +265,7 @@ Some `.opju` files use a part of the format StokesForge does not read yet. If on
 
 ### A column is read as text
 
-A column becomes **Mixed** or **Text** when some values are not numbers. Check these, in this order:
+A column becomes **Mixed** when some values are not numbers. Check these, in this order:
 
 1. **Decimal separator.** Look at the format line at the left: if the file writes `1,5`, the decimal must be the comma. Click it to change it.
 2. **Delimiter.** If the delimiter is wrong, whole lines end up in one column. Click **Delimiter** and choose the right one.

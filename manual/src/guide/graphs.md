@@ -142,7 +142,7 @@ A new graph has no background color: the figure is transparent when exported, an
 
 **Text color** and **Axes color** set a color for the whole graph, but only for the parts still on automatic color: the graph title, the axis titles and the free texts for **Text color**, the axis line, ticks, numbers and gridlines for **Axes color**. A part whose color you set yourself on another page keeps it, and changing the global color later recolors again every part left on automatic. **Text color** reaches every text of the graph: the graph title, the layer titles, the axis titles, the free texts, the legend text and the labels of the color bar; it does not change a frame, an outline or a curve.
 
-Under each row, a grey note such as « 1 part has its own color » tells you when some parts keep a color of their own. The **Reset Parts to Graph Settings** button, under **Font** and **Text scale (%)**, is described below. It is one step of **Undo** once you press **OK**. In the color choice of a title, an axis, the legend or a free text, **Auto (graph color)** means that this part follows the graph. Applying **Light**, **Dark**, **Article**, **Slides** or **Slides Dark** puts every part back to automatic or to the theme's ink, since they set **Colours**.
+Under each row, a grey note such as « 1 part has its own color » tells you when some parts keep a color of their own. The **Reset Parts to Graph Settings** button, under **Font** and **Text scale (%)**, is described below. It is one step of **Undo** once you press **OK**. In the color choice of a title, an axis, the legend or a free text, **Auto (graph color)** means that this part follows the graph. Applying **Work**, **Light**, **Dark**, **Article**, **Slides** or **Slides Dark** puts every part back to automatic or to the theme's ink, since they set **Colours**.
 
 **Font** and **Text scale (%)** do the same for fonts and sizes. **Font** sets the font of every text that is on **Auto** (the same field as on the **Text format** toolbar: type part of a name to find a font, or open the list with its arrow; **Graph font** is the default one), tick numbers and the numbers of a color bar included. **Text scale (%)** multiplies the size of those texts, from 25 to 400; **Auto** is 100 %, the usual size. The titles, the tick numbers, the legend, the color bar and the free texts you add follow them, and the room around the axes grows with the text while the plot area keeps its size. A text whose font or size you set yourself keeps it: the scale does not change a size you typed. The size shown as **Auto (N)** on the **Text format** toolbar is the size actually drawn.
 
@@ -154,7 +154,7 @@ What you set is the size of the **plot area**, the rectangle bounded by the axes
 
 <img src="../images/graphs-properties-general.png" alt="The Graph page of Graph Properties for a graph with two layers side by side: Title, colors, then Size with the Figure size and its padlock first, Layer placement (Regular grid selected), and the opened Advanced block with Plot area width for columns 1 and 2, Plot area height, the distance from the left and top edges, and When axes are added." width="480">
 
-A new graph takes the size of its theme: with **Light**, the default, a plot area of 8.5 × 6.4 cm. A graph made by a script, which takes no theme, is 480 × 360 points (about 17 × 12.7 cm) in all. Adding an axis, or a title, makes the figure bigger around the plot area: the plot area keeps its size, and the whole figure is shown scaled to fit its window. Removing one makes the figure smaller. A plot area can be from 36 points (about 1.3 cm) to 2000 points (about 70 cm) wide or high. Changing one size does not change the others: the graph grows or shrinks by the difference. The plot areas of one column are as wide as each other and line up, and so do those of one row, even when one layer has more axes than its neighbor. Setting the plot area of two graphs to the same numbers lets you place them one over the other at the same scale. The size is part of the file, and the change is one step of the window's single **Undo**.
+A new graph takes the size of its theme: with **Work**, the default, a plot area of 18 × 12 cm. A graph made by a script, which takes no theme, is 480 × 360 points (about 17 × 12.7 cm) in all. Adding an axis, or a title, makes the figure bigger around the plot area: the plot area keeps its size, and the whole figure is shown scaled to fit its window. Removing one makes the figure smaller. A plot area can be from 36 points (about 1.3 cm) to 2000 points (about 70 cm) wide or high. Changing one size does not change the others: the graph grows or shrinks by the difference. The plot areas of one column are as wide as each other and line up, and so do those of one row, even when one layer has more axes than its neighbor. Setting the plot area of two graphs to the same numbers lets you place them one over the other at the same scale. The size is part of the file, and the change is one step of the window's single **Undo**.
 
 Dragging the edge of a layer or of the graph with the pointer no longer resizes anything: resizing and moving with the mouse happens only in the **Page Layout Mode** (**Layout ▸ Page Layout Mode**, described below). Outside the mode a plain drag in the plot area does nothing, on the regular grid and in **Free** alike.
 
@@ -304,7 +304,7 @@ The **Axis title** field is one free text. Write the name and the units together
 
 A new graph fills the field for you with a formula that reads the column: its **Long Name**, or its **Short Name** when it has no long name, then ` / ` and its **Units** only when it has some. With the long name "Absorbance" and the units "a.u." you get `Absorbance / a.u.`. Type over it to write your own title. An axis with no title stays without one, and the title of a file made with an older version is kept as it was drawn, for example `Absorbance (a.u.)`.
 
-**Axis title size** sits under the title color. It reads **Auto (24)**, for example: the size the title is drawn at, the **Text scale (%)** of the graph included. Type a size to set it by hand: that size is kept as typed, whatever the scale. Empty the field or type `auto` to go back to Auto. The same rows exist for the graph title (**General**, **Title size**) and the layer title (**Plot Area**, **Layer title size**).
+**Axis title size** sits under the title color. It reads **Auto (24)**, for example: the size the title is drawn at, the **Text scale (%)** of the graph included. Type a size to set it by hand: that size is kept as typed, whatever the scale. Empty the field or type `auto` to go back to Auto. The same rows exist for the graph title (**Graph** page, **Title size**) and the layer title (layer page, **Layer title size**).
 
 You can also double-click an axis title on the figure to edit it in place.
 
@@ -429,9 +429,9 @@ A **theme** is a list of chosen parts of a graph's look, kept under a name. It n
 | **Curves** | Line and marker styles and colours of the curves |
 | **Size** | Size of the graph on the page and its layout |
 
-Applying a theme replaces what its parts contain and leaves the rest alone. **Light**, **Dark**, **Slides** and **Slides Dark** set **Colours**, **Fonts**, **Axes**, **Legend** and **Size**, never the curves. **Article** sets every part, the curves and the size included. A graph keeps its curves when you change theme: the colours the software chose follow the background (a brighter palette on a dark graph), and a colour you picked by hand stays.
+Applying a theme replaces what its parts contain and leaves the rest alone. **Work**, **Light**, **Dark**, **Slides** and **Slides Dark** set **Colours**, **Fonts**, **Axes**, **Legend** and **Size**, never the curves. **Article** sets every part, the curves and the size included. A graph keeps its curves when you change theme: the colours the software chose follow the background (a brighter palette on a dark graph), and a colour you picked by hand stays.
 
-A graph made with **Add Graph**, **Plot** or a drop starts with the **Default** theme, **Light** at first: a closed frame. Graphs made by a script take no theme. When a theme changes the size or the texts, a legend the software placed goes back to its corner; a legend you dragged stays where you put it.
+A graph made with **Add Graph**, **Plot** or a drop starts with the **Default** theme, **Work** at first: left and bottom axes, 18 × 12 cm. Graphs made by a script take no theme. When a theme changes the size or the texts, a legend the software placed goes back to its corner; a legend you dragged stays where you put it.
 
 ### Where themes live
 
@@ -468,7 +468,7 @@ Under the preview, the buttons act on the selected theme: **Set as Default** (ne
 
 ### A look you made by hand
 
-A graph whose look differs from the theme it follows (you changed its background, say) has that look listed under **In this file**, named after the theme and a number (**Dark 2**), or **<Graph> look** for a graph that follows no theme. Graphs with exactly the same look share one entry. **Apply Theme…** and the **Theme** tab open with it selected (green dot and frame), so pressing **Apply** or **OK** without touching anything changes nothing. The entry is only a listing: it becomes a real theme of the file, in one step you can undo with **Ctrl+Z**, when you apply it to another graph, rename it, save over it or set it as default. It disappears when no graph has that look any more, for example after **Revert to** the theme.
+A graph whose look differs from the theme it follows (you changed its background, say) has that look listed under **In this file**, named after the theme and a number (**Dark 2**), or **&lt;Graph&gt; look** for a graph that follows no theme. Graphs with exactly the same look share one entry. **Apply Theme…** and the **Theme** tab open with it selected (green dot and frame), so pressing **Apply** or **OK** without touching anything changes nothing. The entry is only a listing: it becomes a real theme of the file, in one step you can undo with **Ctrl+Z**, when you apply it to another graph, rename it, save over it or set it as default. It disappears when no graph has that look any more, for example after **Revert to** the theme.
 
 ### Keep a theme
 
@@ -682,7 +682,7 @@ In the tree you can:
 - Clear the visibility box to hide a series, a group or a layer.
 - Press <kbd>F2</kbd> to rename a series or a group in place.
 - Drag a row to reorder it.
-- Right-click a row for the same menu as a right-click on the figure: **Select Members**, **Rename**, **Move Up**, **Move Down**, **Group** (two or more series selected), **Ungroup**, **Show in Legend**, **Hide**, **Delete**, **Properties…**.
+- Right-click a row for the same menu as a right-click on the figure: **Select Members**, **Rename**, **Move Up**, **Move Down**, **Ungroup**, **Show in Legend**, **Hide**, **Delete**, **Properties…**. The tree adds **Group** when two or more series are selected.
 
 The menu **View ▸ Object Manager** also has **Show Axes**, **Show Titles and Legend**, **Show Objects**, **Expand by Default** and **Reset Settings**. **Show Axes** lists the axes in the tree, but does not hide them on the graph.
 

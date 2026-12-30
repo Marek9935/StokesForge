@@ -89,7 +89,7 @@ If the graph is closed, or another project is opened, the panel becomes a free w
 
 ## Write an extension
 
-The Python side (the file, the tools, the settings) is described in [The pyst API](../scripting/api.md).
+The Python side is the module `stokesforge_extension`: `ui(...)` declares the panel and `@tool` marks each function it runs.
 
 ### Results when the curve changes
 

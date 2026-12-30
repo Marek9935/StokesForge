@@ -321,7 +321,7 @@ The values under the preview are the fit parameters with their standard errors, 
 | **Reduced χ²** | Sum of squared residuals divided by the degrees of freedom. |
 | **Degrees of freedom** | Points minus free parameters. |
 
-R² is orange when it is below 0.95 and red when it is below 0.6. A very low R² also triggers a dialog titled **Low R²** after the calculation, unless you turned off **Warn when R² is low** in the **Output** block or in **File ▸ Preferences…**. A badge in the status bar counts the low-R² results.
+R² is orange when it is below 0.95 and red when it is below 0.8. An R² below 0.6 also triggers a dialog titled **Low R²** after the calculation, unless you turned off **Warn when R² is low** in the **Output** block or in **File ▸ Preferences…**. A badge in the status bar counts the low-R² results.
 
 ## Peaks and deconvolution
 
