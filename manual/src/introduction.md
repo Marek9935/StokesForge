@@ -1,5 +1,7 @@
 # Introduction
 
+<img src="images/stokesforge-logo.png" alt="StokesForge logo" width="128">
+
 StokesForge is a desktop application for analysing and plotting scientific
 data: workbooks, graphs, fits and peak analysis,
 with Python scripting through `pyst`.

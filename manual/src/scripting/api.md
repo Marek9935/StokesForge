@@ -318,7 +318,7 @@ The options are:
 | `label` | The legend text. A list gives one text per series. |
 | `group_name` | The name of the group, when `y` is a list |
 | `title`, `x_title`, `y_title` | Titles. They accept the same formatting as the graph properties. A new graph whose axis title you do not give gets the same default as the application: the column's long name, then ` / units` when it has some. |
-| `x_scale`, `y_scale` | `"linear"` or `"log"` |
+| `x_scale`, `y_scale` | `"linear"`, `"log"` (or `"log10"`), `"ln"`, `"log2"`, `"reciprocal"`, `"offset_reciprocal"`, `"probability"`, `"probit"` or `"logit"` |
 | `x_from`, `x_to`, `y_from`, `y_to` | Axis range. Give both bounds of an axis together. A reversed range (`from` greater than `to`) reverses the axis. |
 | `axis` | `"left"` (default) or `"right"`: which Y axis the series uses. See [The right Y axis](#the-right-y-axis). |
 | `x_error`, `y_error` | Handle of an error column (one series only) |
@@ -351,7 +351,8 @@ pyst.plot(y2, x, graph=g, line_style="dash", label="Blank")
 | `title_visible`, `stale_warning`, `decimal_comma` | `True` or `False` |
 | `title_color`, `background` | `"#RRGGBB"` or `"#RRGGBBAA"`. An empty text means automatic (title) or white (background). |
 | `text_color`, `axes_color` | `"#RRGGBB"`. The graph's text color and axes color, as on the Graph page of Graph Properties: only the parts left on automatic color follow them; a part with its own color keeps it. An empty text means automatic. |
-| `x_scale`, `y_scale` | `"linear"` or `"log"` |
+| `x_scale`, `y_scale` | `"linear"`, `"log"` (or `"log10"`), `"ln"`, `"log2"`, `"reciprocal"`, `"offset_reciprocal"`, `"probability"`, `"probit"` or `"logit"` |
+| `x_scale_offset`, `y_scale_offset` | The offset of `"offset_reciprocal"`, -1/(x + offset). 273.15 by default. |
 | `x_from`, `x_to`, `y_from`, `y_to` | Axis range, both bounds together. The axis then has a fixed range. |
 | `x_auto_range`, `y_auto_range` | `True` returns the axis to automatic range |
 | `x_inverted`, `y_inverted` | `True` or `False`: reverses the axis |
@@ -361,6 +362,8 @@ pyst.plot(y2, x, graph=g, line_style="dash", label="Blank")
 | `x_tick_label_factor`, `y_tick_label_factor` | A number above 0: the tick labels show the values times this number (`100` shows 0.5 as 50), as **Multiply labels by** on the Labels page of an axis in Graph Properties. The data and the ranges you give stay as they are. Applies on the `"linear"`, `"reciprocal"`, `"offset_reciprocal"`, `"probability"` and `"logit"` scales and is ignored on the others. `y_tick_label_factor` follows `axis`. |
 | `x_top_unit`, `x_top_title` | The top axis shows a unit computed from the bottom one, as **Unit** and **Top axis title** in Graph Properties › Top Axis › Axis. `x_top_unit` is `"same"` (default), `"nm_to_wavenumber"`, `"nm_to_ev"`, `"wavenumber_to_nm"`, `"wavenumber_to_ev"` or `"ev_to_nm"`; a unit turns the top mirror axis on. Refused when the bottom axis is neither `"linear"` nor `"log"`, or when an overlaid layer of the graph cell has its own top axis. `x_top_title` is the title above the top numbers (empty by default). |
 | `x_reference_lines`, `y_reference_lines` | A list: the values where the axis draws a reference line, as on the Reference lines page of Graph Properties. An item is a number, or a dict `{"value": 0, "color": "#cc0000", "line_style": "dash"}` to give its line a color (`""` is Auto) and a dash (`"solid"`, `"dash"` or `"dot"`). The list replaces the one the axis has; `[]` removes them all. `y_reference_lines` follows `axis` (`"left"` or `"right"`). A value the axis scale cannot show (0 on a log axis) stays in the list and is not drawn. |
+| `text_font` | The font family of the graph; `""` is the font bundled with StokesForge. A text with its own font keeps it. |
+| `text_scale` | The text size of the graph in percent, from 25 to 400; `None` is 100 %. A size you set by hand is not scaled. |
 | `legend_visible` | `True` or `False` |
 | `legend_position` | `"top_left"`, `"top_right"`, `"bottom_left"`, `"bottom_right"` |
 | `legend_text_from` | Which header row gives the legend entries: `"long_name"` (default), `"comments"`, `"x_prime"`, `"units"`, `"short_name"`, `"long_name_units"`, `"long_name_comments"` or `"custom"` |
@@ -456,6 +459,30 @@ A right Y axis is a layer of its own, on top of the panel: it follows the X axis
 g = pyst.plot(y1, x, name="Two axes")
 pyst.plot(y2, x, graph=g, axis="right", y_title="Temperature")
 print(pyst.series(g, axis="right"))
+```
+
+### Color bar
+
+`pyst.color_bar(graph, groups=None, *, ..., panel=(0, 0), axis="left")` sets the color bar of a layer and creates it if there is none. All the options of one call form a single history entry. An option you leave out keeps its value.
+
+| Option | Value |
+|---|---|
+| `groups` | List of group numbers from `pyst.series_groups`. The bar always follows the order of the groups in the graph. |
+| `value_from` | The header row that gives the values: `"x_prime"` (default), `"comments"`, `"long_name"`, `"short_name"` or `"units"` |
+| `row_column` | For series made from rows: the column they read. `None` clears it. |
+| `scale` | `"linear"` or `"log"` |
+| `orientation` | `"horizontal"` or `"vertical"` |
+| `position` | `"top_left"`, `"top_right"`, `"bottom_left"`, `"bottom_right"`, `"below"` or `"right"` |
+| `ticks` | `"breaks"` or `"auto"` |
+| `title` | Text |
+| `labels` | One text per group: the label of the break after it |
+| `ranges` | One `(from, to)` per group; `None` is automatic |
+| `length`, `thickness` | Size of the strip in points |
+| `visible` | `False` hides the bar and gives the curves their own colors back |
+
+```python
+groups = [group["id"] for group in pyst.series_groups(g)]
+pyst.color_bar(g, groups, position="right")
 ```
 
 ### Apply a graph theme
