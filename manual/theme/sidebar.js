@@ -34,8 +34,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const row = tree.previousElementSibling;
     if (tree.querySelectorAll(':scope > ol > li').length >= 3) {
-        const flip = () => row.parentElement.classList.toggle('sf-folded');
-        row.querySelector('a').addEventListener('click', event => {
+        const link = row.querySelector('a');
+        link.setAttribute('aria-expanded', 'true');
+        const flip = () => {
+            const folded = row.parentElement.classList.toggle('sf-folded');
+            link.setAttribute('aria-expanded', String(!folded));
+        };
+        link.addEventListener('click', event => {
             // Ctrl or Shift click still opens the page elsewhere.
             if (event.ctrlKey || event.metaKey || event.shiftKey) {
                 return;

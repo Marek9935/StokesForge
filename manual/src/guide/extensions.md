@@ -111,7 +111,8 @@ def scale(settings, y):
 
 1. Save it as `scale.py`.
 2. Choose **Extensions ▸ Open File…** and pick the file.
-3. Choose a curve in **Data** (or select its column and click **Use Selection**), then move the slider or click **Apply**: a new column holds the result.
+3. Select a column in a worksheet and click **Use Selection**, or click **Attach to Graph**: the panel then takes a curve of the graph, and **Data** lists the curves when there are several.
+4. Move the slider or click **Apply**: a new column holds the result.
 
 The function receives the settings and then one read-only numpy array per curve listed in `inputs`. It returns an array, or a `Result` to name the output column and to keep the settings as notes.
 

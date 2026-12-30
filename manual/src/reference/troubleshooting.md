@@ -57,7 +57,7 @@ On a Wayland session this runs it through XWayland.
 
 **Cause.** The first script prepares its Python (the same one the extensions use). That failed, usually because the disk is full, the installation is damaged, or, for a build made from source, the computer is offline.
 
-**What to do.** Check the internet connection and run the script again. The message names a log file with the details. See [The script console](../scripting/console.md).
+**What to do.** Free some disk space and run the script again. If it still fails, install StokesForge again; for a build made from source, check the internet connection. The message names a log file with the details. See [The script console](../scripting/console.md).
 
 ### The interface is not in the language I want
 

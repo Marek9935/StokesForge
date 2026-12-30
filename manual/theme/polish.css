@@ -189,3 +189,11 @@ html.rust .sidebar {
     border: 1px solid var(--sf-line);
     border-radius: 8px;
 }
+
+/* Without JavaScript, mdBook follows the system's dark scheme. */
+@media (prefers-color-scheme: dark) {
+    html:not(.js) {
+        --sf-accent: #4cc074;
+        --sf-tint: rgba(76, 192, 116, 0.12);
+    }
+}
