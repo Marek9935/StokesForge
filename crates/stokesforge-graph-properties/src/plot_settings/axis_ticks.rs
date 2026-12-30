@@ -212,6 +212,7 @@ pub(super) fn advanced_ticks_block(
         } else {
             reason
         };
+        let colour_reason = any_reason.clone();
         commit |= auto_value_row(
             form,
             page,
@@ -221,17 +222,17 @@ pub(super) fn advanced_ticks_block(
             &quantities::TICK_WIDTH,
             (any, any_reason),
         );
-        commit |= form
-            .enabled(any, |form| {
-                form.color(
-                    &tr!("plot-axes-tick-mark-color"),
-                    &mut axis.tick_mark_color,
-                    ColorUsage::Text,
-                    Some(&tr!("plot-axes-tick-mark-color", "auto")),
-                    env,
-                )
-            })
-            .inner;
+        let colour = form.enabled(any, |form| {
+            form.color(
+                &tr!("plot-axes-tick-mark-color"),
+                &mut axis.tick_mark_color,
+                ColorUsage::Text,
+                Some(&tr!("plot-axes-tick-mark-color", "auto")),
+                env,
+            )
+        });
+        colour.response.on_disabled_hover_text(colour_reason);
+        commit |= colour.inner;
         commit
     })
     .unwrap_or(false)
@@ -277,13 +278,20 @@ pub(super) fn axis_ticks_section(
     form: &mut Form<'_>,
     page: &TargetPage<'_>,
     axis: &mut AxisSpec,
+    scale_enabled: bool,
     env: &mut PickerEnv,
 ) -> bool {
     let mut commit = false;
     commit |= form.checkbox(&mut axis.ticks, tr!("plot-axes-show-ticks"), None);
     commit |= tick_direction_row(form, axis, true, String::new());
     commit |= minor_ticks_rows(form, page, axis, true, String::new());
-    commit |= form.checkbox(&mut axis.grid, tr!("plot-axes-show-gridlines"), None);
+    // An overlaid layer draws the grid of its own axes only (#772, #782).
+    let grid = form.enabled(scale_enabled, |form| {
+        form.checkbox(&mut axis.grid, tr!("plot-axes-show-gridlines"), None)
+    });
+    grid.response
+        .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"));
+    commit |= grid.inner;
     commit |= advanced_ticks_block(form, page, axis, true, String::new(), env);
     commit
 }

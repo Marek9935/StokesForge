@@ -700,3 +700,36 @@ fn a_hidden_right_layer_axis_keeps_the_top_mirror() {
     );
     assert_eq!(occurrences(&hidden, "30"), occurrences(&without, "30"));
 }
+
+/// #782: each mirror takes the colour of the axis it repeats, and the lines
+/// stay where they are. Witness: both mirrors in the bottom axis colour.
+#[test]
+fn a_right_mirror_keeps_the_colour_of_the_left_axis() {
+    let plain = closed_frame("mirror-colour-plain", |_| {});
+    let red = closed_frame("mirror-colour-red", |p| {
+        p.bottom.tick_color = "#FF0000".into()
+    });
+    let long = |svg: &str| {
+        let mut lines = lines_and_tick_marks(svg).0;
+        lines.sort_unstable();
+        lines
+    };
+    assert_eq!(long(&red), long(&plain), "the lines do not move");
+    let right = long(&red)
+        .iter()
+        .map(|s| s.0.max(s.2))
+        .max()
+        .expect("lines");
+    let red_only: Vec<&str> = red.lines().filter(|l| l.contains("#FF0000")).collect();
+    let red_strokes = segments(&red_only.join("\n"));
+    let right_line = |s: &Segment| s.0 == right && s.2 == right && (s.3 - s.1).abs() > 100;
+    assert!(long(&red).iter().any(right_line), "right line drawn");
+    assert!(!red_strokes.iter().any(right_line), "{red_strokes:?}");
+    assert!(
+        !red_strokes
+            .iter()
+            .any(|s| s.1 == s.3 && s.0.min(s.2) >= right && s.0 != s.2 && (s.2 - s.0).abs() > 1),
+        "right tick marks: {red_strokes:?}"
+    );
+    assert_eq!(occurrences(&red, "30"), occurrences(&plain, "30"));
+}

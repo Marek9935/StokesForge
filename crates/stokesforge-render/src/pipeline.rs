@@ -4263,37 +4263,71 @@ fn draw_panel<'a, DB: DrawingBackend>(
     }
 
     // The mirror axes (#176): same scale, bounds and ticks as the bottom and
-    // the left, without a title.
+    // the left, without a title. Each repeats the colours and number size of
+    // its source (#782).
     if mirror_top || mirror_right {
-        let colors = AxisColors::of(&spec.bottom, ink, &graph_inks, figure_width, graph);
+        let top_colors = AxisColors::of(&spec.bottom, ink, &graph_inks, figure_width, graph);
+        let right_colors = AxisColors::of(&spec.left, ink, &graph_inks, figure_width, graph);
+        // Plotters styles both secondary axes at once. When the two sources
+        // differ, each side writes its numbers in a pass of its own with no
+        // ink for the lines, and the lines and tick marks are drawn here.
+        let split = mirror_top
+            && mirror_right
+            && (top_colors.ticks != right_colors.ticks
+                || spec.bottom.tick_label_size != spec.left.tick_label_size);
+        let colors = if mirror_top {
+            &top_colors
+        } else {
+            &right_colors
+        };
         let custom_top = mirror_top && custom_ticks(&spec.top, graph.base, frame.1);
         let custom_right = mirror_right && custom_ticks(&spec.right, graph.base, frame.1);
-        let custom = custom_top || custom_right;
+        let custom = split || custom_top || custom_right;
         let labels =
             (mirror_top && spec.top.tick_labels) || (mirror_right && spec.right.tick_labels);
-        for pass in mesh_passes(custom, labels) {
-            let mut mesh = chart.configure_secondary_axes();
-            mesh.label_style(colors.tick_style.clone())
-                .axis_style(rgba(colors.ticks));
-            if !pass.line {
-                mesh.axis_style(NO_INK);
+        if split {
+            if labels {
+                for (x, y, side_colors) in [(x_count, 0, &top_colors), (0, y_count, &right_colors)]
+                {
+                    let mut mesh = chart.configure_secondary_axes();
+                    mesh.label_style(side_colors.tick_style.clone())
+                        .axis_style(NO_INK);
+                    mesh.x_label_formatter(&*labels_top).x_labels(x);
+                    mesh.y_label_formatter(&*labels_right).y_labels(y);
+                    mesh.draw()?;
+                }
             }
-            if pass.zero_ticks {
-                mesh.set_all_tick_mark_size(0);
+            for (side, colors) in [
+                (PlotAxisSide::Top, &top_colors),
+                (PlotAxisSide::Right, &right_colors),
+            ] {
+                draw_mirror_line(canvas, side, frame, colors.ticks)?;
             }
-            if mirror_top {
-                mesh.x_label_formatter(&*labels_top)
-                    .x_labels(pass.count(x_count));
-            } else {
-                mesh.x_labels(0);
+        } else {
+            for pass in mesh_passes(custom, labels) {
+                let mut mesh = chart.configure_secondary_axes();
+                mesh.label_style(colors.tick_style.clone())
+                    .axis_style(rgba(colors.ticks));
+                if !pass.line {
+                    mesh.axis_style(NO_INK);
+                }
+                if pass.zero_ticks {
+                    mesh.set_all_tick_mark_size(0);
+                }
+                if mirror_top {
+                    mesh.x_label_formatter(&*labels_top)
+                        .x_labels(pass.count(x_count));
+                } else {
+                    mesh.x_labels(0);
+                }
+                if mirror_right {
+                    mesh.y_label_formatter(&*labels_right)
+                        .y_labels(pass.count(y_count));
+                } else {
+                    mesh.y_labels(0);
+                }
+                mesh.draw()?;
             }
-            if mirror_right {
-                mesh.y_label_formatter(&*labels_right)
-                    .y_labels(pass.count(y_count));
-            } else {
-                mesh.y_labels(0);
-            }
-            mesh.draw()?;
         }
         if custom {
             if mirror_top {
@@ -4304,7 +4338,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
                     &x2_ticks_px,
                     frame,
                     graph.base,
-                    colors.ticks,
+                    top_colors.ticks,
                 )?;
             }
             if mirror_right {
@@ -4315,7 +4349,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
                     &y2_ticks_px,
                     frame,
                     graph.base,
-                    colors.ticks,
+                    right_colors.ticks,
                 )?;
             }
         }
@@ -4327,7 +4361,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
                 &x2_minor_px,
                 frame,
                 graph.base,
-                colors.ticks,
+                top_colors.ticks,
             )?;
         }
         if mirror_right {
@@ -4338,7 +4372,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
                 &y2_minor_px,
                 frame,
                 graph.base,
-                colors.ticks,
+                right_colors.ticks,
             )?;
         }
     }
@@ -4664,9 +4698,6 @@ fn draw_panel<'a, DB: DrawingBackend>(
                 ..Reaches::default()
             },
             None => {
-                // The mirror axes are written in the style of the axis Plotters
-                // draws with them.
-                let mirror_style = style(&spec.bottom);
                 let top_values = match &derived_ticks {
                     Some(ticks) => ticks.majors(),
                     None => x_values.clone(),
@@ -4687,10 +4718,11 @@ fn draw_panel<'a, DB: DrawingBackend>(
                         gap,
                     )?
                     .max(marks(&spec.left)),
-                    right: depth(&right_numbers, &mirror_style, true, gap)?.max(marks(&spec.right)),
+                    right: depth(&right_numbers, &style(&spec.left), true, gap)?
+                        .max(marks(&spec.right)),
                     top: depth(
                         &numbers(&top_values, &*labels_top),
-                        &mirror_style,
+                        &style(&spec.bottom),
                         false,
                         gap,
                     )?
@@ -5996,6 +6028,23 @@ fn draw_grid<DB: DrawingBackend>(
         }
     }
     Ok(())
+}
+
+/// The line of a mirror axis where Plotters puts that of a secondary axis: one
+/// pixel outside the plot area, ending one pixel past its far side.
+fn draw_mirror_line<DB: DrawingBackend>(
+    canvas: &DrawingArea<DB, Shift>,
+    side: PlotAxisSide,
+    frame: ((i32, i32), (u32, u32)),
+    ink: (u8, u8, u8, u8),
+) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
+    let ((x0, y0), size) = frame;
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let points = match side {
+        PlotAxisSide::Right => vec![(x0 + w, y0), (x0 + w, y0 + h)],
+        _ => vec![(x0, y0 - 1), (x0 + w, y0 - 1)],
+    };
+    canvas.draw(&PathElement::new(points, rgba(ink)))
 }
 
 /// Draws the tick marks of one side: one segment per tick, on either side of the
