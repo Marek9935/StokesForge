@@ -110,6 +110,12 @@ pub(super) fn minor_ticks_rows(
         .on_disabled_hover_text(&reason)
         .changed()
     });
+    // The mirror off wins over the minor ticks off, as on the direction row.
+    let reason = if enabled {
+        tr!("disabled-minor-ticks-off")
+    } else {
+        reason
+    };
     commit |= scale_parameter_rows(form, page, axis, enabled && axis.minor_ticks, reason);
     commit
 }

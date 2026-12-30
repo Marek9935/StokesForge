@@ -1807,6 +1807,53 @@ mod tests {
         assert!(is_painted(&hovered, &tr!("disabled-tick-labels-off")));
     }
 
+    /// #776: the greyed minor tick count says what to fix: the minor ticks,
+    /// or the mirror first when it is off too. Witness: the reason of
+    /// `minor_ticks_rows` passed to the row unchanged.
+    #[test]
+    fn a_greyed_minor_tick_count_says_which_box_is_off() {
+        let context = stokesforge_ui_testkit::context();
+        for (axis, mirror, reason) in [
+            (PlotAxis::Bottom, false, tr!("disabled-minor-ticks-off")),
+            (PlotAxis::Right, true, tr!("disabled-minor-ticks-off")),
+            (PlotAxis::Right, false, tr!("disabled-mirror-off")),
+        ] {
+            let mut harness = harness(move |spec| {
+                let panel = first_panel(spec);
+                panel.bottom.minor_ticks = false;
+                panel.right.minor_ticks = false;
+                panel.right.mirror = mirror;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(axis));
+            harness.show(AxisSection::Ticks);
+            context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+            // Away first: the tooltip of the case above closes.
+            paint_window(
+                &context,
+                &mut harness.state,
+                vec![egui::Event::PointerMoved(egui::Pos2::ZERO)],
+            );
+            let painted = paint_window(&context, &mut harness.state, Vec::new());
+            let at = in_the_row(
+                &painted,
+                &tr!("plot-axes-minor-tick-count"),
+                &tr!("plot-axes-minor-tick-count", "auto"),
+            )
+            .center;
+            paint_window(
+                &context,
+                &mut harness.state,
+                vec![egui::Event::PointerMoved(at)],
+            );
+            let hovered = paint_window(
+                &context,
+                &mut harness.state,
+                vec![egui::Event::PointerMoved(at)],
+            );
+            assert!(is_painted(&hovered, &reason), "{axis:?} mirror {mirror}");
+        }
+    }
+
     /// #776: a mirror opened while Scale is the choice shows Axis, and the
     /// choice is kept for the next axis. Witness: the fallback written into
     /// the choice.
@@ -1861,8 +1908,9 @@ mod tests {
         }
     }
 
-    /// #176: the tab of a mirror axis offers neither title nor color, only
-    /// to show it and to keep or not the tick labels.
+    /// #176: a mirror axis offers neither title nor color; its Labels sub-tab
+    /// keeps only the tick label rows, the box that shows it being on Axis
+    /// (#776).
     #[test]
     fn the_tab_of_a_mirror_axis_offers_only_display() {
         let mut harness = harness(|_| {});
@@ -1910,11 +1958,10 @@ mod tests {
         assert_eq!(rows(None), (false, false));
     }
 
-    /// #657: the Unit list and the title of the derived top axis sit in the
-    /// Advanced block of the Top tab of an ordinary layer (closed by default),
-    /// the list commits the preset, and an overlaid layer's own Top tab has
-    /// neither. Witness: the rows drawn for every axis, or left out of
-    /// `mirror_axis_editor`.
+    /// #657: the Unit list and the title of the derived top axis sit on the
+    /// Axis sub-tab of the Top axis of an ordinary layer, the list commits the
+    /// preset, and an overlaid layer's own Top tab has neither. Witness: the
+    /// rows drawn for every axis, or left out of `mirror_axis_editor`.
     #[test]
     fn the_top_axis_of_an_ordinary_layer_offers_a_derived_unit() {
         let context = stokesforge_ui_testkit::context();
@@ -7306,7 +7353,8 @@ mod tests {
     }
 
     /// The page of each sub-tab of the axis `axis`; `fields` in the order
-    /// Axis, Scale, Ticks, Labels (`None`: the side has no such sub-tab).
+    /// Axis, Scale, Ticks, Labels (`None`: no such sub-tab, or no field to
+    /// sweep on it).
     fn axes_pages(
         name: &'static str,
         adjust: fn(&mut PlotSpec),
