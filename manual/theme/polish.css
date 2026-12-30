@@ -1,0 +1,199 @@
+/* A light polish of the default mdBook look (#781), with the accent green of
+   the application. No fonts or images: nothing here is fetched. */
+
+/* #1e7a3c is ACCENT in crates/stokesforge-widgets/src/theme.rs. The application
+   has no dark theme: on dark backgrounds, the logo's lighter green (#4cc074). */
+html {
+    --sf-accent: #1e7a3c;
+    --sf-tint: rgba(30, 122, 60, 0.09);
+    --sf-line: rgba(128, 128, 128, 0.28);
+}
+/* The rust theme's grey page needs a slightly darker green to stay readable. */
+html.rust {
+    --sf-accent: #17622f;
+}
+html.coal,
+html.navy,
+html.ayu,
+html.rust .sidebar {
+    --sf-accent: #4cc074;
+    --sf-tint: rgba(76, 192, 116, 0.12);
+}
+html.light,
+html.rust,
+html.coal,
+html.navy,
+html.ayu,
+html:not(.js) {
+    --links: var(--sf-accent);
+    --sidebar-active: var(--sf-accent);
+    --sidebar-header-border-color: var(--sf-accent);
+}
+html.rust .sidebar {
+    --sidebar-active: var(--sf-accent);
+    --sidebar-header-border-color: var(--sf-accent);
+}
+
+/* Sidebar: section titles set apart, every page an easy target, the current one marked. */
+.chapter li.part-title {
+    margin: 1.4em 0 0.2em;
+    padding: 0.9em 8px 0;
+    border-block-start: 1px solid var(--sf-line);
+    color: var(--sf-accent);
+    font-size: 0.78em;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+.chapter li.chapter-item {
+    margin-block-start: 0.15em;
+}
+.chapter .chapter-link-wrapper > a {
+    flex: 1;
+    padding: 5px 8px;
+    border-inline-start: 3px solid transparent;
+    border-radius: 0 6px 6px 0;
+}
+.chapter .chapter-link-wrapper > a:hover {
+    background: var(--sf-tint);
+}
+.chapter .chapter-link-wrapper > a.active {
+    background: var(--sf-tint);
+    border-inline-start-color: var(--sf-accent);
+    font-weight: 600;
+}
+.chapter li a strong {
+    display: inline-block;
+    min-width: 1.6em;
+    font-weight: 400;
+    opacity: 0.6;
+}
+.on-this-page {
+    border-inline-start-width: 2px;
+}
+
+/* Folding (theme/sidebar.js): every heading is open until its arrow says otherwise. */
+.chapter .on-this-page li.header-item > ol {
+    display: block;
+}
+.chapter .on-this-page li.sf-folded > ol,
+.chapter li.sf-folded > .on-this-page {
+    display: none;
+}
+.chapter .chapter-link-wrapper > a {
+    min-width: 0;
+}
+.sf-fold {
+    flex: none;
+    align-self: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--sidebar-fg);
+    cursor: pointer;
+}
+.sf-fold:hover {
+    background: var(--sf-tint);
+    color: var(--sf-accent);
+}
+/* A chevron drawn with two borders: pointing down when open, right when folded. */
+.sf-fold::before {
+    content: "";
+    display: block;
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
+    margin: 0 auto;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 0.15s;
+}
+.sf-folded > .chapter-link-wrapper > .sf-fold::before {
+    transform: translateX(-2px) rotate(-45deg);
+}
+
+/* Top bar: a thin accent line, a firmer title, buttons that answer the mouse. */
+#mdbook-menu-bar,
+#mdbook-menu-bar.bordered {
+    border-block-end: 2px solid var(--sf-accent);
+}
+.menu-title {
+    font-size: 1.8rem;
+    font-weight: 600;
+}
+.menu-bar .icon-button:hover,
+.menu-bar .fa-svg:hover,
+.nav-chapters:hover,
+.mobile-nav-chapters:hover {
+    color: var(--sf-accent);
+}
+
+/* Previous / next: the side arrows of wide windows take a tint, the bottom ones
+   of narrow windows become labelled buttons. */
+.nav-chapters:hover {
+    background-color: var(--sf-tint);
+}
+.mobile-nav-chapters {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    box-sizing: border-box;
+    width: auto;
+    min-width: 130px;
+    padding: 0 18px;
+    border: 1px solid var(--sf-line);
+    border-radius: 8px;
+    font-size: 2em;
+    line-height: 48px;
+}
+.mobile-nav-chapters:hover {
+    border-color: var(--sf-accent);
+    background-color: var(--sf-tint);
+}
+.mobile-nav-chapters.previous::after {
+    content: "Previous";
+    font-size: 1.6rem;
+}
+.mobile-nav-chapters.next::before {
+    content: "Next";
+    font-size: 1.6rem;
+}
+
+/* Text: section headings ruled off, tables and code blocks a little framed. */
+.content h2 {
+    padding-block-end: 0.25em;
+    border-block-end: 1px solid var(--sf-line);
+}
+.content table th,
+.content table td {
+    padding: 6px 18px;
+    border: 1px solid var(--sf-line);
+}
+.content table thead {
+    background: var(--sf-tint);
+}
+.content table thead tr {
+    border: none;
+}
+.content table thead th {
+    border-block-end: 2px solid var(--sf-accent);
+}
+.content table tbody tr:hover {
+    background: var(--sf-tint);
+}
+.content pre > code {
+    border: 1px solid var(--sf-line);
+    border-radius: 8px;
+}
+
+/* Without JavaScript, mdBook follows the system's dark scheme. */
+@media (prefers-color-scheme: dark) {
+    html:not(.js) {
+        --sf-accent: #4cc074;
+        --sf-tint: rgba(76, 192, 116, 0.12);
+    }
+}

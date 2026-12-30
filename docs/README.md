@@ -56,9 +56,7 @@ way and what it leaves open, especially on the test side. It will join
 | Note | Contents |
 |---|---|
 | [`feedback-2026-09-23-features.md`](work-packages/feedback-2026-09-23-features.md) | nine features to develop, with the decisions already made |
-| [`import-preview-plan.md`](work-packages/import-preview-plan.md) | import preview |
 | [`onlyoffice-plugin.md`](work-packages/onlyoffice-plugin.md) | OnlyOffice (#611): what was measured, the plugin-object design built and kept on `keep/611-onlyoffice-plugin`, and why `main` stops at #578 |
-| [`analysis-mockups.md`](work-packages/analysis-mockups.md) | mathematical processing (#181): mockups M1–M15 and choices of 2026-10-09, carried over into #181–#190 |
 
 **Bugs do not live there**: their state is tracked in the project's GitLab
 issues (`glab issue list --label bug`). The old `retours-*-bugs.md` reports
@@ -73,8 +71,8 @@ before being taken up.
 
 ```sh
 cargo build --workspace
-cargo test --workspace                        # inclut stokesforge-robustness, sauf #[ignore]
-cargo test -p <crate> <nom_test>              # un seul test
+cargo test --workspace                        # includes stokesforge-robustness, except #[ignore]
+cargo test -p <crate> <test_name>             # a single test
 cargo test -p stokesforge-robustness -- --ignored  # reproductions and costly benches
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -85,7 +83,7 @@ fail at the first deviation.
 
 ## Conventions
 
-- Code, comments and commits: commits are **in English** since #368. New code and comments are written **in English**; existing French comments and identifiers are translated crate by crate (#372–#376). Documentation in `docs/` is **in English**; `docs/archive/` stays in French (#368).
+- Code, comments and commits: commits are **in English** since #368. New code and comments are written **in English**; `scripts/french-guard.py` keeps French out of the code. Documentation in `docs/` is **in English**; the older notes of `docs/archive/` stay in French (#368).
 - A module head comment explains **why**, not *what*: the
   *what* can be read in the signature just below.
 - Every mutation of the model goes through an undoable command of

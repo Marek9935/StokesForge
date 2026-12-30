@@ -24,11 +24,13 @@ The title bar of the application window shows the name of the project. A dot aft
 
 | Menu | Content |
 |---|---|
-| **File** | **New** (**New Project**, **Add Workbook**, **Add Graph**, **Add Note**, **Add Folder**, **Add Script Settings**), **Import**, **Open…**, **Save**, **Save As…**, **Language**, **Preferences…**, **Quit** |
+| **File** | **New** (**New Project**, **Add Workbook**, **Add Graph**, **Add Note**, **Add Folder**, **Add Script Settings**), **Import**, **Open…**, **Run Script File…**, **Save**, **Save As…**, **Language**, **Preferences…**, **Quit** |
 | **Edit** | **Undo**, **Redo**, **Select All**, **Selection** |
 | **Workbook** | Commands for the active workbook: sheets, columns, plot, header rows. Shown only when a workbook is in the foreground |
 | **Graph** | Commands for the active graph. Shown only when a graph is in the foreground |
+| **Layout** | The page of the active graph, including the **Page Layout Mode**. Shown only when a graph is in the foreground |
 | **Analysis** | Baselines, fits, peaks and other calculations (see [Analysis](analysis.md)) |
+| **Extensions** | The extensions, **Open File…** and the Python environments (see [Extensions](extensions.md)) |
 | **View** | Display settings of the Object Manager |
 | **Window** | **Maximize Window**, **Detach Project Manager** |
 | **Help** | **Keyboard Shortcuts…**, **About StokesForge** |
@@ -81,6 +83,7 @@ This toolbar follows the window in the foreground. With a graph in the foregroun
 | <img class="icon" src="../images/icons/arrow-up-right.neutral.svg" alt=""> | **Arrow** | Drag in the plot area to draw an arrow; the head is where you release |
 | <img class="icon" src="../images/icons/magnifying-glass-plus.neutral.svg" alt=""> | **Zoom** | Drag a rectangle to zoom in on it |
 | <img class="icon" src="../images/icons/arrows-out.neutral.svg" alt=""> | **Reset Zoom** | Returns to the original axis ranges |
+| | **Page Layout Mode** | Moves and resizes the layers on the page |
 | <img class="icon" src="../images/icons/sliders-horizontal.neutral.svg" alt=""> | **Graph Properties…** | Edits the title and background |
 
 At the right of these, three controls format the selected object, and stay greyed out until you select one: <img class="icon" src="../images/icons/pen-nib-modify.neutral.svg" alt=""> **Line color**, <img class="icon" src="../images/icons/paint-bucket-modify.neutral.svg" alt=""> **Fill color** (for a rectangle or an ellipse) and the field **Line width (pt)**.
@@ -151,7 +154,7 @@ The **Object Manager** lists what the active graph contains: layers, series, axe
 Its display can be adjusted in **View ▸ Object Manager**:
 
 - **Show Axes** lists the axes of each layer. They are not listed by default.
-- **Show Titles and Legend** lists the graph title as **Graph Title** and, in a **Titles and Legend** category under each layer, its title, axis titles, legend and color bar. Each has a check box to show or hide it, and so does the category. Hover a row to read its text. They are listed by default, and the category starts closed. While they are listed, the check box of a layer or of the graph shows and hides them too.
+- **Show Titles and Legend** lists the graph title as **Graph Title** and, in a **Titles and Legend** category under each layer, its title, axis titles, legend and color bar. Each has a check box to show or hide it, and so does the category. Hover a row to read its text. They are listed by default, and the category starts closed. While they are listed, the check box of a layer shows and hides them too.
 - **Show Objects** lists the free texts and shapes. They are listed by default.
 - **Expand by Default** sets whether new groups start open. It has one check box per kind of group: **Layers**, **Plot groups**, **Axes**, **Titles and Legend** and **Objects**. Groups you have already opened or closed keep their state.
 - **Reset Settings** restores the defaults.
@@ -270,9 +273,9 @@ The whole interface changes at once and the choice is remembered. You can also s
 
 Choose **File ▸ Preferences…** to open the **Preferences** window. It sets the application, not the project. The settings apply as soon as you change them. Close the window when you are done.
 
-<img src="../images/preferences-general.png" alt="The Preferences window: the rubrics General, Display, Export and Folders across the top, the General page below." width="480">
+<img src="../images/preferences-general.png" alt="The Preferences window: the rubrics General, Display, Export, Folders and Python across the top, the General page below." width="480">
 
-The rubrics (**General**, **Display**, **Export** and **Folders**) are listed across the top of the window:
+The rubrics (**General**, **Display**, **Export**, **Folders** and **Python**) are listed across the top of the window:
 
 - **General**
   - **Language**.
@@ -283,7 +286,12 @@ The rubrics (**General**, **Display**, **Export** and **Folders**) are listed ac
 - **Display** has four tabs listed at the left of its page:
   - **Interface**: **Show help icons** turns both help icons below off at once. While it is unchecked, the two boxes under it are greyed out and keep their tick, so checking it again brings each icon back as you had set it. **Show formula syntax help** shows or hides the small help icon next to the text fields that accept a formula. It is shown by default. If the field has its own hint, a plain **?** icon stays. **Show F(x)= help** shows or hides the **?** icon that appears at the right of an **F(x)=** cell while you type a column formula (see [Columns computed by a formula](projects-and-workbooks.md#columns-computed-by-a-formula)). It is shown by default and does not change the other icon.
   - **Object Manager**: the same settings as **View ▸ Object Manager** (see [Object Manager](#object-manager)): **Show Axes**, **Show Titles and Legend**, **Show Objects**, the groups to expand by default and **Reset Settings**.
-  - **New**: what a **new** workbook or graph starts with. **Show Metadata Row**, **Show Results Row** and **Show x' Row** set the header rows of new workbooks (see [Header rows](projects-and-workbooks.md#header-rows)). **Decimal comma on tick labels** makes new graphs write 1,5 instead of 1.5. **Default theme** is the theme new graphs start with (**None**, one of the built-in themes, or one of your own); it is the same setting as **Use for new graphs** in the **Theme** tab of Graph Properties (see [Manage your themes](graphs.md#manage-your-themes)). **Legend text from** sets the header row new graphs read for their legend entries. With **Custom…**, a **Template** field appears, filled with the Typst equivalent of the previous choice and saved when you leave it; it is the same field as in the Legend tab of Graph Properties (see [Legend](graphs.md#legend)), and it turns red when the template cannot be read or is empty (an empty template is kept: the entries then have no text). Another choice keeps the template for later. Each graph can then change its own settings, and graphs that already exist, graphs made by scripts and new layers do not change.
+  - **New**: what a **new** workbook or graph starts with.
+    - **Show Metadata Row**, **Show Results Row** and **Show x' Row** set the header rows of new workbooks (see [Header rows](projects-and-workbooks.md#header-rows)).
+    - **Decimal comma on tick labels** makes new graphs write 1,5 instead of 1.5.
+    - **Default theme** is the theme new graphs start with (one of the built-in themes, or one of your own); it is the same setting as **Set as Default** for a theme (see [Graph themes](graphs.md#graph-themes)).
+    - **Legend text from** sets the header row new graphs read for their legend entries. With **Custom…**, a **Template** field appears, filled with the Typst equivalent of the previous choice and saved when you leave it; it is the same field as in the Legend tab of Graph Properties (see [Legend](graphs.md#legend)), and it turns red when the template cannot be read or is empty (an empty template is kept: the entries then have no text). Another choice keeps the template for later.
+    - Each graph can then change its own settings, and graphs that already exist, graphs made by scripts and new layers do not change.
   - **Graphs**: the **Automatic axis range** group sets the empty space left around the data when an axis is automatic, in percent of the data extent: **Left**, **Right**, **Bottom** and **Top** (0 to 100; 0, 0, 1 and 5 by default). **Bottom** and **Top** name the edges of the frame, even on a reversed axis. These are your own preferences, not saved in the project: a new graph computes its ranges once with them and does not follow them afterwards.
 - **Export**
   - **SVG Text** and **PNG Resolution**: the same choices as in **Graph ▸ Export** (see [Export](export.md)). The resolution is remembered for the next sessions.
@@ -292,6 +300,7 @@ The rubrics (**General**, **Display**, **Export** and **Folders**) are listed ac
   - **Configuration folder**: where StokesForge keeps your settings, saved colors and import templates. **Open Folder** shows it in your file manager (and creates it if it does not exist yet), and the list names the files it holds. Your projects are not stored there.
   - **Recovery copies**: the folder of the recovery copies, which is outside the configuration folder.
   - **Default folders**: **Open and Save**, **Import files** and **Export graphs**. Type a path and press <kbd>Enter</kbd>, or click **Browse…**. Leave a field empty to keep the old behavior.
+- **Python**: the Python that each extension runs in, one row per extension, with **Choose…**, **Reset** and **Remove Unused** (see [Extensions](extensions.md)).
 
 <img src="../images/preferences-display-object-manager.png" alt="The Display rubric of Preferences, Object Manager tab: the lists and the groups expanded by default." width="480">
 

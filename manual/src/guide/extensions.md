@@ -89,7 +89,34 @@ If the graph is closed, or another project is opened, the panel becomes a free w
 
 ## Write an extension
 
-The Python side (the file, the tools, the settings) is described in [The pyst API](../scripting/api.md).
+An extension is one Python file. The module `stokesforge_extension` gives you `ui(...)`, which declares the panel, and `@tool`, which marks the function it runs. This one multiplies a curve by a factor chosen with a slider:
+
+```python
+from stokesforge_extension import Result, button, slider, tool, ui
+
+ui(
+    title="Scale",
+    inputs=[("y", "Curve")],
+    widgets=[
+        slider("factor", "Factor", min=0, max=10, default=2),
+        button("apply", "Apply", rescale=True),
+    ],
+)
+
+
+@tool
+def scale(settings, y):
+    return Result({"scaled": y * settings["factor"]}, notes=settings)
+```
+
+1. Save it as `scale.py`.
+2. Choose **Extensions ▸ Open File…** and pick the file.
+3. Select a column in a worksheet and click **Use Selection**, or click **Attach to Graph**: the panel then takes a curve of the graph, and **Data** lists the curves when there are several.
+4. Move the slider or click **Apply**: a new column holds the result.
+
+The function receives the settings and then one read-only numpy array per curve listed in `inputs`. It returns an array, or a `Result` to name the output column and to keep the settings as notes.
+
+The other widgets (`number`, `choice`, `text`) and every option are described at the top of the [module file](https://gitlab.com/askrzypczak/stokesforge/-/blob/main/crates/stokesforge-extensions/python/stokesforge_extension/__init__.py). The [developer documentation](https://gitlab.com/askrzypczak/stokesforge/-/blob/main/docs/python-and-scripting.md) explains how extensions work inside StokesForge.
 
 ### Results when the curve changes
 

@@ -30,6 +30,8 @@ Packages are published with each version on the
 |---|---|---|
 | Windows installer | `StokesForge-<version>-windows-setup.exe` | Windows |
 | Linux x86_64 archive | `StokesForge-<version>-linux-x86_64.tar.gz` | Linux |
+| Linux package (Fedora and relatives) | `StokesForge-<version>-linux-x86_64.rpm` | Linux |
+| Linux package (Debian, Ubuntu) | `StokesForge-<version>-linux-x86_64.deb` | Linux |
 | User manual | `StokesForge-<version>-manual.tar.gz` | This manual, for the same version |
 
 `<version>` is the version number, for example `1.0.0`.
@@ -193,7 +195,7 @@ Some versions change the Python interface of the scripts, and a script written f
 ./install.sh --keep-previous
 ```
 
-The old version keeps its folder. It gets its own command, `stokesforge-<old version>`, and its own menu entry, **StokesForge <old version>**. `stokesforge` and the entry **StokesForge** open the newest version. A later update without `--keep-previous` removes only the version that was current; the versions you kept stay until you remove them with `--uninstall <version>`.
+The old version keeps its folder. It gets its own command, `stokesforge-<old version>`, and its own menu entry, **StokesForge &lt;old version&gt;**. `stokesforge` and the entry **StokesForge** open the newest version. A later update without `--keep-previous` removes only the version that was current; the versions you kept stay until you remove them with `--uninstall <version>`.
 
 Two limits apply to kept versions:
 

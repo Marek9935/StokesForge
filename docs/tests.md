@@ -1,5 +1,39 @@
 # Tests and continuous integration
 
+**Contents**
+
+- [Licenses and notices (#129)](#licenses-and-notices-129)
+- [Three families](#three-families)
+- [Guards not to break](#guards-not-to-break)
+- [The robustness bench](#the-robustness-bench)
+- [Targeted recalculation (#193) — and what to test when relying on it](#targeted-recalculation-193--and-what-to-test-when-relying-on-it)
+- [Randomised sweeps (#522)](#randomised-sweeps-522)
+- [Integration test layout (#683)](#integration-test-layout-683)
+- [Running](#running)
+- [CI (GitHub Actions for Linux and Windows)](#ci-github-actions-for-linux-and-windows)
+- [Intermittent tests (#447)](#intermittent-tests-447)
+- [Local build queue and build modes (#476)](#local-build-queue-and-build-modes-476)
+- [Server thread (#475)](#server-thread-475)
+- [Time report (#452)](#time-report-452)
+- [What to know before writing a test](#what-to-know-before-writing-a-test)
+- [Re-split of interface functions (#124)](#re-split-of-interface-functions-124)
+- [Series groups (#196, #197, #209)](#series-groups-196-197-209)
+- [Copy/paste of cells (#259)](#copypaste-of-cells-259)
+- [Cell input and paste: a single rule (#258)](#cell-input-and-paste-a-single-rule-258)
+- [Composition of graphs (#257)](#composition-of-graphs-257)
+- [Column used by a calculation (#306)](#column-used-by-a-calculation-306)
+- [Transposed sheet affected (#773)](#transposed-sheet-affected-773)
+- [Formulas by identifier (#321, #320)](#formulas-by-identifier-321-320)
+- [Column width (#325)](#column-width-325)
+- [Wide sheet (#534)](#wide-sheet-534)
+- [Drag past the edge (#535)](#drag-past-the-edge-535)
+- [Moving columns (#319)](#moving-columns-319)
+- [Constrained polynomial on a shifted X (#296)](#constrained-polynomial-on-a-shifted-x-296)
+- [Demo project (`demo/`)](#demo-project-demo)
+- [Generated manual pages (#364)](#generated-manual-pages-364)
+- [Manual screenshots (#365)](#manual-screenshots-365)
+- [Analyzing rows (#253)](#analyzing-rows-253)
+
 ## Licenses and notices (#129)
 
 The automatic, blocking job `licenses` installs the versions in

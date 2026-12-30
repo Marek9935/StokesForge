@@ -55,9 +55,9 @@ On a Wayland session this runs it through XWayland.
 
 ### "The Python packages could not be installed"
 
-**Cause.** The first script downloads and installs its Python (the same one the extensions use). That failed, usually because the computer is offline, or because uv, the tool that does it, is missing next to the program.
+**Cause.** The first script prepares its Python (the same one the extensions use). That failed, usually because the disk is full, the installation is damaged, or, for a build made from source, the computer is offline.
 
-**What to do.** Check the internet connection and run the script again. The message names a log file with the details. See [The script console](../scripting/console.md).
+**What to do.** Free some disk space and run the script again. If it still fails, install StokesForge again; for a build made from source, check the internet connection. The message names a log file with the details. See [The script console](../scripting/console.md).
 
 ### The interface is not in the language I want
 
@@ -79,7 +79,7 @@ For the full list of import problems, see [Common problems](../guide/import.md#c
 
 **Cause.** The column becomes **Mixed** when some of its values are not numbers. The usual causes are a wrong **Decimal separator**, a wrong **Delimiter**, header lines read as data, or a word such as `n/a` for a missing value.
 
-**What to do.** Open the wizard with **File ▸ Import ▸ Reopen Last Import…** and check, in this order: the **Decimal separator**, the **Delimiter**, the **Thousands separator**, the **Missing values**, the **Header**, and **Read As** in step 4. The preview shows the effect of each change.
+**What to do.** Open the wizard with **File ▸ Import ▸ Reopen Last Import…** and check, in this order: the **Decimal separator**, the **Delimiter**, the **Thousands separator**, the **Missing values** (under **Advanced**), the header lines (click the line number) and the role of the column (click its letter). The preview shows the effect of each change.
 
 ### The decimal comma
 
@@ -125,7 +125,7 @@ See [Titles and formulas](../guide/graphs.md#titles-and-formulas).
 Check these causes:
 
 - The series is hidden. Tick its visibility box in the Object Manager.
-- The axis has a **Log scale**. Zero and negative values are not drawn on it.
+- The axis has a logarithmic scale (**Log10**, **Ln** or **Log2**). Zero and negative values are not drawn on it.
 - You typed a range in **From** and **to** that does not contain the data. Click **Auto**.
 - You zoomed in. Double-click an empty part of the plot to reset the view.
 - The plot is empty because no Y column was selected: the status bar says "No Y column selected. Select a Y column to plot".
