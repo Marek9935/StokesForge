@@ -24,6 +24,8 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+## [1.3.0] - undated
+
 ### Changed
 
 - **Y axis: Right** in the series window now moves the curve, or the whole group, to a **right Y axis layer** of the same plot area, created if needed; **Left** brings it back; the layer stays once the change was confirmed with OK, and before OK going back leaves nothing. One curve of a group leaves its group. Curves moved right are drawn above the left ones and listed after them in the legend (#769).
