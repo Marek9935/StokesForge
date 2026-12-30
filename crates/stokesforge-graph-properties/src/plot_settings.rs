@@ -999,7 +999,7 @@ mod tests {
             graph: harness.graph,
             tab,
             axis: None,
-            section: Some(AxisSection::Title),
+            section: Some(AxisSection::Axis),
         });
         let mut painted = Vec::new();
         for _ in 0..4 {

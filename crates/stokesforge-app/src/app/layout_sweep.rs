@@ -92,7 +92,7 @@ fn tree_pages() -> Vec<(String, PlotSettingsTab, usize, PlotAxis, AxisSection)> 
             PlotAxis::Top,
         ] {
             for section in [
-                AxisSection::Title,
+                AxisSection::Axis,
                 AxisSection::Scale,
                 AxisSection::Ticks,
                 AxisSection::Labels,

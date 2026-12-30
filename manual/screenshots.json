@@ -42,7 +42,7 @@
   {
     "image": "graphs-properties-axes.png",
     "page": "guide/graphs.md",
-    "shows": "The Graph Properties window on its Axes tab, Bottom axis: the axes as vertical tabs at the left, then title, scale, range and display settings."
+    "shows": "The Graph Properties window on its Axes tab, Bottom axis: the tree at the left, then the sub-tabs Axis, Scale, Ticks and Labels with the Scale page shown."
   },
   {
     "image": "graphs-properties-overlay-axes.png",

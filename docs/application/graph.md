@@ -284,7 +284,7 @@ context menu).
   (`bottom`), **Right** its Y axis (`left`); **Bottom** and **Left** belong to the
   covered layer and are greyed out. Its `top` and `right` fields are never drawn
   and never edited. These two tabs carry the layer's **Own scale** box
-  (`OverlaySpec::x_top` / `y_right`) beside **Show axis** (`AxisSpec::visible`):
+  (`OverlaySpec::x_top` / `y_right`, on Scale) and, like every ordinary axis, **Show axis** (`AxisSpec::visible`, on Axis):
   unticked, the scale fields and Show axis are greyed (tooltip
   `disabled-axis-own-scale-off`) because the layer follows the covered layer.
   Hiding the axis never moves the curves: the scale is kept.
@@ -738,8 +738,8 @@ linked object mode refuses it (`disabled-object-edit-add-graphs`).
 **Tabs** (`state::PlotSettingsTab`, `plot-tab-*` keys, in English):
 "General" (title and its color, background, Text color and Axes color, Font and Text scale), "Plot Area" (layer title,
 grid lines), "Axes" (one side of the cell at a time, chosen in the vertical
-strip at the left of the page: axis title (quantity and units), scale, display,
-axis color; see "Axis pages: four sides" below),
+tree, then the sub-tabs Axis (show, color, title), Scale, Ticks (with the
+gridlines) and Labels; see "Axis pages: four sides" below),
 "Legend" and "Theme". The series no longer have a tab (#179): they have their
 own window, **Series Properties**, described below. The texts of the whole window are `plot-*` keys
 of the `en` catalog (tooltip in a `.hint` attribute), following the glossary
@@ -778,7 +778,7 @@ Auto-capable number field like the Legend page's (`text_size_row`,
 `quantities::TEXT_FORMAT_SIZE`): Graph › **Title size** under Title color,
 Plot Area › **Layer title size** under Layer title, Axes › **Axis title size**
 under the axis title color and **Tick label size** under Show tick labels
-(Display; none on a mirror axis, which follows the opposite one), Legend ›
+(Labels; none on a mirror axis, which follows the opposite one), Legend ›
 **Font size (pt)**. Auto reads « Auto (N) », N = built-in size times the graph
 scale, in full (the size field is `wide`); a typed size is **absolute** (the
 scale does not multiply it, and the field shows what was typed). The tick label
@@ -1108,14 +1108,15 @@ in `stokesforge-plot` (read before writing, as requested):
   `PanelSpec::title`, grid of the bottom and left axes;
 - **Axes**: the four sides of the cell, Bottom, Left, Right, Top, on every
   layer (#396, "Axis pages: four sides" below): `AxisSpec::label`,
-  `unit`, `scale` (`AxisScale::Linear`/`Log`), `visible`, `grid`, the
+  `unit`, `scale` (`AxisScale::Linear`/`Log`), `visible` (Axis), `grid`
+  (Ticks), the
   "From" / "to" limits (#344: **neither an "Inverted axis" box nor an "Auto range" box**;
   "From" and "to" are always editable, show the computed limits as long as
   `auto_range` is true (in display order, the upper limit first
   on an inverted axis), an input freezes both limits (`auto_range` false,
   `inverted = De > À`), the "Auto" button makes `auto_range` true again keeping
-  the direction), then the "Ticks" section (tick marks, direction, minor ticks)
-  and its collapsible "Advanced" block (`tick_length`, `minor_tick_length`,
+  the direction), then the "Ticks" section (tick marks, direction, minor ticks,
+  gridlines) and its collapsible "Advanced" block (`tick_length`, `minor_tick_length`,
   `tick_width`, `tick_mark_color`, closed by default, `Form::collapsible`);
   `graph-properties/plot_settings/axes_page.rs`, `axis_editor` and `mirror_axis_editor` (same
   sections, each for itself);

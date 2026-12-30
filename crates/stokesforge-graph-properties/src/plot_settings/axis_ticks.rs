@@ -240,12 +240,13 @@ pub(super) fn tick_direction_row(
     enabled: bool,
     reason: String,
 ) -> bool {
-    let enabled = enabled && axis.ticks;
-    let reason = if axis.ticks {
-        reason
-    } else {
+    // The mirror off wins over the ticks off: it is what to fix first.
+    let reason = if enabled {
         tr!("disabled-ticks-off")
+    } else {
+        reason
     };
+    let enabled = enabled && axis.ticks;
     let options = [
         ChoiceOption::new(TickDirection::Out, tr!("plot-axes-tick-out")),
         ChoiceOption::new(TickDirection::In, tr!("plot-axes-tick-in")),
@@ -265,7 +266,7 @@ pub(super) fn tick_direction_row(
     })
 }
 
-/// The tick rows.
+/// The rows of the Ticks sub-tab: tick marks and gridlines.
 pub(super) fn axis_ticks_section(
     form: &mut Form<'_>,
     page: &TargetPage<'_>,
@@ -276,6 +277,7 @@ pub(super) fn axis_ticks_section(
     commit |= form.checkbox(&mut axis.ticks, tr!("plot-axes-show-ticks"), None);
     commit |= tick_direction_row(form, axis, true, String::new());
     commit |= minor_ticks_rows(form, page, axis, true, String::new());
+    commit |= form.checkbox(&mut axis.grid, tr!("plot-axes-show-gridlines"), None);
     commit |= advanced_ticks_block(form, page, axis, true, String::new(), env);
     commit
 }

@@ -3769,14 +3769,15 @@ impl PlotAxis {
 /// Scale each time the window is opened.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum AxisSection {
-    /// The axis title (and the unit of a derived top axis).
-    Title,
+    /// The axis itself: shown or not, its color and its title (and the unit
+    /// of a derived top axis).
+    Axis,
     /// Type and range.
     #[default]
     Scale,
-    /// Tick marks.
+    /// Tick marks and gridlines.
     Ticks,
-    /// Display: axis, numbers, gridlines, color.
+    /// The numbers of the ticks.
     Labels,
 }
 
@@ -3784,7 +3785,7 @@ impl AxisSection {
     /// Label of the sub-tab.
     pub fn label(self) -> String {
         match self {
-            AxisSection::Title => tr!("plot-axis-tab-title"),
+            AxisSection::Axis => tr!("plot-axis-tab-axis"),
             AxisSection::Scale => tr!("plot-axis-tab-scale"),
             AxisSection::Ticks => tr!("plot-axis-tab-ticks"),
             AxisSection::Labels => tr!("plot-axis-tab-labels"),
@@ -3865,7 +3866,7 @@ impl PlotTarget {
     /// The action that opens the properties of this component on `graph`.
     pub fn open_settings(self, graph: NodeId) -> Action {
         let (tab, axis) = self.settings_page();
-        let section = matches!(self, PlotTarget::AxisTitle(_)).then_some(AxisSection::Title);
+        let section = matches!(self, PlotTarget::AxisTitle(_)).then_some(AxisSection::Axis);
         Action::OpenPlotSettings {
             graph,
             tab,
@@ -8544,7 +8545,7 @@ impl AppState {
                     _ => (PlotSettingsTab::Graph, None, 0, None),
                 };
                 let section = matches!(target, T::Text(TextTarget::AxisTitle { .. }))
-                    .then_some(AxisSection::Title);
+                    .then_some(AxisSection::Axis);
                 self.open_plot_settings(graph, tab, axis, section);
                 if let Some(edit) = self.plot_edit.as_mut() {
                     edit.selected_panel = panel;

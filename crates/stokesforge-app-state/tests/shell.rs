@@ -8750,7 +8750,7 @@ fn each_route_opens_its_page_and_sub_tab() {
     state.dispatch(PlotTarget::AxisTitle(PlotAxis::Left).open_settings(graph));
     assert_eq!(
         page(&state),
-        (PlotSettingsTab::Axes, PlotAxis::Left, AxisSection::Title)
+        (PlotSettingsTab::Axes, PlotAxis::Left, AxisSection::Axis)
     );
     state.dispatch(PlotTarget::Axis(PlotAxis::Bottom).open_settings(graph));
     assert_eq!(
@@ -8766,7 +8766,7 @@ fn each_route_opens_its_page_and_sub_tab() {
     });
     assert_eq!(
         page(&state),
-        (PlotSettingsTab::Axes, PlotAxis::Left, AxisSection::Title)
+        (PlotSettingsTab::Axes, PlotAxis::Left, AxisSection::Axis)
     );
     for (target, tab) in [
         (PlotTarget::Background, PlotSettingsTab::Essentials),

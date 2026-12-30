@@ -178,7 +178,7 @@ pub(super) fn write_auto_range(
     *axis != *before
 }
 
-/// Axis page: the sub-tabs (Title, Scale, Ticks, Labels) stay at the top, only
+/// Axis page: the sub-tabs (Axis, Scale, Ticks, Labels) stay at the top, only
 /// the page of the sub-tab scrolls (S-L9, #686). The side is chosen in the
 /// tree, which greys what another layer holds (#396); `chosen_axis` is moved to
 /// a usable side when the chosen one is taken. What each side edits is the rule
@@ -214,26 +214,22 @@ pub(super) fn axes_settings_page(
             let scale = TextBasis::of(spec);
             let at = (panel_index, *chosen_axis);
             // The sub-tabs that have something for this side: a mirror
-            // side has no scale of its own, and only the top has a title
-            // (of its unit). The chosen one is kept, shown otherwise (#686).
+            // side has no scale of its own. The chosen one is kept, shown
+            // otherwise (#686).
             let sections: Vec<(AxisSection, String)> = [
-                AxisSection::Title,
+                AxisSection::Axis,
                 AxisSection::Scale,
                 AxisSection::Ticks,
                 AxisSection::Labels,
             ]
             .into_iter()
-            .filter(|section| match section {
-                AxisSection::Title => !side.mirror || field == AxisSide::Top,
-                AxisSection::Scale => !side.mirror,
-                AxisSection::Ticks | AxisSection::Labels => true,
-            })
+            .filter(|section| !side.mirror || *section != AxisSection::Scale)
             .map(|section| (section, section.label()))
             .collect();
             let section = if sections.iter().any(|(s, _)| s == chosen_section) {
                 *chosen_section
             } else {
-                AxisSection::Ticks
+                AxisSection::Axis
             };
             tab_strip(
                 ui,
@@ -331,11 +327,11 @@ pub(super) fn axes_settings_page(
 
 /// Edits a mirror axis (#176): it takes the scale of the opposite axis and has neither
 /// its own title nor axis color; one chooses to show it, with or without
-/// tick labels, and to set its ticks (like any axis, each for itself). "Show"
-/// heads every sub-tab, since all depend on it.
+/// tick labels, and to set its ticks (like any axis, each for itself). "Show
+/// mirror axis" is on the Axis sub-tab only; the others say so when it is off.
 ///
-/// On the top axis (`bottom_scale` is `Some`), the Title sub-tab holds the unit
-/// derived from the bottom axis and its title (#657).
+/// On the top axis (`bottom_scale` is `Some`), the Axis sub-tab also holds the
+/// unit derived from the bottom axis and its title (#657).
 fn mirror_axis_editor(
     form: &mut Form<'_>,
     page: &TargetPage<'_>,
@@ -344,9 +340,10 @@ fn mirror_axis_editor(
     bottom_scale: Option<AxisScale>,
     section: AxisSection,
 ) -> bool {
-    let mut commit = form.checkbox(&mut axis.mirror, tr!("plot-axes-show-mirror"), None);
+    let mut commit = false;
     match section {
-        AxisSection::Title => {
+        AxisSection::Axis => {
+            commit |= form.checkbox(&mut axis.mirror, tr!("plot-axes-show-mirror"), None);
             if let Some(bottom_scale) = bottom_scale {
                 commit |= derived_unit_rows(
                     form,
@@ -356,6 +353,7 @@ fn mirror_axis_editor(
                     tr!("disabled-mirror-off"),
                 );
             }
+            form.note(tr!("plot-axes-mirror-note"));
         }
         // Not offered: a mirror side takes the scale of the opposite one.
         AxisSection::Scale => {}
@@ -388,7 +386,7 @@ fn mirror_axis_editor(
                 .on_disabled_hover_text(tr!("disabled-mirror-off"))
                 .changed()
             });
-            commit |= label_every_row(form, page, axis, axis.mirror);
+            commit |= label_every_row(form, page, axis, axis.mirror, tr!("disabled-mirror-off"));
             // A derived top axis writes its own numbers (#657), so its notation
             // and digits are its own too (#689); the bottom's factor never
             // applies there.
@@ -399,14 +397,13 @@ fn mirror_axis_editor(
                 commit |= label_notation_row(form, axis, true);
                 commit |= label_digits_row(form, page, axis, true);
             }
-            form.note(tr!("plot-axes-mirror-note"));
         }
     }
     commit
 }
 
-/// Edits one sub-tab of an [`AxisSpec`]: its title, its scale, its ticks or its
-/// display. Returns `true` if the draft must be committed — see the head doc
+/// Edits one sub-tab of an [`AxisSpec`]: the axis, its scale, its ticks or its
+/// labels. Returns `true` if the draft must be committed — see the head doc
 /// of `plot_settings_window`.
 #[allow(clippy::too_many_arguments)]
 fn axis_editor(
@@ -423,12 +420,12 @@ fn axis_editor(
     // it covers: what depends on the scale is dead (#396).
     let scale_enabled = own_scale.as_deref().copied().unwrap_or(true);
     match section {
-        AxisSection::Title => axis_title_rows(form, page, axis, scale, env),
+        AxisSection::Axis => axis_title_rows(form, page, axis, scale, scale_enabled, env),
         AxisSection::Scale => {
             axis_scale_rows(form, page, axis, (computed, hidden), own_scale.take(), at)
         }
         AxisSection::Ticks => axis_ticks_section(form, page, axis, env),
-        AxisSection::Labels => axis_display_rows(form, page, axis, scale, scale_enabled, env),
+        AxisSection::Labels => axis_display_rows(form, page, axis, scale, scale_enabled),
     }
 }
 

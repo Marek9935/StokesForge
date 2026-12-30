@@ -230,9 +230,9 @@ when no series is attached to it, it controls `AxisSpec::mirror`
 occupies this side (`AxisRef::blocked`). The checkbox of the
 "Axes" group controls its axes and stays mixed as long as a mirror is unchecked; its
 Properties open the axis page (Top and Right axes: `mirror_axis_editor`,
-"Show mirror axis", "Show tick labels", "Show
+"Show mirror axis" on Axis; "Show
 ticks", their direction, the subticks and the "Advanced" block of the
-tick marks, no title or axis color). **Closed frame** (#344):
+tick marks on Ticks; "Show tick labels" on Labels; no title or axis color). **Closed frame** (#344):
 `compose::frame_closed` / `set_frame_closed` (which count a right axis layer of
 the cell as holding the right side, #769), `Action::SetClosedFrame`, history
 pattern `PlotEditKind::ClosedFrame` (**one** undoable entry) still

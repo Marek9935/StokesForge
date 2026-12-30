@@ -288,6 +288,16 @@ A side that another layer of the same plot area already uses is grayed out. Hove
 
 <img src="../images/graphs-properties-axes.png" alt="The Graph Properties window on the Bottom axis of a layer: the tree at the left, the axis sub-pages at the right." width="480">
 
+### Axis
+
+The page of an axis has four sub-tabs: **Axis**, **Scale**, **Ticks** and **Labels**.
+
+The **Axis** sub-tab holds:
+
+- **Show axis**
+- **Axis color**, which sets the line, the ticks and the tick labels. Gridlines use the same color, faded. An axis of an overlay layer has its own gridlines, at its own ticks.
+- **Title**, its color and its size (see below).
+
 ### Axis title
 
 The **Axis title** field is one free text. Write the name and the units together, for example `Wavenumber / cm⁻¹`. It accepts formulas (see [Titles and formulas](#titles-and-formulas)).
@@ -300,7 +310,7 @@ You can also double-click an axis title on the figure to edit it in place.
 
 ### Scale and range
 
-In the **Scale** section:
+In the **Scale** sub-tab:
 
 - Pick the scale of the axis in the **Type** list: **Linear**, **Log10**, **Ln**, **Log2**, **Reciprocal**, **Offset Reciprocal**, **Probability**, **Probit** or **Logit**. The three logarithmic scales place a point in the same spot; only the ticks differ: powers of 10 on **Log10**, of e on **Ln** (written e⁻¹, e⁰, e¹, e²…), of 2 on **Log2** (written 1, 2, 4, 8…, and 2²¹ for the very large ones). Zero and negative values are not drawn on a logarithmic axis. A logarithmic axis that covers less than two decades (or less than two powers of e, or of 2) shows round values (2, 5, 10…) instead of powers. **Minor ticks per interval** appears only on a linear axis.
 - **Reciprocal** plots -1/x and shows one side of 0 at a time: **Auto** keeps the positive side, and a range across 0 is refused (the field turns red and says so). **Offset Reciprocal** plots -1/(x + **Offset**); the **Offset** row appears under the list only on this scale, 273.15 by default (°C to K). **Probability**, **Probit** and **Logit** take data as fractions strictly between 0 and 1. **Probability** and **Logit** are labelled in fractions (0.001, 0.01, 0.1, 0.5, 0.9, 0.99, 0.999…); **Probit** is labelled in probits, 5 plus the normal quantile (3, 4, 5, 6, 7, with finer steps when you zoom in); values outside are not drawn, and zoom and pan stop before 0 and 1. On these scales, except Probit, the ticks are not evenly spaced, and a label that would touch another is left out (its tick stays). Picking one of them while the range is fixed and cannot be shown gives the range back to **Auto**.
@@ -315,22 +325,28 @@ When you add a series that goes beyond the range (by dragging columns onto the g
 
 <img src="../images/graphs-axes-log-scale.png" alt="The Bottom axis with the Log10 scale picked." width="480">
 
-### Display and ticks
+### Ticks
 
-The **Display** section has these options:
+The **Ticks** sub-tab has these options:
 
-- **Show axis**
-- **Show gridlines**
-- **Show tick labels**, with **Tick label size** under it: **Auto (N)** is the size drawn, scale included, and a size you type is kept as typed. Each axis has its own, and the room around the axis follows it
 - **Show ticks**
+- **Tick direction** (**Outward**, **Inward** or **Both sides**)
 - **Show minor ticks**, with **Minor ticks per interval**
-- **Decimal comma on tick labels**, which writes 1,5 instead of 1.5 on every axis of the graph. New graphs start with the choice set in **File ▸ Preferences… ▸ Display ▸ New**
+- **Show gridlines**
 
-The **Ticks** section sets the **Tick direction** (**Outward**, **Inward** or **Both sides**) and **Label every**. The last field writes only one tick label out of the number you give. Open **Advanced** for tick lengths, tick width and tick color.
+Open **Advanced** for tick lengths, tick width and tick color.
+
+### Labels
+
+The **Labels** sub-tab is about the numbers of the ticks:
+
+- **Show tick labels**, with **Tick label size** under it: **Auto (N)** is the size drawn, scale included, and a size you type is kept as typed. Each axis has its own, and the room around the axis follows it
+- **Label every** writes only one tick label out of the number you give
+- **Decimal comma on tick labels**, which writes 1,5 instead of 1.5 on every axis of the graph. New graphs start with the choice set in **File ▸ Preferences… ▸ Display ▸ New**
 
 The number of tick labels follows the length of the axis: a short axis, for example a narrow plot area, writes fewer numbers so they never touch. **Label every** applies on top of that.
 
-Three rows of the **Display** section change how the tick labels are written, never the data:
+Three rows of the **Labels** sub-tab change how the tick labels are written, never the data:
 
 - **Multiply labels by** writes each tick label times the number you type. With 100, a tick at 0.5 reads 50, so data stored as fractions can be shown in percent. The ticks fall on round displayed numbers (with 2.54, at 0.5, 1, 1.5…), and **From**, **To** and the lines of the **Reference lines** section are shown and typed in the same displayed numbers; the file keeps the data values. The factor must be above 0. It applies on the **Linear**, **Reciprocal**, **Offset Reciprocal**, **Probability** and **Logit** scales; on the others, whose labels are powers or probits, the row is grayed out, the number is kept, and it applies again if you pick a scale that takes it. A mirror axis follows the axis it repeats.
 
@@ -340,8 +356,6 @@ Three rows of the **Display** section change how the tick labels are written, ne
 
 The rows are grayed out while **Show tick labels** is off. **Multiply labels by** is never carried by a theme.
 
-**Axis color** sets the line, the ticks and the tick labels. Gridlines use the same color, faded. An axis of an overlay layer has its own gridlines, at its own ticks.
-
 ### Reference lines
 
 To see a level clearly without turning on the gridlines, such as the zero of a signal, use the **Reference lines** page of the layer. Each active axis (Bottom, Left, and Right when a curve is on it) has its own list. Click **Add Line** to add a line at 0, then type the value you want in its field; **Remove** takes a line out. The line is a straight line across the plot area, drawn under the curves. Under its value, each line has its own color and dash (**Solid**, **Dashed** or **Dotted**). With the color on **Auto** the line takes the color of the axis, faded; a color you pick is drawn exactly as picked. **Ctrl+Z** undoes each change.
@@ -350,11 +364,11 @@ A line is drawn only when its value lies inside the visible range of the axis. A
 
 ### Mirror axes
 
-To repeat a scale on the opposite side of the plot, choose **Graph ▸ Top Mirror Axis** or **Graph ▸ Right Mirror Axis**. A mirror axis repeats the scale of the opposite axis and has no title (except the top axis when it shows its own unit, see below). You can also tick **Show mirror axis** in the **Axes** tab. A mirror axis and an overlay axis cannot share a side: while a mirror is shown, the same side is grayed out for an overlay layer, and the other way round. Adding an overlay axis on a side that shows a mirror turns the mirror off; **Undo** brings both back.
+To repeat a scale on the opposite side of the plot, choose **Graph ▸ Top Mirror Axis** or **Graph ▸ Right Mirror Axis**. A mirror axis repeats the scale of the opposite axis and has no title (except the top axis when it shows its own unit, see below). You can also tick **Show mirror axis** on the **Axis** sub-tab of the Top or Right axis; a mirror axis has no **Scale** sub-tab, and its **Ticks** and **Labels** settings are grayed out until the box is ticked. A mirror axis and an overlay axis cannot share a side: while a mirror is shown, the same side is grayed out for an overlay layer, and the other way round. Adding an overlay axis on a side that shows a mirror turns the mirror off; **Undo** brings both back.
 
 #### Showing another unit on the top axis
 
-A top mirror axis can also show a **second unit computed from the bottom axis**, as is usual in spectroscopy: nanometres at the bottom, wavenumber in cm⁻¹ at the top. In **Axes**, pick **Top**, open **Advanced** and choose a **Unit**: **Same as bottom** (the default), **nm → cm⁻¹**, **nm → eV**, **cm⁻¹ → nm**, **cm⁻¹ → eV** or **eV → nm**. Each top number sits above the bottom value it comes from (500 nm under 20000 cm⁻¹), so the top ticks fall on round values of the new unit and are not evenly spaced. They follow zoom and pan, and the exported figure shows the same numbers. The top axis carries no curves of its own; the **Top axis title** field under the list is empty until you write one, for example *Wavenumber / cm⁻¹*. The list is available while **Show mirror axis** is ticked and the bottom scale is **Linear** or **Log10**; otherwise it is grayed out and says why. **Multiply labels by** on the bottom axis does not apply to the top numbers. When the bottom range crosses 0, a unit of the form 1/x shows the numbers of both sides (negative on the left) and leaves out the crowded ones near 0. Under a closed frame (the Light and Dark themes) the top keeps its numbers and tick marks when it has a unit; without one it stays a plain line. Adding an overlay axis on the top turns the mirror and its unit off; **Undo** brings both back.
+A top mirror axis can also show a **second unit computed from the bottom axis**, as is usual in spectroscopy: nanometres at the bottom, wavenumber in cm⁻¹ at the top. Pick the **Top** axis, open its **Axis** sub-tab and choose a **Unit**: **Same as bottom** (the default), **nm → cm⁻¹**, **nm → eV**, **cm⁻¹ → nm**, **cm⁻¹ → eV** or **eV → nm**. Each top number sits above the bottom value it comes from (500 nm under 20000 cm⁻¹), so the top ticks fall on round values of the new unit and are not evenly spaced. They follow zoom and pan, and the exported figure shows the same numbers. The top axis carries no curves of its own; the **Top axis title** field under the list is empty until you write one, for example *Wavenumber / cm⁻¹*. The list is available while **Show mirror axis** is ticked and the bottom scale is **Linear** or **Log10**; otherwise it is grayed out and says why. **Multiply labels by** on the bottom axis does not apply to the top numbers. When the bottom range crosses 0, a unit of the form 1/x shows the numbers of both sides (negative on the left) and leaves out the crowded ones near 0. Under a closed frame (the Light and Dark themes) the top keeps its numbers and tick marks when it has a unit; without one it stays a plain line. Adding an overlay axis on the top turns the mirror and its unit off; **Undo** brings both back.
 
 ## Legend
 
