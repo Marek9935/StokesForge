@@ -21,7 +21,9 @@ use crate::import_body::ImportRequests;
 use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
-use stokesforge_widgets::menu_sections::{caret_button, menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::{
+    caret_button, drop_down, menu_choice, MenuEntry, MenuSections,
+};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
 use stokesforge_widgets::theme;
 
@@ -174,20 +176,7 @@ fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportReques
             },
         );
         if overflow {
-            let more = caret_button(
-                ui,
-                tr!("import-files-more", count = hidden),
-                Icon::CaretDown,
-            )
-            .on_hover_text(tr!("import-files-more", "hint"));
-            egui::Popup::from_toggle_button_response(&more)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| {
-                    if let Some(i) = file_list(ui, &tabs, &marks, current) {
-                        picked = Some(i);
-                        ui.close();
-                    }
-                });
+            picked = more_files(ui, &tabs, &marks, current, hidden).or(picked);
         }
         // The state of the file shown, by its icon.
         if status == ShownFileStatus::Refused {
@@ -232,6 +221,32 @@ fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportReques
     if removed {
         state.remove_import_path(current);
     }
+}
+
+/// The « + N more » button and its list of every file. Returns the file picked.
+fn more_files(
+    ui: &mut egui::Ui,
+    tabs: &[(usize, String)],
+    marks: &[stokesforge_app_state::state::FileMark],
+    current: usize,
+    hidden: usize,
+) -> Option<usize> {
+    let more = caret_button(
+        ui,
+        tr!("import-files-more", count = hidden),
+        Icon::CaretDown,
+    )
+    .on_hover_text(tr!("import-files-more", "hint"));
+    let mut picked = None;
+    egui::Popup::from_toggle_button_response(&more)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            if let Some(i) = file_list(ui, tabs, marks, current) {
+                picked = Some(i);
+                ui.close();
+            }
+        });
+    picked
 }
 
 /// Memory key of the file list's filter text (#716).
@@ -613,9 +628,7 @@ pub(crate) fn footer_buttons(
         tr!("import-footer-to", value = destination),
         Icon::CaretUp,
     );
-    egui::Popup::from_toggle_button_response(&button)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| destination_menu(ui, state));
+    drop_down(&button, |ui| destination_menu(ui, state));
     // The folder of the new workbooks: unused when importing into the active
     // workbook, so greyed out then.
     let choices = state.import_folder_choices();
@@ -631,10 +644,7 @@ pub(crate) fn footer_buttons(
         );
         let shown = ui.add_enabled_ui(!into_active, |ui| {
             let button = caret_button(ui, label, Icon::CaretUp);
-            egui::Popup::from_toggle_button_response(&button)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| import_to::folder_menu(ui, &choices, &folder))
-                .and_then(|menu| menu.inner)
+            drop_down(&button, |ui| import_to::folder_menu(ui, &choices, &folder)).flatten()
         });
         shown
             .response
@@ -649,9 +659,7 @@ pub(crate) fn footer_buttons(
         tr!("import-footer-template", value = template),
         Icon::CaretUp,
     );
-    egui::Popup::from_toggle_button_response(&button)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| template_menu(ui, state, requests));
+    drop_down(&button, |ui| template_menu(ui, state, requests));
 }
 
 fn destination_menu(ui: &mut egui::Ui, state: &mut AppState) {
@@ -747,11 +755,17 @@ fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportR
         }
     });
     sections.section(ui, true, |ui| {
-        if ui.button(tr!("import-template-menu-save")).clicked() {
+        if ui
+            .add(MenuEntry::new(tr!("import-template-menu-save")))
+            .clicked()
+        {
             requests.checks.push(CheckCmd::SaveOpen);
             ui.close();
         }
-        if ui.button(tr!("import-template-menu-manage")).clicked() {
+        if ui
+            .add(MenuEntry::new(tr!("import-template-menu-manage")))
+            .clicked()
+        {
             requests.checks.push(CheckCmd::ManageOpen);
             ui.close();
         }
@@ -811,5 +825,150 @@ mod tests {
             shown.iter().any(|t| t == "alpha.csv") && shown.iter().any(|t| t == "kinetic.csv"),
             "emptied by the pick: {shown:?}"
         );
+    }
+
+    use crate::import_body::test_bench::{bench, Bench, SURE};
+    use stokesforge_app_state::tr;
+    use stokesforge_ui_testkit::key;
+
+    /// The footer of the Import window painted alone, with what it asked.
+    struct Footer {
+        bench: Bench,
+        ctx: egui::Context,
+        asked: Vec<CheckCmd>,
+        shown: Vec<stokesforge_ui_testkit::Text>,
+    }
+
+    impl Footer {
+        /// With one template saved for the file.
+        fn new() -> Self {
+            let mut bench = bench(SURE);
+            bench.state.check_review_sync();
+            bench.state.template_save_open();
+            bench.state.template_save_commit();
+            assert_eq!(bench.state.template_rows().len(), 1, "a template");
+            let mut footer = Self {
+                bench,
+                ctx: context(),
+                asked: Vec::new(),
+                shown: Vec::new(),
+            };
+            footer.pass(Vec::new());
+            footer.pass(Vec::new());
+            footer
+        }
+
+        fn paint(ui: &mut egui::Ui, bench: &mut Bench, asked: &mut Vec<CheckCmd>) {
+            let mut requests = ImportRequests::default();
+            ui.horizontal(|ui| footer_buttons(ui, &mut bench.state, &mut requests));
+            asked.append(&mut requests.checks);
+        }
+
+        fn pass(&mut self, events: Vec<egui::Event>) {
+            let (bench, asked) = (&mut self.bench, &mut self.asked);
+            let shapes = image(&self.ctx, events, |ui| Self::paint(ui, bench, asked));
+            self.shown = texts(&shapes);
+        }
+
+        fn click(&mut self, pos: egui::Pos2) {
+            let (bench, asked) = (&mut self.bench, &mut self.asked);
+            click(&self.ctx, pos, egui::PointerButton::Primary, |ui| {
+                Self::paint(ui, bench, asked)
+            });
+            for _ in 0..3 {
+                self.pass(Vec::new());
+            }
+        }
+
+        fn find(&self, start: &str) -> Option<egui::Pos2> {
+            self.shown
+                .iter()
+                .find(|t| t.text.starts_with(start))
+                .map(|t| t.center)
+        }
+
+        fn at(&self, start: &str) -> egui::Pos2 {
+            self.find(start)
+                .unwrap_or_else(|| panic!("{start} not painted: {:?}", self.shown))
+        }
+
+        /// A row of the open menu: the footer button itself may read the same.
+        fn row(&self, text: &str) -> egui::Pos2 {
+            let button = self.at(&tr!("import-footer-template", value = ""));
+            self.shown
+                .iter()
+                .find(|t| t.text == text && t.center.y > button.y + 8.0)
+                .unwrap_or_else(|| panic!("no row {text}: {:?}", self.shown))
+                .center
+        }
+
+        fn is_open(&self) -> bool {
+            self.find(&tr!("import-template-menu-manage")).is_some()
+        }
+
+        fn open(&mut self) {
+            let button = self.at(&tr!("import-footer-template", value = ""));
+            self.click(button);
+            assert!(self.is_open(), "the menu opens");
+        }
+    }
+
+    /// #770: the Template menu is a menu like the others: its rows touch and
+    /// take its width, the rule keeps it open, each entry asks its command and
+    /// closes it, and a click outside or Escape only closes it. Witnesses: a
+    /// plain popup in place of `drop_down`; no `ui.close()` after an entry.
+    #[test]
+    fn the_template_menu_is_a_menu() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut footer = Footer::new();
+        let auto = tr!("common-auto");
+        let save = tr!("import-template-menu-save");
+        let manage = tr!("import-template-menu-manage");
+        let template = footer.bench.state.template_rows()[0].name.clone();
+        footer.open();
+        let ys = [&auto, &template, &save, &manage].map(|text| footer.row(text).y);
+        assert!((ys[1] - ys[0] - 22.0).abs() < 0.6, "touching: {ys:?}");
+        assert!((ys[3] - ys[2] - 22.0).abs() < 0.6, "touching: {ys:?}");
+        assert!((ys[2] - ys[1] - 25.0).abs() < 0.6, "one rule: {ys:?}");
+        footer.click(egui::pos2(footer.row(&save).x, (ys[1] + ys[2]) / 2.0));
+        assert!(footer.is_open(), "the rule keeps it open");
+        assert!(footer.asked.is_empty(), "{:?}", footer.asked);
+        // The short « Auto » row answers as far as the longest entry reaches.
+        let longest = footer.row(&manage).x;
+        let right = longest + (longest - footer.row(&auto).x) - 4.0;
+        footer.click(egui::pos2(right, ys[0]));
+        assert!(
+            matches!(footer.asked[..], [CheckCmd::UseAuto]),
+            "{:?}",
+            footer.asked
+        );
+        assert!(!footer.is_open(), "an entry closes it");
+        for text in [&template, &save, &manage] {
+            footer.asked.clear();
+            footer.open();
+            footer.click(footer.row(text));
+            let asked = &footer.asked[..];
+            assert!(
+                match asked {
+                    [CheckCmd::UseTemplate(name)] => text == &template && *name == template,
+                    [CheckCmd::SaveOpen] => text == &save,
+                    [CheckCmd::ManageOpen] => text == &manage,
+                    _ => false,
+                },
+                "{text}: {asked:?}"
+            );
+            assert!(!footer.is_open(), "{text} closes it");
+        }
+        footer.asked.clear();
+        footer.open();
+        footer.click(egui::pos2(1300.0, 800.0));
+        assert!(!footer.is_open(), "a click outside closes it");
+        footer.open();
+        footer.pass(vec![key(egui::Key::Escape)]);
+        footer.pass(Vec::new());
+        assert!(!footer.is_open(), "Escape closes it");
+        assert!(footer.asked.is_empty(), "{:?}", footer.asked);
     }
 }

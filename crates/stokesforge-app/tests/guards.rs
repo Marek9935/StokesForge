@@ -721,20 +721,15 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
             continue;
         }
         let source = file.production();
-        let zones: Vec<(usize, usize)> = if file.path == IMPORT_TEMPLATE_MENU {
-            Vec::new()
-        } else {
-            let mut zones = menu_zones(&source.mask);
-            zones.extend(
-                functions(&source.mask)
-                    .into_iter()
-                    .filter_map(|(position, _)| body(&source.mask, position))
-                    .filter(|(start, end)| {
-                        (*start..*end).any(|i| starts_with_at(&source.mask, i, "ui.close()"))
-                    }),
-            );
-            zones
-        };
+        let mut zones = menu_zones(&source.mask);
+        zones.extend(
+            functions(&source.mask)
+                .into_iter()
+                .filter_map(|(position, _)| body(&source.mask, position))
+                .filter(|(start, end)| {
+                    (*start..*end).any(|i| starts_with_at(&source.mask, i, "ui.close()"))
+                }),
+        );
         for i in 0..source.mask.len() {
             let raw_button = starts_with_at(&source.mask, i, ".button(")
                 || (starts_with_at(&source.mask, i, "Button::new(")
@@ -766,10 +761,6 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
     found
 }
 
-/// The template drop-down of the import window, whose menus are not on the
-/// helper yet (#770).
-const IMPORT_TEMPLATE_MENU: &str = "import-wizard/import_body/grid/screen.rs";
-
 /// Is there at `i` a menu bar built without the configuration of the helper?
 fn unconfigured_menu_bar(mask: &[char], i: usize) -> bool {
     if !starts_with_at(mask, i, "MenuBar::new()") {
@@ -785,7 +776,7 @@ fn unconfigured_menu_bar(mask: &[char], i: usize) -> bool {
 /// Rule of `docs/menus.md` § Rules: right-click menus go through
 /// `menu_sections::context_menu`, submenus and menu buttons through
 /// `menu_button`, entries through `MenuEntry`, the menu bar through
-/// `menu_config`. One exemption, [`IMPORT_TEMPLATE_MENU`], for its buttons.
+/// `menu_config`; a drop-down of a caret button through `drop_down`.
 #[test]
 fn menus_go_through_the_helper() {
     let sources = sources::sources();
@@ -3949,7 +3940,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 310),
+    ("widgets/", 311),
     ("shared-pieces/", 50),
     ("graph-properties/", 19),
     ("analysis-forms/", 11),

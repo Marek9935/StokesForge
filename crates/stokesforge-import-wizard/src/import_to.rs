@@ -151,9 +151,12 @@ pub(super) fn folder_menu(
                     } else {
                         choice.label.rsplit(" / ").next().unwrap_or(&choice.label)
                     };
+                    // The indent is inside the row, which keeps the menu's full
+                    // width (a row in a `horizontal` would not).
                     let clicked = ui
-                        .horizontal(|ui| {
-                            ui.add_space(theme::SPACE_SECTION * 2.0 * choice.depth as f32);
+                        .scope(|ui| {
+                            ui.spacing_mut().button_padding.x +=
+                                theme::SPACE_SECTION * 2.0 * choice.depth as f32;
                             menu_choice(ui, selected, name).clicked()
                         })
                         .inner;
@@ -204,7 +207,7 @@ pub(super) fn folder_menu(
 mod tests {
     use super::*;
     use stokesforge_core::Project;
-    use stokesforge_ui_testkit::{context, image};
+    use stokesforge_ui_testkit::{context, image, texts, Text};
 
     /// Focus is asked once when the New folder name appears, not again on the
     /// next passes; leaving New and coming back asks again. Witness: with the
@@ -242,5 +245,64 @@ mod tests {
         pass(&new);
         pass(&new);
         assert!(focused().is_some(), "asked again after coming back");
+    }
+
+    /// #770: a folder row takes the menu's width at any depth: it answers left
+    /// of its indented name. Witness: the rows back in a `ui.horizontal` after
+    /// an `add_space`.
+    #[test]
+    fn a_folder_row_takes_the_width_of_the_menu() {
+        let root = Project::new("T").unwrap().tree().root();
+        let choice = |depth, label: &str| ImportFolderChoice {
+            id: root,
+            depth,
+            label: label.to_owned(),
+        };
+        let choices = [
+            choice(0, "A folder with a rather long name"),
+            choice(2, "B"),
+        ];
+        let current = ImportFolder::Existing(root);
+        let ctx = context();
+        let mut picked = 0;
+        let mut pass = |events: Vec<egui::Event>| {
+            let shapes = image(&ctx, events, |ui| {
+                let button = ui.button("Open");
+                stokesforge_widgets::menu_sections::drop_down(&button, |ui| {
+                    picked += usize::from(folder_menu(ui, &choices, &current).is_some());
+                });
+            });
+            (texts(&shapes), picked)
+        };
+        let at = |shown: &[Text], text: &str| {
+            shown
+                .iter()
+                .find(|t| t.text == text)
+                .map(|t| t.center)
+                .unwrap_or_else(|| panic!("{text} not painted: {shown:?}"))
+        };
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let shown = pass(Vec::new()).0;
+        let open = at(&shown, "Open");
+        pass(vec![egui::Event::PointerMoved(open)]);
+        pass(vec![press(open, true)]);
+        pass(vec![press(open, false)]);
+        pass(Vec::new());
+        pass(Vec::new());
+        let shown = pass(Vec::new()).0;
+        let long = at(&shown, "A folder with a rather long name");
+        let deep = at(&shown, "B");
+        assert!((deep.y - long.y - 22.0).abs() < 0.6, "touching");
+        // Left of the indent, under the start of the long name.
+        let left = egui::pos2(open.x, deep.y);
+        assert!(left.x < deep.x - 20.0, "{open:?} {deep:?}");
+        pass(vec![egui::Event::PointerMoved(left)]);
+        pass(vec![press(left, true)]);
+        assert_eq!(pass(vec![press(left, false)]).1, 1, "the deep row answers");
     }
 }

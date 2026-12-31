@@ -49,7 +49,10 @@ An empty section disappears with its separators.
   menu. A click elsewhere or Escape closes it. A right-click **beside** an open
   menu moves it there at once, with the content of that point. All of this is
   `menu_sections.rs`: `context_menu` for a right-click menu, `menu_button` for a
-  submenu or a menu button, `MenuEntry` for an action entry, `menu_config` for
+  submenu or a menu button, `drop_down` for the menu of a button with a caret
+  (`caret_button`, which looks pressed and turns its caret over while its menu
+  is open), `MenuEntry` for
+  an action entry, `menu_config` for
   the menu bar (guard `menus_go_through_the_helper`); an entry that acts calls
   `ui.close()` itself. The **highlight is not the click zone**: it is 18 px tall,
   centred in a row of 22 px, so that it does not look heavy.
@@ -205,6 +208,20 @@ The X/Y are those of the plot, including in a hidden workbook: the pairing
 of the sheet's columns does not come into play. The preview takes over the
 framing and the styles of the source; Add to graph is checked and the results
 join its layer and its group.
+
+### Import windows (#770)
+
+The drop-downs are menus: they open from a `caret_button` through `drop_down`.
+
+| Button | Menu |
+|---|---|
+| `To:` (Import and Import from Origin) | destinations (greyed with its reason when not available) ─ import mode (into the active workbook only) ─ layout of the files or sheets |
+| `Folder:` (both) | the project folders, indented inside the row ─ New Folder… and its name field |
+| `Template:` | Auto and the templates (lone check mark) ─ Save as Template… · Manage Templates… |
+| `Add condition` (Save and Manage Templates) | the conditions read from the file ─ columns, name, extension ─ a header key |
+
+The list of « + N more » files and the correction of a value are not menus of
+this grammar: they are a filtered list and a small form.
 
 ### Menu bar
 
