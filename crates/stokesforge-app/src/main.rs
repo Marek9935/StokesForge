@@ -219,7 +219,7 @@ fn install_wayland_raiser(cc: &eframe::CreationContext<'_>) {
         return;
     }
     let ctx = cc.egui_ctx.clone();
-    stokesforge_app::app::install_window_raiser(Box::new(move |token| {
+    stokesforge_app::app::install_window_raiser(&window, move |window, token| {
         let asked_with_token = token.is_some();
         if let Some(token) = token {
             winit::platform::startup_notify::hand_over_activation_token(token);
@@ -229,7 +229,7 @@ fn install_wayland_raiser(cc: &eframe::CreationContext<'_>) {
             window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
         }
         ctx.request_repaint();
-    }));
+    });
 }
 
 /// `stokesforge-app --edit-object <folder>/object.bin [--document <name>]`

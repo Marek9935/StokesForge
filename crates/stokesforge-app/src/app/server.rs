@@ -212,13 +212,31 @@ pub(super) fn lock_app_from_viewport(shared: &SharedApp) -> AppGuard {
 /// The server thread calls it as soon as a raise is pending, with the caller's activation
 /// token if it gave one. Without it, the window's pass serves the raise
 /// (`follow_edited_object`).
-pub type WindowRaiser = Box<dyn Fn(Option<String>) + Send + Sync>;
+type WindowRaiser = Box<dyn Fn(Option<String>) + Send + Sync>;
 
 static WINDOW_RAISER: std::sync::OnceLock<WindowRaiser> = std::sync::OnceLock::new();
 
-/// Installs the raiser (once).
-pub fn install_window_raiser(raiser: WindowRaiser) {
-    let _ = WINDOW_RAISER.set(raiser);
+/// Installs the raiser of `window` (once).
+pub fn install_window_raiser<W: Send + Sync + 'static>(
+    window: &Arc<W>,
+    raise: impl Fn(&W, Option<String>) + Send + Sync + 'static,
+) {
+    let _ = WINDOW_RAISER.set(window_raiser(window, raise));
+}
+
+/// The raiser never keeps the window alive (#805): it lives as long as the process, and on
+/// Quit winit only ends the event loop once the window is dropped. A strong handle left the
+/// application open until the next input event.
+fn window_raiser<W: Send + Sync + 'static>(
+    window: &Arc<W>,
+    raise: impl Fn(&W, Option<String>) + Send + Sync + 'static,
+) -> WindowRaiser {
+    let window = Arc::downgrade(window);
+    Box::new(move |token| {
+        if let Some(window) = window.upgrade() {
+            raise(&window, token);
+        }
+    })
 }
 
 /// How the process ends once a `finish` of the caller was carried out (#577): installed by
@@ -751,6 +769,21 @@ mod tests {
     /// Counts the wakes and remembers whom they went to.
     #[derive(Clone, Default)]
     struct Counter(Arc<AtomicUsize>, Arc<StdMutex<Vec<egui::ViewportId>>>);
+
+    #[test]
+    fn the_window_raiser_does_not_keep_the_window_alive() {
+        let window = Arc::new(AtomicUsize::new(0));
+        let raiser = window_raiser(&window, |window, _| {
+            window.fetch_add(1, Ordering::SeqCst);
+        });
+        raiser(None);
+        assert_eq!(window.load(Ordering::SeqCst), 1);
+        assert_eq!(Arc::strong_count(&window), 1, "Quit drops the only handle");
+        let gone = Arc::downgrade(&window);
+        drop(window);
+        assert!(gone.upgrade().is_none());
+        raiser(None);
+    }
 
     impl Repaint for Counter {
         fn repaint(&self, window: egui::ViewportId) {
