@@ -2871,8 +2871,9 @@ mod tests {
 
     /// #770: every button of the right-click menu has the same width and
     /// height and its label at the same place; the floating bar's buttons keep
-    /// their own widths. Witnesses: `toggle_button` without `full_width` in the
-    /// menu; with it on the bar.
+    /// their own widths. The menu of lines is in three ruled groups.
+    /// Witnesses: `toggle_button` without `full_width` in the menu; with it on
+    /// the bar; `button_group` painting without its section.
     #[test]
     fn the_buttons_of_the_grid_menu_are_all_the_same_size() {
         use super::super::test_bench::shapes;
@@ -2969,6 +2970,26 @@ mod tests {
             for rect in &boxes {
                 assert_eq!(rect.size(), boxes[0].size(), "{boxes:?}");
                 assert_eq!(rect.left(), boxes[0].left(), "{boxes:?}");
+            }
+            if count == 9 {
+                // The three groups: a rule after « Column names » (the fifth
+                // button) and after « Data ends here » (the seventh), only.
+                let shapes = shapes(&ctx, &mut bench.state, &mut actions, Vec::new());
+                let ruled: Vec<usize> = boxes
+                    .windows(2)
+                    .enumerate()
+                    .filter(|(_, pair)| {
+                        shapes.iter().any(|clipped| {
+                            matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
+                                if points[0].y > pair[0].bottom()
+                                    && points[0].y < pair[1].top()
+                                    && points[0].x < pair[0].center().x
+                                    && points[1].x > pair[0].center().x)
+                        })
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+                assert_eq!(ruled, [4, 6], "{boxes:?}");
             }
             assert_eq!(starts.len(), count);
             assert!(
