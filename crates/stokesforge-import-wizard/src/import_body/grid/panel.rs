@@ -1431,79 +1431,119 @@ mod tests {
     /// `min_size` 28; the lists twice as wide.
     #[test]
     fn the_format_lists_are_two_aligned_columns_that_fit() {
+        use stokesforge_app_state::i18n::LANGUAGE_VARIABLE;
+        let _language = test_language(Language::English);
+        the_format_lists_fit(Language::English);
+        // Another language is one process of its own (#729).
+        let module = module_path!()
+            .split_once("::")
+            .map_or(module_path!(), |(_, rest)| rest);
+        let name = format!("{module}::the_format_lists_fit_in_the_process_language");
         for language in Language::ALL {
-            let _language = test_language(language);
-            let mut format = Format::new();
-            for (separator, encoding) in [
-                (Separator::Auto, Encoding::Auto),
-                (Separator::Whitespace, Encoding::Windows1252),
-                (Separator::FixedWidth(vec![10]), Encoding::Utf16Le),
-            ] {
-                format.set(|recipe| {
-                    recipe.separator = separator;
-                    recipe.encoding = encoding;
-                });
-                let lists = format.lists();
-                assert_eq!(lists.len(), 4, "{language:?}: {lists:?}");
-                if language == Language::PseudoEnglish {
-                    // Its long texts: one setting on each line.
-                    for list in &lists[1..] {
-                        assert_eq!(list.left(), lists[0].left(), "{lists:?}");
-                        assert_eq!(list.width(), lists[0].width(), "{lists:?}");
-                    }
-                } else {
-                    assert!(
-                        (lists[0].top() - lists[1].top()).abs() < 2.0,
-                        "{language:?}: {lists:?}"
-                    );
-                    assert_eq!(lists[0].left(), lists[2].left(), "{language:?}: {lists:?}");
-                    assert_eq!(lists[1].left(), lists[3].left(), "{language:?}: {lists:?}");
-                    assert_eq!(
-                        lists[0].width(),
-                        lists[2].width(),
-                        "{language:?}: {lists:?}"
-                    );
-                    assert_eq!(
-                        lists[1].width(),
-                        lists[3].width(),
-                        "{language:?}: {lists:?}"
-                    );
+            if language == Language::English {
+                continue;
+            }
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    name.as_str(),
+                    "--exact",
+                    "--ignored",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(LANGUAGE_VARIABLE, language.tag())
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{stdout}\n{stderr}");
+            assert!(
+                stdout.contains(&format!("format lists checked in {}", language.tag())),
+                "the child did not run in {language:?}:\n{stdout}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "run in a subprocess by the_format_lists_are_two_aligned_columns_that_fit"]
+    fn the_format_lists_fit_in_the_process_language() {
+        let language = stokesforge_app_state::i18n::language();
+        assert_ne!(language, Language::English);
+        println!("format lists checked in {}", language.tag());
+        the_format_lists_fit(language);
+    }
+
+    fn the_format_lists_fit(language: Language) {
+        let mut format = Format::new();
+        for (separator, encoding) in [
+            (Separator::Auto, Encoding::Auto),
+            (Separator::Whitespace, Encoding::Windows1252),
+            (Separator::FixedWidth(vec![10]), Encoding::Utf16Le),
+        ] {
+            format.set(|recipe| {
+                recipe.separator = separator;
+                recipe.encoding = encoding;
+            });
+            let lists = format.lists();
+            assert_eq!(lists.len(), 4, "{language:?}: {lists:?}");
+            if language == Language::PseudoEnglish {
+                // Its long texts: one setting on each line.
+                for list in &lists[1..] {
+                    assert_eq!(list.left(), lists[0].left(), "{lists:?}");
+                    assert_eq!(list.width(), lists[0].width(), "{lists:?}");
                 }
-                let right = 10.0 + panel_width() + 0.5;
-                let height = format.control_height();
-                for list in &lists {
+            } else {
+                assert!(
+                    (lists[0].top() - lists[1].top()).abs() < 2.0,
+                    "{language:?}: {lists:?}"
+                );
+                assert_eq!(lists[0].left(), lists[2].left(), "{language:?}: {lists:?}");
+                assert_eq!(lists[1].left(), lists[3].left(), "{language:?}: {lists:?}");
+                assert_eq!(
+                    lists[0].width(),
+                    lists[2].width(),
+                    "{language:?}: {lists:?}"
+                );
+                assert_eq!(
+                    lists[1].width(),
+                    lists[3].width(),
+                    "{language:?}: {lists:?}"
+                );
+            }
+            let right = 10.0 + panel_width() + 0.5;
+            let height = format.control_height();
+            for list in &lists {
+                assert!(
+                    (list.height() - height).abs() < 0.5,
+                    "{language:?}: {list:?}"
+                );
+                assert!(list.right() <= right, "{language:?}: {lists:?}");
+            }
+            for clipped in &format.shapes {
+                let egui::Shape::Text(text) = &clipped.shape else {
+                    continue;
+                };
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                let words = &text.galley.job.text;
+                assert_eq!(text.galley.rows.len(), 1, "{language:?}: {words} wraps");
+                assert!(rect.right() <= right, "{language:?}: {words} is cut");
+                if let Some(list) = lists
+                    .iter()
+                    .find(|l| l.contains(rect.left_center() + vec2(1.0, 0.0)))
+                {
+                    // The value leaves the caret its room.
+                    let value = words.trim_end();
+                    let end = rect.left()
+                        + text.galley.rows[0]
+                            .glyphs
+                            .iter()
+                            .take(value.chars().count())
+                            .map(|g| g.advance_width)
+                            .sum::<f32>();
                     assert!(
-                        (list.height() - height).abs() < 0.5,
-                        "{language:?}: {list:?}"
+                        end <= list.right() - stokesforge_widgets::icons::ICON_SIZE,
+                        "{language:?}: {value} under the caret of {list:?}"
                     );
-                    assert!(list.right() <= right, "{language:?}: {lists:?}");
-                }
-                for clipped in &format.shapes {
-                    let egui::Shape::Text(text) = &clipped.shape else {
-                        continue;
-                    };
-                    let rect = text.galley.rect.translate(text.pos.to_vec2());
-                    let words = &text.galley.job.text;
-                    assert_eq!(text.galley.rows.len(), 1, "{language:?}: {words} wraps");
-                    assert!(rect.right() <= right, "{language:?}: {words} is cut");
-                    if let Some(list) = lists
-                        .iter()
-                        .find(|l| l.contains(rect.left_center() + vec2(1.0, 0.0)))
-                    {
-                        // The value leaves the caret its room.
-                        let value = words.trim_end();
-                        let end = rect.left()
-                            + text.galley.rows[0]
-                                .glyphs
-                                .iter()
-                                .take(value.chars().count())
-                                .map(|g| g.advance_width)
-                                .sum::<f32>();
-                        assert!(
-                            end <= list.right() - stokesforge_widgets::icons::ICON_SIZE,
-                            "{language:?}: {value} under the caret of {list:?}"
-                        );
-                    }
                 }
             }
         }
