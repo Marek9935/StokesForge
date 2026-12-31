@@ -2938,6 +2938,7 @@ import-grid-view-result = Result
 import-grid-fold = Fold
 import-grid-unfold = Unfold
 import-grid-fold-row = ⋯ { $count } data lines ⋯  (click to show all)
+import-grid-fold-row-lines = ⋯ { $count } lines ⋯  (click to show all)
 import-grid-zone-info = File info
 import-grid-zone-marker = Marker
 import-grid-zone-data = Data

@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind};
 use stokesforge_app_state::state::{
-    boundary_line, build_rows, fold_range, kv_of, prop_choices_on, row_of_line, zones_in, zones_of,
-    AutoInfo, GridCmd, Kv, LineRoleCmd, PropChoice, PropRow, Row, Spans, Zone,
+    boundary_line, build_rows, closed_folds, fold_ranges, kv_of, prop_choices_on, row_of_line,
+    zones_in, zones_of, AutoInfo, GridCmd, Kv, LineRoleCmd, PropChoice, PropRow, Row, Spans, Zone,
 };
 use stokesforge_app_state::tr;
 use stokesforge_import::props::{norm_key, split_kv};
@@ -115,7 +115,10 @@ struct GridUi {
     sel: Sel,
     anchor: usize,
     pan: egui::Vec2,
+    /// Every section is shown whole (the « Unfold » button).
     unfolded: bool,
+    /// Lines of the folds opened one by one.
+    opened: std::collections::BTreeSet<usize>,
     drag: Option<Drag>,
     result_view: bool,
     note: String,
@@ -130,8 +133,9 @@ struct GridUi {
     /// Data boundary being dragged: (first line, last line), 1-based.
     handle_plan: Option<(usize, usize)>,
     follow_scroll_to: Option<usize>,
-    /// Fold kept while a data boundary is dragged.
-    frozen_fold: Option<Option<(usize, usize)>>,
+    /// Folds kept while a data boundary is dragged, so that the lines under
+    /// the pointer do not run away as the data gets shorter.
+    frozen_fold: Option<Vec<(usize, usize)>>,
     /// what the left column asks the grid to show.
     focus: Option<check::Focus>,
     focus_next: Option<check::Focus>,
@@ -168,6 +172,7 @@ impl Default for GridUi {
             anchor: 0,
             pan: egui::Vec2::ZERO,
             unfolded: false,
+            opened: Default::default(),
             drag: None,
             result_view: false,
             note: String::new(),
@@ -327,9 +332,10 @@ fn unfold_width(ui: &egui::Ui) -> f32 {
         + 4.0
 }
 
-/// « Unfold » / « Fold », in the corner above the line numbers it unfolds.
-fn unfold_button(ui: &mut egui::Ui, corner: Rect, gs: &mut GridUi) {
-    let label = if gs.unfolded {
+/// « Unfold » / « Fold », in the corner above the line numbers it unfolds:
+/// it opens every section while one is folded, else folds them all.
+fn unfold_button(ui: &mut egui::Ui, corner: Rect, gs: &mut GridUi, any_closed: bool) {
+    let label = if !any_closed {
         tr!("import-grid-fold")
     } else {
         tr!("import-grid-unfold")
@@ -337,7 +343,8 @@ fn unfold_button(ui: &mut egui::Ui, corner: Rect, gs: &mut GridUi) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(corner));
     let button = egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend);
     if cursors::clickable(child.put(corner.shrink(1.0), button)).clicked() {
-        gs.unfolded = !gs.unfolded;
+        gs.unfolded = any_closed;
+        gs.opened.clear();
         ui.ctx().request_repaint();
     }
 }
@@ -349,7 +356,8 @@ enum Hit {
     Num(usize),
     Cell(usize, usize),
     Value(usize),
-    Fold,
+    /// A folded row, by its first hidden line.
+    Fold(usize),
     Band(usize),
     Pill(AutoWhat, String),
     Tag(usize),
@@ -513,7 +521,7 @@ fn build_bands(view_rows: &[Row], map: &FileMap, marker: Option<&str>) -> Vec<Ba
     for (r, row) in view_rows.iter().enumerate() {
         let bits = match row {
             Row::Line(i) => zones_of(map, *i, marker),
-            Row::Fold(..) => Zone::Data.bit(),
+            Row::Fold(from, _) => zones_of(map, *from, marker),
         };
         match bands.last_mut() {
             Some(last) if last.zones == bits => last.r1 = r,
@@ -672,12 +680,12 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
             if g.nums.contains(pos) || (pos.x >= g.nums.left() && pos.x < g.grid.left()) {
                 return match rows[r] {
                     Row::Line(i) => Hit::Num(i),
-                    Row::Fold(..) => Hit::Fold,
+                    Row::Fold(from, _) => Hit::Fold(from),
                 };
             }
             if g.grid.contains(pos) {
                 return match rows[r] {
-                    Row::Fold(..) => Hit::Fold,
+                    Row::Fold(from, _) => Hit::Fold(from),
                     Row::Line(i) => {
                         if map.roles.get(i) != Some(&LineRole::Data) {
                             if let Some(kv) = kv_of(map, v.recipe, i) {
@@ -704,7 +712,7 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
         | Hit::TagPill(..)
         | Hit::Tag(_)
         | Hit::Value(_)
-        | Hit::Fold
+        | Hit::Fold(_)
         | Hit::Band(_)
         | Hit::Letter(_) => {
             let _ = cursors::clickable(resp.clone());
@@ -722,11 +730,21 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
             .unwrap_or(pos2(-1.0, -1.0));
         gs.drag = match hit_test(origin, gs) {
             Hit::HandleStart => {
-                gs.frozen_fold = Some(if gs.unfolded { None } else { fold_range(map) });
+                gs.frozen_fold = Some(closed_folds(
+                    map,
+                    v.marker.as_deref(),
+                    gs.unfolded,
+                    &gs.opened,
+                ));
                 Some(Drag::HandleStart)
             }
             Hit::HandleEnd => {
-                gs.frozen_fold = Some(if gs.unfolded { None } else { fold_range(map) });
+                gs.frozen_fold = Some(closed_folds(
+                    map,
+                    v.marker.as_deref(),
+                    gs.unfolded,
+                    &gs.opened,
+                ));
                 Some(Drag::HandleEnd)
             }
             Hit::Mini(_) => Some(Drag::Mini),
@@ -942,7 +960,10 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
                     pan: gs.pan,
                 });
             }
-            Hit::Fold => gs.unfolded = true,
+            Hit::Fold(from) => {
+                gs.opened.insert(from);
+                ctx.request_repaint();
+            }
             Hit::Mini(y) => {
                 if let Some(p) = pos {
                     let _ = y;
@@ -1080,8 +1101,10 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
 
     // ---- paint ----
     paint_grid(ui, &g, v, gs, &hit_now, pointer, &value_rect);
-    if fold_range(map).is_some() {
-        unfold_button(ui, g.corner, gs);
+    let marker = v.marker.as_deref();
+    if !fold_ranges(map, marker).is_empty() {
+        let any_closed = !closed_folds(map, marker, gs.unfolded, &gs.opened).is_empty();
+        unfold_button(ui, g.corner, gs, any_closed);
     }
 
     // A tooltip while a boundary is dragged.
@@ -1112,76 +1135,81 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
     }
 }
 
-/// Vertical scale of the file bar. While the data is folded in the grid, the
-/// folded lines take a short fixed band in the bar (with the cut mark), so the
-/// header and footer lines get the room. Unfolded, the scale is the true one.
+/// Vertical scale of the file bar. Each section folded in the grid takes a
+/// short fixed band in the bar (with the cut mark), so the lines still shown
+/// get the room. With nothing folded, the scale is the true one.
 struct MiniScale {
     top: f32,
     per_line: f32,
     n: usize,
-    /// Folded file lines `from..=to`.
-    fold: Option<(usize, usize)>,
+    /// Folded file lines `from..=to`, top to bottom.
+    folds: Vec<(usize, usize)>,
 }
 
 const MINI_FOLD_BAND: f32 = 16.0;
 
 impl MiniScale {
     fn new(inner_top: f32, inner_h: f32, n: usize, rows: &[Row]) -> Self {
-        let fold = rows.iter().find_map(|r| match r {
-            Row::Fold(a, b) => Some((*a, *b)),
-            Row::Line(_) => None,
-        });
-        let fold = fold.filter(|_| inner_h > MINI_FOLD_BAND * 3.0);
-        let kept = match fold {
-            Some((a, b)) => n - (b + 1 - a),
-            None => n,
-        };
-        let room = if fold.is_some() {
-            inner_h - MINI_FOLD_BAND
-        } else {
-            inner_h
-        };
+        let mut folds: Vec<(usize, usize)> = rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Fold(a, b) => Some((*a, *b)),
+                Row::Line(_) => None,
+            })
+            .collect();
+        // Too short a bar for the bands: keep the true scale.
+        if inner_h <= MINI_FOLD_BAND * (folds.len() + 2) as f32 {
+            folds.clear();
+        }
+        let hidden: usize = folds.iter().map(|(a, b)| b + 1 - a).sum();
+        let room = inner_h - MINI_FOLD_BAND * folds.len() as f32;
         Self {
             top: inner_top,
-            per_line: room / kept.max(1) as f32,
+            per_line: room / (n - hidden).max(1) as f32,
             n,
-            fold,
+            folds,
         }
     }
 
     /// Top of file line `i` (`i == n` is the bottom).
     fn y(&self, i: usize) -> f32 {
-        match self.fold {
-            Some((a, b)) if i > b => {
-                self.top + (i - (b + 1 - a)) as f32 * self.per_line + MINI_FOLD_BAND
+        let (mut y, mut line) = (self.top, 0);
+        for &(a, b) in &self.folds {
+            if i <= a {
+                break;
             }
-            Some((a, b)) if i > a => {
-                let t = (i - a) as f32 / (b + 1 - a) as f32;
-                self.top + a as f32 * self.per_line + t * MINI_FOLD_BAND
+            y += (a - line) as f32 * self.per_line;
+            if i <= b {
+                return y + (i - a) as f32 / (b + 1 - a) as f32 * MINI_FOLD_BAND;
             }
-            _ => self.top + i as f32 * self.per_line,
+            y += MINI_FOLD_BAND;
+            line = b + 1;
         }
+        y + (i - line) as f32 * self.per_line
     }
 
-    /// The band of the folded lines, if any.
-    fn band(&self) -> Option<(f32, f32)> {
-        self.fold.map(|(a, b)| (self.y(a), self.y(b + 1)))
+    /// The bands of the folded lines.
+    fn bands(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
+        self.folds.iter().map(|&(a, b)| (self.y(a), self.y(b + 1)))
     }
 
-    /// File line under bar height `y`, and whether it lies in the folded band.
-    fn line_at(&self, y: f32) -> (usize, bool) {
-        if let (Some((a, b)), Some((y0, y1))) = (self.fold, self.band()) {
-            if y >= y0 && y < y1 {
-                let t = (y - y0) / (y1 - y0).max(1.0);
-                return (a + (t * (b + 1 - a) as f32) as usize, true);
+    /// File line under bar height `y`.
+    fn line_at(&self, y: f32) -> usize {
+        let (mut top, mut line) = (self.top, 0);
+        for &(a, b) in &self.folds {
+            let start = top + (a - line) as f32 * self.per_line;
+            if y < start {
+                break;
             }
-            if y >= y1 {
-                let i = b + 1 + ((y - y1) / self.per_line.max(0.01)) as usize;
-                return (i.min(self.n - 1), false);
+            if y < start + MINI_FOLD_BAND {
+                let t = (y - start) / MINI_FOLD_BAND;
+                return a + (t * (b + 1 - a) as f32) as usize;
             }
+            top = start + MINI_FOLD_BAND;
+            line = b + 1;
         }
-        let i = ((y - self.top) / self.per_line.max(0.01)).max(0.0) as usize;
-        (i.min(self.n - 1), false)
+        let i = line + ((y - top) / self.per_line.max(0.01)).max(0.0) as usize;
+        i.min(self.n - 1)
     }
 }
 
@@ -1196,8 +1224,8 @@ fn mini_jump(gs: &mut GridUi, g: &Geom, v: &View<'_>, y: f32, map: &FileMap) {
     let n = map.line_count().max(1);
     let inner = mini_inner(g);
     let scale = MiniScale::new(inner.top(), inner.height(), n, v.rows);
-    let (line, _) = scale.line_at(y);
-    // The folded band maps to the fold row: the bar never unfolds the data.
+    let line = scale.line_at(y);
+    // A folded band maps to its fold row: the bar never unfolds the data.
     let r = row_of_line(v.rows, line);
     gs.pan.y = (r as f32 * ROW_H - g.view_h / 2.0).max(0.0);
 }
@@ -1310,7 +1338,14 @@ fn paint_grid(
         match rows[r] {
             Row::Fold(from, to) => {
                 let count = to - from + 1;
-                let teal = zone_color(Zone::Data, dark);
+                let zones = zones_in(zones_of(map, from, v.marker.as_deref()));
+                let zone = zones.first().copied().unwrap_or(Zone::Data);
+                let teal = zone_color(zone, dark);
+                let label = if zone == Zone::Data {
+                    tr!("import-grid-fold-row", count = count)
+                } else {
+                    tr!("import-grid-fold-row-lines", count = count)
+                };
                 let full =
                     Rect::from_min_max(pos2(g.nums.left(), y), pos2(g.grid.right(), y + ROW_H));
                 painter
@@ -1319,7 +1354,8 @@ fn paint_grid(
                         pos2(g.grid.right(), g.rows_top + g.view_h),
                     ))
                     .rect_filled(full.shrink2(vec2(0.0, 1.0)), 4.0, teal.gamma_multiply(0.12));
-                let hovered = matches!(hit, Hit::Fold) && pointer.is_some_and(|p| full.contains(p));
+                let hovered =
+                    matches!(hit, Hit::Fold(_)) && pointer.is_some_and(|p| full.contains(p));
                 if hovered {
                     painter.with_clip_rect(full).rect_stroke(
                         full.shrink2(vec2(0.0, 1.0)),
@@ -1331,7 +1367,7 @@ fn paint_grid(
                 painter.with_clip_rect(full).text(
                     pos2(g.grid.left() + 12.0, y + ROW_H / 2.0),
                     Align2::LEFT_CENTER,
-                    tr!("import-grid-fold-row", count = count),
+                    label,
                     v.font.clone(),
                     teal,
                 );
@@ -1923,7 +1959,7 @@ fn paint_minimap(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &GridUi, marker:
         }
     }
     // The cut mark over the folded band: two thin slanted hairlines.
-    if let Some((y0, y1)) = scale.band() {
+    for (y0, y1) in scale.bands() {
         let band = Rect::from_min_max(pos2(inner.left(), y0), pos2(inner.right(), y1));
         mp.rect_filled(band, 1.0, ui.visuals().extreme_bg_color);
         let stroke = Stroke::new(1.0, ui.visuals().weak_text_color());

@@ -132,9 +132,9 @@ pub use import_check::{
     Piece, Question, Review, ReviewInfo, Source,
 };
 pub use import_grid::{
-    apply_lines, assign_role, boundary_line, build_rows, fold_range, kv_of, lines_view,
-    row_of_line, spans_of, zones_in, zones_of, GridCmd, Kv, LineRoleCmd, LinesView, Row, Spans,
-    Zone, FOLD_KEEP, FOLD_MIN, ROLE_CMDS, ZONES,
+    apply_lines, assign_role, boundary_line, build_rows, closed_folds, fold_ranges, kv_of,
+    lines_view, row_of_line, spans_of, zones_in, zones_of, GridCmd, Kv, LineRoleCmd, LinesView,
+    Row, Spans, Zone, FOLD_KEEP, FOLD_MIN, ROLE_CMDS, ZONES,
 };
 pub use import_template::{
     automatic_conditions, condition_sentence, doubt_text, template_count_warnings, template_rules,
