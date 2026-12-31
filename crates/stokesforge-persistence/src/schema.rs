@@ -35,10 +35,11 @@ use crate::unknown::{deserialize_with_fallback, serialize_raw_variant};
 /// number.
 pub(crate) const MAGIC: &[u8; 4] = b"STKF";
 
-/// Version number of the format that this reader/writer can produce and
+/// Newest version number of the format that this reader/writer can produce and
 /// understand. A file whose version number is higher is
 /// refused without its body being read (`PersistenceError::UnsupportedVersion`).
-pub(crate) const FORMAT_VERSION: u32 = 1;
+/// The number a file is written with is [`FileBody::format_version`].
+pub(crate) const FORMAT_VERSION: u32 = 2;
 
 /// Body of the file (after the magic header + version): a complete
 /// `Project`, flat.
@@ -2704,4 +2705,21 @@ pub(crate) enum WindowModeRecord {
     Maximized,
     #[serde(other)]
     Closed,
+}
+
+impl FileBody {
+    /// The number written in the header of this body: the oldest that reads it
+    /// right. 2 only with a column that follows an X value (#784), which an
+    /// older version would follow by row number.
+    pub(crate) fn format_version(&self) -> u32 {
+        let follows_a_value = self
+            .transposes
+            .iter()
+            .any(|link| link.rows.iter().any(|row| row.value.is_some()));
+        if follows_a_value {
+            FORMAT_VERSION
+        } else {
+            1
+        }
+    }
 }

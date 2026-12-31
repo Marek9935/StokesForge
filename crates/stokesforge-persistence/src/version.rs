@@ -58,7 +58,9 @@ pub(crate) enum BodyError {
 /// Decodes the body written by version `version` into the current `FileBody`.
 pub(crate) fn decode_body(version: u32, payload: &[u8]) -> Result<FileBody, BodyError> {
     match version {
-        1 => rmp_serde::from_slice::<FileBody>(payload).map_err(BodyError::Decode),
+        // 2 (#784) is 1 plus additive fields: no migration. The number only
+        // makes an older version refuse a file that follows X values.
+        1 | 2 => rmp_serde::from_slice::<FileBody>(payload).map_err(BodyError::Decode),
         other => Err(BodyError::UnknownVersion(other)),
     }
 }

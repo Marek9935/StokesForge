@@ -179,6 +179,11 @@ format ends up carrying much larger columns.
 
 ## Version rule: every V1 file can be read back up to V3
 
+**One exception, the number is chosen per file (#784):** format 2 is written only
+for a file that needs it (see "Linked transposed sheets"), format 1 otherwise.
+Both schemas are the same `FileBody`, so an additive field added later goes into
+both and regenerates both witnesses.
+
 Software of version N reads back any file of version ≤ N and **migrates it in
 memory** to the current model; it writes it in its own version, never in an
 older one. A newer file is refused (S1). What cannot be fixed after V1 is
@@ -893,6 +898,18 @@ read them (column, version, x' in bits). "Stale" and "modified" are **not**
 written: they are derived on reading, hence the importance of the column versions
 (written by the file) and of the content fingerprints (FNV-1a written in hard code, stable
 from one Rust version to another).
+
+`TransposeRecord::follow_value` and `TransposedRowRecord::value` (#784, the X
+value a column follows, in bits) are `#[serde(default)]` and written only when
+set, with `TransposeRecord::x_inputs` (the X columns read). **A file holding at
+least one `value` is written in format 2**, every other file in format 1, byte
+for byte as before (`FileBody::format_version`, also used by the graph payload):
+an older version would follow such a column by row number and show another
+wavelength, so it must refuse the file, and only that one. Format 2 is format 1
+plus these additive fields, so there is no `schema/v1.rs` nor migration. The
+object clipboard carries no version: an older version that receives a copy
+follows the row numbers. Witnesses: `tests/witnesses/v2/project.stf`; v1 as
+before.
 
 `TransposeRecord::auto_recalc` (#463, the "Recalculate automatically" box) is an
 additive `#[serde(default)]` field: **absent means unchecked**, so a file written
