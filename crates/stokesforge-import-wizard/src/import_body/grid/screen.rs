@@ -15,7 +15,8 @@ use super::guide;
 use super::panel::{self, Left};
 use super::{
     action_bar, build_bands, build_rows, file_grid, fold_range, import_result_table, load_gs,
-    make_geom, metrics, refused_card, store_gs, GridOut, GridUi, Sel, View, LETTER_H, SB,
+    make_geom, metrics, refused_card, store_gs, unfold_width, GridOut, GridUi, Sel, View, LETTER_H,
+    SB,
 };
 use crate::import_body::ImportRequests;
 use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
@@ -352,13 +353,7 @@ fn file_list(
 
 // -- File | Result tabs, fold, help ------------------------------------------------------
 
-fn grid_tab_row(
-    ui: &mut egui::Ui,
-    state: &mut AppState,
-    rect: Rect,
-    gs: &mut GridUi,
-    fold_possible: bool,
-) {
+fn grid_tab_row(ui: &mut egui::Ui, state: &mut AppState, rect: Rect, gs: &mut GridUi) {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(rect)
@@ -390,16 +385,6 @@ fn grid_tab_row(
         {
             state.import_guide_show();
             guide::restart(gs);
-        }
-        if fold_possible && !gs.result_view {
-            let label = if gs.unfolded {
-                tr!("import-grid-fold")
-            } else {
-                tr!("import-grid-unfold")
-            };
-            if ui.button(label).clicked() {
-                gs.unfolded = !gs.unfolded;
-            }
         }
     });
 }
@@ -533,11 +518,7 @@ fn import_screen_inner(
     gs.pick_active = state.check_pick().is_some();
     let pick = state.check_pick();
 
-    let fold_possible = match map_rc.as_deref() {
-        Some(Ok(map)) => fold_range(map).is_some(),
-        _ => false,
-    };
-    grid_tab_row(ui, state, tabs_rect, &mut gs, fold_possible);
+    grid_tab_row(ui, state, tabs_rect, &mut gs);
 
     let mut guide_targets = guide::Targets {
         grid: body,
@@ -576,6 +557,7 @@ fn import_screen_inner(
                 let marker = recipe.main_until_marker.clone();
                 let bands = build_bands(&rows, map, marker.as_deref());
                 let spans = state.import_spans();
+                let corner_w = fold_range(map).map_or(0.0, |_| unfold_width(ui));
                 let view = View {
                     map,
                     recipe: &recipe,
@@ -589,6 +571,7 @@ fn import_screen_inner(
                     font,
                     small,
                     cw,
+                    corner_w,
                     spans,
                 };
                 file_grid(ui, body, &view, &mut gs, &mut out);
@@ -599,6 +582,7 @@ fn import_screen_inner(
                     body,
                     rows.len(),
                     *view.metrics.colx.last().unwrap_or(&0.0),
+                    view.corner_w,
                     &mut scroll,
                 );
                 action_bar(ui, &g, &view, &mut gs, &mut out);
@@ -1097,7 +1081,6 @@ mod tests {
         for other in [
             tr!("import-format-title"),
             tr!("import-grid-view-result"),
-            tr!("import-grid-unfold"),
             tr!("import-guide-show"),
         ] {
             let y = at(other.clone()).y;

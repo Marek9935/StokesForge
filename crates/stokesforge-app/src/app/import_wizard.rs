@@ -1096,12 +1096,10 @@ mod tests {
         }
     }
 
-    /// #770: with the guide up, the menu of a right-click opens over its card,
-    /// and the first Escape closes the list, the second the guide. Witnesses:
-    /// `move_to_top` of the card in the guide; the guide taking Escape while a
-    /// list is open.
+    /// #770: with the guide up, the first Escape closes the list, the second
+    /// the guide. Witness: the guide taking Escape while a list is open.
     #[test]
-    fn the_menus_open_over_the_guide_and_take_escape_first() {
+    fn a_list_takes_escape_before_the_guide() {
         let _language = stokesforge_app_state::i18n::test_language(
             stokesforge_app_state::i18n::Language::English,
         );
@@ -1109,35 +1107,7 @@ mod tests {
         let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         let painted = settle(&ctx, &mut bench.state, &mut actions);
-        let card = painted
-            .iter()
-            .find(|t| t.text == tr!("import-guide-next"))
-            .expect("the guide")
-            .center;
-        let guide = ctx.layer_id_at(card).expect("the card has a layer");
-        assert_ne!(guide, window_layer(), "the card is over the window");
-        // A right-click on a line just left of the card: its menu reaches over.
-        let area = |ctx: &egui::Context, id| ctx.memory(|memory| memory.area_rect(id)).unwrap();
-        let card_area = area(&ctx, guide.id);
-        let cell = painted.iter().find(|t| t.text == "799").unwrap().center;
-        let at = egui::pos2(card_area.left() - 40.0, cell.y);
-        let secondary = egui::PointerButton::Secondary;
-        quick_click(&ctx, &mut bench.state, &mut actions, at, secondary);
-        assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
-        let painted_menu = paint(&ctx, &mut bench.state, &mut actions, Vec::new());
-        let entry = painted_menu
-            .iter()
-            .filter(|t| {
-                t.text == tr!("import-role-data-start") && card_area.x_range().max > t.center.x
-            })
-            .count();
-        assert!(entry > 0, "the menu of a line: {painted_menu:?}");
-        let under = egui::pos2(card_area.left() + 5.0, at.y + 8.0);
-        assert!(card_area.contains(under), "{card_area:?} {under:?}");
-        let top = ctx.layer_id_at(under).expect("a layer there");
-        assert!(top != guide && top != window_layer(), "{top:?}");
-        egui::Popup::close_all(&ctx);
-        settle(&ctx, &mut bench.state, &mut actions);
+        assert!(bench.state.import_guide_open());
         // Escape with a list open.
         let to = painted
             .iter()

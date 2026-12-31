@@ -161,11 +161,11 @@ pub fn tab_strip_with<
     side: TabStripSide,
     tabs: &[(K, String)],
     selected: K,
-    mut on_select: impl FnMut(K),
+    on_select: impl FnMut(K),
     add_label: Option<&str>,
-    mut on_add: impl FnMut(),
+    on_add: impl FnMut(),
     ops: Option<&TabOps<K>>,
-    mut on_event: impl FnMut(TabEvent<K>),
+    on_event: impl FnMut(TabEvent<K>),
 ) -> TabStripOutput {
     if side == TabStripSide::Left {
         return tab_strip_vertical(ui, tabs, selected, &|_| None, on_select);

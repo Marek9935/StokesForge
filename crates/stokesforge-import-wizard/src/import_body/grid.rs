@@ -32,7 +32,6 @@ use super::{
     prop_target_label, refused_card, role_color, same_variant, PILL_WIDTH,
 };
 use stokesforge_widgets::cursors;
-use stokesforge_widgets::menu_sections::MenuSections;
 use stokesforge_widgets::theme::{import_color, ImportColor};
 
 mod check;
@@ -127,8 +126,6 @@ struct GridUi {
     /// Since when the pointer is away from the bar.
     bar_left: Option<f64>,
     last_path: Option<std::path::PathBuf>,
-    /// Target of the context menu: where it was opened.
-    menu_info_line: Option<(usize, String)>,
     /// Data boundary being dragged: (first line, last line), 1-based.
     handle_plan: Option<(usize, usize)>,
     follow_scroll_to: Option<usize>,
@@ -179,7 +176,6 @@ impl Default for GridUi {
             bar_pan: None,
             bar_left: None,
             last_path: None,
-            menu_info_line: None,
             handle_plan: None,
             follow_scroll_to: None,
             frozen_fold: None,
@@ -314,6 +310,37 @@ fn metrics(
 
 // -- The grid ----------------------------------------------------------------
 
+/// Width the corner needs for the longer of the two labels of its button, so
+/// that it neither clips nor moves the grid when it toggles.
+fn unfold_width(ui: &egui::Ui) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = |label: String| {
+        ui.painter()
+            .layout_no_wrap(label, font.clone(), ui.visuals().text_color())
+            .size()
+            .x
+    };
+    text(tr!("import-grid-fold")).max(text(tr!("import-grid-unfold")))
+        + 2.0 * ui.spacing().button_padding.x
+        // The corner loses 2 to its gap with the letters, the button 2 more.
+        + 4.0
+}
+
+/// « Unfold » / « Fold », in the corner above the line numbers it unfolds.
+fn unfold_button(ui: &mut egui::Ui, corner: Rect, gs: &mut GridUi) {
+    let label = if gs.unfolded {
+        tr!("import-grid-fold")
+    } else {
+        tr!("import-grid-unfold")
+    };
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(corner));
+    let button = egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend);
+    if cursors::clickable(child.put(corner.shrink(1.0), button)).clicked() {
+        gs.unfolded = !gs.unfolded;
+        ui.ctx().request_repaint();
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Hit {
     None,
@@ -350,6 +377,8 @@ struct Geom {
     rows_top: f32,
     view_h: f32,
     view_w: f32,
+    /// The empty cell left of the column letters, above the line numbers.
+    corner: Rect,
     vtrack: Rect,
     htrack: Rect,
     vthumb: Rect,
@@ -383,7 +412,15 @@ fn row_y(g: &Geom, scroll: egui::Vec2, r: usize) -> f32 {
     g.rows_top + r as f32 * ROW_H - scroll.y
 }
 
-fn make_geom(body: Rect, n_rows: usize, total_w: f32, scroll: &mut egui::Vec2) -> Geom {
+/// `corner_w` is the width the cell left of the column letters must have; the
+/// line numbers leave it that room.
+fn make_geom(
+    body: Rect,
+    n_rows: usize,
+    total_w: f32,
+    corner_w: f32,
+    scroll: &mut egui::Vec2,
+) -> Geom {
     let mini = Rect::from_min_size(body.min, vec2(MINI_W, body.height()));
     let origin_x = mini.right() + 6.0;
     let hint = Rect::from_min_max(
@@ -393,7 +430,7 @@ fn make_geom(body: Rect, n_rows: usize, total_w: f32, scroll: &mut egui::Vec2) -
     let letters_top = hint.bottom();
     let rows_top = letters_top + LETTER_H;
     let nums_left = origin_x + BAND_W;
-    let grid_left = nums_left + NUM_W + 4.0;
+    let grid_left = (nums_left + NUM_W + 4.0).max(origin_x + corner_w);
     let rows_bottom = (body.bottom() - SB).max(rows_top + ROW_H);
     let grid_right = (body.right() - SB).max(grid_left + 40.0);
     let view_h = rows_bottom - rows_top;
@@ -444,6 +481,7 @@ fn make_geom(body: Rect, n_rows: usize, total_w: f32, scroll: &mut egui::Vec2) -
             pos2(htrack.left() + hp, htrack.top() + 1.0),
             vec2(hl, SB - 2.0),
         ),
+        corner: Rect::from_min_max(pos2(origin_x, letters_top), pos2(grid_left - 2.0, rows_top)),
         content_h,
         content_w,
     }
@@ -463,6 +501,8 @@ struct View<'a> {
     font: FontId,
     small: FontId,
     cw: f32,
+    /// Room the « Unfold » button takes in the corner; 0 without a fold.
+    corner_w: f32,
     /// The roles of the file lines as the recipe holds them.
     spans: Option<Spans>,
 }
@@ -525,7 +565,7 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
     let ncols = v.metrics.widths.len();
     let total_w = *v.metrics.colx.last().unwrap_or(&0.0);
     let mut scroll = gs.pan;
-    let g = make_geom(body, rows.len(), total_w, &mut scroll);
+    let g = make_geom(body, rows.len(), total_w, v.corner_w, &mut scroll);
     gs.pan = scroll;
 
     // ---- input ----
@@ -549,7 +589,7 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
         gs.pan.y = (r as f32 * ROW_H - g.view_h / 2.0).max(0.0);
     }
     let mut scroll = gs.pan;
-    let g = make_geom(body, rows.len(), total_w, &mut scroll);
+    let g = make_geom(body, rows.len(), total_w, v.corner_w, &mut scroll);
     gs.pan = scroll;
     let sx = gs.pan.x;
     let scroll0 = gs.pan;
@@ -842,9 +882,45 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
     }
 
     // ---- click ----
-    if resp.clicked() {
-        let pos = ui.input(|i| i.pointer.interact_pos()).or(pointer);
-        let hit = pos.map(|p| hit_test(p, gs)).unwrap_or(Hit::None);
+    // Both buttons open the same bar. A right-click on something to select
+    // keeps the selection it falls in and replaces any other; anywhere else it
+    // is a left click.
+    let pos = ui.input(|i| i.pointer.interact_pos()).or(pointer);
+    let hit = pos.map(|p| hit_test(p, gs)).unwrap_or(Hit::None);
+    let right = resp.secondary_clicked();
+    let selectable = matches!(
+        hit,
+        Hit::Num(_) | Hit::Cell(..) | Hit::Value(_) | Hit::Tag(_) | Hit::Letter(_)
+    );
+    if right && selectable {
+        match hit {
+            Hit::Num(i) | Hit::Cell(i, _) => {
+                let n = i + 1;
+                if !matches!(&gs.sel, Sel::Lines(set) if set.contains(&n)) {
+                    gs.anchor = n;
+                    gs.sel = Sel::Lines(std::iter::once(n).collect());
+                }
+            }
+            Hit::Value(i) | Hit::Tag(i) => {
+                if let Some(kv) = kv_of(map, v.recipe, i) {
+                    gs.sel = Sel::Value(ValueSel {
+                        line: i,
+                        key: kv.key,
+                        value: kv.value,
+                        cell: kv.cell,
+                        offset: kv.offset,
+                    });
+                }
+            }
+            Hit::Letter(c) => {
+                if !matches!(&gs.sel, Sel::Cols(set) if set.contains(&c)) {
+                    gs.anchor = c;
+                    gs.sel = Sel::Cols(std::iter::once(c).collect());
+                }
+            }
+            _ => {}
+        }
+    } else if resp.clicked() || right {
         let ctrl = modifiers.ctrl || modifiers.command;
         match hit {
             Hit::Pill(what, why) | Hit::TagPill(what, why) => {
@@ -958,51 +1034,6 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
         }
     }
 
-    // ---- right click: pick the target, the menu is drawn by the caller ----
-    if resp.secondary_clicked() {
-        if let Some(p) = ui.input(|i| i.pointer.interact_pos()).or(pointer) {
-            // Only an info line sets it again: any other target has none.
-            gs.menu_info_line = None;
-            match hit_test(p, gs) {
-                Hit::Num(i) | Hit::Cell(i, _) => {
-                    let n = i + 1;
-                    let inside = matches!(&gs.sel, Sel::Lines(set) if set.contains(&n));
-                    if !inside {
-                        gs.anchor = n;
-                        gs.sel = Sel::Lines(std::iter::once(n).collect());
-                    }
-                    // Remember the key for « do not keep this info ».
-                    if let Sel::Lines(set) = &gs.sel {
-                        gs.menu_info_line = set.iter().next().and_then(|n| {
-                            let i = n - 1;
-                            kv_of(map, v.recipe, i).map(|kv| (i, kv.key))
-                        });
-                    }
-                }
-                Hit::Value(i) | Hit::Tag(i) => {
-                    if let Some(kv) = kv_of(map, v.recipe, i) {
-                        gs.menu_info_line = Some((i, kv.key.clone()));
-                        gs.sel = Sel::Value(ValueSel {
-                            line: i,
-                            key: kv.key,
-                            value: kv.value,
-                            cell: kv.cell,
-                            offset: kv.offset,
-                        });
-                    }
-                }
-                Hit::Letter(c) => {
-                    let inside = matches!(&gs.sel, Sel::Cols(set) if set.contains(&c));
-                    if !inside {
-                        gs.anchor = c;
-                        gs.sel = Sel::Cols(std::iter::once(c).collect());
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
     // Tooltips.
     let tip = match &hit_now {
         Hit::Pill(_, why) | Hit::TagPill(_, why) => Some(why.clone()),
@@ -1050,7 +1081,9 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
 
     // ---- paint ----
     paint_grid(ui, &g, v, gs, &hit_now, pointer, &value_rect);
-    context_menu(&resp, v, gs, out);
+    if fold_range(map).is_some() {
+        unfold_button(ui, g.corner, gs);
+    }
 
     // A tooltip while a boundary is dragged.
     if dragging_handle {
@@ -1943,42 +1976,62 @@ fn paint_minimap(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &GridUi, marker:
 
 // -- Action bar and its buttons ----------------------------------------------
 
-/// A coloured toggle: a check mark when it holds, click again to remove.
-/// With `full_width` (the right-click menu) it takes the width the layout
-/// justifies it to and keeps the place of the check mark, so that every label
-/// starts at the same point; else (the floating bar) it is as wide as its text.
-fn toggle_button(
-    ui: &mut egui::Ui,
-    label: &str,
+/// Widest the action bar grows: past it, nothing in it moves any more.
+const BAR_MAX_W: f32 = 672.0;
+/// Height of every button of the bar.
+const BAR_BUTTON_H: f32 = 26.0;
+/// Margin of a button's label, and the room kept in front of it for the check
+/// mark, pressed or not, so that nothing moves when it is ticked.
+const BAR_PAD: f32 = 10.0;
+const BAR_CHECK_W: f32 = 16.0;
+/// Gap between two buttons, and between two rows.
+const BAR_GAP: f32 = 6.0;
+/// Width of the gap between two groups, the rule standing in its middle.
+const BAR_GROUP_GAP: f32 = 13.0;
+
+/// A button of the action bar.
+struct BarButton {
+    label: String,
     color: Option<Color32>,
     pressed: bool,
-    enabled: bool,
-    full_width: bool,
-) -> egui::Response {
+    /// Why it cannot be chosen.
+    disabled: Option<String>,
+    cmd: Option<GridCmd>,
+}
+
+impl BarButton {
+    fn new(label: String, color: Option<Color32>, pressed: bool, cmd: GridCmd) -> Self {
+        Self {
+            label,
+            color,
+            pressed,
+            disabled: None,
+            cmd: Some(cmd),
+        }
+    }
+}
+
+fn button_width(ui: &egui::Ui, label: &str) -> f32 {
     let font = FontId::proportional(13.0);
-    let galley = ui.painter().layout_no_wrap(
-        label.to_string(),
-        font,
-        color.unwrap_or(ui.visuals().text_color()),
-    );
-    let pad = 10.0;
-    let check_w = if pressed || full_width { 16.0 } else { 0.0 };
-    let size = vec2(galley.size().x + 2.0 * pad + check_w, 26.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, ui.visuals().text_color());
+    galley.size().x + 2.0 * BAR_PAD + BAR_CHECK_W
+}
+
+/// A coloured toggle painted in `rect`: a check mark when it holds, click
+/// again to remove.
+fn toggle_button(ui: &mut egui::Ui, id: egui::Id, rect: Rect, b: &BarButton) -> egui::Response {
+    let enabled = b.disabled.is_none();
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, response) = if full_width {
-        // Never `ui.available_width()`, which in a popup is the window's (#426).
-        let (id, rect) = ui.allocate_space(size);
-        (rect, ui.interact(rect, id, sense))
-    } else {
-        ui.allocate_exact_size(size, sense)
-    };
-    let col = color.unwrap_or(ui.visuals().text_color());
+    let response = ui.interact(rect, id, sense);
+    let col = b.color.unwrap_or(ui.visuals().text_color());
     let hovered = response.hovered() && enabled;
-    let fill = if pressed {
+    let fill = if b.pressed {
         col.gamma_multiply(0.28)
     } else if hovered {
         col.gamma_multiply(0.16)
@@ -1990,13 +2043,13 @@ fn toggle_button(
         7.0,
         fill,
         Stroke::new(
-            if pressed { 2.0 } else { 1.2 },
+            if b.pressed { 2.0 } else { 1.2 },
             col.gamma_multiply(if enabled { 0.9 } else { 0.35 }),
         ),
         StrokeKind::Inside,
     );
-    let mut x = rect.left() + pad;
-    if pressed {
+    let x = rect.left() + BAR_PAD;
+    if b.pressed {
         let stroke = Stroke::new(2.0, col);
         let c = pos2(x + 1.0, rect.center().y);
         ui.painter()
@@ -2004,14 +2057,19 @@ fn toggle_button(
         ui.painter()
             .line_segment([c + vec2(3.5, 4.0), c + vec2(10.0, -5.0)], stroke);
     }
-    x += check_w;
     let tc = if enabled {
         col
     } else {
         col.gamma_multiply(0.4)
     };
-    ui.painter()
-        .galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, tc);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(b.label.clone(), FontId::proportional(13.0), tc);
+    ui.painter().galley(
+        pos2(x + BAR_CHECK_W, rect.center().y - galley.size().y / 2.0),
+        galley,
+        tc,
+    );
     response
 }
 
@@ -2020,6 +2078,8 @@ struct SelCtx<'a> {
     spans: Option<Spans>,
     map: &'a FileMap,
     dark: bool,
+    /// The colour of « Text ».
+    warn: Color32,
 }
 
 /// Title of the action bar, in words.
@@ -2060,42 +2120,28 @@ fn selection_title(sel: &Sel) -> String {
     }
 }
 
-/// Paints one group of buttons: a section of the right-click menu (a rule
-/// between two groups, 3 pt between framed buttons), or in a row with the rest
-/// on the floating bar (`menu` is `None`).
-fn button_group(
-    ui: &mut egui::Ui,
-    menu: &mut Option<&mut MenuSections>,
-    paint: impl FnOnce(&mut egui::Ui, bool),
-) {
-    match menu {
-        Some(sections) => sections.section(ui, true, |ui| {
-            ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.y = 3.0;
-                paint(ui, true);
-            });
-        }),
-        None => paint(ui, false),
+/// The key of the info line the selection starts on, which the bar offers to
+/// keep or not.
+fn info_key(sel: &Sel, sc: &SelCtx<'_>) -> Option<String> {
+    match sel {
+        Sel::Lines(set) => set
+            .first()
+            .and_then(|n| kv_of(sc.map, sc.recipe, n - 1))
+            .map(|kv| kv.key),
+        Sel::Value(vs) => Some(vs.key.clone()),
+        Sel::None | Sel::Cols(_) => None,
     }
 }
 
-/// The choices of a selection, on the floating bar or, given the sections of
-/// the menu, on the right-click.
-fn selection_buttons(
-    ui: &mut egui::Ui,
-    sel: &Sel,
-    sc: &SelCtx<'_>,
-    out: &mut Vec<GridCmd>,
-    first_line_note: &mut String,
-    mut menu: Option<&mut MenuSections>,
-) {
+/// The choices of a selection, in the groups that a rule sets apart.
+fn selection_groups(sel: &Sel, sc: &SelCtx<'_>) -> Vec<Vec<BarButton>> {
     let dark = sc.dark;
-    match sel {
-        Sel::None => {}
+    let mut groups = match sel {
+        Sel::None => Vec::new(),
         Sel::Lines(set) => {
             let lines: Vec<usize> = set.iter().copied().collect();
             let first = lines.first().copied().unwrap_or(0);
-            let mut role_button = |ui: &mut egui::Ui, full: bool, role: LineRoleCmd| {
+            let role_button = |role: LineRoleCmd| {
                 let pressed = sc.spans.as_ref().is_some_and(|s| s.pressed(role, set));
                 let label = match role {
                     LineRoleCmd::Units if lines.len() > 1 => {
@@ -2106,126 +2152,234 @@ fn selection_buttons(
                     }
                     other => other.name(),
                 };
-                let color = role_color(role, dark);
-                if toggle_button(ui, &label, color, pressed, true, full).clicked() {
-                    out.push(GridCmd::Role(role, lines.clone()));
-                    first_line_note.clear();
-                }
+                BarButton::new(
+                    label,
+                    role_color(role, dark),
+                    pressed,
+                    GridCmd::Role(role, lines.clone()),
+                )
             };
-            button_group(ui, &mut menu, |ui, full| {
-                for role in [
+            let all_info = set
+                .iter()
+                .all(|n| sc.map.roles.get(n - 1) == Some(&LineRole::MainHeader));
+            vec![
+                [
                     LineRoleCmd::LongName,
                     LineRoleCmd::Units,
                     LineRoleCmd::Comments,
                     LineRoleCmd::XPrime,
                     LineRoleCmd::Names,
-                ] {
-                    role_button(ui, full, role);
-                }
-            });
-            button_group(ui, &mut menu, |ui, full| {
-                for role in [LineRoleCmd::DataStart, LineRoleCmd::DataEnd] {
-                    role_button(ui, full, role);
-                }
-            });
-            button_group(ui, &mut menu, |ui, full| {
-                ui.add_enabled_ui(false, |ui| {
-                    toggle_button(ui, &tr!("import-grid-btn-ignore"), None, false, false, full)
-                })
-                .response
-                .on_disabled_hover_text(tr!("import-grid-ignore-todo"));
-                let all_info = set
-                    .iter()
-                    .all(|n| sc.map.roles.get(n - 1) == Some(&LineRole::MainHeader));
-                if toggle_button(
-                    ui,
-                    &Zone::Info.label(),
-                    Some(zone_color(Zone::Info, dark)),
-                    all_info,
-                    true,
-                    full,
-                )
-                .clicked()
-                {
-                    out.push(GridCmd::Role(LineRoleCmd::Clear, lines.clone()));
-                }
-            });
+                ]
+                .map(role_button)
+                .into(),
+                [LineRoleCmd::DataStart, LineRoleCmd::DataEnd]
+                    .map(role_button)
+                    .into(),
+                vec![
+                    BarButton {
+                        label: tr!("import-grid-btn-ignore"),
+                        color: None,
+                        pressed: false,
+                        disabled: Some(tr!("import-grid-ignore-todo")),
+                        cmd: None,
+                    },
+                    BarButton::new(
+                        Zone::Info.label(),
+                        Some(zone_color(Zone::Info, dark)),
+                        all_info,
+                        GridCmd::Role(LineRoleCmd::Clear, lines.clone()),
+                    ),
+                ],
+            ]
         }
         Sel::Value(vs) => {
             let on = prop_choices_on(sc.recipe, &vs.key);
-            button_group(ui, &mut menu, |ui, full| {
-                for choice in PropChoice::ALL {
-                    let (label, color) = match choice {
-                        PropChoice::LongNameY => (
-                            tr!("import-auto-prop-long-name-y"),
-                            Some(import_color(dark, ImportColor::LongName)),
-                        ),
-                        PropChoice::UnitsX => (
-                            tr!("import-auto-prop-units-x"),
-                            Some(import_color(dark, ImportColor::Units)),
-                        ),
-                        PropChoice::UnitsY => (
-                            tr!("import-auto-prop-units-y"),
-                            Some(import_color(dark, ImportColor::Units)),
-                        ),
-                        PropChoice::CommentY => (
-                            tr!("import-auto-prop-comment-y"),
-                            Some(import_color(dark, ImportColor::Comments)),
-                        ),
-                        PropChoice::SheetName => (
-                            tr!("import-auto-prop-sheet-name"),
-                            Some(stokesforge_widgets::theme::accent()),
-                        ),
-                        PropChoice::Nothing => (tr!("import-auto-prop-nothing"), None),
-                    };
-                    let pressed = on.contains(&choice);
-                    if toggle_button(ui, &label, color, pressed, true, full).clicked() {
-                        out.push(GridCmd::Prop(vs.key.clone(), choice));
-                    }
+            let (mut props, mut others) = (Vec::new(), Vec::new());
+            for choice in PropChoice::ALL {
+                let (label, color) = match choice {
+                    PropChoice::LongNameY => (
+                        tr!("import-auto-prop-long-name-y"),
+                        Some(import_color(dark, ImportColor::LongName)),
+                    ),
+                    PropChoice::UnitsX => (
+                        tr!("import-auto-prop-units-x"),
+                        Some(import_color(dark, ImportColor::Units)),
+                    ),
+                    PropChoice::UnitsY => (
+                        tr!("import-auto-prop-units-y"),
+                        Some(import_color(dark, ImportColor::Units)),
+                    ),
+                    PropChoice::CommentY => (
+                        tr!("import-auto-prop-comment-y"),
+                        Some(import_color(dark, ImportColor::Comments)),
+                    ),
+                    PropChoice::SheetName => (
+                        tr!("import-auto-prop-sheet-name"),
+                        Some(stokesforge_widgets::theme::accent()),
+                    ),
+                    PropChoice::Nothing => (tr!("import-auto-prop-nothing"), None),
+                };
+                let button = BarButton::new(
+                    label,
+                    color,
+                    on.contains(&choice),
+                    GridCmd::Prop(vs.key.clone(), choice),
+                );
+                match choice {
+                    PropChoice::SheetName | PropChoice::Nothing => others.push(button),
+                    _ => props.push(button),
                 }
-            });
+            }
+            vec![props, others]
         }
         Sel::Cols(set) => {
             let cols: Vec<usize> = set.iter().copied().collect();
-            button_group(ui, &mut menu, |ui, full| {
-                for (role, label, color) in [
-                    (
-                        ColumnRoleChoice::X,
-                        "X".to_string(),
-                        Some(zone_color(Zone::Data, dark)),
-                    ),
-                    (
-                        ColumnRoleChoice::Y,
-                        "Y".to_string(),
-                        Some(import_color(dark, ImportColor::LongName)),
-                    ),
-                    (
-                        ColumnRoleChoice::Ignore,
-                        tr!("import-grid-btn-ignore"),
-                        None,
-                    ),
-                ] {
-                    let pressed = cols.iter().all(|c| sc.recipe.column_role(*c) == role);
-                    if toggle_button(ui, &label, color, pressed, true, full).clicked() {
-                        out.push(GridCmd::ColumnRole(cols.clone(), role));
-                    }
-                }
-                let text = cols
-                    .iter()
-                    .all(|c| sc.recipe.column_kind(*c) == ColumnKind::Text);
-                if toggle_button(
-                    ui,
-                    &tr!("import-grid-btn-text"),
-                    Some(ui.visuals().warn_fg_color),
-                    text,
-                    true,
-                    full,
-                )
-                .clicked()
-                {
-                    out.push(GridCmd::ColumnText(cols.clone()));
-                }
+            let roles = [
+                (
+                    ColumnRoleChoice::X,
+                    "X".to_string(),
+                    Some(zone_color(Zone::Data, dark)),
+                ),
+                (
+                    ColumnRoleChoice::Y,
+                    "Y".to_string(),
+                    Some(import_color(dark, ImportColor::LongName)),
+                ),
+                (
+                    ColumnRoleChoice::Ignore,
+                    tr!("import-grid-btn-ignore"),
+                    None,
+                ),
+            ]
+            .map(|(role, label, color)| {
+                let pressed = cols.iter().all(|c| sc.recipe.column_role(*c) == role);
+                let cmd = GridCmd::ColumnRole(cols.clone(), role);
+                BarButton::new(label, color, pressed, cmd)
             });
+            let text = cols
+                .iter()
+                .all(|c| sc.recipe.column_kind(*c) == ColumnKind::Text);
+            vec![
+                roles.into(),
+                vec![BarButton::new(
+                    tr!("import-grid-btn-text"),
+                    Some(sc.warn),
+                    text,
+                    GridCmd::ColumnText(cols.clone()),
+                )],
+            ]
+        }
+    };
+    if let Some(key) = info_key(sel, sc) {
+        let excluded = sc
+            .recipe
+            .excluded_metadata
+            .iter()
+            .any(|k| norm_key(k) == norm_key(&key));
+        let label = if excluded {
+            tr!("import-grid-include")
+        } else {
+            tr!("import-grid-exclude")
+        };
+        groups.push(vec![BarButton::new(
+            label,
+            None,
+            false,
+            GridCmd::Exclude(key, !excluded),
+        )]);
+    }
+    groups
+}
+
+/// Where the parts of the bar go, from its top left corner: the title, then the
+/// groups, side by side with a rule between them while they fit in the width,
+/// else on a new row under a rule. A group wider than the width wraps.
+struct BarLayout {
+    title: Rect,
+    /// One rectangle a button, in the order of the groups.
+    buttons: Vec<Rect>,
+    rules: Vec<[egui::Pos2; 2]>,
+    size: egui::Vec2,
+}
+
+fn bar_layout(width: f32, title_w: f32, groups: &[Vec<f32>]) -> BarLayout {
+    let title = Rect::from_min_size(pos2(0.0, 0.0), vec2(title_w, BAR_BUTTON_H));
+    let mut buttons = Vec::new();
+    let mut rules = Vec::new();
+    let (mut x, mut y) = (title_w + BAR_GAP, 0.0f32);
+    for (g, group) in groups.iter().enumerate() {
+        let wide = group.iter().sum::<f32>() + BAR_GAP * group.len().saturating_sub(1) as f32;
+        if g > 0 {
+            if x + BAR_GROUP_GAP + wide <= width {
+                let mid = x + BAR_GROUP_GAP / 2.0;
+                rules.push([pos2(mid, y), pos2(mid, y + BAR_BUTTON_H)]);
+                x += BAR_GROUP_GAP;
+            } else {
+                y += BAR_BUTTON_H + BAR_GROUP_GAP;
+                let mid = y - BAR_GROUP_GAP / 2.0;
+                rules.push([pos2(0.0, mid), pos2(width, mid)]);
+                x = 0.0;
+            }
+        }
+        for (i, w) in group.iter().enumerate() {
+            let gap = if i == 0 { 0.0 } else { BAR_GAP };
+            if x > 0.0 && x + gap + w > width {
+                y += BAR_BUTTON_H + BAR_GAP;
+                x = 0.0;
+            } else {
+                x += gap;
+            }
+            buttons.push(Rect::from_min_size(pos2(x, y), vec2(*w, BAR_BUTTON_H)));
+            x += w;
+        }
+    }
+    BarLayout {
+        title,
+        buttons,
+        rules,
+        size: vec2(width, y + BAR_BUTTON_H),
+    }
+}
+
+/// Paints the title and the choices of a selection, `width` wide.
+fn selection_buttons(
+    ui: &mut egui::Ui,
+    width: f32,
+    sel: &Sel,
+    sc: &SelCtx<'_>,
+    out: &mut Vec<GridCmd>,
+) {
+    let title = ui.painter().layout_no_wrap(
+        selection_title(sel),
+        FontId::proportional(13.5),
+        ui.visuals().text_color(),
+    );
+    let mut groups = selection_groups(sel, sc);
+    let widths: Vec<Vec<f32>> = groups
+        .iter()
+        .map(|g| g.iter().map(|b| button_width(ui, &b.label)).collect())
+        .collect();
+    let layout = bar_layout(width, title.size().x, &widths);
+    let (area, _) = ui.allocate_exact_size(layout.size, Sense::hover());
+    let origin = area.min.to_vec2();
+    let at = layout.title.translate(origin);
+    ui.painter().galley(
+        pos2(at.left(), at.center().y - title.size().y / 2.0),
+        title,
+        ui.visuals().text_color(),
+    );
+    let rule = ui.visuals().widgets.noninteractive.bg_stroke;
+    for [a, b] in layout.rules {
+        ui.painter().line_segment([a + origin, b + origin], rule);
+    }
+    let buttons = groups.iter_mut().flatten();
+    for (i, (button, rect)) in buttons.zip(layout.buttons).enumerate() {
+        let id = gs_id().with(("bar_button", i));
+        let response = toggle_button(ui, id, rect.translate(origin), button);
+        if let Some(why) = &button.disabled {
+            response.on_hover_text(why);
+        } else if response.clicked() {
+            out.extend(button.cmd.take());
         }
     }
 }
@@ -2339,7 +2493,7 @@ fn auto_why_popup(ui: &mut egui::Ui, v: &View<'_>, gs: &mut GridUi, out: &mut Gr
 const BAR_GRACE: f64 = 0.45;
 
 fn action_bar(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &mut GridUi, out: &mut GridOut) {
-    // A menu that is open says the same things: the bar steps aside.
+    // It steps aside while a list or a menu is open.
     if gs.sel == Sel::None || egui::Popup::is_any_open(ui.ctx()) {
         gs.bar_rect = Rect::NOTHING;
         if gs.sel == Sel::None {
@@ -2364,7 +2518,8 @@ fn action_bar(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &mut GridUi, out: &
         Rect::NOTHING
     } else {
         gs.bar_rect.expand(24.0).union(Rect::from_min_max(
-            pos2(g.grid.left(), corridor_top - 4.0),
+            // From the line numbers, where a right-click may have opened it.
+            pos2(g.nums.left(), corridor_top - 4.0),
             pos2(g.grid.right(), gs.bar_rect.bottom() + 24.0),
         ))
     };
@@ -2375,8 +2530,10 @@ fn action_bar(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &mut GridUi, out: &
         gs.bar_left = Some(now);
     }
     let waited = gs.bar_left.is_some_and(|t| now - t > BAR_GRACE);
+    // The line numbers and column letters are the grid too: a press there
+    // chooses, and must find the selection it may keep or extend.
     let clicked_outside = ui.input(|i| i.pointer.any_pressed())
-        && pointer.is_some_and(|p| !g.grid.contains(p) && !gs.bar_rect.contains(p));
+        && pointer.is_some_and(|p| !g.body.contains(p) && !gs.bar_rect.contains(p));
     if scrolled || waited || clicked_outside {
         gs.sel = Sel::None;
         gs.bar_rect = Rect::NOTHING;
@@ -2396,9 +2553,10 @@ fn action_bar(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &mut GridUi, out: &
         spans,
         map: v.map,
         dark: v.dark,
+        warn: ui.visuals().warn_fg_color,
     };
     let (sel_top, sel_bottom) = sel_anchor_y(g, gs, v);
-    let width = (g.grid.width() - 12.0).clamp(300.0, 760.0);
+    let width = (g.grid.width() - 12.0).clamp(300.0, BAR_MAX_W);
     let left = (g.grid.left() + 6.0).min(g.grid.right() - width);
     let h = gs.bar_h;
     let below = sel_bottom + 6.0;
@@ -2414,19 +2572,12 @@ fn action_bar(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &mut GridUi, out: &
     if gs.bar_rect != Rect::NOTHING {
         ui.interact(gs.bar_rect, gs_id().with("bar"), Sense::click_and_drag());
     }
-    let title = selection_title(&gs.sel);
     let sel = gs.sel.clone();
-    let mut note = String::new();
     let inner = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         egui::Frame::popup(ui.style())
             .inner_margin(egui::Margin::symmetric(10, 8))
             .show(ui, |ui| {
-                ui.set_max_width(width - 24.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    ui.label(egui::RichText::new(title).size(13.5));
-                    selection_buttons(ui, &sel, &sc, &mut out.cmds, &mut note, None);
-                });
+                selection_buttons(ui, width - 24.0, &sel, &sc, &mut out.cmds);
             })
             .response
             .rect
@@ -2448,58 +2599,6 @@ fn separator_options() -> Vec<Separator> {
         Separator::FixedWidth(vec![10]),
         Separator::Auto,
     ]
-}
-
-fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut GridOut) {
-    if gs.sel == Sel::None {
-        return;
-    }
-    let sc = SelCtx {
-        recipe: v.recipe,
-        spans: v.spans,
-        map: v.map,
-        dark: v.dark,
-    };
-    let sel = gs.sel.clone();
-    let info_line = gs.menu_info_line.clone();
-    let excluded: Vec<String> = v
-        .recipe
-        .excluded_metadata
-        .iter()
-        .map(|k| norm_key(k))
-        .collect();
-    stokesforge_widgets::menu_sections::context_menu(resp, |ui| {
-        ui.set_min_width(220.0);
-        let mut sections = MenuSections::new();
-        sections.section(ui, true, |ui| {
-            ui.label(egui::RichText::new(selection_title(&sel)).size(13.5));
-        });
-        let mut note = String::new();
-        let before = out.cmds.len();
-        selection_buttons(ui, &sel, &sc, &mut out.cmds, &mut note, Some(&mut sections));
-        // The buttons are shared with the floating bar: close here.
-        if out.cmds.len() > before {
-            ui.close();
-        }
-        sections.section(ui, info_line.is_some(), |ui| {
-            let Some((_, key)) = &info_line else {
-                return;
-            };
-            let is_excluded = excluded.contains(&norm_key(key));
-            let label = if is_excluded {
-                tr!("import-grid-include")
-            } else {
-                tr!("import-grid-exclude")
-            };
-            if ui
-                .add(stokesforge_widgets::menu_sections::MenuEntry::new(label))
-                .clicked()
-            {
-                out.cmds.push(GridCmd::Exclude(key.clone(), !is_excluded));
-                ui.close();
-            }
-        });
-    });
 }
 
 #[cfg(test)]
@@ -2750,254 +2849,393 @@ mod tests {
         assert!(!open(&away), "gone away from both");
     }
 
-    /// #764: a role chosen in the right-click menu of the grid is applied and
-    /// closes the menu; the menu's buttons do not touch. Witness: remove the
-    /// close after `selection_buttons` in `context_menu`.
-    #[test]
-    fn a_role_chosen_in_the_grid_menu_closes_it() {
-        let _language = stokesforge_app_state::i18n::test_language(
-            stokesforge_app_state::i18n::Language::English,
-        );
-        let mut bench = bench(SURE);
-        let ctx = context();
-        let mut actions = Vec::new();
-        for _ in 0..3 {
-            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
-        }
-        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
-        let shown = settle(&ctx, &mut bench.state, &mut actions);
-        let cell = shown.iter().find(|t| t.text == "799").unwrap().center;
-        let recipe = |state: &stokesforge_app_state::state::AppState| {
-            format!("{:?}", state.import_state().unwrap().recipe)
-        };
-        let button = |pos, button, pressed| egui::Event::PointerButton {
-            pos,
-            button,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let click = |ctx: &egui::Context,
-                     state: &mut stokesforge_app_state::state::AppState,
-                     actions: &mut Vec<stokesforge_app_state::state::Action>,
-                     pos,
-                     which| {
-            paint(ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
-            for pressed in [true, false] {
-                paint(ctx, state, actions, vec![button(pos, which, pressed)]);
-            }
-            settle(ctx, state, actions)
-        };
-        let before = recipe(&bench.state);
-        let opened = click(
-            &ctx,
-            &mut bench.state,
-            &mut actions,
-            cell,
-            egui::PointerButton::Secondary,
-        );
-        assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
-        // The floating bar paints the same names: take the menu's, by the pointer.
-        let name = super::LineRoleCmd::DataStart.name();
-        let entry = opened
-            .iter()
-            .filter(|t| t.text == name && t.center.x >= cell.x && t.center.y >= cell.y)
-            .min_by(|a, b| a.center.distance(cell).total_cmp(&b.center.distance(cell)))
-            .unwrap_or_else(|| panic!("no {name} in the menu"))
-            .center;
-        click(
-            &ctx,
-            &mut bench.state,
-            &mut actions,
-            entry,
-            egui::PointerButton::Primary,
-        );
-        assert_ne!(recipe(&bench.state), before, "the role is applied");
-        assert!(!egui::Popup::is_any_open(&ctx), "the menu closed");
+    /// The import painted alone, driven by pointer events, with the bar read
+    /// back: its buttons are the frames with corners of 7 pt.
+    struct Grid {
+        bench: super::super::test_bench::Bench,
+        ctx: egui::Context,
+        actions: Vec<stokesforge_app_state::state::Action>,
+        width: f32,
     }
 
-    /// #764: the menu of a column, opened after the one of an info line, offers
-    /// nothing about that line. Witness: keep `menu_info_line` across
-    /// right-clicks.
-    #[test]
-    fn the_menu_of_a_column_forgets_the_info_line_clicked_before() {
-        let _language = stokesforge_app_state::i18n::test_language(
-            stokesforge_app_state::i18n::Language::English,
-        );
-        let exclude = stokesforge_app_state::tr!("import-grid-exclude");
-        let mut bench = bench(SURE);
-        let ctx = context();
-        let mut actions = Vec::new();
-        for _ in 0..3 {
-            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+    impl Grid {
+        fn new() -> Self {
+            let mut grid = Self {
+                bench: bench(SURE),
+                ctx: context(),
+                actions: Vec::new(),
+                width: 1280.0,
+            };
+            for _ in 0..3 {
+                grid.pass(Vec::new());
+            }
+            grid.pass(vec![escape()]);
+            grid.settle();
+            grid
         }
-        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
-        let shown = settle(&ctx, &mut bench.state, &mut actions);
-        // In the grid (the panel on its left repeats the values).
-        let find = |needle: &str| {
+
+        fn pass(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+            super::super::test_bench::shapes_wide(
+                &self.ctx,
+                &mut self.bench.state,
+                &mut self.actions,
+                events,
+                self.width,
+            )
+        }
+
+        fn settle(&mut self) -> Vec<egui::epaint::ClippedShape> {
+            for _ in 0..3 {
+                self.pass(Vec::new());
+            }
+            self.pass(Vec::new())
+        }
+
+        /// Where a text of the grid stands (the panel on its left repeats
+        /// the values).
+        fn at(&mut self, needle: &str) -> egui::Pos2 {
+            let shown = stokesforge_ui_testkit::texts(&self.settle());
             shown
                 .iter()
                 .find(|t| t.text == needle && t.center.x > 500.0)
-                .unwrap()
+                .unwrap_or_else(|| panic!("no {needle} in the grid"))
                 .center
-        };
-        let (info, letter) = (find("S13"), find("B"));
-        let mut right_click = |pos| {
-            paint(
-                &ctx,
-                &mut bench.state,
-                &mut actions,
-                vec![egui::Event::PointerMoved(pos)],
-            );
+        }
+
+        fn click(&mut self, pos: egui::Pos2, button: egui::PointerButton) {
+            self.pass(vec![egui::Event::PointerMoved(pos)]);
             for pressed in [true, false] {
-                let event = egui::Event::PointerButton {
+                self.pass(vec![egui::Event::PointerButton {
                     pos,
-                    button: egui::PointerButton::Secondary,
+                    button,
                     pressed,
                     modifiers: egui::Modifiers::NONE,
-                };
-                paint(&ctx, &mut bench.state, &mut actions, vec![event]);
+                }]);
             }
-            let menu = settle(&ctx, &mut bench.state, &mut actions);
-            assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
-            egui::Popup::close_all(&ctx);
-            settle(&ctx, &mut bench.state, &mut actions);
-            menu
-        };
-        let offered =
-            |menu: &[stokesforge_ui_testkit::Text]| menu.iter().any(|t| t.text == exclude);
-        assert!(offered(&right_click(info)), "offered on the info line");
-        assert!(!offered(&right_click(letter)), "not on a column");
-    }
-
-    /// #770: every button of the right-click menu has the same width and
-    /// height and its label at the same place; the floating bar's buttons keep
-    /// their own widths. The menu of lines is in three ruled groups.
-    /// Witnesses: `toggle_button` without `full_width` in the menu; with it on
-    /// the bar; `button_group` painting without its section.
-    #[test]
-    fn the_buttons_of_the_grid_menu_are_all_the_same_size() {
-        use super::super::test_bench::shapes;
-        use egui::Rect;
-        use stokesforge_app_state::state::{Action, AppState};
-        let _language = stokesforge_app_state::i18n::test_language(
-            stokesforge_app_state::i18n::Language::English,
-        );
-        let mut bench = bench(SURE);
-        let ctx = context();
-        let mut actions = Vec::new();
-        for _ in 0..3 {
-            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+            self.settle();
         }
-        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
-        let shown = settle(&ctx, &mut bench.state, &mut actions);
-        let at = |needle: &str| {
-            shown
-                .iter()
-                .find(|t| t.text == needle && t.center.x > 500.0)
-                .unwrap()
-                .center
-        };
-        let (cell, letter) = (at("799"), at("B"));
-        // The framed buttons (corners of 7 pt) and where their labels start.
-        let buttons = |state: &mut AppState, actions: &mut Vec<Action>| {
-            let shapes = shapes(&ctx, state, actions, Vec::new());
-            let boxes: Vec<Rect> = shapes
+
+        fn close(&mut self) {
+            self.pass(vec![escape()]);
+            self.settle();
+            assert_eq!(self.sel(), Sel::None);
+        }
+
+        fn sel(&self) -> Sel {
+            load_gs(&self.ctx).sel
+        }
+
+        fn bar(&mut self) -> Vec<(String, egui::Rect)> {
+            let shapes = self.settle();
+            let texts = stokesforge_ui_testkit::texts(&shapes);
+            shapes
                 .iter()
                 .filter_map(|clipped| match &clipped.shape {
                     egui::Shape::Rect(r) if r.corner_radius == 7.into() => Some(r.rect),
                     _ => None,
                 })
-                .collect();
-            let starts: Vec<f32> = boxes
-                .iter()
-                .filter_map(|rect| {
-                    // The last one painted: the grid's own texts lie under the menu.
-                    shapes
+                .map(|rect| {
+                    let label = texts
                         .iter()
                         .rev()
-                        .find_map(|clipped| match &clipped.shape {
-                            egui::Shape::Text(t) if rect.contains(t.pos + vec2(1.0, 1.0)) => {
-                                Some(t.pos.x - rect.left())
-                            }
-                            _ => None,
-                        })
+                        .find(|t| rect.contains(t.center))
+                        .map(|t| t.text.clone())
+                        .unwrap_or_default();
+                    (label, rect)
                 })
-                .collect();
-            (boxes, starts)
+                .collect()
+        }
+
+        fn labels(&mut self) -> Vec<String> {
+            self.bar().into_iter().map(|(label, _)| label).collect()
+        }
+
+        fn press(&mut self, label: &str) {
+            let rect = self
+                .bar()
+                .into_iter()
+                .find(|(l, _)| l == label)
+                .unwrap_or_else(|| panic!("no {label} in the bar"))
+                .1;
+            self.click(rect.center(), egui::PointerButton::Primary);
+        }
+
+        fn recipe(&self) -> String {
+            format!("{:?}", self.bench.state.import_state().unwrap().recipe)
+        }
+    }
+
+    const LEFT: egui::PointerButton = egui::PointerButton::Primary;
+    const RIGHT: egui::PointerButton = egui::PointerButton::Secondary;
+
+    fn english() -> impl Drop {
+        stokesforge_app_state::i18n::test_language(stokesforge_app_state::i18n::Language::English)
+    }
+
+    /// #770: the right click and the left click open the same bar, on a line, a
+    /// value and a column; the Exclude action of an info line is in it and no
+    /// menu opens. Witnesses: the bar fed by the right click only for Exclude;
+    /// a context menu opened on the selection.
+    #[test]
+    fn both_clicks_open_the_same_bar() {
+        let _language = english();
+        let exclude = stokesforge_app_state::tr!("import-grid-exclude");
+        let mut grid = Grid::new();
+        for (what, excluded) in [("799", false), ("S13", true), ("B", false), ("TITLE", true)] {
+            let pos = grid.at(what);
+            grid.click(pos, LEFT);
+            let left = grid.bar();
+            assert!(!left.is_empty(), "{what}");
+            grid.close();
+            grid.click(pos, RIGHT);
+            assert!(!egui::Popup::is_any_open(&grid.ctx), "{what}: a menu");
+            assert_eq!(grid.bar(), left, "{what}");
+            assert_eq!(
+                left.iter().any(|(label, _)| label == &exclude),
+                excluded,
+                "{what}: {left:?}"
+            );
+            grid.close();
+        }
+        let info = grid.at("S13");
+        grid.click(info, RIGHT);
+        let before = grid.recipe();
+        grid.press(&exclude);
+        assert_ne!(grid.recipe(), before, "excluded");
+        let include = stokesforge_app_state::tr!("import-grid-include");
+        assert!(grid.labels().contains(&include), "{:?}", grid.labels());
+        // A role chosen in the bar is applied too.
+        grid.close();
+        let cell = grid.at("799");
+        grid.click(cell, RIGHT);
+        let before = grid.recipe();
+        grid.press(&super::LineRoleCmd::DataStart.name());
+        assert_ne!(grid.recipe(), before, "the role is applied");
+    }
+
+    /// #770: a right click keeps the selection it falls in and replaces any
+    /// other, on the line numbers and column letters as on the cells; where
+    /// there is nothing to select it does what a left click does. Witnesses:
+    /// the right click through the left click's path; `g.grid` in place of
+    /// `g.body` in the click outside of the bar.
+    #[test]
+    fn a_right_click_keeps_the_selection_it_falls_in() {
+        let _language = english();
+        let mut grid = Grid::new();
+        let lines = |set: &[usize]| Sel::Lines(set.iter().copied().collect());
+        {
+            let (first, inside, outside) = ("799", "798", "800");
+            // Two lines, selected by dragging over their cells.
+            let (from, to) = (grid.at(first), grid.at(inside));
+            grid.pass(vec![egui::Event::PointerMoved(from)]);
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: LEFT,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            grid.pass(vec![button(from, true)]);
+            grid.pass(vec![egui::Event::PointerMoved(to)]);
+            grid.pass(vec![button(to, false)]);
+            grid.settle();
+            assert_eq!(grid.sel(), lines(&[9, 10]));
+            grid.click(to, RIGHT);
+            assert_eq!(grid.sel(), lines(&[9, 10]), "inside: kept");
+            let number = grid.at("10");
+            grid.click(number, RIGHT);
+            assert_eq!(grid.sel(), lines(&[9, 10]), "its number: kept");
+            let away = grid.at(outside);
+            grid.click(away, RIGHT);
+            assert_eq!(grid.sel(), lines(&[8]), "outside: replaced");
+        }
+        let letter = grid.at("B");
+        grid.click(letter, RIGHT);
+        assert_eq!(grid.sel(), Sel::Cols([1].into()));
+        grid.click(letter, RIGHT);
+        assert_eq!(grid.sel(), Sel::Cols([1].into()), "inside: kept");
+        // Nothing to select under the lines: as a left click, it clears.
+        let empty = egui::pos2(letter.x + 150.0, 600.0);
+        grid.click(empty, RIGHT);
+        assert_eq!(grid.sel(), Sel::None);
+    }
+
+    /// #770: past its widest, nothing in the bar moves when the grid grows; all
+    /// buttons are as tall, and a rule stands between two groups and nowhere
+    /// else; a narrow grid wraps it. Witnesses: the width of the bar following
+    /// the grid; no rule; the check mark's room only for a pressed button.
+    #[test]
+    fn the_bar_has_a_fixed_layout_in_ruled_groups() {
+        let _language = english();
+        let mut grid = Grid::new();
+        let cell = grid.at("799");
+        let relative = |grid: &mut Grid| {
+            let bar = grid.bar();
+            let origin = bar[0].1.min.to_vec2();
+            bar.into_iter()
+                .map(|(label, rect)| (label, rect.translate(-origin)))
+                .collect::<Vec<_>>()
         };
-        let click = |state: &mut AppState, actions: &mut Vec<Action>, pos, button| {
-            paint(&ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
+        grid.click(cell, LEFT);
+        let usual = relative(&mut grid);
+        assert_eq!(usual.len(), 9, "{usual:?}");
+        assert!(usual.iter().all(|(_, r)| r.height() == 26.0), "{usual:?}");
+        // The rules between the buttons: after Column names and after Data
+        // ends here.
+        let shapes = grid.settle();
+        let boxes: Vec<egui::Rect> = grid.bar().into_iter().map(|(_, r)| r).collect();
+        let rules: Vec<[egui::Pos2; 2]> = shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::LineSegment { points, .. } => Some(*points),
+                _ => None,
+            })
+            .collect();
+        let ruled: Vec<usize> = boxes
+            .windows(2)
+            .enumerate()
+            .filter(|(_, pair)| {
+                let (a, b) = (pair[0], pair[1]);
+                rules.iter().any(|[p, q]| {
+                    let across = a.center().y == b.center().y
+                        && p.x == q.x
+                        && a.right() < p.x
+                        && p.x < b.left()
+                        && p.y == a.top();
+                    let under = p.y == q.y
+                        && a.bottom() < p.y
+                        && p.y < b.top()
+                        && p.x <= b.left()
+                        && q.x >= a.right();
+                    across || under
+                })
+            })
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(ruled, [4, 6], "{boxes:?}");
+        // Pressing a role moves nothing.
+        let before = relative(&mut grid);
+        grid.press(&super::LineRoleCmd::Comments.name());
+        assert_eq!(relative(&mut grid), before);
+        for (width, same) in [(1390.0, true), (900.0, false)] {
+            grid.close();
+            grid.width = width;
+            let cell = grid.at("799");
+            grid.click(cell, LEFT);
+            assert_eq!(relative(&mut grid) == usual, same, "{width}");
+        }
+    }
+
+    /// #770: « Unfold » stands in the empty cell above the line numbers, left of
+    /// column A, whole, and still unfolds and folds the data. Witnesses: the
+    /// button back in the header band; a corner narrower than its label.
+    #[test]
+    fn unfold_is_in_the_corner_of_the_grid() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        unfold_in_the_corner();
+    }
+
+    /// The same in French and in the pseudo-language, whose label is longer,
+    /// each in a process of its own (the language is process state).
+    #[test]
+    fn unfold_fits_the_corner_in_the_other_languages() {
+        for language in ["fr", "en-XA"] {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "import_body::grid::tests::unfold_fits_in_the_process_language",
+                    "--ignored",
+                ])
+                .env("STOKESFORGE_LANG", language)
+                .status()
+                .unwrap();
+            assert!(status.success(), "{language}");
+        }
+    }
+
+    #[test]
+    #[ignore = "run by unfold_fits_the_corner_in_the_other_languages, one process a language"]
+    fn unfold_fits_in_the_process_language() {
+        unfold_in_the_corner();
+    }
+
+    fn unfold_in_the_corner() {
+        use super::super::test_bench::shapes;
+        let unfold = stokesforge_app_state::tr!("import-grid-unfold");
+        let fold = stokesforge_app_state::tr!("import-grid-fold");
+        let mut bench = bench(&super::super::test_bench::kinetic_630_by_241());
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        for (label, unfolded, other) in [(&unfold, true, &fold), (&fold, false, &unfold)] {
+            let shown = settle(&ctx, &mut bench.state, &mut actions);
+            let at = |needle: &str| {
+                shown
+                    .iter()
+                    .find(|t| t.text == needle)
+                    .unwrap_or_else(|| panic!("{needle} not painted"))
+                    .center
+            };
+            let (button, a, one) = (at(label), at("A"), at("1"));
+            assert!(
+                (button.y - a.y).abs() <= 2.0,
+                "on the letters: {button} {a}"
+            );
+            assert!(button.x < a.x && button.y < one.y, "{button} {a} {one}");
+            // Whole: its frame lies left of the letters' cells and holds it.
+            let painted = shapes(&ctx, &mut bench.state, &mut actions, Vec::new());
+            let text = painted
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label.as_str() => {
+                        Some((t.visual_bounding_rect(), s.clip_rect))
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert!(text.1.contains_rect(text.0), "clipped: {text:?}");
+            let frame = painted
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.rect.contains(button) => Some(r.rect),
+                    _ => None,
+                })
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap();
+            assert!(frame.contains_rect(text.0), "{frame:?} {text:?}");
+            let cell_a = painted
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.corner_radius == 3.into() && r.rect.contains(a) => {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .next()
+                .expect("the cell of column A");
+            assert!(frame.right() <= cell_a.left(), "{frame:?} {cell_a:?}");
+            paint(
+                &ctx,
+                &mut bench.state,
+                &mut actions,
+                vec![egui::Event::PointerMoved(button)],
+            );
             for pressed in [true, false] {
                 let event = egui::Event::PointerButton {
-                    pos,
-                    button,
+                    pos: button,
+                    button: egui::PointerButton::Primary,
                     pressed,
                     modifiers: egui::Modifiers::NONE,
                 };
-                paint(&ctx, state, actions, vec![event]);
+                paint(&ctx, &mut bench.state, &mut actions, vec![event]);
             }
-            settle(&ctx, state, actions)
-        };
-        click(
-            &mut bench.state,
-            &mut actions,
-            cell,
-            egui::PointerButton::Primary,
-        );
-        let (bar, bar_starts) = buttons(&mut bench.state, &mut actions);
-        assert_eq!(bar.len(), 9, "the bar: {bar:?}");
-        assert!(
-            bar.iter()
-                .any(|r| (r.width() - bar[0].width()).abs() > 10.0),
-            "natural widths on the bar: {bar:?}"
-        );
-        // No place kept for a check mark on an unticked button of the bar.
-        assert!(
-            bar_starts.iter().any(|x| (x - 10.0).abs() < 0.5),
-            "{bar_starts:?}"
-        );
-        for (pos, count) in [(cell, 9), (letter, 4)] {
-            click(
-                &mut bench.state,
-                &mut actions,
-                pos,
-                egui::PointerButton::Secondary,
-            );
-            assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
-            let (boxes, starts) = buttons(&mut bench.state, &mut actions);
-            assert_eq!(boxes.len(), count, "{boxes:?}");
-            assert!(boxes[0].width() >= 200.0, "{boxes:?}");
-            for rect in &boxes {
-                assert_eq!(rect.size(), boxes[0].size(), "{boxes:?}");
-                assert_eq!(rect.left(), boxes[0].left(), "{boxes:?}");
-            }
-            if count == 9 {
-                // The three groups: a rule after « Column names » (the fifth
-                // button) and after « Data ends here » (the seventh), only.
-                let shapes = shapes(&ctx, &mut bench.state, &mut actions, Vec::new());
-                let ruled: Vec<usize> = boxes
-                    .windows(2)
-                    .enumerate()
-                    .filter(|(_, pair)| {
-                        shapes.iter().any(|clipped| {
-                            matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
-                                if points[0].y > pair[0].bottom()
-                                    && points[0].y < pair[1].top()
-                                    && points[0].x < pair[0].center().x
-                                    && points[1].x > pair[0].center().x)
-                        })
-                    })
-                    .map(|(i, _)| i)
-                    .collect();
-                assert_eq!(ruled, [4, 6], "{boxes:?}");
-            }
-            assert_eq!(starts.len(), count);
-            assert!(
-                starts.iter().all(|x| (x - starts[0]).abs() < 0.5),
-                "{starts:?}"
-            );
-            egui::Popup::close_all(&ctx);
-            settle(&ctx, &mut bench.state, &mut actions);
+            let after = settle(&ctx, &mut bench.state, &mut actions);
+            assert_eq!(load_gs(&ctx).unfolded, unfolded);
+            assert!(after.iter().any(|t| &t.text == other), "{other}");
         }
     }
 }

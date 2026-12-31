@@ -282,9 +282,9 @@ Sources: `app/window_chrome.rs`, `app/dialogs.rs`, `app/window_detach.rs`,
 | Tab, click elsewhere | open font list | closes, the old name comes back, nothing is picked |
 | Click, drag | square, wheel, bar of the color picker (`widgets/color_picker.rs`) | chooses the color |
 | Right-click | swatch of a saved color | removes it |
-| Wheel | file grid of the import (`import-wizard/import_body/grid.rs`) | scrolls the grid; Shift + wheel scrolls sideways; a role bar or menu open on a selection closes |
+| Wheel | file grid of the import (`import-wizard/import_body/grid.rs`) | scrolls the grid; Shift + wheel scrolls sideways; a role bar open on a selection closes |
 | Click, drag | line numbers and cells of the file grid | selects lines, cells or columns; the role bar opens beside the selection |
-| Right-click | selection of the file grid | the same roles as a menu |
+| Right-click | file grid | opens the same role bar: inside the selection it keeps it, on another line, value or column it selects it, elsewhere it acts as a click |
 | Wheel, hover | import screen under Save as Template, Manage Templates or Forget Template (`app/import_wizard.rs`) | not taken: the screen below is painted with the pointer and the wheel hidden, only the open window reacts |
 
 ## The guard
@@ -379,6 +379,4 @@ right-click select, double-click and Enter open the properties
 Alt+Down are swallowed (`widgets/list_row.rs` `read_navigation`), the background
 right-click opens the settings. Not confirmed: an actual drag-and-drop
 reorder of OM rows with the mouse (read only through the unit tests), the
-Ctrl + wheel of the grid, and the right-click menu of the import preview row
-number (the code attaches a context menu to the selection, `import-wizard/import_body/grid.rs`,
-but its content was not read).
+and Ctrl + wheel of the grid.

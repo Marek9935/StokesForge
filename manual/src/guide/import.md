@@ -77,7 +77,7 @@ Hover a row, and its line is framed in the grid. A long value is cut with "…":
 
 You do not need a dialog to say what a line is. In the grid:
 
-- Click a **line number**. A small bar offers the role of the line: **Long Name**, **Units**, **x'**, **Data starts here**, **Data ends here**, or **Clear role**. The bar closes by itself when the pointer leaves it or when the grid scrolls.
+- Click a **line number**. A small bar offers the role of the line, in groups: **Long Name**, **Units**, **Comments**, **x'**, **Column names** | **Data starts here**, **Data ends here** | **File info** (**Ignore** is not available yet). On a line of information, it also offers **Do not keep this info** (or **Keep this info**). A right-click opens the same bar: inside the selection it keeps it, elsewhere it selects what is under the pointer. The bar closes by itself when the pointer leaves it or when the grid scrolls.
 - Click a **value** to use it, for example `NANOMETERS` as the units of X.
 - Click a **column letter** to give a column a role (X, Y, error…) or to read it as **Text**.
 - Drag the two **data handles** at the left of the grid to move the first and the last line of data.
@@ -88,6 +88,8 @@ You do not need a dialog to say what a line is. In the grid:
 ### The first-use guide
 
 Over the grid, a short guide explains the three gestures above: click a line number, click a value, hover a sentence on the left. It stays small, and never blocks the grid. It shows every time you open the window, until you click **Don't show again**. **Show Guide** (top right of the grid) brings it back.
+
+**Unfold** (in the corner above the line numbers) shows every line of data; **Fold** hides the middle again.
 
 ## Points to check
 

@@ -229,12 +229,9 @@ the titles of the menu bar.
 The list of « + N more » files and the correction of a value are not menus of
 this grammar: they are a filtered list and a small form.
 
-The right-click menu of the preview grid keeps the **framed coloured toggle
-buttons** of the floating bar (the role colours matter): all of the same width
-(the menu's) and height, labels aligned, grouped by the rule of `MenuSections`
-(lines: the header roles ─ Data starts and ends ─ Ignore, File info), then the
-Exclude / Include entry in its own section. The floating bar keeps its buttons
-at their natural widths.
+The preview grid has **no right-click menu**: both clicks open the same bar of
+coloured toggle buttons beside the selection (`docs/gestures.md`), in ruled
+groups, of one fixed layout from its widest width up.
 
 ### Menu bar
 

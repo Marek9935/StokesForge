@@ -5057,6 +5057,12 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
+        "tab_strip_on_rule",
+        DoorKind::Entry,
+        "`tab_strip` without its own rule (#770): the same own state under the same keys private to the kit",
+    ),
+    (
+        "widgets/",
         "tab_strip_with",
         DoorKind::Entry,
         "`tab_strip` with its operations: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field is an in-place edit (`inplace_edit::show`)",

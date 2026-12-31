@@ -127,8 +127,8 @@ pub(super) fn bench(content: &str) -> Bench {
 /// estimate, not a measure: they prove the body at about the size of the real
 /// window, and the shell's window tests are the proof for the whole window. The
 /// shell's size is not shared, so nothing is made `pub` for a test.
-fn body_rect() -> Rect {
-    Rect::from_min_size(pos2(10.0, 10.0), vec2(1280.0, 740.0))
+fn body_rect(width: f32) -> Rect {
+    Rect::from_min_size(pos2(10.0, 10.0), vec2(width, 740.0))
 }
 
 /// One frame of the body as the window calls it (Escape first, the body, the
@@ -140,7 +140,9 @@ pub(super) fn paint_covered(
     events: Vec<egui::Event>,
     covered: bool,
 ) -> Vec<Text> {
-    texts(&shapes_covered(ctx, state, actions, events, covered))
+    texts(&shapes_covered(
+        ctx, state, actions, events, covered, 1280.0,
+    ))
 }
 
 fn shapes_covered(
@@ -149,11 +151,12 @@ fn shapes_covered(
     actions: &mut Vec<Action>,
     events: Vec<egui::Event>,
     covered: bool,
+    width: f32,
 ) -> Vec<egui::epaint::ClippedShape> {
     image(ctx, events, |ui| {
         escape_first(ui.ctx());
         let mut requests = ImportRequests::default();
-        ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect()), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect(width)), |ui| {
             import_contents(ui, state, &mut requests, covered);
         });
         apply_requests(state, requests, None, actions);
@@ -167,7 +170,18 @@ pub(super) fn shapes(
     actions: &mut Vec<Action>,
     events: Vec<egui::Event>,
 ) -> Vec<egui::epaint::ClippedShape> {
-    shapes_covered(ctx, state, actions, events, false)
+    shapes_covered(ctx, state, actions, events, false, 1280.0)
+}
+
+/// [`shapes`], the body `width` wide.
+pub(super) fn shapes_wide(
+    ctx: &egui::Context,
+    state: &mut AppState,
+    actions: &mut Vec<Action>,
+    events: Vec<egui::Event>,
+    width: f32,
+) -> Vec<egui::epaint::ClippedShape> {
+    shapes_covered(ctx, state, actions, events, false, width)
 }
 
 pub(super) fn paint(
