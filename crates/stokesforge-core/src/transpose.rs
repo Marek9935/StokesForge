@@ -648,22 +648,24 @@ impl XGrids {
 }
 
 /// Whether `name` and `long_name` are still the ones written for the X value
-/// `value` (#784): "450 nm", "450 nm (2)", or the number alone.
+/// `value` (#784): the name "450 nm", "450 nm (2)" or "450", the long name
+/// "450 nm" or "450".
 fn carries_value_label(name: &str, long_name: &str, value: f64) -> bool {
     let number = format_exact(value);
-    let (base, suffix) = match name.rfind(" (") {
-        Some(at) if name.ends_with(')') => name.split_at(at),
-        _ => (name, ""),
+    // A second column of one value is numbered: "450 nm (2)".
+    let base = match name.rfind(" (") {
+        Some(at) if name.ends_with(')') => &name[..at],
+        _ => name,
     };
     if base == number {
-        long_name.strip_prefix(&number).is_some_and(|rest| {
-            (rest.starts_with(' ') || rest.starts_with(suffix))
-                && rest.contains(&format!("{suffix} of "))
-        })
+        // The unit a name cannot hold is in the long name only.
+        long_name
+            .strip_prefix(&number)
+            .is_some_and(|unit| unit.is_empty() || unit.starts_with(' '))
     } else {
         base.strip_prefix(&number)
             .is_some_and(|unit| unit.starts_with(' '))
-            && long_name.starts_with(&format!("{name} of "))
+            && long_name == base
     }
 }
 
@@ -672,7 +674,7 @@ fn carries_value_label(name: &str, long_name: &str, value: f64) -> bool {
 fn held_value(meta: &ColumnMeta) -> Option<f64> {
     let value = meta.x_prime?;
     let rest = meta.long_name.strip_prefix(&format_exact(value))?;
-    (rest.starts_with(' ') && rest.contains(" of ")).then_some(value)
+    (rest.is_empty() || rest.starts_with(' ')).then_some(value)
 }
 
 /// Whether `name` and `long_name` are still those of a column named after its
@@ -1367,13 +1369,8 @@ impl Project {
             n => format!("{base} ({n})"),
         };
         let name = self.first_free_name(sheet, |n| numbered(&base, n))?;
-        // The long name is free text: it keeps the unit a name cannot hold.
-        let suffix = &name[base.len()..];
-        Ok((
-            name.clone(),
-            format!("{label}{suffix} of {source_name}"),
-            Some(x.value),
-        ))
+        // The long name is the value alone, with the unit a name cannot hold.
+        Ok((name, label, Some(x.value)))
     }
 
     /// Gives the x' column the long name of the mode it is in (#493), unless

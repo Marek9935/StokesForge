@@ -1161,11 +1161,11 @@ fn the_row_column_keeps_the_x_value_in_its_name_and_x_prime() {
     let t = project.transpose_rows_by_number(sheet, &[1, 2]).unwrap();
     let cols = children(&project, t);
     assert_eq!(name(&project, cols[1]), "450.5 nm");
-    assert_eq!(long_name(&project, cols[1]), "450.5 nm of Sheet1");
+    assert_eq!(long_name(&project, cols[1]), "450.5 nm");
     assert_eq!(x_prime(&project, cols[1]), Some(450.5));
     // The same value a second time.
     assert_eq!(name(&project, cols[2]), "450.5 nm (2)");
-    assert_eq!(long_name(&project, cols[2]), "450.5 nm (2) of Sheet1");
+    assert_eq!(long_name(&project, cols[2]), "450.5 nm");
     assert_eq!(values(&project, cols[0]), vec![0.0, 10.0]);
 }
 
@@ -1173,7 +1173,7 @@ fn the_row_column_keeps_the_x_value_in_its_name_and_x_prime() {
 /// long name only.
 #[test]
 fn the_name_of_a_value_column_without_a_usable_unit_is_the_number() {
-    for (unit, long) in [("", "450 of Sheet1"), ("1/cm", "450 1/cm of Sheet1")] {
+    for (unit, long) in [("", "450"), ("1/cm", "450 1/cm")] {
         let (mut project, sheet, _) = with_x(unit, &[450.0]);
         let t = project.transpose_rows(sheet, &[0]).unwrap();
         let column = children(&project, t)[1];
@@ -1433,7 +1433,7 @@ fn a_followed_row_number_relabels_its_value_column() {
     rewrite(&mut project, x, &[450.0, 500.0, 550.0]);
     project.follow_transpose(t).unwrap();
     assert_eq!(name(&project, cols[1]), "450 nm");
-    assert_eq!(long_name(&project, cols[1]), "450 nm of Sheet1");
+    assert_eq!(long_name(&project, cols[1]), "450 nm");
     assert_eq!(x_prime(&project, cols[1]), Some(450.0));
     assert_eq!(name(&project, cols[2]), "500 nm");
     // Without a value any more: the row number.
@@ -1522,7 +1522,7 @@ fn switching_to_the_value_names_the_row_number_columns() {
     project.set_transpose_follow(t, FollowMode::XValue).unwrap();
     assert_eq!(name(&project, cols[1]), "Peak");
     assert_eq!(name(&project, cols[2]), "450 nm");
-    assert_eq!(long_name(&project, cols[2]), "450 nm of Sheet1");
+    assert_eq!(long_name(&project, cols[2]), "450 nm");
     assert_eq!(x_prime(&project, cols[2]), Some(450.0));
 }
 

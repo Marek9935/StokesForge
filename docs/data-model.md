@@ -304,7 +304,7 @@ rollback, `.stf`). It is not a node.
   shows the real name, unquoted (`sheet_token`). It carries an "x'" column (the x' of the columns of the
   source) then a column per requested row, on demand; a row requested
   again reuses its column. The column is named after the X value of the row
-  ("450 nm", long name "450 nm of Source", x' = the value) when every Y
+  ("450 nm", long name "450 nm", x' = the value) when every Y
   column's X holds that same number, else "Row N" (#784); the unit of the "Row N"
   columns is that of the columns of the source when it is common. The model has
   no unit for x': the x' column carries none.
