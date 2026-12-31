@@ -837,7 +837,7 @@ fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
 
 /// The ranges where an egui selectable button is in its place: the menus
 /// ([`menu_zones`]), the content of a combo box (arguments of
-/// `.show_ui(`) and the body of a popup window function (name that
+/// `.show_ui(` and of the kit's `drop_list(`) and the body of a popup window function (name that
 /// contains "popup" or "picker": the color picker).
 fn choice_zones(mask: &[char]) -> Vec<(usize, usize)> {
     let mut zones = menu_zones(mask);
@@ -848,8 +848,11 @@ fn choice_zones(mask: &[char]) -> Vec<(usize, usize)> {
         }
     }
     for i in 0..mask.len() {
-        if starts_with_at(mask, i, ".show_ui(") {
-            let opening = i + ".show_ui".len();
+        for pattern in [".show_ui", "drop_list"] {
+            if !starts_with_at(mask, i, pattern) || mask.get(i + pattern.len()) != Some(&'(') {
+                continue;
+            }
+            let opening = i + pattern.len();
             if let Some(end) = closing(mask, opening) {
                 zones.push((opening, end));
             }
@@ -930,6 +933,7 @@ fn the_selectable_buttons_guard_sees_a_hand_written_row() {
     for code in [
         "fn f(ui: &mut Ui) { ComboBox::new(a, b).show_ui(ui, |ui| { ui.selectable_value(&mut x, 1, t); }); }",
         "fn type_menu(ui: &mut Ui) { ui.selectable_label(a, t); }",
+        "fn f(ui: &mut Ui) { drop_list(ui, combo, |ui| { ui.selectable_label(a, t); }); }",
         "fn f(r: Response) { r.context_menu(|ui| { ui.selectable_label(a, t); }); }",
         "fn picker_contents(ui: &mut Ui) { ui.selectable_value(&mut s, A, t); }",
         "fn f(ui: &mut Ui) { // ui.selectable_label(a, t)\n let _ = \".selectable_label(\"; }",

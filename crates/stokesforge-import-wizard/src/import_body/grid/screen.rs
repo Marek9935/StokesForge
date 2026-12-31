@@ -21,10 +21,9 @@ use super::{
 use crate::import_body::ImportRequests;
 use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
 use stokesforge_widgets::cursors;
+use stokesforge_widgets::form::drop_list;
 use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
-use stokesforge_widgets::menu_sections::{
-    caret_button, drop_down, keep_above, menu_choice, toggle_on_hover, MenuEntry, MenuSections,
-};
+use stokesforge_widgets::menu_sections::{caret_button, keep_above, MenuSections};
 use stokesforge_widgets::tab_strip::{
     tab_strip, tab_strip_on_rule, TabStripSide, TAB_STRIP_HEIGHT,
 };
@@ -624,8 +623,8 @@ fn import_screen_inner(
 
 // -- The footer buttons ------------------------------------------------------------------------
 
-/// `To: New Workbook` and `Template: Auto · JASCO V-770`, each with its menu
-/// (S-F6: the secondary buttons of a draft sit on the left of the footer).
+/// `To: New Workbook` and `Template: Auto · JASCO V-770`, each a drop-down list
+/// (S-F6: the secondary controls of a draft sit on the left of the footer).
 pub(crate) fn footer_buttons(
     ui: &mut egui::Ui,
     state: &mut AppState,
@@ -644,13 +643,13 @@ pub(crate) fn footer_buttons(
         ),
         _ => tr!("common-auto"),
     };
-    let button = caret_button(
+    footer_list(
         ui,
+        "stokesforge_import_to",
         tr!("import-footer-to", value = destination),
-        Icon::CaretUp,
+        egui::PopupCloseBehavior::CloseOnClick,
+        |ui| destination_menu(ui, state),
     );
-    drop_down(&button, |ui| destination_menu(ui, state));
-    let mut buttons = vec![button];
     // The folder of the new workbooks: unused when importing into the active
     // workbook, so greyed out then.
     let choices = state.import_folder_choices();
@@ -664,29 +663,45 @@ pub(crate) fn footer_buttons(
             "import-footer-folder",
             value = import_to::folder_label(&choices, &folder)
         );
-        let shown = ui.add_enabled_ui(!into_active, |ui| {
-            let button = caret_button(ui, label, Icon::CaretUp);
-            let picked =
-                drop_down(&button, |ui| import_to::folder_menu(ui, &choices, &folder)).flatten();
-            (button, picked)
-        });
-        shown
-            .response
-            .on_disabled_hover_text(tr!("disabled-import-folder-active-book"));
-        let (button, picked) = shown.inner;
-        buttons.push(button);
+        let mut picked = None;
+        ui.add_enabled_ui(!into_active, |ui| {
+            // Open while the pointer is in it: the list holds a name field.
+            footer_list(
+                ui,
+                "stokesforge_import_folder",
+                label,
+                egui::PopupCloseBehavior::CloseOnClickOutside,
+                |ui| picked = import_to::folder_menu(ui, &choices, &folder),
+            );
+        })
+        .response
+        .on_disabled_hover_text(tr!("disabled-import-folder-active-book"));
         if let Some(picked) = picked {
             state.dispatch(Action::SetImportFolder(picked));
         }
     }
-    let button = caret_button(
+    footer_list(
         ui,
+        "stokesforge_import_template",
         tr!("import-footer-template", value = template),
-        Icon::CaretUp,
+        egui::PopupCloseBehavior::CloseOnClick,
+        |ui| template_menu(ui, state, requests),
     );
-    drop_down(&button, |ui| template_menu(ui, state, requests));
-    buttons.push(button);
-    toggle_on_hover(ui.ctx(), &buttons);
+}
+
+/// A drop-down list of the footer, which shows its setting and its value.
+fn footer_list(
+    ui: &mut egui::Ui,
+    id: &str,
+    shown: String,
+    close: egui::PopupCloseBehavior,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    let combo = egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .height(400.0)
+        .close_behavior(close);
+    drop_list(ui, combo, contents);
 }
 
 fn destination_menu(ui: &mut egui::Ui, state: &mut AppState) {
@@ -737,7 +752,8 @@ fn destination_menu(ui: &mut egui::Ui, state: &mut AppState) {
             (ImportMode::AddColumns, tr!("import-mode-add-columns")),
             (ImportMode::AddRows, tr!("import-mode-add-rows")),
         ] {
-            if menu_choice(ui, import.recipe.import_mode == mode, text).clicked() {
+            let current = import.recipe.import_mode == mode;
+            if ui.add(egui::Button::selectable(current, text)).clicked() {
                 import.recipe.import_mode = mode;
                 ui.close();
             }
@@ -761,13 +777,15 @@ fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportR
     let in_use = state.template_in_use();
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
-        if menu_choice(ui, in_use.is_none(), tr!("common-auto")).clicked() {
+        let auto = egui::Button::selectable(in_use.is_none(), tr!("common-auto"));
+        if ui.add(auto).clicked() {
             requests.checks.push(CheckCmd::UseAuto);
             ui.close();
         }
         for row in &rows {
             let text = row.name.to_string();
-            let r = menu_choice(ui, row.in_use, text).on_hover_ui(|ui| {
+            let entry = ui.add(egui::Button::selectable(row.in_use, text));
+            let r = entry.on_hover_ui(|ui| {
                 ui.set_max_width(320.0);
                 for rule in &row.rules {
                     ui.label(format!("• {rule}"));
@@ -782,17 +800,13 @@ fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportR
         }
     });
     sections.section(ui, true, |ui| {
-        if ui
-            .add(MenuEntry::new(tr!("import-template-menu-save")))
-            .clicked()
-        {
+        let save = egui::Button::selectable(false, tr!("import-template-menu-save"));
+        if ui.add(save).clicked() {
             requests.checks.push(CheckCmd::SaveOpen);
             ui.close();
         }
-        if ui
-            .add(MenuEntry::new(tr!("import-template-menu-manage")))
-            .clicked()
-        {
+        let manage = egui::Button::selectable(false, tr!("import-template-menu-manage"));
+        if ui.add(manage).clicked() {
             requests.checks.push(CheckCmd::ManageOpen);
             ui.close();
         }
@@ -802,7 +816,7 @@ fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stokesforge_ui_testkit::{click, context, image, texts};
+    use stokesforge_ui_testkit::{click, context, frame_of, image, texts};
 
     fn files() -> Vec<(usize, String)> {
         vec![(0, "alpha.csv".to_owned()), (1, "kinetic.csv".to_owned())]
@@ -940,12 +954,12 @@ mod tests {
         }
     }
 
-    /// #770: the Template menu is a menu like the others: its rows touch and
-    /// take its width, the rule keeps it open, each entry asks its command and
-    /// closes it, and a click outside or Escape only closes it. Witnesses: a
-    /// plain popup in place of `drop_down`; no `ui.close()` after an entry.
+    /// #770: the Template control is a drop-down list: each entry asks its
+    /// command and closes it, and a click outside or Escape only closes it.
+    /// Witnesses: `CloseOnClickOutside` on the list with no `ui.close()` after
+    /// an entry; an entry that asks nothing.
     #[test]
-    fn the_template_menu_is_a_menu() {
+    fn the_template_list_asks_its_commands() {
         let _language = stokesforge_app_state::i18n::test_language(
             stokesforge_app_state::i18n::Language::English,
         );
@@ -954,31 +968,14 @@ mod tests {
         let save = tr!("import-template-menu-save");
         let manage = tr!("import-template-menu-manage");
         let template = footer.bench.state.template_rows()[0].name.clone();
-        footer.open();
-        let ys = [&auto, &template, &save, &manage].map(|text| footer.row(text).y);
-        assert!((ys[1] - ys[0] - 22.0).abs() < 0.6, "touching: {ys:?}");
-        assert!((ys[3] - ys[2] - 22.0).abs() < 0.6, "touching: {ys:?}");
-        assert!((ys[2] - ys[1] - 25.0).abs() < 0.6, "one rule: {ys:?}");
-        footer.click(egui::pos2(footer.row(&save).x, (ys[1] + ys[2]) / 2.0));
-        assert!(footer.is_open(), "the rule keeps it open");
-        assert!(footer.asked.is_empty(), "{:?}", footer.asked);
-        // The short « Auto » row answers as far as the longest entry reaches.
-        let longest = footer.row(&manage).x;
-        let right = longest + (longest - footer.row(&auto).x) - 4.0;
-        footer.click(egui::pos2(right, ys[0]));
-        assert!(
-            matches!(footer.asked[..], [CheckCmd::UseAuto]),
-            "{:?}",
-            footer.asked
-        );
-        assert!(!footer.is_open(), "an entry closes it");
-        for text in [&template, &save, &manage] {
+        for text in [&auto, &template, &save, &manage] {
             footer.asked.clear();
             footer.open();
             footer.click(footer.row(text));
             let asked = &footer.asked[..];
             assert!(
                 match asked {
+                    [CheckCmd::UseAuto] => text == &auto,
                     [CheckCmd::UseTemplate(name)] => text == &template && *name == template,
                     [CheckCmd::SaveOpen] => text == &save,
                     [CheckCmd::ManageOpen] => text == &manage,
@@ -999,54 +996,40 @@ mod tests {
         assert!(footer.asked.is_empty(), "{:?}", footer.asked);
     }
 
-    /// #770: with one footer menu open, passing over another button opens its
-    /// menu, as the titles of the menu bar do; at rest, hovering opens nothing.
-    /// The folder list leaves no strip of its own above the rule. Witnesses: no
-    /// `toggle_on_hover`; the end margin of `page_scroll_area` in the list.
+    /// #770: the footer and the file format hold drop-down lists, the ones of
+    /// the application (a `ComboBox` to accessibility); passing over another
+    /// one opens nothing. Witnesses: a button with a menu in place of
+    /// `footer_list`; the hover switch back.
     #[test]
-    fn the_footer_menus_switch_on_hover() {
+    fn the_footer_controls_are_drop_down_lists() {
         let mut footer = Footer::new();
-        let to = footer.at(&tr!("import-footer-to", value = ""));
-        let folder = footer.at(&tr!("import-footer-folder", value = ""));
-        let template = footer.at(&tr!("import-footer-template", value = ""));
-        let per_file = tr!("import-destination-each");
-        let new_folder = tr!("import-folder-new");
-        let hover = |footer: &mut Footer, pos| {
-            footer.pass(vec![egui::Event::PointerMoved(pos)]);
-            for _ in 0..3 {
-                footer.pass(Vec::new());
-            }
-        };
-
-        hover(&mut footer, template);
-        assert!(!footer.is_open(), "at rest, hovering opens nothing");
-
-        footer.click(to);
-        assert!(footer.find(&per_file).is_some(), "To: opens");
-        hover(&mut footer, template);
-        assert!(footer.is_open(), "Template opens on hover");
-        assert!(footer.find(&per_file).is_none(), "To: closed");
-
-        hover(&mut footer, folder);
-        assert!(!footer.is_open(), "Template closed");
-        let root = footer
-            .shown
+        footer.ctx.enable_accesskit();
+        let (bench, asked) = (&mut footer.bench, &mut footer.asked);
+        let output = frame_of(&footer.ctx, vec2(1400.0, 900.0), Vec::new(), |ui| {
+            Footer::paint(ui, bench, asked)
+        });
+        let nodes = output
+            .platform_output
+            .accesskit_update
+            .expect("the accessibility tree")
+            .nodes;
+        let lists = nodes
             .iter()
-            .filter(|t| t.text == tr!("import-folder-root"))
-            .max_by(|a, b| a.center.y.total_cmp(&b.center.y))
-            .expect("the root row")
-            .center;
-        let new = footer.at(&new_folder);
-        // One row of 22 and the rule of 3.
-        assert!(
-            (new.y - root.y - 25.0).abs() < 1.0,
-            "a strip without an entry: {} between the rows",
-            new.y - root.y
-        );
-
-        hover(&mut footer, to);
-        assert!(footer.find(&per_file).is_some(), "back to To:");
-        assert!(footer.find(&new_folder).is_none(), "Folder: closed");
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::ComboBox)
+            .count();
+        assert_eq!(lists, 3, "To:, Folder: and Template");
+        footer.pass(Vec::new());
+        let to = footer.at(&tr!("import-footer-to", value = ""));
+        let template = footer.at(&tr!("import-footer-template", value = ""));
+        footer.click(to);
+        let per_file = tr!("import-destination-each");
+        assert!(footer.find(&per_file).is_some(), "To: opens");
+        footer.pass(vec![egui::Event::PointerMoved(template)]);
+        for _ in 0..3 {
+            footer.pass(Vec::new());
+        }
+        assert!(footer.find(&per_file).is_some(), "To: stays");
+        assert!(!footer.is_open(), "hovering opens nothing");
     }
 
     /// #770: the band above the content lies on common lines. The title of the

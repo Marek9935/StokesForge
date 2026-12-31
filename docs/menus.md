@@ -214,20 +214,22 @@ join its layer and its group.
 
 ### Import windows (#770)
 
-The drop-downs are menus: they open from a `caret_button` through `drop_down`.
-The buttons of the footer (`To:`, `Folder:`, `Template:`) switch on hover like
-the titles of the menu bar.
+The settings of these windows that show their value are **drop-down lists**
+(`form::drop_list`, the `ComboBox` of every list of the application), not
+menus.
 
-| Button | Menu |
+| List | Entries |
 |---|---|
 | `To:` (Import and Import from Origin) | destinations (greyed with its reason when not available) ─ import mode (into the active workbook only) ─ layout of the files or sheets |
-| `Folder:` (both) | the project folders, indented inside the row ─ New Folder… and its name field |
-| `Template:` | Auto and the templates (lone check mark) ─ Save as Template… · Manage Templates… |
-| File format: Delimiter, Decimal, Thousands, Encoding (left panel) | Auto (with what was detected) ─ the values (lone check mark); thousands in one section |
-| `Add condition` (Save and Manage Templates) | the conditions read from the file ─ columns, name, extension ─ a header key |
+| `Folder:` (both) | the project folders, indented inside the row ─ New Folder… and its name field (the list stays open while it is used) |
+| `Template:` | Auto and the templates ─ Save as Template… · Manage Templates… |
+| File format: Delimiter, Decimal, Thousands, Encoding (left panel) | Auto (with what was detected) ─ the values; thousands in one section |
 
-The list of « + N more » files and the correction of a value are not menus of
-this grammar: they are a filtered list and a small form.
+One menu is left, `Add condition` (Save and Manage Templates), which adds
+rather than sets: it opens from a `caret_button` through `drop_down` (the
+conditions read from the file ─ columns, name, extension ─ a header key). The
+list of « + N more » files and the correction of a value are a filtered list and
+a small form.
 
 The preview grid has **no right-click menu**: both clicks open the same bar of
 coloured toggle buttons beside the selection (`docs/gestures.md`), in ruled

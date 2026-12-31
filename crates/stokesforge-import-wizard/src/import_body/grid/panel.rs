@@ -20,11 +20,11 @@ use stokesforge_ui_memory::{Key, Slot};
 use super::check::{self, CheckCmd};
 use super::{encoding_label, same_variant, GridOut, GridUi};
 use stokesforge_widgets::cursors;
-use stokesforge_widgets::form::{choice as form_choice, choice_by, form, ChoiceOption};
+use stokesforge_widgets::form::{choice as form_choice, choice_by, drop_list, form, ChoiceOption};
 use stokesforge_widgets::hover_help::{help_text, hover_help};
 use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 use stokesforge_widgets::list_row::{with_list_row_height, ListRowBackground, LIST_ROW_HEIGHT};
-use stokesforge_widgets::menu_sections::{caret_button, drop_down, menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::MenuSections;
 use stokesforge_widgets::tab_strip::TAB_STRIP_HEIGHT;
 use stokesforge_widgets::theme::{self, import_color, ImportColor};
 
@@ -195,14 +195,10 @@ fn thousands_short(thousands: Option<char>) -> String {
     }
 }
 
-/// A choice of a format list; returns true when it was clicked, the current
+/// An entry of a format list; returns true when it was clicked, the current
 /// one included.
-fn choice(ui: &mut egui::Ui, selected: bool, text: String) -> bool {
-    let clicked = menu_choice(ui, selected, text).clicked();
-    if clicked {
-        ui.close();
-    }
-    clicked
+fn menu_entry(ui: &mut egui::Ui, selected: bool, text: String) -> bool {
+    ui.add(egui::Button::selectable(selected, text)).clicked()
 }
 
 /// One setting of the format: its caption, then its list, which shows `short`;
@@ -216,6 +212,7 @@ fn format_list(
     menu: impl FnOnce(&mut egui::Ui),
 ) {
     let height = ui.spacing().interact_size.y;
+    let id = ("stokesforge_import_format", caption.clone());
     ui.allocate_ui_with_layout(
         vec2(caption_width, height),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -228,8 +225,12 @@ fn format_list(
         vec2(list_width, height),
         egui::Layout::top_down_justified(egui::Align::Min),
         |ui| {
-            let button = caret_button(ui, short, Icon::CaretDown).on_hover_text(hint);
-            drop_down(&button, menu);
+            let combo = egui::ComboBox::from_id_salt(id)
+                .selected_text(short)
+                .width(list_width)
+                .height(400.0)
+                .truncate();
+            drop_list(ui, combo, menu).on_hover_text(hint);
         },
     );
 }
@@ -310,10 +311,11 @@ fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView) {
     ];
     let widths = captions.each_ref().map(|c| caption_width(ui, c));
     let padding = 2.0 * ui.spacing().button_padding.x;
-    // What a list needs to show its value whole, beside its caret.
+    // What a list needs to show its value whole, beside its arrow.
+    let arrow = ui.spacing().icon_spacing + ui.spacing().icon_width;
     let needs = shorts
         .each_ref()
-        .map(|v| caption_width(ui, &format!("{v}\u{2003}\u{2002}")) + padding);
+        .map(|v| caption_width(ui, v) + arrow + padding);
     let gap = theme::SPACE_ITEM;
     let mut left = widths[0].max(widths[2]);
     let mut right = widths[1].max(widths[3]);
@@ -385,13 +387,13 @@ fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView) {
                     let mut sections = MenuSections::new();
                     sections.section(ui, true, |ui| {
                         let auto = decimal_value(DecimalStyle::Auto, detected.decimal);
-                        if choice(ui, decimal == DecimalStyle::Auto, auto) {
+                        if menu_entry(ui, decimal == DecimalStyle::Auto, auto) {
                             picked_decimal = Some(DecimalStyle::Auto);
                         }
                     });
                     sections.section(ui, true, |ui| {
                         for d in [DecimalStyle::Comma, DecimalStyle::Dot] {
-                            if choice(ui, decimal == d, decimal_name(d)) {
+                            if menu_entry(ui, decimal == d, decimal_name(d)) {
                                 picked_decimal = Some(d);
                             }
                         }
@@ -426,7 +428,7 @@ fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView) {
                 full(tr!("import-format-thousands"), thousands_name(thousands)),
                 |ui| {
                     for t in [None, Some(' '), Some(','), Some('.'), Some('\'')] {
-                        if choice(ui, thousands == t, thousands_name(t)) {
+                        if menu_entry(ui, thousands == t, thousands_name(t)) {
                             picked_thousands = Some(t);
                         }
                     }
@@ -446,7 +448,7 @@ fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView) {
                     let mut sections = MenuSections::new();
                     sections.section(ui, true, |ui| {
                         let auto = encoding_value(Encoding::Auto, &view.encoding_name);
-                        if choice(ui, encoding == Encoding::Auto, auto) {
+                        if menu_entry(ui, encoding == Encoding::Auto, auto) {
                             picked_encoding = Some(Encoding::Auto);
                         }
                     });
@@ -458,7 +460,7 @@ fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView) {
                             Encoding::Utf16Le,
                             Encoding::Utf16Be,
                         ] {
-                            if choice(ui, encoding == e, encoding_label(e)) {
+                            if menu_entry(ui, encoding == e, encoding_label(e)) {
                                 picked_encoding = Some(e);
                             }
                         }
@@ -491,7 +493,7 @@ fn separator_menu(
     let mut picked = None;
     sections.section(ui, true, |ui| {
         let auto = separator_value(&Separator::Auto, detected);
-        if choice(ui, matches!(current, Separator::Auto), auto) {
+        if menu_entry(ui, matches!(current, Separator::Auto), auto) {
             picked = Some(Separator::Auto);
         }
     });
@@ -506,7 +508,7 @@ fn separator_menu(
                 other => separator_name(other),
             };
             // The current kind picked again is no answer to the check.
-            if choice(ui, selected, text) && !selected {
+            if menu_entry(ui, selected, text) && !selected {
                 picked = Some(sep);
             }
         }

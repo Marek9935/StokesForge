@@ -30,9 +30,9 @@
 //! [`caret_button`] through [`drop_down`], every action entry is a
 //! [`MenuEntry`], and the menu bar takes [`menu_config`] (guard `menus_go_through_the_helper`,
 //! `tests/guards.rs`, which refuses a menu built by hand; it does not see a
-//! caret button opened by something else than [`drop_down`]). Buttons that
-//! stand side by side switch on hover like the titles of the bar
-//! ([`toggle_on_hover`]).
+//! caret button opened by something else than [`drop_down`]). A setting that
+//! shows its value is no menu: it is a drop-down list
+//! ([`drop_list`](crate::form::drop_list)).
 //!
 //! A modal window is in the layer order of egui's popups, so a popup of a
 //! window stays above it only as its sublayer ([`keep_above`]).
@@ -309,58 +309,9 @@ pub fn drop_down<R>(
     Some(shown.inner)
 }
 
-/// Toggle on hover (#343), of the menu bar titles and of the drop-down buttons
-/// of a footer (#770): one is open and the pointer passes over another, which
-/// which opens while the open one closes,
-/// without a click. egui only does this for submenus. Bar at rest: nothing
-/// (no opening on a mere hover). The open title is recognized by the
-/// identifier of its popup, never by `Popup::is_any_open` (an open context
-/// menu must not toggle anything). When the pointer is heading toward the
-/// open popup (diagonal toward an entry), we do not toggle and we repaint to
-/// detect the end of the gesture, like egui does for its submenus.
-pub fn toggle_on_hover(ctx: &egui::Context, titles: &[egui::Response]) {
-    let popup_of = |title: &egui::Response| egui::Popup::default_response_id(title);
-    let Some(open_title) = titles
-        .iter()
-        .find(|title| egui::Popup::is_id_open(ctx, popup_of(title)))
-    else {
-        return;
-    };
-    let Some(pos) = ctx.input(|input| input.pointer.hover_pos()) else {
-        return;
-    };
-    let Some(target_title) = titles
-        .iter()
-        .find(|title| title.id != open_title.id && title.enabled() && title.rect.contains(pos))
-    else {
-        return;
-    };
-    let toward_popup = ctx
-        .memory(|mem| mem.area_rect(popup_of(open_title)))
-        .is_some_and(|rect| {
-            ctx.input(|input| {
-                let pointer = &input.pointer;
-                // `Rect::intersects_ray` ignores the other axis when the
-                // direction is exactly horizontal or vertical: we
-                // rule out these cases here (the ray misses the rectangle).
-                let direction = pointer.direction();
-                let misses = (direction.y == 0.0 && !(rect.min.y..=rect.max.y).contains(&pos.y))
-                    || (direction.x == 0.0 && !(rect.min.x..=rect.max.x).contains(&pos.x));
-                !misses && pointer.is_moving_towards_rect(&rect)
-            })
-        });
-    if toward_popup {
-        ctx.request_repaint();
-        return;
-    }
-    egui::Popup::open_id(ctx, popup_of(target_title));
-    ctx.request_repaint();
-}
-
 /// A standard button whose label ends with a small caret icon: it opens a menu
 /// ([`drop_down`]). The caret is an icon at the right of the label, which leaves
-/// room for it: down in the body of a window, up in a footer. While its menu is
-/// open the caret turns over and the button keeps the look of an open
+/// room for it. While its menu is open the caret turns over and the button keeps the look of an open
 /// `ComboBox`: the pointer is in the menu, so hover no longer marks it.
 pub fn caret_button(ui: &mut egui::Ui, text: String, caret: crate::icons::Icon) -> egui::Response {
     // The popup id is `Popup::default_response_id` of the button added below.
@@ -378,7 +329,6 @@ pub fn caret_button(ui: &mut egui::Ui, text: String, caret: crate::icons::Icon) 
     );
     let caret = match caret {
         crate::icons::Icon::CaretDown if open => crate::icons::Icon::CaretUp,
-        crate::icons::Icon::CaretUp if open => crate::icons::Icon::CaretDown,
         closed => closed,
     };
     crate::icons::icon_image(caret, crate::icons::IconRole::Neutral).paint_at(ui, rect);

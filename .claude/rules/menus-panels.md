@@ -70,9 +70,10 @@ of `window_detach.rs`; the Python engine stays in the main AppState.
   flat. Check boxes are limited to real display toggles and leave the
   menus open; an action or an exclusive choice closes the chain (`ui.close()`,
   #764). Do not create a parallel mutation path.
-- Menu bar (#343), footer drop-downs (#770): switch on hover is one helper,
-  `toggle_on_hover` (`menu_sections.rs`), called after all the buttons (each
-  `*_menu` returns the `Response` of its title); egui does not do it. An open title is recognized by the identifier of its
+- Menu bar (#343): switching on hover from one title to another is a single
+  helper, `toggle_on_hover` (`app/menus.rs`), called after all the titles
+  (each `*_menu` returns the `Response` of its title); egui does not do it for
+  the titles of the bar. An open title is recognized by the identifier of its
   popup (`Popup::is_id_open(ctx, Popup::default_response_id(titre))`), never
   by `Popup::is_any_open` (an open context menu would make the
   bar switch); no state in `AppState`. Do not leave the diagonal tolerance

@@ -65,7 +65,7 @@ The window has two halves.
 
 Above them, one tab per file. With many files, the strip stays usable: filter the files by name, move with **Previous file** and **Next file**, and the tabs that do not fit are folded in a "+ n more" button. A tab says **Ready** or **Refused**.
 
-At the bottom, three menus and two buttons: **To:** (where the data goes), **Folder:** (which folder of the project receives the new workbooks), **Template:** (which template is used), **Cancel** and **Import**. **Import** is never greyed out because of a doubt: when points are left to check, the footer says "n points not checked", and you import anyway if you accept them.
+At the bottom, three drop-down lists and two buttons: **To:** (where the data goes), **Folder:** (which folder of the project receives the new workbooks), **Template:** (which template is used), **Cancel** and **Import**. **Import** is never greyed out because of a doubt: when points are left to check, the footer says "n points not checked", and you import anyway if you accept them.
 
 ### What was found
 
@@ -130,7 +130,7 @@ A setting that is not at its default value also appears as a sentence under **Ad
 
 ## Where the data goes
 
-The **To:** menu sets the destination:
+The **To:** list sets the destination:
 
 | Choice | Result |
 |---|---|
@@ -144,7 +144,7 @@ When you import more than one file, **Multiple files** offers **One sheet per fi
 
 In the two sheet layouts that share an X, only the first X is kept. A later X whose values are the same (same number of values, same values) is dropped. An X whose values differ stays, to the left of its own Y columns, and the status bar says so after the import ("These files keep an X of their own, its values differ from the first X: …"), because the Import window reads only the start of the files.
 
-The **Folder:** menu lists the folders of the project, indented, with **Project** (the root) first. It starts on the folder selected in the Project Manager (the root when none is). **New Folder…** adds a name field: the folder is created with the import, in the same step of the history, inside the folder that was chosen. **Import** is greyed out, and says why, while that name is empty or already used. The menu is greyed out when the destination is **Active Workbook**, which keeps its own place. If the chosen folder was deleted before you click **Import**, the new workbooks go to the root and the status bar says so. An import with no window (a drop that needs no check) goes to the same folder, the one selected in the Project Manager.
+The **Folder:** list shows the folders of the project, indented, with **Project** (the root) first. It starts on the folder selected in the Project Manager (the root when none is). **New Folder…** adds a name field: the folder is created with the import, in the same step of the history, inside the folder that was chosen. **Import** is greyed out, and says why, while that name is empty or already used. The list is greyed out when the destination is **Active Workbook**, which keeps its own place. If the chosen folder was deleted before you click **Import**, the new workbooks go to the root and the status bar says so. An import with no window (a drop that needs no check) goes to the same folder, the one selected in the Project Manager.
 
 With **One Workbook per File** and **One sheet per file**, or a single file imported into **New Workbook**, each workbook takes the title of the file (else its name) and holds one sheet called **Raw Data**. The sheet keeps that name as long as no value of an imported column changes. As soon as you type or paste a value, clear a cell, add, delete or sort rows, change the type of a column, change an x′ value, put a formula on an imported column or delete one, the sheet renames itself **Sheet1** (or **Sheet2** if that name is taken), in the same step: **Undo** gives back **Raw Data** and the old value. Editing a header (**Long Name**, **Units**, **Comments**), a role or a display format, moving columns or adding a calculated column beside the data does not count. A sheet you renamed yourself is never renamed again, The other destinations name the sheet after the title or the file.
 
@@ -154,7 +154,7 @@ The whole import is a single entry in the history: one **Undo** removes it.
 
 A template stores the settings of an import under a name, together with the **conditions** a file must meet to be read with it. StokesForge has no built-in template: you save your own.
 
-- The **Template:** menu lists **Auto** first (StokesForge decides), then your templates. It also holds **Save as Template…** and **Manage Templates…**.
+- The **Template:** list shows **Auto** first (StokesForge decides), then your templates. It also holds **Save as Template…** and **Manage Templates…**.
 - A template that fits a file is applied at once, and its name is shown ("Auto · name"). When two fit, the one that meets the most conditions is used, and a point to check offers the other.
 - After the first import of a kind of file, the window offers "Save these settings for JASCO files?" with **Save as Template…** and **Not Now**.
 
@@ -177,7 +177,7 @@ The window proposes a **Name** (type your own) and shows **Used for files that**
 
 **Manage Templates…** (also in the offer) opens the **Import Templates** window. Pick a template to rename it, remove or add its conditions, read what it sets, or **Forget Template…** (after a confirmation; the files it recognised go back to **Auto**; you cannot undo it). Under **Answers remembered** you see the points already answered per kind of file, each with **Forget**.
 
-Templates saved with earlier versions (before 1.1) are kept and listed here, but they are **no longer applied automatically**. Their old Auto-select criteria (extensions, name contains, file start contains) became conditions, and these conditions are not active: a file that fits them is read with what StokesForge detects in it, not with the old template. The reason is that those criteria were broad (for example "a `.csv` file that starts with `ORIGIN;JASCO`" fits every JASCO file) and an old template could silently misread a file of another shape, such as a kinetic whose x′ line it read as data. An old template shows **Not automatic** in this window. You can still choose it from the **Template:** menu. To let StokesForge use it by itself again, pick it and click **Use Automatically**: its conditions become active, and you can then edit them like those of any template. A template you save from the Import window is automatic.
+Templates saved with earlier versions (before 1.1) are kept and listed here, but they are **no longer applied automatically**. Their old Auto-select criteria (extensions, name contains, file start contains) became conditions, and these conditions are not active: a file that fits them is read with what StokesForge detects in it, not with the old template. The reason is that those criteria were broad (for example "a `.csv` file that starts with `ORIGIN;JASCO`" fits every JASCO file) and an old template could silently misread a file of another shape, such as a kinetic whose x′ line it read as data. An old template shows **Not automatic** in this window. You can still choose it from the **Template:** list. To let StokesForge use it by itself again, pick it and click **Use Automatically**: its conditions become active, and you can then edit them like those of any template. A template you save from the Import window is automatic.
 
 The command line (`stokesforge-cli import`) and the `pyst.import_file` scripts use the same templates and the same detector as the window, and the same rule for old templates (a template you name with `--recipe` or `recipe=` is always used). In the command line, a file that cannot be read is skipped and listed.
 
@@ -197,7 +197,7 @@ An `.opj` or `.opju` never goes through the text import. StokesForge recognises 
 
 <img src="../images/import-origin-chooser.png" alt="The Import from Origin window on a small project: the file name, one workbook with its check box, its two sheets with their numbers of columns and rows, the line saying what will be created, and the buttons Check All, Check None, Cancel and Import." width="640">
 
-The window lists each file, then each Origin workbook of the file, then the sheets of each workbook, with the number of columns and rows of each sheet. Under the workbooks of each file, the heading **Graphs** lists its graphs, each with its number of curves. Above the list, **Show:** has three buttons, **All**, **Workbooks** and **Graphs**: they hide one kind of row or the other and never uncheck anything. Several files dropped together are listed together. Above the list, **To:** and **Folder:** are the menus of the **Import** window.
+The window lists each file, then each Origin workbook of the file, then the sheets of each workbook, with the number of columns and rows of each sheet. Under the workbooks of each file, the heading **Graphs** lists its graphs, each with its number of curves. Above the list, **Show:** has three buttons, **All**, **Workbooks** and **Graphs**: they hide one kind of row or the other and never uncheck anything. Several files dropped together are listed together. Above the list, **To:** and **Folder:** are the lists of the **Import** window.
 
 **To:**
 

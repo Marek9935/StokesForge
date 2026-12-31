@@ -13,10 +13,8 @@ use stokesforge_app_state::state::{
 use stokesforge_app_state::tr;
 use stokesforge_import::origin::OriginDesignation;
 use stokesforge_ui_memory::{Key, Slot};
-use stokesforge_widgets::icons::Icon;
-use stokesforge_widgets::menu_sections::{
-    caret_button, context_menu, drop_down, toggle_on_hover, MenuEntry,
-};
+use stokesforge_widgets::form::drop_list;
+use stokesforge_widgets::menu_sections::{context_menu, MenuEntry};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_widgets::theme;
 
@@ -137,31 +135,34 @@ fn to_and_folder(ui: &mut egui::Ui, state: &AppState, requested: &mut Vec<Action
         .find(|option| option.selected)
         .map(|option| option.label.clone())
         .unwrap_or_default();
-    let button = caret_button(ui, tr!("import-footer-to", value = shown), Icon::CaretDown);
-    let pick = drop_down(&button, |ui| to_menu(ui, &wheres, None, Some(&layouts))).flatten();
+    let mut pick = None;
+    let combo = egui::ComboBox::from_id_salt("stokesforge_origin_to")
+        .selected_text(tr!("import-footer-to", value = shown))
+        .height(400.0);
+    drop_list(ui, combo, |ui| {
+        pick = to_menu(ui, &wheres, None, Some(&layouts));
+    });
     match pick {
         Some(ToPick::Where(value)) => requested.push(Action::SetOriginWhere(value)),
         Some(ToPick::Layout(value)) => requested.push(Action::SetOriginLayout(value)),
         None => {}
     }
-    let mut buttons = vec![button];
     if let Some(folder) = state.import_folder() {
         let choices = state.import_folder_choices();
-        let button = caret_button(
-            ui,
-            tr!(
-                "import-footer-folder",
-                value = folder_label(&choices, folder)
-            ),
-            Icon::CaretDown,
-        );
-        let picked = drop_down(&button, |ui| folder_menu(ui, &choices, folder)).flatten();
+        let shown = folder_label(&choices, folder);
+        // Open while the pointer is in it: the list holds a name field.
+        let combo = egui::ComboBox::from_id_salt("stokesforge_origin_folder")
+            .selected_text(tr!("import-footer-folder", value = shown))
+            .height(400.0)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let mut picked = None;
+        drop_list(ui, combo, |ui| {
+            picked = folder_menu(ui, &choices, folder);
+        });
         if let Some(picked) = picked {
             requested.push(Action::SetImportFolder(picked));
         }
-        buttons.push(button);
     }
-    toggle_on_hover(ui.ctx(), &buttons);
 }
 
 /// The box "Include the columns formulas read" (#556, #557): greyed out, with

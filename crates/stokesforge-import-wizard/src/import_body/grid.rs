@@ -912,11 +912,9 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
                     });
                 }
             }
-            Hit::Letter(c) => {
-                if !matches!(&gs.sel, Sel::Cols(set) if set.contains(&c)) {
-                    gs.anchor = c;
-                    gs.sel = Sel::Cols(std::iter::once(c).collect());
-                }
+            Hit::Letter(c) if !matches!(&gs.sel, Sel::Cols(set) if set.contains(&c)) => {
+                gs.anchor = c;
+                gs.sel = Sel::Cols(std::iter::once(c).collect());
             }
             _ => {}
         }

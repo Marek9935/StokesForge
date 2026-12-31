@@ -57,7 +57,7 @@ use stokesforge_widgets::keys::{
     SHORTCUT_REDO_Y, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
 };
 use stokesforge_widgets::menu_sections::{
-    menu_button, menu_choice, menu_config, toggle_on_hover, MenuEntry, MenuSections,
+    menu_button, menu_choice, menu_config, MenuEntry, MenuSections,
 };
 
 impl StokesForgeApp {
@@ -1094,6 +1094,53 @@ pub(super) fn status_line_text(
             ));
         }
     }
+}
+
+/// Toggle on hover (#343): a bar title is already open and the pointer
+/// passes over another title, which opens while the open one closes,
+/// without a click. egui only does this for submenus. Bar at rest: nothing
+/// (no opening on a mere hover). The open title is recognized by the
+/// identifier of its popup, never by `Popup::is_any_open` (an open context
+/// menu must not toggle anything). When the pointer is heading toward the
+/// open popup (diagonal toward an entry), we do not toggle and we repaint to
+/// detect the end of the gesture, like egui does for its submenus.
+fn toggle_on_hover(ctx: &egui::Context, titles: &[egui::Response]) {
+    let popup_of = |title: &egui::Response| egui::Popup::default_response_id(title);
+    let Some(open_title) = titles
+        .iter()
+        .find(|title| egui::Popup::is_id_open(ctx, popup_of(title)))
+    else {
+        return;
+    };
+    let Some(pos) = ctx.input(|input| input.pointer.hover_pos()) else {
+        return;
+    };
+    let Some(target_title) = titles
+        .iter()
+        .find(|title| title.id != open_title.id && title.rect.contains(pos))
+    else {
+        return;
+    };
+    let toward_popup = ctx
+        .memory(|mem| mem.area_rect(popup_of(open_title)))
+        .is_some_and(|rect| {
+            ctx.input(|input| {
+                let pointer = &input.pointer;
+                // `Rect::intersects_ray` ignores the other axis when the
+                // direction is exactly horizontal or vertical: we
+                // rule out these cases here (the ray misses the rectangle).
+                let direction = pointer.direction();
+                let misses = (direction.y == 0.0 && !(rect.min.y..=rect.max.y).contains(&pos.y))
+                    || (direction.x == 0.0 && !(rect.min.x..=rect.max.x).contains(&pos.x));
+                !misses && pointer.is_moving_towards_rect(&rect)
+            })
+        });
+    if toward_popup {
+        ctx.request_repaint();
+        return;
+    }
+    egui::Popup::open_id(ctx, popup_of(target_title));
+    ctx.request_repaint();
 }
 
 /// Help menu (#231, S-K5): the help generated from the code (keyboard

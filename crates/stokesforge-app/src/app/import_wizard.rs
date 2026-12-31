@@ -171,12 +171,7 @@ mod tests {
         let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut bench.state, &mut actions);
-        let button = |folder: &str| {
-            format!(
-                "{}\u{2003}\u{2002}",
-                tr!("import-footer-folder", value = folder)
-            )
-        };
+        let button = |folder: &str| tr!("import-footer-folder", value = folder);
         // Active Workbook: the button is greyed, a click opens nothing.
         let before = bench.state.import_state().unwrap().destination;
         bench.state.import_state_mut().unwrap().destination = ImportDestination::ActiveBook(root);
@@ -219,7 +214,7 @@ mod tests {
             tr!("dialog-cancel"),
             tr!("import-footer-to", value = tr!("import-destination-new")),
         ] {
-            // The footer menu buttons leave room for their caret icon.
+            // Trailing spaces are those of a button with a caret icon.
             assert!(
                 painted.iter().any(|t| t.text.trim_end() == wanted),
                 "not painted: {wanted:?}"
@@ -1065,7 +1060,7 @@ mod tests {
     }
 
     /// #770: a list reopened by a click that also raises the Import window
-    /// stays above it. Witness: no `keep_above` in `drop_down`.
+    /// stays above it. Witness: no `keep_above` in `drop_list`.
     #[test]
     fn a_reopened_list_of_the_import_window_stays_above_it() {
         let _language = stokesforge_app_state::i18n::test_language(
@@ -1078,7 +1073,7 @@ mod tests {
         let to = painted
             .iter()
             .find(|t| t.text.starts_with("To: "))
-            .expect("the To: button")
+            .expect("the To: list")
             .center;
         let entry = tr!("import-destination-new");
         let left = egui::PointerButton::Primary;

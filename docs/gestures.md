@@ -378,5 +378,5 @@ right-click select, double-click and Enter open the properties
 (`app/object_manager_ui.rs`), arrows move the selection and Shift+arrows and
 Alt+Down are swallowed (`widgets/list_row.rs` `read_navigation`), the background
 right-click opens the settings. Not confirmed: an actual drag-and-drop
-reorder of OM rows with the mouse (read only through the unit tests), the
-and Ctrl + wheel of the grid.
+reorder of OM rows with the mouse (read only through the unit tests) and the
+Ctrl + wheel of the grid.
