@@ -94,6 +94,12 @@ impl Key for FieldFocusKey {
     type Value = bool;
 }
 
+/// Key of the popup mark of the last frame: private to this module.
+struct PopupOpenKey;
+impl Key for PopupOpenKey {
+    type Value = bool;
+}
+
 fn layout_mode_id(graph: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_layout_mode", graph))
 }
@@ -291,6 +297,19 @@ pub(super) fn note_field_focus(ctx: &egui::Context) {
     let focused = ctx.text_edit_focused();
     let id = field_focus_id(ctx);
     Slot::<FieldFocusKey>::set(ctx, id, focused);
+    let open = egui::Popup::is_any_open(ctx);
+    Slot::<PopupOpenKey>::set(ctx, popup_open_id(ctx), open);
+}
+
+fn popup_open_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::new(("stokesforge_layout_popup_open", ctx.viewport_id()))
+}
+
+/// Whether a popup of this viewport was open at the end of the last frame, that
+/// is at the start of this one (#791): a popup closes on Esc while it is
+/// painted, so a later reader of the same Esc no longer sees it open.
+pub(super) fn popup_was_open(ctx: &egui::Context) -> bool {
+    Slot::<PopupOpenKey>::get(ctx, popup_open_id(ctx)).unwrap_or(false)
 }
 
 pub(super) fn field_had_focus(ctx: &egui::Context) -> bool {

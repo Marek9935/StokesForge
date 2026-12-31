@@ -223,6 +223,7 @@ pub(super) const HELP: &[HelpEntry] = &[
     entry!(Graph, "help-copy-graph", shortcut SHORTCUT_COPY),
     entry!(Graph, "help-copy-graph-with-data", shortcut SHORTCUT_COPY_GRAPH_WITH_DATA),
     entry!(Graph, "help-delete-object", text shortcut_text_delete),
+    entry!(Graph, "help-deselect", text || tr!("help-keys-escape")),
     entry!(Graph, "help-move-series-up", shortcut SHORTCUT_MOVE_SERIES_UP),
     entry!(Graph, "help-move-series-down", shortcut SHORTCUT_MOVE_SERIES_DOWN),
     entry!(Graph, "help-zoom", text || tr!("help-keys-ctrl-wheel")),
