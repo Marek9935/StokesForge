@@ -527,6 +527,10 @@ impl From<&AxisSpec> for AxisSpecRecord {
             tick_width: value.tick_width,
             tick_mark_color: value.tick_mark_color.clone(),
             tick_label_size: value.tick_label_size,
+            tick_label_family: value.tick_label_family.clone(),
+            tick_label_bold: value.tick_label_bold,
+            tick_label_italic: value.tick_label_italic,
+            tick_label_color: value.tick_label_color.clone(),
             // A value that is not a number would not survive the JSON text.
             reference_lines: value
                 .reference_lines
@@ -598,6 +602,10 @@ impl From<AxisSpecRecord> for AxisSpec {
             tick_width: value.tick_width,
             tick_mark_color: value.tick_mark_color,
             tick_label_size: value.tick_label_size,
+            tick_label_family: value.tick_label_family,
+            tick_label_bold: value.tick_label_bold,
+            tick_label_italic: value.tick_label_italic,
+            tick_label_color: value.tick_label_color,
             reference_lines: value
                 .reference_lines
                 .into_iter()
@@ -1991,6 +1999,35 @@ mod tests {
     /// #499: a colour bar round-trips as written, an unknown choice of a
     /// newer version is kept, and a layer written before the bar reads none.
     /// Witness: a key dropped by one direction of the conversion.
+    /// #756: family, bold, italic and colour of the tick numbers round-trip;
+    /// unset, no key is written, so a file stays as before. Witness: a field
+    /// dropped by a conversion, or a `skip_serializing_if` removed.
+    #[test]
+    fn the_tick_number_style_round_trips_and_is_optional() {
+        let mut axis = AxisSpec::default();
+        let write = |axis: &AxisSpec| rmp_serde::to_vec_named(&AxisSpecRecord::from(axis)).unwrap();
+        let has = |bytes: &[u8], key: &str| bytes.windows(key.len()).any(|w| w == key.as_bytes());
+        let keys = [
+            "tick_label_family",
+            "tick_label_bold",
+            "tick_label_italic",
+            "tick_label_color",
+        ];
+        let plain = write(&axis);
+        assert!(keys.iter().all(|key| !has(&plain, key)));
+
+        axis.tick_label_family = "Libertinus Serif".into();
+        axis.tick_label_bold = true;
+        axis.tick_label_italic = true;
+        axis.tick_label_color = "#ff00ff".into();
+        let styled = write(&axis);
+        assert!(keys.iter().all(|key| has(&styled, key)));
+        let back: AxisSpec = rmp_serde::from_slice::<AxisSpecRecord>(&styled)
+            .unwrap()
+            .into();
+        assert_eq!(back, axis);
+    }
+
     /// #756: bold and italic of the legend and the bar round-trip (an
     /// override `Some(false)` included); unset, neither key is written, so a
     /// file stays as before. Witness: a flag dropped by a conversion, or the

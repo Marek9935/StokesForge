@@ -57,8 +57,12 @@ pub enum PlotComponent {
     /// The plot area of the panel with the given index (in
     /// [`DrawnPlot::panels`]).
     PlotArea { panel: usize },
-    /// An axis: its line and its tick labels.
+    /// An axis: its line and its tick marks.
     Axis { panel: usize, side: AxisSide },
+    /// The tick numbers of an axis (#756), `side` as for [`Self::Axis`]. A
+    /// mirror writes with the settings of the axis it repeats
+    /// (`PanelSpec::tick_label_source`).
+    TickLabels { panel: usize, side: AxisSide },
     /// A free text (issue #35): `index` in `PanelSpec::annotations`.
     /// Takes priority over everything else — it is drawn on top.
     Annotation { panel: usize, index: usize },
@@ -75,6 +79,16 @@ pub enum PlotComponent {
     /// which is an axis layer over that one for some lines (#771). Takes
     /// priority over [`Self::Text`] of the same legend.
     LegendEntry { panel: usize, curve: SeriesRef },
+}
+
+impl PlotComponent {
+    /// The panel and side of an axis, picked on its line or on its numbers.
+    pub fn axis(self) -> Option<(usize, AxisSide)> {
+        match self {
+            Self::Axis { panel, side } | Self::TickLabels { panel, side } => Some((panel, side)),
+            _ => None,
+        }
+    }
 }
 
 /// The component under pixel `(x, y)` (backend coordinate space, that of
@@ -257,8 +271,14 @@ fn axis_component_at(
         .find_map(|(side, aligned, depth, area)| {
             let offset = area.offset as f64;
             let reach = (f64::from(area.reach) + margin).min(f64::from(area.size));
-            (aligned && depth > offset && depth <= offset + reach)
-                .then_some(PlotComponent::Axis { panel: index, side })
+            (aligned && depth > offset && depth <= offset + reach).then(|| {
+                let numbers = area.labels_from > 0 && depth > offset + f64::from(area.labels_from);
+                if numbers {
+                    PlotComponent::TickLabels { panel: index, side }
+                } else {
+                    PlotComponent::Axis { panel: index, side }
+                }
+            })
         })
 }
 
@@ -323,6 +343,7 @@ mod tests {
         let area = |size| AxisArea {
             size,
             reach: 28,
+            labels_from: 0,
             offset: 0,
         };
         DrawnPlot {
@@ -417,11 +438,13 @@ mod tests {
         plot.panels[0].axis_areas.top = AxisArea {
             size: 8,
             reach: 8,
+            labels_from: 0,
             offset: 0,
         };
         second.axis_areas.top = AxisArea {
             size: 8,
             reach: 8,
+            labels_from: 0,
             offset: 8,
         };
         plot.panels.push(second);
@@ -706,6 +729,7 @@ mod tests {
         let shown = AxisArea {
             size: 30,
             reach: 30,
+            labels_from: 0,
             offset: 0,
         };
         second.axis_areas = AxisAreas {
@@ -732,11 +756,13 @@ mod tests {
         plot.panels[0].axis_areas.top = AxisArea {
             size: 8,
             reach: 8,
+            labels_from: 0,
             offset: 0,
         };
         second.axis_areas.top = AxisArea {
             size: 8,
             reach: 8,
+            labels_from: 0,
             offset: 8,
         };
         second.axis_areas.bottom = AxisArea::default();
@@ -760,6 +786,7 @@ mod tests {
         plot.panels[0].axis_areas.top = AxisArea {
             size: 10,
             reach: 10,
+            labels_from: 0,
             offset: 0,
         };
         // Clamped to 1 px: the centre (2 px from every edge) stays interior.

@@ -428,7 +428,7 @@ fn axis_editor(
             axis_scale_rows(form, page, axis, (computed, hidden), own_scale.take(), at)
         }
         AxisSection::Ticks => axis_ticks_section(form, page, axis, scale_enabled, env),
-        AxisSection::Labels => axis_display_rows(form, page, axis, scale, scale_enabled),
+        AxisSection::Labels => axis_display_rows(form, page, axis, scale, scale_enabled, env),
     }
 }
 

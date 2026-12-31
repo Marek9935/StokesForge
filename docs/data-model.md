@@ -446,6 +446,15 @@ breaks nothing.
   the bar follows the legend flag by flag (`shown_font`), and `set_font` keeps
   `Some(false)` only where it overrides the legend. No dedicated command:
   `SetPlotSpec` (`Action::SetTextFont` on the application side).
+- **Tick numbers** (#756), per axis of each layer: `AxisSpec::tick_font` /
+  `set_tick_font` read and write `tick_label_family`, `tick_label_size`,
+  `tick_label_bold` and `tick_label_italic` as one `TextFont` (no box, no
+  alignment); `tick_label_color` colours the numbers alone (empty =
+  `tick_color`, which keeps the line and marks); `tick_labels` hides them. A
+  mirror has none of its own: `PanelSpec::tick_label_source` gives the axis
+  whose settings draw the numbers shown on a side. Reset Parts to Graph
+  Settings clears family, size and colour and keeps bold and italic, like the
+  bold of a title or of the legend.
 - **Color of a zone** (#90): `PlotSpec::title_color`, `AxisSpec::title_color`,
   `PanelSpec::title_color`, `LegendSpec::color` (empty = automatic).
   `TextTarget::color` / `set_color` address them; `Action::SetTextColor`

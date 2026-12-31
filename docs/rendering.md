@@ -736,6 +736,17 @@ per-axis size): with no graph font they are the
 `epaint` text of before (so an untouched graph keeps its pixels), with one they
 are literal Typst text in that family like the colour-bar numbers.
 
+**Style of the tick numbers (#756).** `tick_style(graph, &axis.tick_font(), …)`:
+an axis with its own family, bold or italic writes literal Typst
+(`with_face`), otherwise the styles are those above. The label bands grow by
+`face_room`: the excess of a fixed sample (`TICK_SAMPLE`) in the styled font
+over the graph font, both measured by Typst (width beside Y, height along X),
+never by the data; it goes to the bands the numbers are written in (overlay:
+top and right; mirror: from its source). The numbers take
+`tick_label_color`, else the colour of the line (`AxisColors::numbers`). A
+mirror, the derived top included, writes with the style of its source. Tests:
+`render-svg/tests/tick_font.rs`, `agreement.rs`.
+
 **Invariant 4 holds**: the size that measures is the size that draws
 (`edge_reserves`, tick count, `text_band`, `Grow`, the drawing all read the same
 `GraphText`). The axis areas grow with the resolved sizes (`CellPlan::grow_*`,
@@ -877,7 +888,11 @@ longer match the curves.
 **Target of an axis (#385, #746).** Outside the frame, an axis is picked over its
 tick marks and its numbers, as deep as they were really drawn
 (`AxisArea::reach`, measured by the pipeline), plus `AXIS_OUTER_MARGIN_POINTS`
-(4). The rest of the band reserved for it picks nothing: it is the background of
+(4). The numbers are their own component, `PlotComponent::TickLabels`: a point
+deeper than `AxisArea::labels_from` (the end of the tick marks, between half
+the gap and the gap before the numbers; 0 when none is written); nearer the
+frame it is `PlotComponent::Axis`, and `PlotComponent::axis` reads both, which
+is what every axis gesture does today. The rest of the band reserved for it picks nothing: it is the background of
 the figure, except the axis title, picked on its own text (`TextTarget`). Inside
 the frame, a strip along the edge picks the axis too,
 `AXIS_LINE_TOLERANCE_POINTS` (2) wide. Both tolerances are **screen points**: the

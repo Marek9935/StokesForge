@@ -359,7 +359,7 @@ pub fn label_styles(
         face,
     );
     let tick = if font.is_default() {
-        crate::pipeline::tick_style(graph, None, ink)
+        crate::pipeline::tick_style(graph, &stokesforge_plot::TextFont::default(), ink)
     } else {
         crate::formula::with_face(
             crate::formula::literal_style_font(

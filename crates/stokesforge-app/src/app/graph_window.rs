@@ -1064,7 +1064,9 @@ fn graph_context_menu(
         } else {
             match component {
                 Some(PlotComponent::Text(text)) => Some(VisibilityTarget::Text(text)),
-                Some(PlotComponent::Axis { panel, side }) => axis_target(view, panel, side),
+                Some(
+                    PlotComponent::Axis { panel, side } | PlotComponent::TickLabels { panel, side },
+                ) => axis_target(view, panel, side),
                 _ => None,
             }
         };
@@ -1795,7 +1797,7 @@ fn plot_target(
         None => PlotTarget::Background,
         Some(PlotComponent::Title) => PlotTarget::Title,
         Some(PlotComponent::PlotArea { .. }) => PlotTarget::PlotArea,
-        Some(PlotComponent::Axis { panel, side }) => {
+        Some(PlotComponent::Axis { panel, side } | PlotComponent::TickLabels { panel, side }) => {
             PlotTarget::Axis(place(drawn_index(panel), field_of(side)))
         }
         // The context menu reads the free text through `GraphView::annotation_at`,

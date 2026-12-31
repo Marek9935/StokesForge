@@ -406,6 +406,12 @@ non-default value (`v1-before-text-settings` keeps the previous one, which reads
 back with Auto tick numbers). An older version that re-saves the file drops it
 without a message.
 
+`AxisSpecRecord` also gained `tick_label_family`, `tick_label_bold`,
+`tick_label_italic` and `tick_label_color` (#756: the font, face and colour of
+the tick numbers), each written only when set, so an unstyled axis writes the
+same bytes and `FORMAT_VERSION` did not move. An older version drops them when
+it saves.
+
 ## Regular Grid: the empty space around the grid (#505)
 
 `PlotSpecRecord` gained `grid_slack` (`Option<GridSlackRecord>`: `left`, `top`,

@@ -74,7 +74,14 @@ fn check_side(drawn: &DrawnPlot, near: (f64, f64), outward: (f64, f64), axis: Pl
             near.1 + outward.1 * depth,
         )
     };
-    assert_eq!(at(3.0), Some(axis), "on the number");
+    let PlotComponent::Axis { panel, side } = axis else {
+        panic!("an axis: {axis:?}");
+    };
+    assert_eq!(
+        at(3.0),
+        Some(PlotComponent::TickLabels { panel, side }),
+        "on the number"
+    );
     assert_eq!(at(-7.0), Some(axis), "on the tick marks");
     let digit = if outward.0 == 0.0 { 15.0 } else { 8.0 };
     assert_eq!(at(digit + 20.0), None, "in the blank past the numbers");
@@ -147,10 +154,13 @@ fn the_axes_of_an_overlaid_layer_stop_past_their_numbers_too() {
         .expect("right 1");
     let axis = |side| Some(PlotComponent::Axis { panel: 1, side });
     let up = |depth| component_at(&drawn, above.0, above.1 - depth);
-    assert_eq!(up(3.0), axis(AxisSide::Bottom));
+    let number = |side| Some(PlotComponent::TickLabels { panel: 1, side });
+    assert_eq!(up(3.0), number(AxisSide::Bottom));
+    assert_eq!(up(-7.0), axis(AxisSide::Bottom));
     assert_eq!(up(15.0 + 6.0), None);
     let out = |depth| component_at(&drawn, beside.0 + depth, beside.1);
-    assert_eq!(out(3.0), axis(AxisSide::Left));
+    assert_eq!(out(3.0), number(AxisSide::Left));
+    assert_eq!(out(-7.0), axis(AxisSide::Left));
     assert_eq!(out(8.0 + 6.0), None);
 }
 
@@ -169,7 +179,10 @@ fn the_target_follows_wide_numbers_and_long_tick_marks() {
     let axis = |side| Some(PlotComponent::Axis { panel: 0, side });
     assert_eq!(
         component_at(&drawn, near.0 - 28.0, near.1),
-        axis(AxisSide::Left)
+        Some(PlotComponent::TickLabels {
+            panel: 0,
+            side: AxisSide::Left
+        })
     );
     let (left, top) = drawn.panels[0].pixel_origin;
     let bottom = (top + drawn.panels[0].pixel_size.1 as i32) as f64;

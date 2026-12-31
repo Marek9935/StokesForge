@@ -343,6 +343,17 @@ impl PanelSpec {
         self.give_top_axis_its_numbers();
     }
 
+    /// The axis whose settings draw the tick numbers shown on `side`: a mirror
+    /// (the derived top included) writes with those of the axis it repeats,
+    /// never with its own (#756).
+    pub fn tick_label_source(&self, side: crate::AxisSide) -> crate::AxisSide {
+        match side {
+            crate::AxisSide::Top if self.mirrors_top() => crate::AxisSide::Bottom,
+            crate::AxisSide::Right if self.mirrors_right() => crate::AxisSide::Left,
+            side => side,
+        }
+    }
+
     /// The top axis is a mirror of the bottom one (#176).
     pub fn mirrors_top(&self) -> bool {
         self.overlay.is_none() && self.top.mirror

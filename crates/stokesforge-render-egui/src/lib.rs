@@ -2648,10 +2648,7 @@ impl GraphView {
     /// The axis (line and ticks) under the egui pixel `pos`, by the index of
     /// the panel in [`DrawnPlot::panels`] and the side **of the spec**.
     fn axis_at(&self, pos: Pos2) -> Option<(usize, AxisSide)> {
-        match self.component_at(pos)? {
-            PlotComponent::Axis { panel, side } => Some((panel, side)),
-            _ => None,
-        }
+        self.component_at(pos)?.axis()
     }
 
     /// Applies a gesture to a single scale: that of axis `side` of panel
@@ -2984,7 +2981,7 @@ impl GraphView {
                             self.selected_series = Some(series);
                         }
                         self.events.push(GraphEvent::OpenSeriesProperties(series));
-                    } else if let Some(PlotComponent::Axis { panel, side }) = component {
+                    } else if let Some((panel, side)) = component.and_then(PlotComponent::axis) {
                         self.events
                             .push(GraphEvent::OpenAxisProperties { panel, side });
                     } else {

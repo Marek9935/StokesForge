@@ -721,6 +721,7 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
     if rule.copies(families, ThemeFamily::Axes) {
         target.tick_color = theme.tick_color.clone();
         target.tick_mark_color = theme.tick_mark_color.clone();
+        target.tick_label_color = theme.tick_label_color.clone();
     }
     if families.contains(ThemeFamily::Axes) {
         target.scale = theme.scale;
@@ -738,7 +739,7 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
         target.tick_length = theme.tick_length;
         target.minor_tick_length = theme.minor_tick_length;
         target.tick_width = theme.tick_width;
-        target.tick_label_size = theme.tick_label_size;
+        target.set_tick_font(&theme.tick_font());
         target.grid = theme.grid;
         // The unit derived from the bottom axis (#657, form 657-1 card R6) is
         // part of the axes: carried with them when the theme has one, kept on
@@ -1314,6 +1315,10 @@ fn every_field_has_a_family(
         tick_width: _,          // Axes
         tick_mark_color: _,     // Colours (Axes)
         tick_label_size: _,     // Axes (#545: a tick property, like its colour)
+        tick_label_family: _,   // Axes (#756, with the size)
+        tick_label_bold: _,     // Axes (#756)
+        tick_label_italic: _,   // Axes (#756)
+        tick_label_color: _,    // Colours (Axes) (#756)
         reference_lines: _,     // never: data values (#665), like the range
         tick_label_factor: _,   // never: the display unit of the data (#676 card F6)
         derived: _,             // Axes (#657 card R6: the unit of the top axis, with its mirror)
@@ -1519,14 +1524,23 @@ mod tests {
     /// the Title fonts family.
     #[test]
     fn the_axes_family_carries_the_tick_label_size() {
+        // #756: family, bold, italic and number colour travel with the size.
         let mut source = styled();
-        source.panels.get_mut(0).unwrap().left.tick_label_size = Some(20.0);
+        let left = &mut source.panels.get_mut(0).unwrap().left;
+        left.tick_label_size = Some(20.0);
+        left.tick_label_family = "Libertinus Serif".into();
+        left.tick_label_bold = true;
+        left.tick_label_italic = true;
+        left.tick_label_color = "#ff00ff".into();
         let theme = theme_of(&source);
         let mut target = graph(&[&["#aaaaaa"]]);
         target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::TitleFonts));
         assert_eq!(panel(&target, 0).left.tick_label_size, None);
         target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::Axes));
         assert_eq!(panel(&target, 0).left.tick_label_size, Some(20.0));
+        let left = &panel(&target, 0).left;
+        assert_eq!(left.tick_font(), source.panels[0].left.tick_font());
+        assert_eq!(left.tick_label_color, "#ff00ff");
         assert_eq!(panel(&target, 0).bottom.tick_label_size, None);
         let plain = theme_of(&styled());
         target.apply_theme_families(&plain, ThemeFamilies::only(ThemeFamily::Axes));
