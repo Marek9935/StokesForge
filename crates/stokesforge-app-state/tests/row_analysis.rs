@@ -7,7 +7,10 @@ use stokesforge_analysis::model::Model;
 use stokesforge_app_state::analysis::Preset;
 use stokesforge_app_state::i18n::{self, Language};
 use stokesforge_app_state::state::{Action, AlertKind, AppState};
-use stokesforge_core::{Column, ColumnMeta, NodeId, Project, TRANSPOSE_MARK};
+use stokesforge_commands::Command;
+use stokesforge_core::{
+    Column, ColumnMeta, FollowMode, NodeId, Project, ValueBlock, TRANSPOSE_MARK,
+};
 use stokesforge_plot::{PanelSpec, PlotSpec, SeriesRef, SeriesSpec};
 use stokesforge_session::Session;
 
@@ -712,4 +715,178 @@ fn the_no_x_prime_text_has_a_plural() {
         stokesforge_app_state::tr!("alert-no-x-prime", count = 2, sheets = "A, B"),
         "A, B have no x' values. The analysis uses the column numbers 1, 2, 3… as x'."
     );
+}
+
+/// A source `X, S0, S1` whose X holds 450 twice.
+fn setup_doubled_x(dir: &std::path::Path) -> Setup {
+    let mut s = setup(dir);
+    let mut x = Column::from_f64(&[450.0, 460.0, 450.0, 470.0]);
+    x.set_meta(ColumnMeta {
+        role: stokesforge_core::ColumnRole::X,
+        ..ColumnMeta::default()
+    });
+    s.session
+        .handle()
+        .execute(Command::AddColumn {
+            sheet: s.sheet,
+            index: Some(0),
+            name: Some("Wavelength".into()),
+            column: x,
+        })
+        .unwrap();
+    s.state.refresh();
+    s
+}
+
+/// (#784) A value on two rows is asked first; "Follow row numbers instead"
+/// transposes by number and opens the analysis, Cancel leaves nothing.
+/// Witness: the refusal as a plain error.
+#[test]
+fn a_value_present_twice_offers_to_follow_row_numbers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    let before = s.state.tree().clone();
+    open_rows(&mut s, &[2]);
+    let offer = s.state.follow_rows_offer().expect("asked").to_string();
+    assert!(offer.contains("450"), "{offer}");
+    assert!(transposed(&s).is_none());
+    s.state.dispatch(Action::ConfirmFollowRows(false));
+    assert!(s.state.follow_rows_offer().is_none());
+    assert_eq!(s.state.tree(), &before);
+
+    open_rows(&mut s, &[2]);
+    s.state.dispatch(Action::ConfirmFollowRows(true));
+    let sheet = transposed(&s).expect("transposed");
+    let info = s.state.transpose_info(sheet).unwrap();
+    assert_eq!(info.follow, FollowMode::RowNumber);
+    assert!(s.state.analysis_form().is_some());
+}
+
+/// (#784) Analysing the same value again reuses its column after the row
+/// moved. Witness: the columns looked up by row number.
+#[test]
+fn analysing_the_same_value_again_reuses_its_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    open_rows(&mut s, &[1]);
+    s.state.dispatch(Action::ApplyAnalysis);
+    let sheet = transposed(&s).unwrap();
+    let column = s.state.tree().children(sheet).unwrap()[1];
+    assert_eq!(name(&s, column), "460");
+    // A snapshot: the link still says the second row.
+    s.state
+        .dispatch(Action::SetTransposeAuto { sheet, auto: false });
+    // 460 moves from the second row to the fourth.
+    let x = s.state.tree().children(s.sheet).unwrap()[0];
+    s.session
+        .handle()
+        .execute(Command::SetCells {
+            column: x,
+            start: 0,
+            values: ValueBlock::Float(vec![450.0, 470.0, 450.0, 460.0]),
+            expected_version: None,
+        })
+        .unwrap();
+    s.state.refresh();
+    open_rows(&mut s, &[3]);
+    let form = s.state.analysis_form().expect("the window is open");
+    assert_eq!(form.series[0].y, column);
+    let named = s.state.tree().children(sheet).unwrap();
+    assert!(
+        named.iter().all(|c| !name(&s, *c).starts_with("460 (")),
+        "no second column for the value"
+    );
+}
+
+/// (#784) Relinking a modified sheet whose value is gone is refused at once:
+/// no "values will be erased" first. Witness: the check removed.
+#[test]
+fn relink_with_a_missing_value_is_refused_before_the_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    open_rows(&mut s, &[1]);
+    s.state.dispatch(Action::ApplyAnalysis);
+    let sheet = transposed(&s).unwrap();
+    type_in_the_sheet(&mut s, sheet);
+    let x = s.state.tree().children(s.sheet).unwrap()[0];
+    let set = |s: &mut Setup, values: Vec<f64>| {
+        s.session
+            .handle()
+            .execute(Command::SetCells {
+                column: x,
+                start: 0,
+                values: ValueBlock::Float(values),
+                expected_version: None,
+            })
+            .unwrap();
+        s.state.refresh();
+    };
+    set(&mut s, vec![450.0, 461.0]);
+    assert!(s.state.transpose_info(sheet).unwrap().missing.is_some());
+    s.state.dispatch(Action::RecalculateTranspose { sheet });
+    assert_eq!(s.state.pending_transpose_relink(), None);
+    let status = s.state.status().expect("a message");
+    assert!(
+        status.is_error() && status.text.contains("460"),
+        "{status:?}"
+    );
+    // What the banner reads follows the snapshot (witness: a memo never dropped).
+    set(&mut s, vec![450.0, 460.0]);
+    assert_eq!(s.state.transpose_info(sheet).unwrap().missing, None);
+}
+
+/// (#784) An offer left waiting does not survive its project. Witness: the
+/// offer kept on a change of epoch.
+#[test]
+fn a_new_project_drops_the_follow_rows_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    open_rows(&mut s, &[2]);
+    assert!(s.state.follow_rows_offer().is_some());
+    s.state.dispatch(Action::NewProject {
+        pending_edits: false,
+    });
+    s.state.dispatch(Action::ConfirmUnsaved(
+        stokesforge_app_state::state::UnsavedChoice::Discard,
+    ));
+    assert!(transposed(&s).is_none() && s.state.tree().children(s.sheet).is_err());
+    assert!(s.state.follow_rows_offer().is_none());
+}
+
+/// (#784) "Follow row numbers instead" on an existing sheet says that the whole
+/// sheet switches. Witness: the hint of a new sheet.
+#[test]
+fn the_offer_says_that_an_existing_sheet_switches_as_a_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    open_rows(&mut s, &[2]);
+    let fresh = s.state.follow_rows_hint();
+    assert!(!fresh.contains("as a whole"), "{fresh}");
+    assert_eq!(s.state.follow_rows_switch(), None);
+    s.state.dispatch(Action::ConfirmFollowRows(false));
+    open_rows(&mut s, &[1]);
+    s.state.dispatch(Action::ApplyAnalysis);
+    let sheet = transposed(&s).unwrap();
+    open_rows(&mut s, &[2]);
+    let hint = s.state.follow_rows_hint();
+    assert!(hint.contains("as a whole"), "{hint}");
+    assert!(hint.contains(&name(&s, sheet)), "{hint}");
+    assert_eq!(s.state.follow_rows_switch(), Some(hint));
+}
+
+/// (#784) A relink waiting for its confirmation does not survive its project.
+/// Witness: the question kept on a change of epoch.
+#[test]
+fn a_new_project_drops_the_pending_relink() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    open_rows(&mut s, &[1]);
+    s.state.dispatch(Action::ApplyAnalysis);
+    let sheet = transposed(&s).unwrap();
+    type_in_the_sheet(&mut s, sheet);
+    s.state.dispatch(Action::RecalculateTranspose { sheet });
+    assert_eq!(s.state.pending_transpose_relink(), Some(sheet));
+    s.session.handle().new_project().unwrap();
+    s.state.refresh();
+    assert_eq!(s.state.pending_transpose_relink(), None);
 }

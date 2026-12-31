@@ -2,7 +2,7 @@
 //! its fingerprints, and the derived states (stale, modified) are the same
 //! after a round trip.
 
-use stokesforge_core::{Column, ColumnMeta, NodeId, Project, ValueBlock};
+use stokesforge_core::{Column, ColumnMeta, ColumnRole, FollowMode, NodeId, Project, ValueBlock};
 use stokesforge_persistence::{load, save};
 
 fn project() -> (Project, NodeId, NodeId) {
@@ -121,4 +121,50 @@ fn an_index_mode_link_survives_a_round_trip() {
         .numeric_view()
         .unwrap();
     assert_eq!(x.to_vec(), vec![1.0, 2.0, 3.0]);
+}
+
+/// The version number in the header of a `.stf`.
+fn header_version(path: &std::path::Path) -> u32 {
+    let bytes = std::fs::read(path).unwrap();
+    u32::from_le_bytes(bytes[4..8].try_into().unwrap())
+}
+
+/// (#784) A sheet that follows X values comes back so, in a file of format 2;
+/// by row number the file stays in format 1, which older versions open.
+/// Witness: every file in one format.
+#[test]
+fn only_a_file_that_follows_an_x_value_is_of_format_2() {
+    let mut project = Project::new("P").unwrap();
+    let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let source = project.tree().children(book).unwrap()[0];
+    let mut x = Column::from_f64(&[400.0, 450.0]);
+    x.set_meta(ColumnMeta {
+        role: ColumnRole::X,
+        ..ColumnMeta::default()
+    });
+    project.add_column(source, None, Some("W"), x).unwrap();
+    project
+        .add_column(source, None, Some("S"), Column::from_f64(&[1.0, 2.0]))
+        .unwrap();
+    let sheet = project.transpose_rows(source, &[1]).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.stf");
+    save(&project, &path).unwrap();
+    assert_eq!(header_version(&path), 2);
+    let back = load(&path).unwrap();
+    assert_eq!(back.tree().transposes(), project.tree().transposes());
+    let link = back.tree().transpose_link(sheet).unwrap();
+    assert_eq!(link.follow, FollowMode::XValue);
+
+    project
+        .set_transpose_follow(sheet, FollowMode::RowNumber)
+        .unwrap();
+    let path = dir.path().join("u.stf");
+    save(&project, &path).unwrap();
+    assert_eq!(header_version(&path), 1);
+    let link_back = load(&path).unwrap();
+    assert_eq!(
+        link_back.tree().transpose_link(sheet).unwrap().follow,
+        FollowMode::RowNumber
+    );
 }

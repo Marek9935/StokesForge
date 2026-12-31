@@ -471,11 +471,15 @@ impl Tree {
             let followed = link.auto_recalc || assume == Some(*sheet);
             if followed && (link.x_column == id || link.rows.iter().any(|r| r.column == id)) {
                 if let Ok(children) = self.children(link.source) {
-                    out.extend(children.iter().copied().filter(|c| {
+                    for y in children.iter().copied().filter(|c| {
                         self.node(*c)
                             .and_then(crate::node::Node::as_column)
                             .is_some_and(|c| c.meta().role == crate::column::ColumnRole::Y)
-                    }));
+                    }) {
+                        out.push(y);
+                        // #784: the link reads the X of each Y too.
+                        out.extend(crate::compose::x_for(self, y));
+                    }
                 }
             }
         }

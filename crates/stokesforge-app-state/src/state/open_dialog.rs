@@ -150,6 +150,7 @@ impl AppState {
             || self.pending_calculation_delete().is_some()
             || self.pending_analysis_replacement()
             || self.pending_transpose_relink().is_some()
+            || self.follow_rows_offer().is_some()
             || self.pending_stale_export.is_some()
             || self.pending_full_copy().is_some()
         {

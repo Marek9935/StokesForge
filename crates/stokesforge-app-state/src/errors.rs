@@ -95,6 +95,50 @@ pub mod model {
                 letter = letter.as_str(),
                 name = name.as_str()
             ),
+            CoreError::TransposeValueNotFound {
+                value,
+                letter,
+                name,
+            } => tr!(
+                "error-model-transpose-value-not-found",
+                value = value.as_str(),
+                letter = letter.as_str(),
+                name = name.as_str()
+            ),
+            CoreError::TransposeNoXColumn {
+                value,
+                letter,
+                name,
+            } => tr!(
+                "error-model-transpose-no-x-column",
+                value = value.as_str(),
+                letter = letter.as_str(),
+                name = name.as_str()
+            ),
+            CoreError::TransposeNoXValue { source_sheet } => tr!(
+                "error-model-transpose-no-x-value",
+                source = source_sheet.as_str()
+            ),
+            CoreError::TransposeValueDuplicated {
+                value,
+                letter,
+                name,
+            } => tr!(
+                "error-model-transpose-value-duplicated",
+                value = value.as_str(),
+                letter = letter.as_str(),
+                name = name.as_str()
+            ),
+            CoreError::TransposeXDisagrees(cells) => tr!(
+                "error-model-transpose-x-disagrees",
+                row = i64::try_from(cells.row).unwrap_or(i64::MAX),
+                letter = cells.letter.as_str(),
+                name = cells.name.as_str(),
+                value = cells.value.as_str(),
+                other_letter = cells.other_letter.as_str(),
+                other_name = cells.other_name.as_str(),
+                other_value = cells.other_value.as_str()
+            ),
             CoreError::TransposeSourceReadsIt {
                 letter,
                 source_sheet,
@@ -162,8 +206,35 @@ pub mod model {
                     transposed: "Sheet1ᵀ".into(),
                     source_sheet: "Sheet1".into(),
                 },
+                CoreError::TransposeValueNotFound {
+                    value: "450 nm".into(),
+                    letter: "A".into(),
+                    name: "Wavelength".into(),
+                },
+                CoreError::TransposeNoXColumn {
+                    value: "450".into(),
+                    letter: "B".into(),
+                    name: "S0".into(),
+                },
+                CoreError::TransposeNoXValue {
+                    source_sheet: "Sheet1".into(),
+                },
+                CoreError::TransposeValueDuplicated {
+                    value: "450".into(),
+                    letter: "A".into(),
+                    name: "Wavelength".into(),
+                },
+                CoreError::TransposeXDisagrees(Box::new(stokesforge_core::XDisagreement {
+                    row: 2,
+                    letter: "A".into(),
+                    name: "Wavelength".into(),
+                    value: "450".into(),
+                    other_letter: "C".into(),
+                    other_name: "Wavelength2".into(),
+                    other_value: "451".into(),
+                })),
             ];
-            let mut seen = [false; 15];
+            let mut seen = [false; 20];
             for sample in &samples {
                 let index = match sample {
                     CoreError::InvalidName(_) => 0,
@@ -181,6 +252,11 @@ pub mod model {
                     CoreError::TransposeNotNumeric { .. } => 12,
                     CoreError::TransposeSourceReadsIt { .. } => 13,
                     CoreError::CalculationReadsFollowingSheet { .. } => 14,
+                    CoreError::TransposeValueNotFound { .. } => 15,
+                    CoreError::TransposeNoXColumn { .. } => 16,
+                    CoreError::TransposeValueDuplicated { .. } => 17,
+                    CoreError::TransposeXDisagrees(_) => 18,
+                    CoreError::TransposeNoXValue { .. } => 19,
                 };
                 seen[index] = true;
             }

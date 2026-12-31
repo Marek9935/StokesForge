@@ -8,8 +8,8 @@ use stokesforge_analysis::correct::CorrectOp;
 use stokesforge_analysis::ops::{Operation, OperationKind};
 use stokesforge_commands::{ColumnRef, Command, HistoryLabel, MacroKind, PlotEditKind};
 use stokesforge_core::{
-    CalculationDraft, Column, ColumnMeta, ColumnType, NodeId, Project, SeriesRef, ValueBlock,
-    WindowMeta,
+    CalculationDraft, Column, ColumnMeta, ColumnType, FollowMode, NodeId, Project, SeriesRef,
+    ValueBlock, WindowMeta,
 };
 use stokesforge_plot::{PlotSpec, SavedColors};
 
@@ -91,10 +91,12 @@ fn rank(command: &Command) -> usize {
         Command::AddScriptSettings { .. } => 38,
         Command::SetScriptSettingsText { .. } => 39,
         Command::AddGraphThemed { .. } => 15,
+        Command::TransposeRowsByNumber { .. } => 40,
+        Command::SetTransposeFollow { .. } => 41,
     }
 }
 
-const VARIANTS: usize = 40;
+const VARIANTS: usize = 42;
 
 fn named(name: &str) -> Option<String> {
     Some(name.to_string())
@@ -390,6 +392,20 @@ fn samples(w: &World) -> Vec<(Command, HistoryLabel)> {
                 auto: false,
             },
             HistoryLabel::SetTransposeAuto { auto: false },
+        ),
+        (
+            Command::TransposeRowsByNumber {
+                source: w.sheet,
+                rows: vec![0],
+            },
+            HistoryLabel::TransposeRows,
+        ),
+        (
+            Command::SetTransposeFollow {
+                sheet: w.sheet,
+                follow: FollowMode::RowNumber,
+            },
+            HistoryLabel::SetTransposeFollow { by_value: false },
         ),
         (
             Command::AddCalculation {

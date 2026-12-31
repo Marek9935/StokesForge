@@ -10,18 +10,63 @@
 //! never existed. The analysis itself has no rule of its own: the result
 //! follows exactly the behavior of a column.
 //!
+//! A sheet follows the X value of its rows (#784). A transposition the X
+//! values refuse (grids that disagree, value present twice) is asked first:
+//! "Follow row numbers instead", or nothing.
+//!
 //! The same module carries the update of a transposed sheet
 //! (`Command::RecalculateTranspose`): without confirmation when it is only
 //! out of date, with confirmation when a value of a column created by the
 //! link has been edited (the edited values would be overwritten).
 
+use std::collections::HashMap;
+
 use stokesforge_commands::{Command, HistoryLabel, MacroKind};
-use stokesforge_core::{spreadsheet_name, ColumnRole, CoreError, NodeId, SeriesRef, Tree};
+use stokesforge_core::{
+    spreadsheet_name, transpose_value_refusal, ColumnRole, CoreError, FollowMode, NodeId,
+    SeriesRef, TransposeLink, Tree,
+};
 
 use super::{history_text, AppState};
 use crate::analysis::{AnalysisForm, Preset};
 use crate::errors;
+use crate::extensions::Transposition;
 use crate::tr;
+
+/// A transposition refused by the X values (#784), waiting for the answer.
+pub(super) struct FollowRowsOffer {
+    /// The refusal, in words.
+    message: String,
+    /// What to run again, by row number.
+    retry: FollowRowsRetry,
+    /// What following row numbers does.
+    hint: String,
+    /// Whether an existing transposed sheet would switch.
+    switches_existing: bool,
+}
+
+pub(super) enum FollowRowsRetry {
+    Analysis {
+        preset: Preset,
+        rows: Vec<(NodeId, usize)>,
+    },
+    Extension(Transposition),
+}
+
+/// The command that transposes `rows` of `source`: by row number only if the
+/// X values refuse them (#784), so that another sheet keeps its mode.
+pub(super) fn transpose_command(
+    tree: &Tree,
+    source: NodeId,
+    rows: Vec<usize>,
+    follow_rows: bool,
+) -> Command {
+    if follow_rows && transpose_value_refusal(tree, source, &rows).is_some() {
+        Command::TransposeRowsByNumber { source, rows }
+    } else {
+        Command::TransposeRows { source, rows }
+    }
+}
 
 /// What the interface knows about a linked transposed sheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +87,28 @@ pub struct TransposeInfo {
     /// Why a followed sheet is out of date and cannot catch up (a source
     /// column has text or no x'): the sentence that names the column.
     pub stuck: Option<String>,
+    /// What the columns follow (#784).
+    pub follow: FollowMode,
+    /// Why a followed X value cannot be read any more, whether the box is
+    /// checked or not (#784). The sheet is then out of date.
+    pub missing: Option<String>,
+    /// Why the sheet cannot follow X values at all (#784): the choice is
+    /// greyed. `None` if it can.
+    pub value_blocked: Option<String>,
+}
+
+/// What the X columns say of the transposed sheets (#784), for one snapshot:
+/// the banner asks several times per frame and each answer indexes them.
+pub(super) struct TransposeXMemo {
+    revision: stokesforge_session::Revision,
+    epoch: u64,
+    sheets: HashMap<NodeId, TransposeXFacts>,
+}
+
+#[derive(Clone)]
+struct TransposeXFacts {
+    missing: Option<CoreError>,
+    value_blocked: Option<CoreError>,
 }
 
 /// The rows of each source sheet, one `TransposeRows` each, in the order the
@@ -60,13 +127,14 @@ pub(super) fn rows_by_sheet(rows: &[(NodeId, usize)]) -> Vec<(NodeId, Vec<usize>
 /// Once transposed: (x' column, "Row N" column) of each row, in order; `None`
 /// if one is missing.
 pub(super) fn row_columns(tree: &Tree, rows: &[(NodeId, usize)]) -> Option<Vec<(NodeId, NodeId)>> {
-    rows.iter()
-        .map(|(sheet, row)| {
-            let (_, link) = tree.transposed_from(*sheet)?;
-            let column = link.rows.iter().find(|r| r.row == *row)?.column;
-            Some((link.x_column, column))
-        })
-        .collect()
+    let mut found = HashMap::new();
+    for (sheet, wanted) in rows_by_sheet(rows) {
+        let (_, link) = tree.transposed_from(sheet)?;
+        for (&row, column) in wanted.iter().zip(link.row_columns(tree, &wanted)) {
+            found.insert((sheet, row), (link.x_column, column?));
+        }
+    }
+    rows.iter().map(|key| found.get(key).copied()).collect()
 }
 
 /// The first column of the source sheets that a row curve draws and the
@@ -144,6 +212,7 @@ impl AppState {
                     })
             })
             .flatten();
+        let facts = self.transpose_x_facts(sheet, link, state.stale);
         Some(TransposeInfo {
             source: link.source,
             source_name: tree.node(link.source)?.name().to_string(),
@@ -152,7 +221,43 @@ impl AppState {
             auto: link.auto_recalc,
             auto_blocked,
             stuck,
+            follow: link.follow,
+            missing: facts
+                .missing
+                .map(|error| errors::model::error_message(&error)),
+            value_blocked: facts
+                .value_blocked
+                .map(|error| errors::model::error_message(&error)),
         })
+    }
+
+    fn transpose_x_facts(
+        &self,
+        sheet: NodeId,
+        link: &TransposeLink,
+        stale: bool,
+    ) -> TransposeXFacts {
+        let (revision, epoch) = (self.snapshot.revision, self.snapshot.epoch);
+        let mut memo = self.transpose_x_memo.borrow_mut();
+        if !memo
+            .as_ref()
+            .is_some_and(|memo| memo.revision == revision && memo.epoch == epoch)
+        {
+            *memo = None;
+        }
+        let memo = memo.get_or_insert_with(|| TransposeXMemo {
+            revision,
+            epoch,
+            sheets: HashMap::new(),
+        });
+        let tree = &self.snapshot.tree;
+        memo.sheets
+            .entry(sheet)
+            .or_insert_with(|| TransposeXFacts {
+                missing: stale.then(|| link.missing_value(tree)).flatten(),
+                value_blocked: link.value_follow_refusal(tree),
+            })
+            .clone()
     }
 
     /// The sheet whose update is waiting for confirmation to overwrite edited
@@ -172,11 +277,128 @@ impl AppState {
             self.fail(tr!("status-analysis-no-series"));
             return;
         }
+        if let Some(refusal) = self.value_refusal(rows) {
+            self.offer_follow_rows(
+                refusal,
+                FollowRowsRetry::Analysis {
+                    preset: preset.clone(),
+                    rows: rows.to_vec(),
+                },
+            );
+            return;
+        }
+        self.analyze_rows(preset, rows, false);
+    }
+
+    /// The refusal of the first sheet whose X values refuse `rows` (#784).
+    pub(super) fn value_refusal(&self, rows: &[(NodeId, usize)]) -> Option<String> {
+        rows_by_sheet(rows)
+            .into_iter()
+            .find_map(|(source, rows)| transpose_value_refusal(&self.snapshot.tree, source, &rows))
+            .map(|error| errors::model::error_message(&error))
+    }
+
+    /// The sentence of the refusal that waits for "Follow row numbers
+    /// instead" (#784).
+    pub fn follow_rows_offer(&self) -> Option<&str> {
+        self.pending_follow_rows
+            .as_ref()
+            .map(|offer| offer.message.as_str())
+    }
+
+    /// What "Follow row numbers instead" does: a transposed sheet that exists
+    /// switches as a whole (#784).
+    pub fn follow_rows_hint(&self) -> &str {
+        self.pending_follow_rows
+            .as_ref()
+            .map_or("", |offer| offer.hint.as_str())
+    }
+
+    /// [`Self::follow_rows_hint`] when an existing sheet switches: the dialog
+    /// then says it in its body too.
+    pub fn follow_rows_switch(&self) -> Option<&str> {
+        self.pending_follow_rows
+            .as_ref()
+            .filter(|offer| offer.switches_existing)
+            .map(|offer| offer.hint.as_str())
+    }
+
+    /// The hint of an offer, and whether an existing sheet switches.
+    fn describe_follow_rows(&self, retry: &FollowRowsRetry) -> (String, bool) {
+        let rows = match retry {
+            FollowRowsRetry::Analysis { rows, .. } => rows.as_slice(),
+            FollowRowsRetry::Extension(request) => request.rows.as_slice(),
+        };
+        let tree = &self.snapshot.tree;
+        let switched: Vec<String> = rows_by_sheet(rows)
+            .into_iter()
+            .filter(|(source, rows)| transpose_value_refusal(tree, *source, rows).is_some())
+            .filter_map(|(source, _)| {
+                let (sheet, _) = tree.transposed_from(source)?;
+                Some(tree.node(sheet)?.name().to_string())
+            })
+            .collect();
+        if switched.is_empty() {
+            (tr!("transpose-follow-rows", "hint"), false)
+        } else {
+            let hint = tr!(
+                "transpose-follow-rows",
+                "hint-existing",
+                count = switched.len(),
+                sheet = switched.join(", ")
+            );
+            (hint, true)
+        }
+    }
+
+    /// Drops the offer of a project that was replaced: it names its sheets.
+    pub(super) fn drop_follow_rows_offer(&mut self) {
+        let Some(offer) = self.pending_follow_rows.take() else {
+            return;
+        };
+        if let FollowRowsRetry::Extension(request) = offer.retry {
+            self.extensions.refuse(request.id, offer.message);
+        }
+    }
+
+    pub(super) fn offer_follow_rows(&mut self, message: String, retry: FollowRowsRetry) {
+        // One question at a time: an extension still waiting is told no.
+        self.confirm_follow_rows(false);
+        let (hint, switches_existing) = self.describe_follow_rows(&retry);
+        self.pending_follow_rows = Some(FollowRowsOffer {
+            message,
+            retry,
+            hint,
+            switches_existing,
+        });
+    }
+
+    /// Answer to "Follow row numbers instead".
+    pub(super) fn confirm_follow_rows(&mut self, accept: bool) {
+        let Some(offer) = self.pending_follow_rows.take() else {
+            return;
+        };
+        match offer.retry {
+            FollowRowsRetry::Analysis { preset, rows } if accept => {
+                self.analyze_rows(&preset, &rows, true);
+            }
+            FollowRowsRetry::Analysis { .. } => {}
+            FollowRowsRetry::Extension(request) if accept => {
+                self.finish_extension_transposition(request, true);
+            }
+            FollowRowsRetry::Extension(request) => {
+                self.refuse_extension_transposition(&request, offer.message);
+            }
+        }
+    }
+
+    fn analyze_rows(&mut self, preset: &Preset, rows: &[(NodeId, usize)], follow_rows: bool) {
         if self.handle.begin_macro(MacroKind::AnalyzeRows).is_err() {
             return;
         }
         for (source, rows) in rows_by_sheet(rows) {
-            self.execute(Command::TransposeRows { source, rows });
+            let command = transpose_command(&self.snapshot.tree, source, rows, follow_rows);
+            self.execute(command);
             if self.gesture_failed() {
                 let _ = self.handle.abort_macro();
                 self.refresh();
@@ -300,9 +522,14 @@ impl AppState {
             return;
         };
         if info.modified {
-            // #484: refuse before asking to overwrite what the refusal would
-            // keep anyway.
-            if let Some(refusal) = self.snapshot.tree.transpose_loop_refusal(sheet) {
+            // #484, #784: refuse before asking to overwrite what the refusal
+            // would keep anyway.
+            let tree = &self.snapshot.tree;
+            let refusal = tree.transpose_loop_refusal(sheet).or_else(|| {
+                tree.transpose_link(sheet)
+                    .and_then(|link| link.missing_value(tree))
+            });
+            if let Some(refusal) = refusal {
                 self.fail(errors::model::error_message(&refusal));
                 return;
             }

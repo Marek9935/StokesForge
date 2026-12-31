@@ -537,3 +537,41 @@ fn png_reading_is_removed_for_2_0_0() {
          witness test; then delete this test and the 2.0.0 line of docs/v1-criteria.md"
     );
 }
+
+/// (#784) The figure of a value-followed sheet carries format 2, which an older
+/// version refuses; format 1 once the sheet follows row numbers. Witness: the
+/// envelope written with a constant format.
+#[test]
+fn a_value_followed_link_makes_the_carried_project_format_2() {
+    let mut project = Project::new("P").expect("project");
+    let book = project
+        .add_workbook(project.root(), Some("Data"))
+        .expect("book");
+    let sheet = project.tree().children(book).expect("sheet")[0];
+    let mut x = Column::from_f64(&[400.0, 450.0]);
+    x.set_meta(ColumnMeta {
+        role: stokesforge_core::ColumnRole::X,
+        ..ColumnMeta::default()
+    });
+    project
+        .add_column(sheet, None, Some("Wavelength"), x)
+        .expect("x");
+    let mut y = Column::from_f64(&[1.0, 2.0]);
+    y.set_meta(ColumnMeta {
+        x_prime: Some(0.0),
+        ..ColumnMeta::default()
+    });
+    project.add_column(sheet, None, Some("S"), y).expect("y");
+    let transposed = project.transpose_rows(sheet, &[1]).expect("transposed");
+
+    // Envelope magic, envelope version, `.stf` magic, then its format.
+    let format = |project: &Project| {
+        let payload = build(project, &[book]).expect("payload");
+        u32::from_le_bytes(payload[12..16].try_into().expect("four bytes"))
+    };
+    assert_eq!(format(&project), 2);
+    project
+        .set_transpose_follow(transposed, stokesforge_core::FollowMode::RowNumber)
+        .expect("by number");
+    assert_eq!(format(&project), 1);
+}

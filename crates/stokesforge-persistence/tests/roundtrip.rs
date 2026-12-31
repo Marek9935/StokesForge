@@ -198,7 +198,8 @@ fn a_file_from_a_newer_version_is_rejected_without_reading_its_body() {
     let mut bytes = std::fs::read(&path).expect("read the saved file");
     let mut version = [0u8; 4];
     version.copy_from_slice(&bytes[4..8]);
-    let bumped = u32::from_le_bytes(version) + 1;
+    // Written as 1; 2 is the newest this version reads (#784).
+    let bumped = u32::from_le_bytes(version) + 2;
     bytes[4..8].copy_from_slice(&bumped.to_le_bytes());
 
     // Body made totally unreadable: the proof that it is not read is that

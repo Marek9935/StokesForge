@@ -58,10 +58,11 @@ fn rank(label: &HistoryLabel) -> usize {
         HistoryLabel::AddScriptSettings => 36,
         HistoryLabel::SetScriptSettingsText { .. } => 37,
         HistoryLabel::Extension { .. } => 14,
+        HistoryLabel::SetTransposeFollow { .. } => 38,
     }
 }
 
-const VARIANTS: usize = 38;
+const VARIANTS: usize = 39;
 
 /// Each variant, in **each** of its forms (known target or not, 0, 1 and
 /// several rows, each kind of group).
@@ -79,6 +80,8 @@ fn all_labels() -> Vec<HistoryLabel> {
         HistoryLabel::RecalculateTranspose,
         HistoryLabel::SetTransposeAuto { auto: true },
         HistoryLabel::SetTransposeAuto { auto: false },
+        HistoryLabel::SetTransposeFollow { by_value: true },
+        HistoryLabel::SetTransposeFollow { by_value: false },
         HistoryLabel::DeleteColumn { column: None },
         HistoryLabel::DeleteColumn {
             column: Some(ColumnRef(1)),
