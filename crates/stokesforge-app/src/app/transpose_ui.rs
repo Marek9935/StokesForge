@@ -305,9 +305,12 @@ pub(super) fn follow_rows_window(ctx: &egui::Context, state: &AppState, actions:
         &tr!("transpose-refused-title"),
         PlainSize::Default,
         &tr!("transpose-follow-rows"),
-        &state.follow_rows_hint(),
+        state.follow_rows_hint(),
         |ui| {
             ui.label(message);
+            if let Some(switch) = state.follow_rows_switch() {
+                ui.label(switch);
+            }
         },
     );
     match outcome {
@@ -503,6 +506,47 @@ mod tests {
                 .any(|t| t.text == tr!("transpose-relink-title"));
         }
         assert!(shown, "the confirmation opens");
+    }
+
+    /// (#784) The dialog body says that an existing sheet switches as a whole.
+    /// Witness: the sentence on the button hover only.
+    #[test]
+    fn the_follow_rows_dialog_says_in_its_body_that_the_sheet_switches() {
+        let mut project = Project::new("T").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let source = project.tree().children(book).unwrap()[0];
+        let mut x = Column::from_f64(&[450.0, 460.0, 450.0]);
+        x.set_meta(ColumnMeta {
+            role: stokesforge_core::ColumnRole::X,
+            ..ColumnMeta::default()
+        });
+        project.add_column(source, None, Some("X"), x).unwrap();
+        let mut y = Column::from_f64(&[1.0, 2.0, 3.0]);
+        y.set_meta(ColumnMeta {
+            x_prime: Some(0.0),
+            ..ColumnMeta::default()
+        });
+        project.add_column(source, None, Some("S"), y).unwrap();
+        project.transpose_rows(source, &[1]).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "t.stf".into()).unwrap();
+        state.dispatch(Action::OpenRowAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Fit(
+                stokesforge_analysis::model::Model::Linear,
+            ),
+            rows: vec![(source, 0)],
+        });
+        let switch = state.follow_rows_switch().expect("a switch").to_string();
+        let ctx = context();
+        let mut actions = Vec::new();
+        let mut shown = false;
+        for _ in 0..3 {
+            let shapes = image(&ctx, Vec::new(), |ui| {
+                follow_rows_window(ui.ctx(), &state, &mut actions);
+            });
+            shown |= texts(&shapes).iter().any(|t| t.text == switch);
+        }
+        assert!(shown, "{switch}");
     }
 
     // -- #463: Recalculate automatically --------------------------------------

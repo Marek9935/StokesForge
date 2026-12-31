@@ -1485,6 +1485,28 @@ fn a_stale_sheet_switches_to_the_value_of_the_data_it_holds() {
     assert_eq!(values(&project, column), vec![1.0, 11.0]);
 }
 
+/// (#784) Up to date, a renamed column takes the value of the row its data
+/// follow, not the one left in its x' and long name. Witness: the held x'.
+#[test]
+fn an_up_to_date_sheet_switches_to_the_value_of_the_row_it_reads() {
+    let (mut project, sheet, x) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows_by_number(sheet, &[1]).unwrap();
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    project
+        .set_transpose_follow(t, FollowMode::RowNumber)
+        .unwrap();
+    let column = children(&project, t)[1];
+    project.rename(column, "Peak").unwrap();
+    rewrite(&mut project, x, &[400.0, 460.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(x_prime(&project, column), Some(450.0));
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    insert_on_top(&mut project, sheet);
+    rewrite(&mut project, x, &[450.0, 400.0, 460.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(values(&project, column), vec![1.0, 11.0]);
+}
+
 /// (#784) A column named after its row number takes the value's name and x'
 /// when the sheet switches to the X value; a renamed one keeps its name.
 /// Witness: "Row 2" left without x'.

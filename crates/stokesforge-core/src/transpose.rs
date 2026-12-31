@@ -238,9 +238,11 @@ impl TransposeLink {
             !read_x_inputs(tree, self.source).is_empty()
         } else {
             let grids = XGrids::new(tree, &read_inputs(tree, self.source));
+            let stale = self.state(tree).stale;
             // Grids that disagree have values: the choice says why it refuses.
             live.any(|(r, column)| {
-                held_value(column.meta()).is_some() || !matches!(grids.row_x(tree, r.row), Ok(None))
+                (stale && held_value(column.meta()).is_some())
+                    || !matches!(grids.row_x(tree, r.row), Ok(None))
             })
         };
         (!usable).then(|| CoreError::TransposeNoXValue {
@@ -1027,8 +1029,8 @@ impl Project {
     }
 
     /// Chooses what the "row" columns of the transposed sheet `sheet` follow
-    /// (#784). To the X value: each column takes the value its data were read
-    /// at (its x'), else that of its row; a column named after its row number
+    /// (#784). To the X value: each column takes the value of its row, or, on a
+    /// stale sheet, the value its data were read at (its x'); a column named after its row number
     /// takes the name and x' of that value. Refused like a transposition if a
     /// value is ambiguous, and if no column has one
     /// ([`TransposeLink::value_follow_refusal`]). Atomic. The values are not
@@ -1055,6 +1057,7 @@ impl Project {
                     return Err(refusal);
                 }
                 let grids = XGrids::new(self.tree(), &read_inputs(self.tree(), link.source));
+                let stale = link.state(self.tree()).stale;
                 let mut unnamed = Vec::new();
                 for entry in &mut link.rows {
                     let Some(node) = self.tree().node(entry.column) else {
@@ -1064,8 +1067,9 @@ impl Project {
                         continue;
                     };
                     // A stale sheet holds the data of an earlier read: its
-                    // x', not what its row holds now.
-                    let value = match held_value(meta) {
+                    // x', not what its row holds now. Up to date, the data
+                    // are those of the row, whatever x' a rename left there.
+                    let value = match held_value(meta).filter(|_| stale) {
                         Some(held) => {
                             entry.row = grids.find(self.tree(), held)?;
                             Some(held)

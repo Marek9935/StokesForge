@@ -39,6 +39,10 @@ pub(super) struct FollowRowsOffer {
     message: String,
     /// What to run again, by row number.
     retry: FollowRowsRetry,
+    /// What following row numbers does.
+    hint: String,
+    /// Whether an existing transposed sheet would switch.
+    switches_existing: bool,
 }
 
 pub(super) enum FollowRowsRetry {
@@ -304,11 +308,26 @@ impl AppState {
 
     /// What "Follow row numbers instead" does: a transposed sheet that exists
     /// switches as a whole (#784).
-    pub fn follow_rows_hint(&self) -> String {
-        let rows = match self.pending_follow_rows.as_ref().map(|offer| &offer.retry) {
-            Some(FollowRowsRetry::Analysis { rows, .. }) => rows.as_slice(),
-            Some(FollowRowsRetry::Extension(request)) => request.rows.as_slice(),
-            None => &[],
+    pub fn follow_rows_hint(&self) -> &str {
+        self.pending_follow_rows
+            .as_ref()
+            .map_or("", |offer| offer.hint.as_str())
+    }
+
+    /// [`Self::follow_rows_hint`] when an existing sheet switches: the dialog
+    /// then says it in its body too.
+    pub fn follow_rows_switch(&self) -> Option<&str> {
+        self.pending_follow_rows
+            .as_ref()
+            .filter(|offer| offer.switches_existing)
+            .map(|offer| offer.hint.as_str())
+    }
+
+    /// The hint of an offer, and whether an existing sheet switches.
+    fn describe_follow_rows(&self, retry: &FollowRowsRetry) -> (String, bool) {
+        let rows = match retry {
+            FollowRowsRetry::Analysis { rows, .. } => rows.as_slice(),
+            FollowRowsRetry::Extension(request) => request.rows.as_slice(),
         };
         let tree = &self.snapshot.tree;
         let switched: Vec<String> = rows_by_sheet(rows)
@@ -320,14 +339,15 @@ impl AppState {
             })
             .collect();
         if switched.is_empty() {
-            tr!("transpose-follow-rows", "hint")
+            (tr!("transpose-follow-rows", "hint"), false)
         } else {
-            tr!(
+            let hint = tr!(
                 "transpose-follow-rows",
                 "hint-existing",
                 count = switched.len(),
                 sheet = switched.join(", ")
-            )
+            );
+            (hint, true)
         }
     }
 
@@ -344,7 +364,13 @@ impl AppState {
     pub(super) fn offer_follow_rows(&mut self, message: String, retry: FollowRowsRetry) {
         // One question at a time: an extension still waiting is told no.
         self.confirm_follow_rows(false);
-        self.pending_follow_rows = Some(FollowRowsOffer { message, retry });
+        let (hint, switches_existing) = self.describe_follow_rows(&retry);
+        self.pending_follow_rows = Some(FollowRowsOffer {
+            message,
+            retry,
+            hint,
+            switches_existing,
+        });
     }
 
     /// Answer to "Follow row numbers instead".

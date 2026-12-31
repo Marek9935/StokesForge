@@ -9106,6 +9106,7 @@ impl AppState {
                 if self.snapshot.epoch != snapshot.epoch {
                     self.renaming_sheet = None;
                     self.drop_follow_rows_offer();
+                    self.pending_transpose_relink = None;
                     self.pending_row_drop = None;
                     self.pending_calculation_delete = None;
                     self.pending_analysis_replacement = false;

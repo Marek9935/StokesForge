@@ -862,6 +862,7 @@ fn the_offer_says_that_an_existing_sheet_switches_as_a_whole() {
     open_rows(&mut s, &[2]);
     let fresh = s.state.follow_rows_hint();
     assert!(!fresh.contains("as a whole"), "{fresh}");
+    assert_eq!(s.state.follow_rows_switch(), None);
     s.state.dispatch(Action::ConfirmFollowRows(false));
     open_rows(&mut s, &[1]);
     s.state.dispatch(Action::ApplyAnalysis);
@@ -870,4 +871,22 @@ fn the_offer_says_that_an_existing_sheet_switches_as_a_whole() {
     let hint = s.state.follow_rows_hint();
     assert!(hint.contains("as a whole"), "{hint}");
     assert!(hint.contains(&name(&s, sheet)), "{hint}");
+    assert_eq!(s.state.follow_rows_switch(), Some(hint));
+}
+
+/// (#784) A relink waiting for its confirmation does not survive its project.
+/// Witness: the question kept on a change of epoch.
+#[test]
+fn a_new_project_drops_the_pending_relink() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    open_rows(&mut s, &[1]);
+    s.state.dispatch(Action::ApplyAnalysis);
+    let sheet = transposed(&s).unwrap();
+    type_in_the_sheet(&mut s, sheet);
+    s.state.dispatch(Action::RecalculateTranspose { sheet });
+    assert_eq!(s.state.pending_transpose_relink(), Some(sheet));
+    s.session.handle().new_project().unwrap();
+    s.state.refresh();
+    assert_eq!(s.state.pending_transpose_relink(), None);
 }
