@@ -72,13 +72,13 @@ fn bold_italic_and_family_reach_the_tick_numbers() {
         both(panel, |axis| {
             axis.tick_label_bold = true;
             axis.tick_label_italic = true;
-            axis.tick_label_family = "Libertinus Serif".into();
+            axis.tick_label_family = "Fira Sans".into();
         });
     });
     for tag in texts(&svg, "8") {
         assert!(tag.contains("font-weight=\"700\""), "{tag}");
         assert!(tag.contains("font-style=\"italic\""), "{tag}");
-        assert!(tag.contains("Libertinus Serif"), "{tag}");
+        assert!(tag.contains("Fira Sans"), "{tag}");
     }
 }
 
