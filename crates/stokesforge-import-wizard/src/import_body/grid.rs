@@ -32,6 +32,7 @@ use super::{
     prop_target_label, refused_card, role_color, same_variant, PILL_WIDTH,
 };
 use stokesforge_widgets::cursors;
+use stokesforge_widgets::menu_sections::MenuSections;
 use stokesforge_widgets::theme::{import_color, ImportColor};
 
 mod check;
@@ -1943,12 +1944,16 @@ fn paint_minimap(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &GridUi, marker:
 // -- Action bar and its buttons ----------------------------------------------
 
 /// A coloured toggle: a check mark when it holds, click again to remove.
+/// With `full_width` (the right-click menu) it takes the width the layout
+/// justifies it to and keeps the place of the check mark, so that every label
+/// starts at the same point; else (the floating bar) it is as wide as its text.
 fn toggle_button(
     ui: &mut egui::Ui,
     label: &str,
     color: Option<Color32>,
     pressed: bool,
     enabled: bool,
+    full_width: bool,
 ) -> egui::Response {
     let font = FontId::proportional(13.0);
     let galley = ui.painter().layout_no_wrap(
@@ -1957,14 +1962,20 @@ fn toggle_button(
         color.unwrap_or(ui.visuals().text_color()),
     );
     let pad = 10.0;
-    let check_w = if pressed { 16.0 } else { 0.0 };
+    let check_w = if pressed || full_width { 16.0 } else { 0.0 };
     let size = vec2(galley.size().x + 2.0 * pad + check_w, 26.0);
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let (rect, response) = if full_width {
+        // Never `ui.available_width()`, which in a popup is the window's (#426).
+        let (id, rect) = ui.allocate_space(size);
+        (rect, ui.interact(rect, id, sense))
+    } else {
+        ui.allocate_exact_size(size, sense)
+    };
     let col = color.unwrap_or(ui.visuals().text_color());
     let hovered = response.hovered() && enabled;
     let fill = if pressed {
@@ -1992,8 +2003,8 @@ fn toggle_button(
             .line_segment([c + vec2(0.0, 0.0), c + vec2(3.5, 4.0)], stroke);
         ui.painter()
             .line_segment([c + vec2(3.5, 4.0), c + vec2(10.0, -5.0)], stroke);
-        x += check_w;
     }
+    x += check_w;
     let tc = if enabled {
         col
     } else {
@@ -2049,12 +2060,34 @@ fn selection_title(sel: &Sel) -> String {
     }
 }
 
+/// Paints one group of buttons: a section of the right-click menu (a rule
+/// between two groups, 3 pt between framed buttons), or in a row with the rest
+/// on the floating bar (`menu` is `None`).
+fn button_group(
+    ui: &mut egui::Ui,
+    menu: &mut Option<&mut MenuSections>,
+    paint: impl FnOnce(&mut egui::Ui, bool),
+) {
+    match menu {
+        Some(sections) => sections.section(ui, true, |ui| {
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                paint(ui, true);
+            });
+        }),
+        None => paint(ui, false),
+    }
+}
+
+/// The choices of a selection, on the floating bar or, given the sections of
+/// the menu, on the right-click.
 fn selection_buttons(
     ui: &mut egui::Ui,
     sel: &Sel,
     sc: &SelCtx<'_>,
     out: &mut Vec<GridCmd>,
     first_line_note: &mut String,
+    mut menu: Option<&mut MenuSections>,
 ) {
     let dark = sc.dark;
     match sel {
@@ -2062,15 +2095,7 @@ fn selection_buttons(
         Sel::Lines(set) => {
             let lines: Vec<usize> = set.iter().copied().collect();
             let first = lines.first().copied().unwrap_or(0);
-            for role in [
-                LineRoleCmd::LongName,
-                LineRoleCmd::Units,
-                LineRoleCmd::Comments,
-                LineRoleCmd::XPrime,
-                LineRoleCmd::Names,
-                LineRoleCmd::DataStart,
-                LineRoleCmd::DataEnd,
-            ] {
+            let mut role_button = |ui: &mut egui::Ui, full: bool, role: LineRoleCmd| {
                 let pressed = sc.spans.as_ref().is_some_and(|s| s.pressed(role, set));
                 let label = match role {
                     LineRoleCmd::Units if lines.len() > 1 => {
@@ -2082,101 +2107,125 @@ fn selection_buttons(
                     other => other.name(),
                 };
                 let color = role_color(role, dark);
-                if toggle_button(ui, &label, color, pressed, true).clicked() {
+                if toggle_button(ui, &label, color, pressed, true, full).clicked() {
                     out.push(GridCmd::Role(role, lines.clone()));
                     first_line_note.clear();
                 }
-            }
-            ui.add_enabled_ui(false, |ui| {
-                toggle_button(ui, &tr!("import-grid-btn-ignore"), None, false, false)
-            })
-            .response
-            .on_disabled_hover_text(tr!("import-grid-ignore-todo"));
-            let all_info = set
-                .iter()
-                .all(|n| sc.map.roles.get(n - 1) == Some(&LineRole::MainHeader));
-            if toggle_button(
-                ui,
-                &Zone::Info.label(),
-                Some(zone_color(Zone::Info, dark)),
-                all_info,
-                true,
-            )
-            .clicked()
-            {
-                out.push(GridCmd::Role(LineRoleCmd::Clear, lines.clone()));
-            }
+            };
+            button_group(ui, &mut menu, |ui, full| {
+                for role in [
+                    LineRoleCmd::LongName,
+                    LineRoleCmd::Units,
+                    LineRoleCmd::Comments,
+                    LineRoleCmd::XPrime,
+                    LineRoleCmd::Names,
+                ] {
+                    role_button(ui, full, role);
+                }
+            });
+            button_group(ui, &mut menu, |ui, full| {
+                for role in [LineRoleCmd::DataStart, LineRoleCmd::DataEnd] {
+                    role_button(ui, full, role);
+                }
+            });
+            button_group(ui, &mut menu, |ui, full| {
+                ui.add_enabled_ui(false, |ui| {
+                    toggle_button(ui, &tr!("import-grid-btn-ignore"), None, false, false, full)
+                })
+                .response
+                .on_disabled_hover_text(tr!("import-grid-ignore-todo"));
+                let all_info = set
+                    .iter()
+                    .all(|n| sc.map.roles.get(n - 1) == Some(&LineRole::MainHeader));
+                if toggle_button(
+                    ui,
+                    &Zone::Info.label(),
+                    Some(zone_color(Zone::Info, dark)),
+                    all_info,
+                    true,
+                    full,
+                )
+                .clicked()
+                {
+                    out.push(GridCmd::Role(LineRoleCmd::Clear, lines.clone()));
+                }
+            });
         }
         Sel::Value(vs) => {
             let on = prop_choices_on(sc.recipe, &vs.key);
-            for choice in PropChoice::ALL {
-                let (label, color) = match choice {
-                    PropChoice::LongNameY => (
-                        tr!("import-auto-prop-long-name-y"),
-                        Some(import_color(dark, ImportColor::LongName)),
-                    ),
-                    PropChoice::UnitsX => (
-                        tr!("import-auto-prop-units-x"),
-                        Some(import_color(dark, ImportColor::Units)),
-                    ),
-                    PropChoice::UnitsY => (
-                        tr!("import-auto-prop-units-y"),
-                        Some(import_color(dark, ImportColor::Units)),
-                    ),
-                    PropChoice::CommentY => (
-                        tr!("import-auto-prop-comment-y"),
-                        Some(import_color(dark, ImportColor::Comments)),
-                    ),
-                    PropChoice::SheetName => (
-                        tr!("import-auto-prop-sheet-name"),
-                        Some(stokesforge_widgets::theme::accent()),
-                    ),
-                    PropChoice::Nothing => (tr!("import-auto-prop-nothing"), None),
-                };
-                let pressed = on.contains(&choice);
-                if toggle_button(ui, &label, color, pressed, true).clicked() {
-                    out.push(GridCmd::Prop(vs.key.clone(), choice));
+            button_group(ui, &mut menu, |ui, full| {
+                for choice in PropChoice::ALL {
+                    let (label, color) = match choice {
+                        PropChoice::LongNameY => (
+                            tr!("import-auto-prop-long-name-y"),
+                            Some(import_color(dark, ImportColor::LongName)),
+                        ),
+                        PropChoice::UnitsX => (
+                            tr!("import-auto-prop-units-x"),
+                            Some(import_color(dark, ImportColor::Units)),
+                        ),
+                        PropChoice::UnitsY => (
+                            tr!("import-auto-prop-units-y"),
+                            Some(import_color(dark, ImportColor::Units)),
+                        ),
+                        PropChoice::CommentY => (
+                            tr!("import-auto-prop-comment-y"),
+                            Some(import_color(dark, ImportColor::Comments)),
+                        ),
+                        PropChoice::SheetName => (
+                            tr!("import-auto-prop-sheet-name"),
+                            Some(stokesforge_widgets::theme::accent()),
+                        ),
+                        PropChoice::Nothing => (tr!("import-auto-prop-nothing"), None),
+                    };
+                    let pressed = on.contains(&choice);
+                    if toggle_button(ui, &label, color, pressed, true, full).clicked() {
+                        out.push(GridCmd::Prop(vs.key.clone(), choice));
+                    }
                 }
-            }
+            });
         }
         Sel::Cols(set) => {
             let cols: Vec<usize> = set.iter().copied().collect();
-            for (role, label, color) in [
-                (
-                    ColumnRoleChoice::X,
-                    "X".to_string(),
-                    Some(zone_color(Zone::Data, dark)),
-                ),
-                (
-                    ColumnRoleChoice::Y,
-                    "Y".to_string(),
-                    Some(import_color(dark, ImportColor::LongName)),
-                ),
-                (
-                    ColumnRoleChoice::Ignore,
-                    tr!("import-grid-btn-ignore"),
-                    None,
-                ),
-            ] {
-                let pressed = cols.iter().all(|c| sc.recipe.column_role(*c) == role);
-                if toggle_button(ui, &label, color, pressed, true).clicked() {
-                    out.push(GridCmd::ColumnRole(cols.clone(), role));
+            button_group(ui, &mut menu, |ui, full| {
+                for (role, label, color) in [
+                    (
+                        ColumnRoleChoice::X,
+                        "X".to_string(),
+                        Some(zone_color(Zone::Data, dark)),
+                    ),
+                    (
+                        ColumnRoleChoice::Y,
+                        "Y".to_string(),
+                        Some(import_color(dark, ImportColor::LongName)),
+                    ),
+                    (
+                        ColumnRoleChoice::Ignore,
+                        tr!("import-grid-btn-ignore"),
+                        None,
+                    ),
+                ] {
+                    let pressed = cols.iter().all(|c| sc.recipe.column_role(*c) == role);
+                    if toggle_button(ui, &label, color, pressed, true, full).clicked() {
+                        out.push(GridCmd::ColumnRole(cols.clone(), role));
+                    }
                 }
-            }
-            let text = cols
-                .iter()
-                .all(|c| sc.recipe.column_kind(*c) == ColumnKind::Text);
-            if toggle_button(
-                ui,
-                &tr!("import-grid-btn-text"),
-                Some(ui.visuals().warn_fg_color),
-                text,
-                true,
-            )
-            .clicked()
-            {
-                out.push(GridCmd::ColumnText(cols));
-            }
+                let text = cols
+                    .iter()
+                    .all(|c| sc.recipe.column_kind(*c) == ColumnKind::Text);
+                if toggle_button(
+                    ui,
+                    &tr!("import-grid-btn-text"),
+                    Some(ui.visuals().warn_fg_color),
+                    text,
+                    true,
+                    full,
+                )
+                .clicked()
+                {
+                    out.push(GridCmd::ColumnText(cols.clone()));
+                }
+            });
         }
     }
 }
@@ -2376,7 +2425,7 @@ fn action_bar(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &mut GridUi, out: &
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     ui.label(egui::RichText::new(title).size(13.5));
-                    selection_buttons(ui, &sel, &sc, &mut out.cmds, &mut note);
+                    selection_buttons(ui, &sel, &sc, &mut out.cmds, &mut note, None);
                 });
             })
             .response
@@ -2421,23 +2470,17 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
         .collect();
     stokesforge_widgets::menu_sections::context_menu(resp, |ui| {
         ui.set_min_width(220.0);
-        let mut sections = stokesforge_widgets::menu_sections::MenuSections::new();
+        let mut sections = MenuSections::new();
         sections.section(ui, true, |ui| {
             ui.label(egui::RichText::new(selection_title(&sel)).size(13.5));
         });
-        sections.section(ui, true, |ui| {
-            ui.vertical(|ui| {
-                // Framed buttons, unlike menu entries, must not touch.
-                ui.spacing_mut().item_spacing.y = 3.0;
-                let mut note = String::new();
-                let before = out.cmds.len();
-                selection_buttons(ui, &sel, &sc, &mut out.cmds, &mut note);
-                // The buttons are shared with the floating bar: close here.
-                if out.cmds.len() > before {
-                    ui.close();
-                }
-            });
-        });
+        let mut note = String::new();
+        let before = out.cmds.len();
+        selection_buttons(ui, &sel, &sc, &mut out.cmds, &mut note, Some(&mut sections));
+        // The buttons are shared with the floating bar: close here.
+        if out.cmds.len() > before {
+            ui.close();
+        }
         sections.section(ui, info_line.is_some(), |ui| {
             let Some((_, key)) = &info_line else {
                 return;
@@ -2824,5 +2867,116 @@ mod tests {
             |menu: &[stokesforge_ui_testkit::Text]| menu.iter().any(|t| t.text == exclude);
         assert!(offered(&right_click(info)), "offered on the info line");
         assert!(!offered(&right_click(letter)), "not on a column");
+    }
+
+    /// #770: every button of the right-click menu has the same width and
+    /// height and its label at the same place; the floating bar's buttons keep
+    /// their own widths. Witnesses: `toggle_button` without `full_width` in the
+    /// menu; with it on the bar.
+    #[test]
+    fn the_buttons_of_the_grid_menu_are_all_the_same_size() {
+        use super::super::test_bench::shapes;
+        use egui::Rect;
+        use stokesforge_app_state::state::{Action, AppState};
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        let shown = settle(&ctx, &mut bench.state, &mut actions);
+        let at = |needle: &str| {
+            shown
+                .iter()
+                .find(|t| t.text == needle && t.center.x > 500.0)
+                .unwrap()
+                .center
+        };
+        let (cell, letter) = (at("799"), at("B"));
+        // The framed buttons (corners of 7 pt) and where their labels start.
+        let buttons = |state: &mut AppState, actions: &mut Vec<Action>| {
+            let shapes = shapes(&ctx, state, actions, Vec::new());
+            let boxes: Vec<Rect> = shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(r) if r.corner_radius == 7.into() => Some(r.rect),
+                    _ => None,
+                })
+                .collect();
+            let starts: Vec<f32> = boxes
+                .iter()
+                .filter_map(|rect| {
+                    // The last one painted: the grid's own texts lie under the menu.
+                    shapes
+                        .iter()
+                        .rev()
+                        .find_map(|clipped| match &clipped.shape {
+                            egui::Shape::Text(t) if rect.contains(t.pos + vec2(1.0, 1.0)) => {
+                                Some(t.pos.x - rect.left())
+                            }
+                            _ => None,
+                        })
+                })
+                .collect();
+            (boxes, starts)
+        };
+        let click = |state: &mut AppState, actions: &mut Vec<Action>, pos, button| {
+            paint(&ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                let event = egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                paint(&ctx, state, actions, vec![event]);
+            }
+            settle(&ctx, state, actions)
+        };
+        click(
+            &mut bench.state,
+            &mut actions,
+            cell,
+            egui::PointerButton::Primary,
+        );
+        let (bar, bar_starts) = buttons(&mut bench.state, &mut actions);
+        assert_eq!(bar.len(), 9, "the bar: {bar:?}");
+        assert!(
+            bar.iter()
+                .any(|r| (r.width() - bar[0].width()).abs() > 10.0),
+            "natural widths on the bar: {bar:?}"
+        );
+        // No place kept for a check mark on an unticked button of the bar.
+        assert!(
+            bar_starts.iter().any(|x| (x - 10.0).abs() < 0.5),
+            "{bar_starts:?}"
+        );
+        for (pos, count) in [(cell, 9), (letter, 4)] {
+            click(
+                &mut bench.state,
+                &mut actions,
+                pos,
+                egui::PointerButton::Secondary,
+            );
+            assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
+            let (boxes, starts) = buttons(&mut bench.state, &mut actions);
+            assert_eq!(boxes.len(), count, "{boxes:?}");
+            assert!(boxes[0].width() >= 200.0, "{boxes:?}");
+            for rect in &boxes {
+                assert_eq!(rect.size(), boxes[0].size(), "{boxes:?}");
+                assert_eq!(rect.left(), boxes[0].left(), "{boxes:?}");
+            }
+            assert_eq!(starts.len(), count);
+            assert!(
+                starts.iter().all(|x| (x - starts[0]).abs() < 0.5),
+                "{starts:?}"
+            );
+            egui::Popup::close_all(&ctx);
+            settle(&ctx, &mut bench.state, &mut actions);
+        }
     }
 }

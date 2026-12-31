@@ -140,14 +140,34 @@ pub(super) fn paint_covered(
     events: Vec<egui::Event>,
     covered: bool,
 ) -> Vec<Text> {
-    texts(&image(ctx, events, |ui| {
+    texts(&shapes_covered(ctx, state, actions, events, covered))
+}
+
+fn shapes_covered(
+    ctx: &egui::Context,
+    state: &mut AppState,
+    actions: &mut Vec<Action>,
+    events: Vec<egui::Event>,
+    covered: bool,
+) -> Vec<egui::epaint::ClippedShape> {
+    image(ctx, events, |ui| {
         escape_first(ui.ctx());
         let mut requests = ImportRequests::default();
         ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect()), |ui| {
             import_contents(ui, state, &mut requests, covered);
         });
         apply_requests(state, requests, None, actions);
-    }))
+    })
+}
+
+/// [`paint`], giving everything painted.
+pub(super) fn shapes(
+    ctx: &egui::Context,
+    state: &mut AppState,
+    actions: &mut Vec<Action>,
+    events: Vec<egui::Event>,
+) -> Vec<egui::epaint::ClippedShape> {
+    shapes_covered(ctx, state, actions, events, false)
 }
 
 pub(super) fn paint(

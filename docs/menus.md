@@ -223,6 +223,13 @@ The drop-downs are menus: they open from a `caret_button` through `drop_down`.
 The list of « + N more » files and the correction of a value are not menus of
 this grammar: they are a filtered list and a small form.
 
+The right-click menu of the preview grid keeps the **framed coloured toggle
+buttons** of the floating bar (the role colours matter): all of the same width
+(the menu's) and height, labels aligned, grouped by the rule of `MenuSections`
+(lines: the header roles ─ Data starts and ends ─ Ignore, File info), then the
+Exclude / Include entry in its own section. The floating bar keeps its buttons
+at their natural widths.
+
 ### Menu bar
 
 The top menus arrange their sections in the same order; what they
