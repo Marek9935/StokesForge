@@ -435,12 +435,47 @@ pub fn drop_list(
     contents: impl FnOnce(&mut egui::Ui),
 ) -> egui::Response {
     let window = ui.layer_id();
-    combo
+    let mut shown = None;
+    let response = combo
         .show_ui(ui, |ui| {
             keep_above(ui.ctx(), window, ui.layer_id());
             contents(ui);
+            shown = Some((ui.layer_id(), ui.min_rect().height()));
         })
-        .response
+        .response;
+    if let Some((list, height)) = shown {
+        let key = response.id;
+        let before = Slot::<ListHeightKey>::get(ui.ctx(), key);
+        if before.is_some_and(|before| height > before + 0.5) {
+            measure_again(ui.ctx(), list);
+        }
+        Slot::<ListHeightKey>::set(ui.ctx(), key, height);
+    }
+    response
+}
+
+/// Memory key of the height a drop-down list had at the last frame it was open.
+struct ListHeightKey;
+impl Key for ListHeightKey {
+    type Value = f32;
+}
+
+/// Gives the open list `layer` room again. egui sizes a list when it opens: one
+/// whose content grows afterwards (a name field) would stay at its old height
+/// and scroll. The area of a sizing pass leaves the default height, which the
+/// next frame of the list shrinks to its content. The width stays: the list
+/// takes all of the one it is given.
+fn measure_again(ctx: &egui::Context, layer: egui::LayerId) {
+    let Some(area) = ctx.memory(|memory| memory.area_rect(layer.id)) else {
+        return;
+    };
+    egui::Area::new(layer.id)
+        .order(layer.order)
+        .sizing_pass(true)
+        .interactable(false)
+        .show(ctx, |ui| {
+            ui.allocate_space(egui::vec2(area.width(), ui.spacing().default_area_size.y));
+        });
 }
 
 /// An exclusive choice among fixed options, painted per [`choice_layout`]:

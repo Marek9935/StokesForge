@@ -1185,4 +1185,100 @@ mod tests {
         assert_eq!(conditions(&bench.state), before + 1, "added");
         assert!(!painted.iter().any(|t| t.text == short), "closed");
     }
+
+    /// #770: the action bar of a marked line is over the guide card, also after
+    /// a click on the card. Witness: the bar painted in the layer of the window.
+    #[test]
+    fn the_action_bar_is_over_the_guide() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let next = tr!("import-guide-next");
+        let at = |painted: &[stokesforge_ui_testkit::Text], text: &str| {
+            painted
+                .iter()
+                .find(|t| t.text == text)
+                .unwrap_or_else(|| panic!("no {text}: {painted:?}"))
+                .center
+        };
+        // A click on the card brings it forward.
+        click_text(&ctx, &mut bench.state, &mut actions, &next);
+        let painted_after = settle(&ctx, &mut bench.state, &mut actions);
+        let card = ctx
+            .layer_id_at(at(&painted_after, &next))
+            .expect("the guide");
+        assert_ne!(card, window_layer(), "the card is over the window");
+        let card_area = ctx.memory(|memory| memory.area_rect(card.id)).unwrap();
+        let cell = at(&painted, "799");
+        let line = egui::pos2(card_area.left() - 40.0, cell.y);
+        let secondary = egui::PointerButton::Secondary;
+        quick_click(&ctx, &mut bench.state, &mut actions, line, secondary);
+        let painted_bar = settle(&ctx, &mut bench.state, &mut actions);
+        let entry = tr!("import-role-data-end");
+        let button = at(&painted_bar, &entry);
+        let bar = ctx.layer_id_at(button).expect("the bar");
+        assert!(bar != card && bar != window_layer(), "{bar:?}");
+        let bar_area = ctx.memory(|memory| memory.area_rect(bar.id)).unwrap();
+        let shared = bar_area.intersect(card_area);
+        assert!(shared.is_positive(), "{bar_area:?} {card_area:?}");
+        assert_eq!(ctx.layer_id_at(shared.center()), Some(bar));
+    }
+
+    /// #770: « New Folder… » gives the open Folder list the room of its name
+    /// field, without closing it. Witness: no `measure_again` in `drop_list`.
+    #[test]
+    fn the_folder_list_grows_for_the_new_folder_name() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        // Enough rows for the list to have its own size, as in the report.
+        let parent = bench.state.tree().root();
+        for _ in 0..2 {
+            bench.state.dispatch(Action::AddFolder { parent });
+        }
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        without_guide(&ctx, &mut bench.state, &mut actions);
+        let button = tr!("import-footer-folder", value = "Project");
+        click_text(&ctx, &mut bench.state, &mut actions, &button);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let row = painted
+            .iter()
+            .find(|t| t.text == tr!("import-folder-new"))
+            .expect("the list is open")
+            .center;
+        let list = ctx.layer_id_at(row).expect("the list").id;
+        let width = ctx.memory(|memory| memory.area_rect(list)).unwrap().width();
+        click_text(
+            &ctx,
+            &mut bench.state,
+            &mut actions,
+            &tr!("import-folder-new"),
+        );
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let at = |text: String| {
+            painted
+                .iter()
+                .find(|t| t.text == text)
+                .unwrap_or_else(|| panic!("no {text}: {painted:?}"))
+                .center
+        };
+        let root = at("Project".to_owned());
+        let list = ctx.layer_id_at(root).expect("the list");
+        assert_ne!(list, window_layer(), "the list is open");
+        let field = at(tr!("import-folder-name-hint"));
+        let shown = ctx.memory(|memory| memory.area_rect(list.id)).unwrap();
+        assert!(
+            shown.contains(field),
+            "the field is cut: {shown:?} {field:?}"
+        );
+        assert!(shown.contains(root), "the top row left: {shown:?} {root:?}");
+        // No wider than the name field needs.
+        assert!(shown.width() < width + 150.0, "{width} then {shown:?}");
+    }
 }

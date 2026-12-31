@@ -4995,6 +4995,24 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
+        "choice",
+        DoorKind::Entry,
+        "a `choice`: the drop-down list of `drop_list`, the same private state",
+    ),
+    (
+        "widgets/",
+        "choice_by",
+        DoorKind::Entry,
+        "`choice` with its equality: the same private state",
+    ),
+    (
+        "widgets/",
+        "drop_list",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: the height of the open list under a key private to the kit, derived from the list's button",
+    ),
+    (
+        "widgets/",
         "font_field",
         DoorKind::Entry,
         "the kit's own state, never read elsewhere: the font list: its open state, draft and cursor under a key private to the kit derived from the caller's id; the focus hand-back is returned to the caller (`FontField::hand_back`, #707), the shell keeps it",

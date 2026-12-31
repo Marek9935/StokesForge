@@ -142,20 +142,26 @@ pub(super) fn show(
         _ => Some(pos2(targets.panel.left() + 110.0, targets.panel.center().y)),
     };
     if let Some(target) = target {
-        let painter = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::new("stokesforge_import_guide_pointer"),
-        ));
-        keep_above(ctx, window, painter.layer_id());
         let from = if target.x < card.left() {
             card.left_center()
         } else {
             card.center_bottom()
         };
         let stroke = egui::Stroke::new(2.0, theme::accent());
-        painter.line_segment([from, target], stroke);
-        painter.circle_filled(target, 6.0, theme::accent());
-        painter.circle_stroke(target, 10.0, stroke);
+        // An area, so that it is ordered with the layers of the window: a bare
+        // layer painter would be over the action bar and the menus.
+        let line = egui::Area::new(egui::Id::new("stokesforge_import_guide_pointer"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::Pos2::ZERO)
+            .interactable(false)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let painter = ui.painter();
+                painter.line_segment([from, target], stroke);
+                painter.circle_filled(target, 6.0, theme::accent());
+                painter.circle_stroke(target, 10.0, stroke);
+            });
+        keep_above(ctx, window, line.response.layer_id);
     }
     if done {
         state.import_guide_finish(dont);

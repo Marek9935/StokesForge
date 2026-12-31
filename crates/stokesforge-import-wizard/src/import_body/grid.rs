@@ -32,6 +32,7 @@ use super::{
     prop_target_label, refused_card, role_color, same_variant, PILL_WIDTH,
 };
 use stokesforge_widgets::cursors;
+use stokesforge_widgets::menu_sections::keep_above;
 use stokesforge_widgets::theme::{import_color, ImportColor};
 
 mod check;
@@ -2566,25 +2567,33 @@ fn action_bar(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &mut GridUi, out: &
         (g.rows_top + g.view_h - h - 4.0).max(g.rows_top)
     };
     let rect = Rect::from_min_size(pos2(left, y), vec2(width, h));
-    // Blocks the grid under the bar (known from the previous frame).
-    if gs.bar_rect != Rect::NOTHING {
-        ui.interact(gs.bar_rect, gs_id().with("bar"), Sense::click_and_drag());
-    }
     let sel = gs.sel.clone();
-    let inner = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-        egui::Frame::popup(ui.style())
-            .inner_margin(egui::Margin::symmetric(10, 8))
-            .show(ui, |ui| {
-                selection_buttons(ui, width - 24.0, &sel, &sc, &mut out.cmds);
-            })
-            .response
-            .rect
-    });
-    gs.bar_h = inner.inner.height().max(30.0);
-    gs.bar_rect = Rect::from_min_size(
-        pos2(inner.inner.left(), inner.inner.top()),
-        inner.inner.size(),
-    );
+    let window = ui.layer_id();
+    let style = ui.style().clone();
+    // A layer of its own, above the window and the guide card (#770): it also
+    // keeps the pointer from the grid under it.
+    let area = egui::Area::new(gs_id().with("bar"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rect.min)
+        .default_width(width)
+        .constrain(false)
+        .fade_in(false)
+        .show(ui.ctx(), |ui| {
+            ui.set_style(style);
+            ui.set_max_width(width);
+            egui::Frame::popup(ui.style())
+                .inner_margin(egui::Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    selection_buttons(ui, width - 24.0, &sel, &sc, &mut out.cmds);
+                })
+                .response
+                .rect
+        });
+    keep_above(ui.ctx(), window, area.response.layer_id);
+    // The guide is a layer of the window too, and may be the later one.
+    ui.ctx().move_to_top(area.response.layer_id);
+    gs.bar_h = area.inner.height().max(30.0);
+    gs.bar_rect = area.inner;
 }
 
 fn separator_options() -> Vec<Separator> {
