@@ -21,16 +21,19 @@ fn read(path: &Path) -> Vec<u8> {
     std::fs::read(path).expect("read")
 }
 
-/// Every witness file was written by a version that had the matrix object and
-/// holds `MBook1`: each opens, clean, with every other node of the file under
+/// Every witness file of format 1 was written by a version that had the matrix
+/// object and holds `MBook1`: each opens, clean, with every other node of the file under
 /// its identifier, name and parent, and without the matrix.
 #[test]
 fn every_witness_file_opens_without_its_matrix() {
     let witnesses = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/witnesses");
     let mut seen = 0;
     for entry in std::fs::read_dir(&witnesses).expect("witnesses") {
-        let path = entry.expect("entry").path().join("project.stf");
-        if !path.exists() {
+        let entry = entry.expect("entry");
+        let path = entry.path().join("project.stf");
+        // Format 2 (#784) is younger than the matrix object: its witness never
+        // held one.
+        if !path.exists() || entry.file_name() == "v2" {
             continue;
         }
         let body: rmpv::Value = rmp_serde::from_slice(&read(&path)[8..]).expect("body");
