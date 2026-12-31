@@ -106,7 +106,7 @@ impl<'a> TargetPage<'a> {
     /// Marks the page's fields as standing for several targets whose values
     /// differ (#756): their value is absent (the caller gives the hint of a
     /// number field), so neither a wheel notch nor an arrow key steps from
-    /// it, and the font field reads « Multiple ».
+    /// it, and the font field is empty.
     pub fn multiple(self, multiple: bool) -> Self {
         Self { multiple, ..self }
     }

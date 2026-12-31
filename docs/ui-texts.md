@@ -273,7 +273,6 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Color | Couleur | Hue of an element | — | G |
 | Opacity | Opacité | Share of opaque color (0-100 %) | Transparence, Alpha | G |
 | Background | Fond | Color behind the graph | Arrière-plan | G |
-| Multiple | Plusieurs | A field of the Format bar standing for selected objects whose values differ (#756, `format-multiple`): greyed hint of the font, size and width fields, tooltip of a colour swatch | Mixed, Various | — |
 | Auto | Auto | Value chosen by StokesForge from the context | Automatique, Défaut | G (Q9) |
 | Text | Texte | Free text anchored to the data, placed on the graph | Annotation, Texte libre | O (Q21) |
 | Font size (pt) / Rotation (°) | Taille (pt) / Rotation (°) | Settings of a text | Angle | G |

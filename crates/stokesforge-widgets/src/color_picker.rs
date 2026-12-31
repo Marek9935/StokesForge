@@ -472,22 +472,22 @@ pub fn color_button(
     let (cell, response) = ui.allocate_exact_size(BUTTON_SWATCH, Sense::click());
     let rect = Rect::from_center_size(cell.center(), Vec2::splat(SWATCH_SIDE));
     let mixed = value == MIXED;
-    let response = response.on_hover_text(match current {
-        Some([_, _, _, 0]) => tr!("color-none"),
-        Some(rgba) => to_hex(rgba),
-        None if mixed => tr!("format-multiple"),
-        None => auto_label.map_or_else(|| tr!("common-auto"), str::to_string),
-    });
+    let response = match current {
+        Some([_, _, _, 0]) => response.on_hover_text(tr!("color-none")),
+        Some(rgba) => response.on_hover_text(to_hex(rgba)),
+        // Differing colours: no value to tell.
+        None if mixed => response,
+        None => {
+            response.on_hover_text(auto_label.map_or_else(|| tr!("common-auto"), str::to_string))
+        }
+    };
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let stroke = ui.visuals().widgets.inactive.fg_stroke;
         match current {
             Some(rgba) => paint_swatch(painter, rect, rgba),
-            None if mixed => {
-                painter.rect_filled(rect, 2.0, Color32::WHITE);
-                let inner = rect.shrink(3.0);
-                painter.line_segment([inner.left_center(), inner.right_center()], stroke);
-            }
+            // Differing colours (#756): the frame alone.
+            None if mixed => {}
             // Undefined color = automatic: a light square crossed by a red
             // stroke (#89).
             None => {
@@ -582,7 +582,7 @@ pub fn color_icon_button(
 const MIXED: &str = "\u{0}mixed";
 
 /// [`color_icon_button`] for several targets whose colours differ (#756): the
-/// swatch shows a dash and « Multiple ». Returns the colour only when one was
+/// swatch is empty. Returns the colour only when one was
 /// chosen in the picker (`Some("")` is automatic); opening and closing it
 /// changes nothing.
 pub fn mixed_color_icon_button(
@@ -1253,6 +1253,20 @@ mod tests {
                 _ => None,
             })
             .expect("the swatch");
+        let inside: Vec<_> = output
+            .shapes
+            .iter()
+            .filter(|painted| match &painted.shape {
+                egui::Shape::Rect(rect) => {
+                    rect.rect.center().distance(swatch) < 1.0 && rect.fill != Color32::TRANSPARENT
+                }
+                egui::Shape::LineSegment { points, .. } => points
+                    .iter()
+                    .all(|p| p.distance(swatch) < SWATCH_SIDE / 2.0),
+                _ => false,
+            })
+            .collect();
+        assert!(inside.is_empty(), "the swatch is empty: {inside:?}");
         assert!(click(swatch).iter().all(Option::is_none), "opening");
         let closing = click(egui::pos2(590.0, 690.0));
         assert!(closing.iter().all(Option::is_none), "closing: {closing:?}");

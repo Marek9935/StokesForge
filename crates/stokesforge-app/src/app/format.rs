@@ -1409,6 +1409,35 @@ mod tests {
 
     // — The font list of the bar against the editor of the canvas (#554). —
 
+    /// A point just inside the start of the painted `text`, where a shorter
+    /// hint of the same field is painted too.
+    fn text_start(shapes: &[egui::epaint::ClippedShape], text: &str) -> egui::Pos2 {
+        shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                    let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+                    Some(rect.left_center() + egui::vec2(2.0, 0.0))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no text {text:?} was painted"))
+    }
+
+    /// The non-empty texts painted over `pos`.
+    fn texts_at(shapes: &[egui::epaint::ClippedShape], pos: egui::Pos2) -> Vec<String> {
+        shapes
+            .iter()
+            .filter_map(|painted| match &painted.shape {
+                egui::Shape::Text(text) if !text.galley.job.text.is_empty() => {
+                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    rect.contains(pos).then(|| text.galley.job.text.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The whole application painted frame by frame, with real events.
     struct Screen {
         ctx: egui::Context,
@@ -3187,10 +3216,11 @@ mod tests {
         session.shutdown().unwrap();
     }
 
-    /// The size field of titles of different sizes reads « Multiple »; leaving
-    /// it, Enter on it and the wheel over it change nothing; a typed 14 is one
-    /// action for all. Witnesses: an emptied field read as Auto, the wheel
-    /// stepping from nothing, the lead's size shown.
+    /// The font and size fields of titles that differ are empty; leaving the
+    /// size one, Enter on it and the wheel over it change nothing; a typed 14
+    /// is one action for all. Witnesses: a word or hint in a mixed field, an
+    /// emptied field read as Auto, the wheel stepping from nothing, the lead's
+    /// size shown.
     #[test]
     fn a_mixed_size_field_changes_nothing_until_a_value_is_typed() {
         let (session, mut app, graph, _) = set_of_titles("Title");
@@ -3198,7 +3228,8 @@ mod tests {
             graph,
             target: TextTarget::Title,
             font: TextFont {
-                size: Some(30.0),
+                family: "Libertinus Serif".into(),
+                size: Some(37.0),
                 ..Default::default()
             },
         });
@@ -3209,6 +3240,14 @@ mod tests {
         let mut screen = Screen::new();
         app.open_tab(Tab::Graph(graph));
         screen.settle(&mut app);
+        // Where the fields are, read on the title alone: a mixed field has
+        // nothing to find it by.
+        app.with_graph_view(graph, |view| {
+            view.select_text(Some(TextTarget::Title), &before)
+        });
+        screen.settle(&mut app);
+        let field = text_start(&screen.output.shapes, "37");
+        let font = text_start(&screen.output.shapes, "Libertinus Serif");
         app.with_graph_view(graph, |view| {
             view.select_object_set(
                 stokesforge_render_egui::ObjectRef::Text(TextTarget::Title),
@@ -3221,7 +3260,8 @@ mod tests {
             )
         });
         screen.settle(&mut app);
-        let field = find_text_center(&screen.output.shapes, &tr!("format-multiple"));
+        assert_eq!(texts_at(&screen.output.shapes, field), [""; 0], "size");
+        assert_eq!(texts_at(&screen.output.shapes, font), [""; 0], "font");
         screen.paint(&mut app, vec![egui::Event::PointerMoved(field)]);
         screen.paint(
             &mut app,

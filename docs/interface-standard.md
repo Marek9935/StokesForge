@@ -308,10 +308,10 @@ History: #221.
 
 In place. A field of the Format bar that acts on several selected texts, shapes
 or curves shows a setting only when all of them agree, Auto and the same
-explicit value counting as different. Otherwise: the font and size fields are
-empty with a greyed « Multiple » (`format-multiple`), no alignment button is
-lit, Bold and Italic are unpressed, a colour swatch shows a dash (tooltip
-« Multiple ») and the line width field is empty with the same hint. Leaving such
+explicit value counting as different. Otherwise the box is empty, as in word
+processors: the font, size and line width fields have neither value nor hint, a
+colour swatch is an empty frame, no alignment button is lit and Bold and Italic
+are unpressed. Leaving such
 a field, Enter on it, a wheel notch or ↑/↓ change nothing (never Auto); opening
 and closing its colour picker changes nothing. A typed or picked value applies
 to every member in one history entry. The draft of a field belongs to the set:

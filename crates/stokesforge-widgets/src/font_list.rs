@@ -264,9 +264,8 @@ pub(crate) fn font_field_in(
         (None, Some(draft)) => draft.clone(),
         _ => shown.to_owned(),
     };
-    let hint = if page.is_some_and(TargetPage::is_multiple) {
-        tr!("format-multiple")
-    } else if current.is_none() {
+    // Differing fonts (#756) leave the field empty, without a hint.
+    let hint = if current.is_none() && !page.is_some_and(TargetPage::is_multiple) {
         tr!("format-font")
     } else {
         String::new()

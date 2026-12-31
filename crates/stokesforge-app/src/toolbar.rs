@@ -376,7 +376,7 @@ pub struct TextFormatState {
     /// The same for I and italic.
     pub italic: bool,
     /// The selected texts differ in this setting (#756): the field reads
-    /// « Multiple » and leaving it changes nothing.
+    /// empty and leaving it changes nothing.
     pub(crate) mixed_family: bool,
     pub(crate) mixed_size: bool,
     pub(crate) mixed_color: bool,
@@ -1021,7 +1021,7 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
                 "stokesforge_object_line_width",
                 &mut width,
                 &quantities::SHAPE_LINE_WIDTH,
-                &tr!("format-multiple"),
+                "",
             ),
         };
         on_hover(
@@ -1202,7 +1202,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
             env.text_style.size
         };
         let hint = if env.text_style.mixed_size {
-            tr!("format-multiple")
+            String::new()
         } else if env.text_style.auto_size {
             // The size actually applied stays readable: "Auto (12)".
             match env.text_style.size {
