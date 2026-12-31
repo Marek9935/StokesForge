@@ -952,7 +952,6 @@ impl Tree {
             }
             NodeKind::Workbook { .. }
             | NodeKind::Graph { .. }
-            | NodeKind::Matrix { .. }
             | NodeKind::Note { .. }
             | NodeKind::ScriptSettings { .. }
             | NodeKind::Unknown(_) => ObjectPath {

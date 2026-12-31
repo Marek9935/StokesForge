@@ -24,6 +24,17 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- The **numbers of an axis** can be selected on the graph: a click on them puts a box around them (a click on the line or the tick marks still selects the axis, a double-click on either still opens its settings), and <kbd>Ctrl</kbd>+click adds them to titles and legends. The **Text format** toolbar sets their font, size, **Bold**, **Italic** and colour (the line keeps its own), and <kbd>Del</kbd> hides them (#756).
+- **Bold** and **Italic** of the **Text format** toolbar now work on a selected **legend** and **color bar** (the whole legend or bar), alone or together with titles. The color bar follows the legend until you set it on its own. The two settings are saved in the `.stf` file only when set: an older version that saves the file again drops them. The missing-face message counts them too (#756).
+- With several texts, free texts, shapes or curves selected, the **Text format** and object format toolbars show only the settings they all share: a differing font, size, line width or colour shows an empty box, as in word processors, no alignment button is lit and **Bold** and **Italic** are unpressed (a click puts all the texts in bold or italic, a second one takes it off all). Leaving such a field changes nothing; a typed or picked value applies to all of them (#756).
+- The line color and line width of the Format bar now reach **every selected curve**, in one step of **Undo**, instead of the last clicked one only (#756).
+
+### Removed
+
+- The matrix object is removed (#785): it could not be edited and held no data. A project that holds one opens without it; its name and comment are lost at the next save. Scripts no longer get `"matrix"` from `kind`, and `pyst.__api_version__` is 0.23.
+
 ### Fixed
 
 - <kbd>Esc</kbd> on a graph now deselects whatever is selected (legend, title, curve, text, shape, colour bar, layers).

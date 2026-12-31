@@ -364,7 +364,6 @@ tabs-next-worksheets = Afficher les feuilles suivantes
 
 window-kind-workbook = Classeur
 window-kind-graph = Graphique
-window-kind-matrix = Matrice
 window-kind-note = Note
 window-deleted = { $kind } { $id } (élément supprimé)
 
@@ -601,7 +600,6 @@ history-add-worksheet = Ajouter une feuille
 history-duplicate-worksheet = Dupliquer la feuille
 history-duplicate-worksheet-named = Dupliquer la feuille « { $name } »
 history-add-graph = Ajouter un graphique
-history-add-matrix = Ajouter une matrice
 history-add-note = Ajouter une note
 history-add-script-settings = Ajouter des réglages de script
 history-remove-node = Supprimer
@@ -1018,6 +1016,7 @@ plot-target-color-bar = Barre de couleurs
 
 plot-color-auto-contrast = Auto (contraste avec le fond)
 plot-color-auto-graph = Auto (couleur du graphe)
+plot-color-auto-axis = Auto (couleur de l'axe)
 plot-color-auto-white = Auto (blanc)
 plot-color-same-as-line = Comme le trait
 
@@ -1035,6 +1034,8 @@ plot-axes-title-size = Taille du titre de l'axe
     .hint = Taille du titre de l'axe, en points. Auto suit l'échelle du texte
 plot-axes-tick-label-size = Taille des étiquettes de graduation
     .hint = Taille des nombres de cet axe, en points. Auto suit l'échelle du texte
+plot-axes-tick-label-color = Couleur des étiquettes de graduation
+    .hint = Couleur des nombres de cet axe ; le trait et les graduations gardent la couleur de l'axe
 plot-general-background = Fond
     .hint = Sur fond sombre, les couleurs Auto passent au blanc
 plot-general-text-color = Couleur du texte
@@ -1187,7 +1188,7 @@ plot-axes-tick-both = Des deux côtés
 plot-axes-show-mirror = Afficher l'axe miroir
     .hint = Même échelle que l'axe opposé. Seul celui du haut peut avoir un titre, avec une unité
 plot-axes-color = Couleur de l'axe
-    .hint = Trait, graduations et nombres de l'axe ; le quadrillage la reprend, estompée
+    .hint = Trait, graduations et nombres de l'axe (sauf réglage dans Étiquettes) ; le quadrillage la reprend, estompée
 
 # Onglet Séries
 
@@ -1609,7 +1610,6 @@ sheet-rename-empty = Le nom d'une feuille ne peut pas être vide ; « { $name 
 sheet-rename-taken = Une feuille nommée « { $name } » existe déjà dans ce classeur ; « { $old } » conservé
 sheet-delete-last = Un classeur garde au moins une feuille
 sheet-delete-used = Feuille supprimée ; elle était tracée par { $graphs }. Annuler la rétablit
-matrix-unavailable = L'édition des matrices n'est pas encore disponible
 note-deleted = Cette note a été supprimée
 
 # Console de script

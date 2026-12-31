@@ -10,7 +10,7 @@ use stokesforge_plot::{
 
 /// An object of a graph that can be part of a selection: a curve, a free
 /// text, a shape, a series group or a linked text (graph, layer or axis title,
-/// legend, colour bar, #732).
+/// legend, colour bar, #732; tick numbers of an axis, #756).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ObjectRef {
     Series(SeriesRef),
@@ -72,6 +72,14 @@ impl ObjectRef {
                     TextTarget::Title | TextTarget::PanelTitle { .. } => 0,
                     TextTarget::AxisTitle { side, .. } => {
                         1 + match side {
+                            AxisSide::Bottom => 0,
+                            AxisSide::Left => 1,
+                            AxisSide::Right => 2,
+                            AxisSide::Top => 3,
+                        }
+                    }
+                    TextTarget::TickLabels { side, .. } => {
+                        5 + match side {
                             AxisSide::Bottom => 0,
                             AxisSide::Left => 1,
                             AxisSide::Right => 2,

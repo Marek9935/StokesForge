@@ -238,7 +238,7 @@ rows on screen (a file can hold a thousand columns, no cap), and keeps the last
 clicked column of each sheet in egui memory for the Shift+click range.
 
 The same gesture is wired in the detached windows: on a workbook, the
-destination stays that workbook; on a graph, a note, a matrix or the
+destination stays that workbook; on a graph, a note or the
 Project Manager, a new workbook. Drops are isolated per viewport and their
 actions go back to the main session. A drop is refused as long as the graph
 properties are open, to keep their history macro independent of the import; if

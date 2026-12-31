@@ -381,7 +381,10 @@ first by the witness files: the file of the version is read back giving the
 expected project, and saving gives back its bytes. Removing, renaming or
 changing the meaning of a field **raises the version number** and adds a
 migrating arm to `version::decode_body`; adding a `#[serde(default)]` field
-stays additive and regenerates the witness. Full rule:
+stays additive and regenerates the witness. One exception, decided by the user
+(form 785-1): the retired `Matrix` node (#785) is dropped at load and no longer
+written, with no number raised, since older versions still read the new files
+([`persistence.md`](persistence.md), "Retired kind: the matrix"). Full rule:
 [`persistence.md`](persistence.md), "Version rule: every V1 file can be read back up to V3".
 
 The **base** of a graph (#634) is an additive field of the same kind: no

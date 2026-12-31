@@ -4973,6 +4973,12 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
+        "mixed_color_icon_button",
+        DoorKind::Entry,
+        "the swatch of `color_icon_button` for differing colours (#756): the same picker state under keys private to the kit",
+    ),
+    (
+        "widgets/",
         "edit_text",
         DoorKind::Entry,
         "a text field with a draft: the draft and refocus state under the id `field_id` gives, private to the kit",

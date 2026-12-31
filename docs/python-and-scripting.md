@@ -855,8 +855,8 @@ named: the default environment is built offline from the package.
 
 ### Navigation and metadata
 
-`children` follows folders, workbooks, then sheets; a column, a graph,
-a note or a matrix returns an empty list. A returned list does not update
+`children` follows folders, workbooks, then sheets; a column, a graph
+or a note returns an empty list. A returned list does not update
 by itself. Each call reads a single snapshot of the project, and every
 returned handle keeps the epoch of that snapshot.
 
@@ -865,7 +865,7 @@ returned handle keeps the epoch of that snapshot.
 | Key | Value |
 |---|---|
 | `name` | short name of the node, or project name for its root |
-| `kind` | `folder`, `workbook`, `worksheet`, `column`, `graph`, `matrix`, `note`, `script_settings` or `unknown` |
+| `kind` | `folder`, `workbook`, `worksheet`, `column`, `graph`, `note`, `script_settings` or `unknown` |
 | `parent` | handle of the parent; `None` at the root |
 | `row_count` | length of a column; maximum of the lengths for a sheet (zero if empty); `None` elsewhere |
 | `column` | dictionary below for a column; `None` elsewhere |
@@ -979,7 +979,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.22"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.23"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1315,7 +1315,6 @@ workbook
 worksheet
 column
 graph
-matrix
 note
 script_settings
 unknown

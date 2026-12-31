@@ -150,8 +150,10 @@ fn criterion_2_default_window_names() {
         .expect("graph");
     assert_eq!(name_of(&project, graph), "Graph1");
 
-    let matrix = project.add_matrix(root, None).expect("matrix");
-    assert_eq!(name_of(&project, matrix), "MBook1");
+    let settings = project
+        .add_script_settings(root, None, "")
+        .expect("script settings");
+    assert_eq!(name_of(&project, settings), "Settings1");
 
     let note = project.add_note(root, None, "hello").expect("note");
     assert_eq!(name_of(&project, note), "Note1");
@@ -167,14 +169,14 @@ fn criterion_2_default_window_names() {
 fn add_unnamed(project: &mut Project, parent: NodeId, prefix: &str) -> Result<NodeId, CoreError> {
     match prefix {
         "Book" => project.add_workbook(parent, None),
-        "MBook" => project.add_matrix(parent, None),
+        "Settings" => project.add_script_settings(parent, None, ""),
         "Note" => project.add_note(parent, None, ""),
         "Graph" => project.add_graph(parent, None, Default::default()),
         other => panic!("unknown prefix {other}"),
     }
 }
 
-const WINDOW_PREFIXES: [&str; 4] = ["Book", "MBook", "Note", "Graph"];
+const WINDOW_PREFIXES: [&str; 4] = ["Book", "Settings", "Note", "Graph"];
 
 #[test]
 fn generator_skips_a_sibling_folder() {

@@ -84,7 +84,7 @@ mandatory, S-F10).
 | **Confirmation** (S-F3 to S-F5) | `modal_confirm` | `Confirm` | `[message] [Cancel] [verbe]` | only what Ctrl+Z cannot recover |
 | **Save?** | `modal_save_changes` | `SaveChanges` | `[Discard Changes] [message] [Cancel] [Save]` | unsaved project (model changes and inputs in progress; a layout-only change, `geometry_revision`, never counts, #632) |
 | **Serious failure** (S-M8) | `modal_alert` | `Alert` | `[action] [message] [Close]` | failure with a possible action |
-| **Content window** (non-modal) | `window_chrome::show_floating_window` | none | none | workbook, graph, matrix, note, Script Settings |
+| **Content window** (non-modal) | `window_chrome::show_floating_window` | none | none | workbook, graph, note, Script Settings |
 | **Extension panel** (non-modal, #617) | `extension_panel::panel_contents`, in `show_floating_window` (free) or in a band of `graph_view_contents` (attached) | none | the panel's own (extension buttons, status, Attach) | the panel of an open extension |
 
 The first five building block rows all go through the same body
@@ -164,14 +164,14 @@ The alerts (failure, low R², lost session) share the identifier
 
 ## Content windows (non-modal)
 
-Workbook, graph, matrix, note, Script Settings: tabs of the workspace, painted as
+Workbook, graph, note, Script Settings: tabs of the workspace, painted as
 confined floating windows (`show_floating_window`). Only the workbook and the graph
 detach into an OS window (`window_detach.rs`; `Tab::is_detachable`, the single
-source of the header icon and of the guard of `detach_tab`, #473); a note, a
-matrix and a Script Settings object stay in the main window. The header has an icon header (collapse, detach,
+source of the header icon and of the guard of `detach_tab`, #473); a note
+and a Script Settings object stay in the main window. The header has an icon header (collapse, detach,
 maximize, close; `HeaderPlacement::Floating` / `Detached`). No footer, no
 imposed initial focus. Default sizes (`window_placement.rs`): workbook
-373 x 420 (two thirds of 560), graph 560 x 460, matrix, note and Script Settings 560 x 420;
+373 x 420 (two thirds of 560), graph 560 x 460, note and Script Settings 560 x 420;
 minimum 220 x 140. Opening: `open_tab` (`window_stack.rs`), from the Project Manager; a
 second opening on the same entry brings the window to the front without
 duplicating it. Opening a project (startup, File > Open, Recover Projects) restores
@@ -325,7 +325,7 @@ PowerPoint asks `CF_METAFILEPICT` (Word reads only the EMF), and takes it for th
 
 The detached graph, the detached workbook and the three detached panels read
 exactly three keys, Ctrl+Z, Ctrl+Y (with Ctrl+Shift+Z) and Ctrl+S, through
-`shortcuts::read_detached_history_and_save`. The note, the matrix and Script Settings, which
+`shortcuts::read_detached_history_and_save`. The note and Script Settings, which
 #473 keeps in the main window, never detach. Everything else global (Ctrl+N, Ctrl+O, Ctrl+E,
 Ctrl+", Ctrl+Shift+S, Ctrl+Q) stays in the main window; Help › Keyboard Shortcuts
 and the manual say so.

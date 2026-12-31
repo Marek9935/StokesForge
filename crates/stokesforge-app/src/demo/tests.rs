@@ -71,7 +71,7 @@ fn demo_columns_and_script_follow_the_grid_letters() {
     assert_eq!(column.len(), 5);
 }
 
-/// Window names (workbook, graph, matrix, note) are unique across the whole
+/// Window names (workbook, graph, note) are unique across the whole
 /// project: the `[Name]` path designates them without a folder.
 fn duplicates(project: &Project) -> Vec<String> {
     let mut seen = BTreeSet::new();

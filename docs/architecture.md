@@ -285,9 +285,9 @@ Git Bash, Rust MSVC, cargo-deny, cargo-about, Inno Setup).
 ## Vocabulary
 
 - **Node** — an entry of the project tree: folder, workbook, sheet,
-  column, graph, matrix, note.
+  column, graph, note.
 - **Window** — a node that can be displayed in a subwindow: workbook,
-  graph, matrix, note. `Tree::windows()` lists them; their names are unique
+  graph, note. `Tree::windows()` lists them; their names are unique
   across the whole project, not only within the parent.
 - **Revision** — the monotonic counter of `stokesforge-session`, incremented on every
   accepted mutation. A client knows its snapshot is stale by comparing

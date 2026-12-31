@@ -9,7 +9,7 @@ use crate::name::RESERVED_NAME_CHARS;
 pub enum PathDepth {
     /// The path designates a folder (or the root).
     Folder,
-    /// The path designates a window (workbook, graph, matrix, note).
+    /// The path designates a window (workbook, graph, note).
     Window,
     /// The path designates a sheet inside a workbook.
     Sheet,
@@ -22,7 +22,7 @@ pub enum PathDepth {
 pub struct ObjectPath {
     /// Folder segments, from the root (or the relative starting point) towards the sheet.
     pub folders: Vec<String>,
-    /// Name of the window (workbook, graph, matrix, note), if present.
+    /// Name of the window (workbook, graph, note), if present.
     pub window: Option<String>,
     /// Name of the sheet, if present.
     pub sheet: Option<String>,

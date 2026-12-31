@@ -189,6 +189,21 @@ older one. A newer file is refused (S1). What cannot be fixed after V1 is
 | adding a `#[serde(default)]` field, a variant read with a fallback | stays (additive); regenerate the current witness |
 | removing or renaming a field or a variant, changing the meaning of a value, of the unit, of the order of a positional list | **goes up** |
 
+**Retired kind: the matrix (#785).** The one exception to "removing a variant
+raises the number", decided by the user (form 785-1). The `Matrix` node had no
+content and no editor. It was removed without raising `FORMAT_VERSION`, because
+older versions still read the files written now (they simply hold no matrix).
+Reading a file that holds one drops the node and its entry in its folder,
+silently; its geometry and any other per-node view data go with it, its
+identifier is never given again, and the next save writes nothing of it: its
+name, label and comment are lost. The reader recognises the kind by its name in
+the unknown-variant fallback ("Unknown variants" below, `drop_retired_nodes`);
+every other unknown kind is still kept and written back. The name `Matrix` is
+therefore not to be reused for a node kind. A matrix pasted from an older
+version running beside this one is dropped the same way. Every witness file holds one
+(`MBook1`) and is not edited: `tests/old_matrix.rs`, and the drift guard of
+`witness_files` states the difference.
+
 **Risk of an additive field.** It can ship in a `Z` version (1.0.1) or a `Y`
 version, without raising `FORMAT_VERSION`. But an older version that reads and
 then **re-saves** the file ignores the field and loses it, without a message.
@@ -405,6 +420,12 @@ absent = Auto). An axis without it writes the same bytes as before, so
 non-default value (`v1-before-text-settings` keeps the previous one, which reads
 back with Auto tick numbers). An older version that re-saves the file drops it
 without a message.
+
+`AxisSpecRecord` also gained `tick_label_family`, `tick_label_bold`,
+`tick_label_italic` and `tick_label_color` (#756: the font, face and colour of
+the tick numbers), each written only when set, so an unstyled axis writes the
+same bytes and `FORMAT_VERSION` did not move. An older version drops them when
+it saves.
 
 ## Regular Grid: the empty space around the grid (#505)
 
@@ -950,7 +971,10 @@ keeps the frame, which is what an older record reads as. The colour bar's own fo
 default bar writes nothing, so the v1 witness stays byte-identical and
 `FORMAT_VERSION` did not move. The key `font`, which a pre-release build wrote
 with another meaning, is ignored on reading. An older version that saves the
-file again drops `text_font` without a message. Witness `tests/witnesses/v1/project.stf`
+file again drops `text_font` without a message. `TextFontRecord::bold` /
+`italic` (#756, legend `font` and bar `text_font`) are written only when set
+(`skip_serializing_if`), so `FORMAT_VERSION` did not move; an older version
+drops them when it saves. Witness `tests/witnesses/v1/project.stf`
 regenerated with every box setting non-default; unit tests in `schema.rs`
 (`a_legend_without_box_settings_reads_as_the_default`,
 `the_legend_box_round_trips_and_a_default_one_writes_nothing`).

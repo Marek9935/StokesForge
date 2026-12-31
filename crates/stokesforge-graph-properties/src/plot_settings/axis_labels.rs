@@ -4,8 +4,9 @@ use super::fields::{text_size_row, TextBasis};
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
 use stokesforge_plot::AxisSpec;
+use stokesforge_widgets::color_picker::{color_button, ColorUsage, PickerEnv};
 use stokesforge_widgets::form::{choice, ChoiceOption, Form};
-use stokesforge_widgets::hover_help::help_text;
+use stokesforge_widgets::hover_help::{help_beside, help_text};
 use stokesforge_widgets::target_page::DraftFields;
 use stokesforge_widgets::target_page::TargetPage;
 
@@ -189,6 +190,33 @@ pub(super) fn label_digits_row(
     })
 }
 
+/// "Tick label color" (#756): the numbers alone, the line and the tick marks
+/// keep the axis color. Greyed with the tick labels off.
+fn label_color_row(form: &mut Form<'_>, axis: &mut AxisSpec, env: &mut PickerEnv) -> bool {
+    let label = tr!("plot-axes-tick-label-color");
+    form.row(&label, |ui| {
+        let enabled = axis.tick_labels;
+        let shown = ui.add_enabled_ui(enabled, |ui| {
+            help_beside(ui, tr!("plot-axes-tick-label-color", "hint"), |ui| {
+                color_button(
+                    ui,
+                    &label,
+                    &mut axis.tick_label_color,
+                    ColorUsage::Text,
+                    Some(&tr!("plot-color-auto-axis")),
+                    env,
+                )
+            })
+        });
+        if !enabled {
+            shown
+                .response
+                .on_disabled_hover_text(tr!("disabled-tick-labels-off"));
+        }
+        shown.inner
+    })
+}
+
 /// The rows of the Labels sub-tab: the numbers of the ticks.
 pub(super) fn axis_display_rows(
     form: &mut Form<'_>,
@@ -196,6 +224,7 @@ pub(super) fn axis_display_rows(
     axis: &mut AxisSpec,
     scale: TextBasis,
     scale_enabled: bool,
+    env: &mut PickerEnv,
 ) -> bool {
     let mut commit = false;
     commit |= form.checkbox(
@@ -215,6 +244,7 @@ pub(super) fn axis_display_rows(
         scale,
         axis.tick_labels,
     );
+    commit |= label_color_row(form, axis, env);
     commit |= label_every_row(form, page, axis, true, String::new());
     commit |= label_factor_rows(form, page, axis, scale_enabled);
     commit |= label_notation_row(form, axis, scale_enabled);

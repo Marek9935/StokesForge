@@ -191,11 +191,11 @@ pub(super) fn window_nodes(
 }
 
 /// Toggles the collapse of a tab's content. Reserved for `Tab::Graph` and
-/// `Tab::Book` (B5, `retours-2026-09-23-bugs.md`) — `Matrix`
-/// and `Note` do not have this control and so always stay shown; nothing
+/// `Tab::Book` (B5, `retours-2026-09-23-bugs.md`) — `Note`
+/// does not have this control and so always stays shown; nothing
 /// in the painting of the collapsed content (see the loop over floating
 /// and detached windows in `StokesForgeApp::ui`) depends on the type of `tab`,
-/// so extending to these two kinds is only a matter of a visible icon,
+/// so extending to this kind is only a matter of a visible icon,
 /// not of hidden behavior to recheck.
 pub(super) fn toggle_collapse(collapsed_tabs: &mut HashSet<Tab>, tab: Tab) {
     if !matches!(tab, Tab::Graph(_) | Tab::Book(_)) {
@@ -670,7 +670,7 @@ impl StokesForgeApp {
     /// detached (#797): a detached one only has its OS window brought forward.
     ///
     /// The only place that decides between the two, for every kind of
-    /// window (workbook, graph, matrix, note): clicking the same Project
+    /// window (workbook, graph, note): clicking the same Project
     /// Manager entry a second time must never duplicate its tab, only
     /// bring it to the front.
     pub(super) fn open_tab(&mut self, tab: Tab) {
@@ -1100,15 +1100,9 @@ mod tests {
     }
 
     #[test]
-    fn collapsing_stays_refused_for_matrices_and_notes() {
+    fn collapsing_stays_refused_for_notes() {
         let node = NodeId::from_raw(1);
         let mut collapsed = HashSet::new();
-
-        toggle_collapse(&mut collapsed, Tab::Matrix(node));
-        assert!(
-            collapsed.is_empty(),
-            "a matrix does not have this control: nothing to collapse"
-        );
 
         toggle_collapse(&mut collapsed, Tab::Note(node));
         assert!(
@@ -1118,7 +1112,7 @@ mod tests {
 
         // The refusal does not touch the collapse of the other tabs.
         toggle_collapse(&mut collapsed, Tab::Graph(node));
-        toggle_collapse(&mut collapsed, Tab::Matrix(node));
+        toggle_collapse(&mut collapsed, Tab::Note(node));
         assert_eq!(collapsed, HashSet::from([Tab::Graph(node)]));
     }
 
@@ -1138,11 +1132,10 @@ mod tests {
         toggle_collapse_to(&mut collapsed, Tab::Book(node), false);
         assert!(collapsed.is_empty());
 
-        toggle_collapse_to(&mut collapsed, Tab::Matrix(node), true);
         toggle_collapse_to(&mut collapsed, Tab::Note(node), true);
         assert!(
             collapsed.is_empty(),
-            "matrices and notes have no collapse, even when set"
+            "notes have no collapse, even when set"
         );
     }
 
@@ -1170,7 +1163,7 @@ mod tests {
                     window(5, WindowKind::Note),
                 ],
             },
-            window(6, WindowKind::Matrix),
+            window(6, WindowKind::Graph),
         ];
         assert_eq!(
             window_nodes(&tree),
@@ -1178,7 +1171,7 @@ mod tests {
                 (NodeId::from_raw(1), WindowKind::Book),
                 (NodeId::from_raw(3), WindowKind::Graph),
                 (NodeId::from_raw(5), WindowKind::Note),
-                (NodeId::from_raw(6), WindowKind::Matrix),
+                (NodeId::from_raw(6), WindowKind::Graph),
             ]
         );
     }

@@ -124,3 +124,85 @@ fn the_swatch_length_is_the_length_of_the_stub() {
     let long = export(|legend| legend.swatch_length = Some(50.0));
     assert!(long.contains("POINTS=\"365,33 415,33 \""), "50 pt");
 }
+
+/// The document through Typst with its texts left as SVG text, and the width
+/// of the legend frame (the only unfilled outlined rectangle in the ink).
+fn export_faced(bold: bool, italic: bool) -> (String, u32) {
+    let mut project = Project::new("Legend").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let mut add = |name: &str| {
+        let column = Column::from_block(
+            ColumnType::Numeric,
+            ValueBlock::Float(vec![0.0, 1.0, 2.0]),
+            ColumnMeta::default(),
+        )
+        .expect("column");
+        project
+            .add_column(sheet, None, Some(name), column)
+            .expect("column")
+    };
+    let (x, y) = (add("X"), add("Signal"));
+    let mut panel = PanelSpec::at(0, 0);
+    panel.series.push(SeriesSpec::new_xy(x, y));
+    panel.legend.font.bold = bold.then_some(true);
+    panel.legend.font.italic = italic.then_some(true);
+    let spec = PlotSpec::empty("").with_panels(Panels::new(vec![panel]));
+    let plot = resolve_spec(project.tree(), &spec);
+    let document = stokesforge_render_svg::render_to_string_with_typst(
+        &plot,
+        (480, 360),
+        &TextMeasurer::default(),
+        &stokesforge_render_svg::FontChoice::default(),
+        stokesforge_render_svg::SvgTextMode::Text,
+    )
+    .expect("export");
+    let width = document
+        .split("<rect")
+        .skip(1)
+        .filter_map(|tag| tag.split('>').next())
+        .find(|tag| tag.contains("stroke=\"#202020\"") && tag.contains("fill=\"none\""))
+        .and_then(|tag| {
+            tag.split("width=\"")
+                .nth(1)?
+                .split('"')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .expect("legend frame");
+    (document, width)
+}
+
+/// #756: the legend's bold and italic reach the entry in the export, and bold
+/// widens the box. Witnesses: the face left out of the style or of the Typst
+/// source (same document), or measured regular (same width).
+#[test]
+fn a_bold_italic_legend_is_written_so_and_widens_its_box() {
+    let entry = |document: &str| {
+        document
+            .split("<text")
+            .find(|tag| tag.contains(">Signal</text>"))
+            .expect("entry")
+            .split('>')
+            .next()
+            .expect("attributes")
+            .to_string()
+    };
+    let (plain, plain_width) = export_faced(false, false);
+    let (bold, bold_width) = export_faced(true, false);
+    let (italic, _) = export_faced(false, true);
+    assert!(!entry(&plain).contains("font-weight") && !entry(&plain).contains("font-style"));
+    assert!(
+        entry(&bold).contains("font-weight=\"700\""),
+        "{}",
+        entry(&bold)
+    );
+    assert!(
+        entry(&italic).contains("font-style=\"italic\""),
+        "{}",
+        entry(&italic)
+    );
+    assert!(bold_width > plain_width, "{bold_width} {plain_width}");
+}

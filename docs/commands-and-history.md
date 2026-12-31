@@ -33,7 +33,6 @@ Authoritative list: `stokesforge-commands/src/command.rs` (`Command`,
 | `AddWorksheet { book, name }` | structure |
 | `DuplicateWorksheet { sheet, name }` | structure (the name "copy N" is composed by the application: an interface text) |
 | `AddGraph { parent, name, spec }` | structure |
-| `AddMatrix { parent, name }` | structure |
 | `AddNote { parent, name, text }` | structure |
 | `RemoveNode { id }` | structure |
 | `SetWindowMeta { id, meta }` | data |
