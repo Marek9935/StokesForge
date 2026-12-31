@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- **Import window**: left and right click on the preview open the same bar of roles, in clear groups and with a fixed layout; the right-click list of framed buttons is gone. The **File format** (Delimiter, Decimal, Thousands, Encoding) is four drop-down lists, two on a line, and **To:**, **Folder:** and **Template** are drop-down lists like the others. Rules separate the two halves and the header band, and **Unfold** sits above the line numbers (#770).
 - Analysing a row keeps its X value: the column of the transposed sheet is named after it (**450 nm**) and holds it as x'. The sheet follows that value by default, so inserting or deleting rows no longer changes what it reads; a **Follows:** list in its banner switches to the row number. A value that is gone leaves the numbers and is named in red. A transposition by value is refused when the value is ambiguous, with **Follow row numbers instead**. Sheets transposed before keep following row numbers. Editing an X column now makes the transposed sheet out of date.
 - `.stf`: a file holding a column that follows an X value is written in format 2, which older versions refuse to open. Other files are unchanged. New additive fields of a transposed link: the X columns read and what it follows (an older version that saves the file again loses the former without a message).
 - The **numbers of an axis** can be selected on the graph: a click on them puts a box around them (a click on the line or the tick marks still selects the axis, a double-click on either still opens its settings), and <kbd>Ctrl</kbd>+click adds them to titles and legends. The **Text format** toolbar sets their font, size, **Bold**, **Italic** and colour (the line keeps its own), and <kbd>Del</kbd> hides them (#756).
@@ -39,6 +40,7 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
+- **Import window**: a list or menu no longer opens behind the window or under the guide (#770).
 - <kbd>Esc</kbd> on a graph now deselects whatever is selected (legend, title, curve, text, shape, colour bar, layers).
 - <kbd>Ctrl</kbd>+<kbd>C</kbd> on a graph with something selected now says that nothing was copied, instead of doing nothing.
 

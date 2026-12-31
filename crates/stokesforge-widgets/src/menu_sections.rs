@@ -26,9 +26,16 @@
 //! action entry calls `ui.close()` itself), and a second right-click beside an
 //! open menu moves it there. The highlight of an entry stays smaller than its
 //! click zone. Every right-click menu goes through [`context_menu`], every
-//! submenu or menu button through [`menu_button`], every action entry is a
+//! submenu or menu button through [`menu_button`], every drop-down opened by a
+//! [`caret_button`] through [`drop_down`], every action entry is a
 //! [`MenuEntry`], and the menu bar takes [`menu_config`] (guard `menus_go_through_the_helper`,
-//! `tests/guards.rs`).
+//! `tests/guards.rs`, which refuses a menu built by hand; it does not see a
+//! caret button opened by something else than [`drop_down`]). A setting that
+//! shows its value is no menu: it is a drop-down list
+//! ([`drop_list`](crate::form::drop_list)).
+//!
+//! A modal window is in the layer order of egui's popups, so a popup of a
+//! window stays above it only as its sublayer ([`keep_above`]).
 
 use egui::containers::menu::{is_in_menu, menu_style, MenuButton, MenuConfig, SubMenuButton};
 
@@ -58,13 +65,28 @@ pub fn menu_config() -> MenuConfig {
         .style(style_of_a_menu)
 }
 
+/// Keeps `layer` right above `window`, the window it belongs to. egui sorts the
+/// layers of one order by who asked to come to the top, and keeps their old
+/// places among those who asked in the same frame: a list reopened by a click
+/// that also raises its modal window (press and release in one frame) stayed
+/// behind the window. Call it in every frame that shows `layer`. Nothing to do
+/// for a window of a lower order, which its popups are always above.
+pub fn keep_above(ctx: &egui::Context, window: egui::LayerId, layer: egui::LayerId) {
+    if window.order == layer.order {
+        ctx.set_sublayer(window, layer);
+    }
+}
+
 /// The right-click menu of `response`.
 pub fn context_menu(response: &egui::Response, contents: impl FnOnce(&mut egui::Ui)) {
     let popup = egui::Popup::context_menu(response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .style(style_of_a_menu);
+    let above = |layer| keep_above(&response.ctx, response.layer_id, layer);
     if !(response.secondary_clicked() && popup.is_open()) {
-        popup.show(contents);
+        if let Some(shown) = popup.show(contents) {
+            above(shown.response.layer_id);
+        }
         return;
     }
     // A second right-click beside the open menu. egui moves the menu, then
@@ -74,9 +96,12 @@ pub fn context_menu(response: &egui::Response, contents: impl FnOnce(&mut egui::
     // say and egui forgets it. The pass only measures: discard it, or the empty
     // box of the popup, still at its old size, would show for one frame. The
     // next pass of the same frame has no click and paints the menu as usual.
-    popup
+    let shown = popup
         .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
         .show(|ui| sized_again(ui, contents));
+    if let Some(shown) = shown {
+        above(shown.response.layer_id);
+    }
     response
         .ctx
         .request_discard("a right-click menu moved: measure its new content");
@@ -267,16 +292,45 @@ pub fn menu_choice(
     response
 }
 
-/// A standard button whose label ends with a small caret icon: it opens a menu.
-/// The caret is an icon at the right of the label, which leaves room for it:
-/// down in the body of a window, up in a footer whose menus open upward.
+/// The menu of a [`caret_button`] (or of any button that only opens a menu):
+/// the button opens and closes it, a click outside or Escape closes it, and its
+/// rows are those of every menu (#764): full width, touching. An entry that
+/// acts calls `ui.close()`. It takes the place of [`menu_button`] where the
+/// button is not egui's own.
+pub fn drop_down<R>(
+    button: &egui::Response,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let shown = egui::Popup::menu(button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .style(style_of_a_menu)
+        .show(contents)?;
+    keep_above(&button.ctx, button.layer_id, shown.response.layer_id);
+    Some(shown.inner)
+}
+
+/// A standard button whose label ends with a small caret icon: it opens a menu
+/// ([`drop_down`]). The caret is an icon at the right of the label, which leaves
+/// room for it. While its menu is open the caret turns over and the button keeps the look of an open
+/// `ComboBox`: the pointer is in the menu, so hover no longer marks it.
 pub fn caret_button(ui: &mut egui::Ui, text: String, caret: crate::icons::Icon) -> egui::Response {
+    // The popup id is `Popup::default_response_id` of the button added below.
+    let open = egui::Popup::is_id_open(ui.ctx(), ui.next_auto_id().with("popup"));
+    let at_rest = ui.visuals().widgets.inactive;
+    if open {
+        ui.visuals_mut().widgets.inactive = ui.visuals().widgets.open;
+    }
     let response = ui.add(egui::Button::new(format!("{text}\u{2003}\u{2002}")));
+    ui.visuals_mut().widgets.inactive = at_rest;
     let size = crate::icons::ICON_SIZE;
     let rect = egui::Rect::from_center_size(
         egui::pos2(response.rect.right() - size, response.rect.center().y),
         egui::vec2(size, size),
     );
+    let caret = match caret {
+        crate::icons::Icon::CaretDown if open => crate::icons::Icon::CaretUp,
+        closed => closed,
+    };
     crate::icons::icon_image(caret, crate::icons::IconRole::Neutral).paint_at(ui, rect);
     crate::cursors::clickable(response)
 }
@@ -762,6 +816,115 @@ mod tests {
         let first_shown = menu_rect(&context, "left");
         bench.settle(&context);
         assert_eq!(first_shown, menu_rect(&context, "left"));
+    }
+
+    /// A caret button and its drop-down, at the top of the screen.
+    #[derive(Default)]
+    struct DropDown {
+        button: Option<egui::Response>,
+        rows: Vec<egui::Rect>,
+        acted: usize,
+    }
+
+    impl DropDown {
+        fn paint(&mut self, ui: &mut egui::Ui) {
+            self.rows.clear();
+            let button = caret_button(ui, "Menu".to_owned(), crate::icons::Icon::CaretDown);
+            drop_down(&button, |ui| {
+                let mut sections = MenuSections::new();
+                sections.section(ui, true, |ui| {
+                    self.rows
+                        .push(menu_choice(ui, true, "A long option of the menu").rect);
+                    self.rows.push(menu_choice(ui, false, "B").rect);
+                });
+                sections.section(ui, true, |ui| {
+                    let entry = ui.add(MenuEntry::new("Act"));
+                    self.rows.push(entry.rect);
+                    if entry.clicked() {
+                        self.acted += 1;
+                        ui.close();
+                    }
+                });
+            });
+            self.button = Some(button);
+        }
+
+        fn click_at(&mut self, context: &egui::Context, pos: egui::Pos2) {
+            click(context, pos, egui::PointerButton::Primary, |ui| {
+                self.paint(ui)
+            });
+            for _ in 0..3 {
+                image(context, Vec::new(), |ui| self.paint(ui));
+            }
+        }
+
+        /// The fill of the button's frame and the picture of its caret,
+        /// pointer at `pointer`.
+        fn button_look(
+            &mut self,
+            context: &egui::Context,
+            pointer: egui::Pos2,
+        ) -> (egui::Color32, egui::TextureId) {
+            image(context, vec![egui::Event::PointerMoved(pointer)], |ui| {
+                self.paint(ui)
+            });
+            let shapes = image(context, Vec::new(), |ui| self.paint(ui));
+            let rect = self.button.as_ref().unwrap().rect;
+            let rects = || {
+                shapes.iter().filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(r) => Some(r),
+                    _ => None,
+                })
+            };
+            let fill = rects()
+                .find(|r| r.rect == rect)
+                .expect("the button has a frame")
+                .fill;
+            let caret = rects()
+                .filter(|r| rect.contains_rect(r.rect))
+                .find_map(|r| r.brush.as_ref().map(|brush| brush.fill_texture_id))
+                .expect("the button has a caret");
+            (fill, caret)
+        }
+    }
+
+    /// #770: the button opens and closes its drop-down, the rows are those of a
+    /// menu (full width, touching), a click in a dead zone keeps it open and an
+    /// action closes it, and the button and its caret show which of the two it
+    /// is. Witnesses: `CloseOnClick` or `menu_style` in `drop_down`; without
+    /// the open visuals, or without the turned caret, in `caret_button`.
+    #[test]
+    fn a_drop_down_is_a_menu_toggled_by_its_button() {
+        let context = context();
+        let mut menu = DropDown::default();
+        for _ in 0..3 {
+            image(&context, Vec::new(), |ui| menu.paint(ui));
+        }
+        let button = menu.button.as_ref().unwrap().rect.center();
+        let away = egui::pos2(1000.0, 700.0);
+        let closed = menu.button_look(&context, away);
+        menu.click_at(&context, button);
+        assert_eq!(menu.rows.len(), 3, "the button opens it");
+        let open = menu.button_look(&context, away);
+        assert_ne!(open.0, closed.0, "the button shows that it is open");
+        assert_ne!(open.1, closed.1, "its caret turns over");
+        for row in &menu.rows {
+            assert_eq!(row.height(), MENU_ROW_HEIGHT);
+            assert_eq!(row.width(), menu.rows[0].width(), "full width");
+        }
+        let rule = menu.rows[2].top() - menu.rows[1].bottom();
+        assert_eq!(menu.rows[1].top(), menu.rows[0].bottom(), "touching");
+        assert!(rule <= MENU_RULE_HEIGHT, "{rule}");
+        let dead = egui::pos2(menu.rows[0].center().x, menu.rows[2].top() - rule / 2.0);
+        menu.click_at(&context, dead);
+        assert_eq!(menu.rows.len(), 3, "the rule keeps it open");
+        menu.click_at(&context, button);
+        assert!(menu.rows.is_empty(), "the button closes it");
+        assert_eq!(menu.button_look(&context, away), closed);
+        menu.click_at(&context, button);
+        menu.click_at(&context, menu.rows[2].center());
+        assert_eq!(menu.acted, 1);
+        assert!(menu.rows.is_empty(), "an action closes it");
     }
 
     fn separators(present: &[bool]) -> (usize, usize) {

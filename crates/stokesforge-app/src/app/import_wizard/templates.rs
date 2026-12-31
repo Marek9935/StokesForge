@@ -21,7 +21,7 @@ use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::form::{form, Form};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::list_row::composed_list_row;
-use stokesforge_widgets::menu_sections::menu_choice;
+use stokesforge_widgets::menu_sections::{caret_button, drop_down, menu_choice, MenuSections};
 use stokesforge_widgets::theme;
 
 /// Whether a template window is open over the import screen.
@@ -444,26 +444,21 @@ fn conditions_editor(
     }
     let mut added: Option<Condition> = None;
     f.field(|ui| {
-        let button = stokesforge_widgets::menu_sections::caret_button(
-            ui,
-            tr!("import-condition-add"),
-            Icon::CaretDown,
-        );
-        egui::Popup::from_toggle_button_response(&button)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_min_width(260.0);
+        let button = caret_button(ui, tr!("import-condition-add"), Icon::CaretDown);
+        drop_down(&button, |ui| {
+            ui.set_min_width(260.0);
+            let mut sections = MenuSections::new();
+            sections.section(ui, !addable.is_empty(), |ui| {
                 for automatic in addable {
                     if menu_choice(ui, false, automatic.sentence.clone()).clicked() {
                         added = Some(automatic.condition.clone());
                         ui.close();
                     }
                 }
-                if !addable.is_empty() {
-                    ui.separator();
-                }
-                let facts = fp.map(|f| &f.facts);
-                let n_cols = facts.and_then(|f| f.n_cols).unwrap_or(2).max(1);
+            });
+            let facts = fp.map(|f| &f.facts);
+            let n_cols = facts.and_then(|f| f.n_cols).unwrap_or(2).max(1);
+            sections.section(ui, true, |ui| {
                 if menu_choice(ui, false, tr!("import-condition-add-columns")).clicked() {
                     added = Some(Condition::Columns {
                         at_least: false,
@@ -485,28 +480,29 @@ fn conditions_editor(
                     added = Some(Condition::Extension { exts: vec![ext] });
                     ui.close();
                 }
-                if let Some(facts) = facts {
-                    ui.separator();
-                    ui.label(theme::dimmed_text(tr!("import-condition-pick-key")));
-                    // RAW-SCROLL(#347): the header lines of the file, in a popup.
-                    egui::ScrollArea::vertical()
-                        .id_salt("stokesforge_import_cond_keys")
-                        .max_height(240.0)
-                        .show(ui, |ui| {
-                            for (key, value) in &facts.keys {
-                                let text = format!("{key} = {}", short(value, 28));
-                                if menu_choice(ui, false, text).clicked() {
-                                    added = Some(Condition::HeaderKey {
-                                        key: key.clone(),
-                                        value: value.clone(),
-                                        contains: false,
-                                    });
-                                    ui.close();
-                                }
-                            }
-                        });
-                }
             });
+            sections.section(ui, facts.is_some(), |ui| {
+                let Some(facts) = facts else { return };
+                ui.label(theme::dimmed_text(tr!("import-condition-pick-key")));
+                // RAW-SCROLL(#347): the header lines of the file, in a popup.
+                egui::ScrollArea::vertical()
+                    .id_salt("stokesforge_import_cond_keys")
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        for (key, value) in &facts.keys {
+                            let text = format!("{key} = {}", short(value, 28));
+                            if menu_choice(ui, false, text).clicked() {
+                                added = Some(Condition::HeaderKey {
+                                    key: key.clone(),
+                                    value: value.clone(),
+                                    contains: false,
+                                });
+                                ui.close();
+                            }
+                        }
+                    });
+            });
+        });
     });
     if let Some(c) = added {
         conditions.push(c);

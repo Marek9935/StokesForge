@@ -2,9 +2,9 @@
 //! from Origin window (#537, R1): one painter, two windows.
 //!
 //! Both windows put two secondary buttons on the left of their footer (S-F6),
-//! each with a menu: **To:** (where the workbooks go, then how the sheets share
+//! each a drop-down list: **To:** (where the workbooks go, then how the sheets share
 //! worksheets) and **Folder:** (the project folders as an indented list, then
-//! "New Folder…" with its name field). The menus are painted here from neutral
+//! "New Folder…" with its name field). The lists are painted here from neutral
 //! data and answer with a pick; each window applies the pick to its own state
 //! (the classic window writes its import state, Origin pushes an action).
 
@@ -13,7 +13,7 @@ use stokesforge_app_state::tr;
 use stokesforge_import::FilesLayout;
 use stokesforge_ui_memory::{Key, Slot};
 
-use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::MenuSections;
 use stokesforge_widgets::theme;
 
 /// One choice of "Where": a destination of the new workbooks.
@@ -46,7 +46,7 @@ pub(super) enum ToPick<W> {
     Layout(FilesLayout),
 }
 
-/// The "To:" menu: the destinations, then `between` (a section of the classic
+/// The "To:" list: the destinations, then `between` (a section of the classic
 /// window, absent when `None`), then the layouts (absent when `None`).
 pub(super) fn to_menu<W: Copy>(
     ui: &mut egui::Ui,
@@ -60,17 +60,15 @@ pub(super) fn to_menu<W: Copy>(
         for option in wheres {
             match &option.unavailable {
                 None => {
-                    if menu_choice(ui, option.selected, option.label.as_str()).clicked() {
+                    let entry = egui::Button::selectable(option.selected, option.label.as_str());
+                    if ui.add(entry).clicked() {
                         pick = Some(ToPick::Where(option.value));
                         ui.close();
                     }
                 }
                 Some(reason) => {
-                    ui.add_enabled_ui(false, |ui| {
-                        menu_choice(ui, false, option.label.as_str());
-                    })
-                    .response
-                    .on_disabled_hover_text(reason);
+                    let entry = egui::Button::selectable(false, option.label.as_str());
+                    ui.add_enabled(false, entry).on_disabled_hover_text(reason);
                 }
             }
         }
@@ -91,7 +89,11 @@ pub(super) fn to_menu<W: Copy>(
         .into_iter()
         .zip(&layouts.labels)
         {
-            if menu_choice(ui, layouts.current == layout, text.as_str()).clicked() {
+            let current = layouts.current == layout;
+            if ui
+                .add(egui::Button::selectable(current, text.as_str()))
+                .clicked()
+            {
                 pick = Some(ToPick::Layout(layout));
                 ui.close();
             }
@@ -128,8 +130,8 @@ fn name_focus_id() -> egui::Id {
     egui::Id::new("stokesforge_import_folder_name_focused")
 }
 
-/// The "Folder:" menu: the folders as an indented list (root first), then
-/// "New Folder…", which brings a name field into the menu.
+/// The "Folder:" list: the folders as an indented list (root first), then
+/// "New Folder…", which brings a name field into the list.
 pub(super) fn folder_menu(
     ui: &mut egui::Ui,
     choices: &[ImportFolderChoice],
@@ -138,7 +140,9 @@ pub(super) fn folder_menu(
     let mut pick = None;
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
+        // No end margin: in a menu it is a strip without an entry (#764).
         theme::page_scroll_area()
+            .content_margin(egui::Margin::ZERO)
             .max_height(260.0)
             .auto_shrink([true, true])
             .id_salt("stokesforge_import_folder_list")
@@ -151,10 +155,13 @@ pub(super) fn folder_menu(
                     } else {
                         choice.label.rsplit(" / ").next().unwrap_or(&choice.label)
                     };
+                    // The indent is inside the row, which keeps the menu's full
+                    // width (a row in a `horizontal` would not).
                     let clicked = ui
-                        .horizontal(|ui| {
-                            ui.add_space(theme::SPACE_SECTION * 2.0 * choice.depth as f32);
-                            menu_choice(ui, selected, name).clicked()
+                        .scope(|ui| {
+                            ui.spacing_mut().button_padding.x +=
+                                theme::SPACE_SECTION * 2.0 * choice.depth as f32;
+                            ui.add(egui::Button::selectable(selected, name)).clicked()
                         })
                         .inner;
                     if clicked {
@@ -169,7 +176,8 @@ pub(super) fn folder_menu(
             ImportFolder::New { parent, .. } => (true, *parent),
             ImportFolder::Existing(id) => (false, *id),
         };
-        if menu_choice(ui, new_selected, tr!("import-folder-new")).clicked() && !new_selected {
+        let entry = egui::Button::selectable(new_selected, tr!("import-folder-new"));
+        if ui.add(entry).clicked() && !new_selected {
             pick = Some(ImportFolder::New {
                 parent,
                 name: String::new(),
@@ -204,7 +212,7 @@ pub(super) fn folder_menu(
 mod tests {
     use super::*;
     use stokesforge_core::Project;
-    use stokesforge_ui_testkit::{context, image};
+    use stokesforge_ui_testkit::{context, image, texts, Text};
 
     /// Focus is asked once when the New folder name appears, not again on the
     /// next passes; leaving New and coming back asks again. Witness: with the
@@ -242,5 +250,63 @@ mod tests {
         pass(&new);
         pass(&new);
         assert!(focused().is_some(), "asked again after coming back");
+    }
+
+    /// #770: a folder row takes the list's width at any depth: it answers left
+    /// of its indented name. Witness: the rows back in a `ui.horizontal` after
+    /// an `add_space`.
+    #[test]
+    fn a_folder_row_takes_the_width_of_the_menu() {
+        let root = Project::new("T").unwrap().tree().root();
+        let choice = |depth, label: &str| ImportFolderChoice {
+            id: root,
+            depth,
+            label: label.to_owned(),
+        };
+        let choices = [
+            choice(0, "A folder with a rather long name"),
+            choice(2, "B"),
+        ];
+        let current = ImportFolder::Existing(root);
+        let ctx = context();
+        let mut picked = 0;
+        let mut pass = |events: Vec<egui::Event>| {
+            let shapes = image(&ctx, events, |ui| {
+                let combo = egui::ComboBox::from_id_salt("folder").selected_text("Open");
+                stokesforge_widgets::form::drop_list(ui, combo, |ui| {
+                    picked += usize::from(folder_menu(ui, &choices, &current).is_some());
+                });
+            });
+            (texts(&shapes), picked)
+        };
+        let at = |shown: &[Text], text: &str| {
+            shown
+                .iter()
+                .find(|t| t.text == text)
+                .map(|t| t.center)
+                .unwrap_or_else(|| panic!("{text} not painted: {shown:?}"))
+        };
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let shown = pass(Vec::new()).0;
+        let open = at(&shown, "Open");
+        pass(vec![egui::Event::PointerMoved(open)]);
+        pass(vec![press(open, true)]);
+        pass(vec![press(open, false)]);
+        pass(Vec::new());
+        pass(Vec::new());
+        let shown = pass(Vec::new()).0;
+        let long = at(&shown, "A folder with a rather long name");
+        let deep = at(&shown, "B");
+        assert!(deep.y > long.y, "{long:?} {deep:?}");
+        // Inside the indent, left of the name.
+        let left = egui::pos2(deep.x - 22.0, deep.y);
+        pass(vec![egui::Event::PointerMoved(left)]);
+        pass(vec![press(left, true)]);
+        assert_eq!(pass(vec![press(left, false)]).1, 1, "the deep row answers");
     }
 }

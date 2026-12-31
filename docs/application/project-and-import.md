@@ -295,7 +295,7 @@ left to check.
   existing workbook. `stokesforge-cli import` and `pyst.import_file` do not
   mark or rename sheets.
 - **The left panel** (`grid/panel.rs`, decisions in `state/import_check.rs`):
-  the format sentence (delimiter, decimal, encoding), the **To check** block, **What was found** (rows grouped Data /
+  the file format (four lists: delimiter, decimal, thousands, encoding), the **To check** block, **What was found** (rows grouped Data /
   Columns / Sheet, each with the source line, a long value cut with an ellipsis
   and its whole text on hover), and the **Advanced** fold, closed by default
   (date order, leading characters removed, blocks, missing values, comment

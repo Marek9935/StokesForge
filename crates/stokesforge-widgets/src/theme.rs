@@ -167,15 +167,6 @@ pub fn table_header(text: impl Into<String>) -> egui::RichText {
 /// `TextStyle::Small` (9 pt, 72 % of the body) was too small to read (#392 trial).
 pub const SECONDARY_TEXT_SIZE: f32 = 11.0;
 
-/// Size of the value shown in a format chip (delimiter, decimal, thousands,
-/// encoding): a little above the body text (half the step it had at 17 pt).
-pub(crate) const FORMAT_CHIP_TEXT_SIZE: f32 = 14.5;
-
-/// The value of a format chip: bold, a little larger than the body.
-pub fn format_chip_text(text: impl Into<String>) -> egui::RichText {
-    bold(text).size(FORMAT_CHIP_TEXT_SIZE)
-}
-
 /// Level 3: the secondary text (detail, help), muted and slightly smaller than
 /// body ([`SECONDARY_TEXT_SIZE`]). The usage rules are those of muted text
 /// (`docs/interface-standard.md`).

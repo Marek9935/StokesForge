@@ -721,20 +721,15 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
             continue;
         }
         let source = file.production();
-        let zones: Vec<(usize, usize)> = if file.path == IMPORT_TEMPLATE_MENU {
-            Vec::new()
-        } else {
-            let mut zones = menu_zones(&source.mask);
-            zones.extend(
-                functions(&source.mask)
-                    .into_iter()
-                    .filter_map(|(position, _)| body(&source.mask, position))
-                    .filter(|(start, end)| {
-                        (*start..*end).any(|i| starts_with_at(&source.mask, i, "ui.close()"))
-                    }),
-            );
-            zones
-        };
+        let mut zones = menu_zones(&source.mask);
+        zones.extend(
+            functions(&source.mask)
+                .into_iter()
+                .filter_map(|(position, _)| body(&source.mask, position))
+                .filter(|(start, end)| {
+                    (*start..*end).any(|i| starts_with_at(&source.mask, i, "ui.close()"))
+                }),
+        );
         for i in 0..source.mask.len() {
             let raw_button = starts_with_at(&source.mask, i, ".button(")
                 || (starts_with_at(&source.mask, i, "Button::new(")
@@ -766,10 +761,6 @@ fn menus_built_by_hand(sources: &[SourceFile]) -> Vec<String> {
     found
 }
 
-/// The template drop-down of the import window, whose menus are not on the
-/// helper yet (#770).
-const IMPORT_TEMPLATE_MENU: &str = "import-wizard/import_body/grid/screen.rs";
-
 /// Is there at `i` a menu bar built without the configuration of the helper?
 fn unconfigured_menu_bar(mask: &[char], i: usize) -> bool {
     if !starts_with_at(mask, i, "MenuBar::new()") {
@@ -785,7 +776,9 @@ fn unconfigured_menu_bar(mask: &[char], i: usize) -> bool {
 /// Rule of `docs/menus.md` § Rules: right-click menus go through
 /// `menu_sections::context_menu`, submenus and menu buttons through
 /// `menu_button`, entries through `MenuEntry`, the menu bar through
-/// `menu_config`. One exemption, [`IMPORT_TEMPLATE_MENU`], for its buttons.
+/// `menu_config`. A caret button opens its menu with `drop_down`, which has
+/// `Popup::menu` for its only allowed writing; the guard does not see a caret
+/// button opened otherwise (`Popup::from_toggle_button_response`).
 #[test]
 fn menus_go_through_the_helper() {
     let sources = sources::sources();
@@ -844,7 +837,7 @@ fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
 
 /// The ranges where an egui selectable button is in its place: the menus
 /// ([`menu_zones`]), the content of a combo box (arguments of
-/// `.show_ui(`) and the body of a popup window function (name that
+/// `.show_ui(` and of the kit's `drop_list(`) and the body of a popup window function (name that
 /// contains "popup" or "picker": the color picker).
 fn choice_zones(mask: &[char]) -> Vec<(usize, usize)> {
     let mut zones = menu_zones(mask);
@@ -855,8 +848,11 @@ fn choice_zones(mask: &[char]) -> Vec<(usize, usize)> {
         }
     }
     for i in 0..mask.len() {
-        if starts_with_at(mask, i, ".show_ui(") {
-            let opening = i + ".show_ui".len();
+        for pattern in [".show_ui", "drop_list"] {
+            if !starts_with_at(mask, i, pattern) || mask.get(i + pattern.len()) != Some(&'(') {
+                continue;
+            }
+            let opening = i + pattern.len();
             if let Some(end) = closing(mask, opening) {
                 zones.push((opening, end));
             }
@@ -937,6 +933,7 @@ fn the_selectable_buttons_guard_sees_a_hand_written_row() {
     for code in [
         "fn f(ui: &mut Ui) { ComboBox::new(a, b).show_ui(ui, |ui| { ui.selectable_value(&mut x, 1, t); }); }",
         "fn type_menu(ui: &mut Ui) { ui.selectable_label(a, t); }",
+        "fn f(ui: &mut Ui) { drop_list(ui, combo, |ui| { ui.selectable_label(a, t); }); }",
         "fn f(r: Response) { r.context_menu(|ui| { ui.selectable_label(a, t); }); }",
         "fn picker_contents(ui: &mut Ui) { ui.selectable_value(&mut s, A, t); }",
         "fn f(ui: &mut Ui) { // ui.selectable_label(a, t)\n let _ = \".selectable_label(\"; }",
@@ -3949,7 +3946,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 312),
+    ("widgets/", 315),
     ("shared-pieces/", 50),
     ("graph-properties/", 19),
     ("analysis-forms/", 11),
@@ -4998,6 +4995,24 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
+        "choice",
+        DoorKind::Entry,
+        "a `choice`: the drop-down list of `drop_list`, the same private state",
+    ),
+    (
+        "widgets/",
+        "choice_by",
+        DoorKind::Entry,
+        "`choice` with its equality: the same private state",
+    ),
+    (
+        "widgets/",
+        "drop_list",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: the height of the open list under a key private to the kit, derived from the list's button",
+    ),
+    (
+        "widgets/",
         "font_field",
         DoorKind::Entry,
         "the kit's own state, never read elsewhere: the font list: its open state, draft and cursor under a key private to the kit derived from the caller's id; the focus hand-back is returned to the caller (`FontField::hand_back`, #707), the shell keeps it",
@@ -5061,6 +5076,12 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "tab_strip",
         DoorKind::Entry,
         "a tab strip: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id; the rename field is an in-place edit (`inplace_edit::show`)",
+    ),
+    (
+        "widgets/",
+        "tab_strip_on_rule",
+        DoorKind::Entry,
+        "`tab_strip` without its own rule (#770): the same own state under the same keys private to the kit",
     ),
     (
         "widgets/",
