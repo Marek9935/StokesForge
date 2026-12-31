@@ -2781,7 +2781,7 @@ fn a_header_row_checkbox_leaves_the_hash_menu_open() {
     let mut bench = Bench::new();
     bench.click_button("#", egui::PointerButton::Secondary);
     bench.image(Vec::new());
-    let entry = tr!("menu-window-show-metadata-row");
+    let entry = tr!("menu-workbook-show-metadata-row");
     let ctx = bench.context.clone();
     let metadata = |bench: &Bench| header_rows(&ctx, &bench.state, Some(bench.book)).metadata;
     let before = metadata(&bench);

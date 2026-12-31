@@ -267,6 +267,15 @@ egui's submenus). A single piece of code, `toggle_on_hover` (`app/menus.rs`),
 shared by the active tab and the detached window. A click on the title that is
 already open closes it.
 
+## No Window menu (#803)
+
+The bar had a **Window** menu with Maximize / Restore and Detach / Reattach
+Project Manager. It was removed: each entry duplicated a button already on
+screen (window header, maximized view, panel header, detached window), and it
+never listed the other panels. Do not bring it back for those gestures. A
+Window menu is worth adding only with actions of its own (tile, cascade, list
+of open windows). The old code is in git history (#803).
+
 ## Adding an entry
 
 1. Choose its section in the canonical order; if none fits, the

@@ -63,7 +63,6 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Delete Recovery Copy | Supprimer la copie de secours |
 | Delete Theme | Supprimer le thème |
 | Detach from Calculation | Détacher du calcul |
-| Detach Project Manager | Détacher le gestionnaire de projet |
 | Direct Deconvolution… | Déconvolution directe… |
 | Distribute Horizontally | Répartir horizontalement |
 | Distribute Vertically | Répartir verticalement |
@@ -119,7 +118,6 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Legend… | Légende… |
 | Linear Combination Fit… | Ajustement par combinaison linéaire… |
 | Low R² | R² faible |
-| Maximize Window | Agrandir la fenêtre |
 | Messages | Messages |
 | Move Down | Déplacer vers le bas |
 | Move Left | Déplacer vers la gauche |
@@ -164,7 +162,6 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Properties… | Propriétés… |
 | Python Script | Script Python |
 | Quit | Quitter |
-| Reattach Project Manager | Réattacher le gestionnaire de projet |
 | Recalculate | Recalculer |
 | Recalculate Out of Date | Recalculer les calculs périmés |
 | Reconvolution… | Reconvolution… |
@@ -243,5 +240,4 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Vertical Center | Centre vertical |
 | View | Affichage |
 | WHAT I FOUND IN THE FILE | CE QUE J'AI TROUVÉ DANS LE FICHIER |
-| Window | Fenêtre |
 | Workbook | Classeur |

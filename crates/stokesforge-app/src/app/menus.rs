@@ -45,8 +45,8 @@ use super::object_manager_ui::{
     object_manager_settings_menu, object_node_menu, selected_manager_target, MenuSurface,
     ObjectManagerRequest,
 };
+use super::tab::active_tab_kind;
 use super::tab::Tab;
-use super::tab::{active_tab_kind, tab_title};
 use super::workbook::workbook_menu;
 use super::StokesForgeApp;
 use stokesforge_shared_pieces::analysis_menu::{analysis_menu_contents, AnalysisTarget};
@@ -101,7 +101,6 @@ impl StokesForgeApp {
                 ));
                 titles.push(self.extensions_menu(ui, actions));
                 titles.push(self.view_menu(ui, actions));
-                titles.push(self.window_menu(ui));
                 titles.push(help_menu(ui, actions));
                 toggle_on_hover(ctx, &titles);
             });
@@ -837,80 +836,6 @@ impl StokesForgeApp {
             menu_button(ui, tr!("action-object-manager"), |ui| {
                 object_manager_settings_menu(ui, self.state.object_manager_settings(), actions);
             });
-        })
-        .response
-    }
-
-    fn window_menu(&mut self, ui: &mut egui::Ui) -> egui::Response {
-        menu_button(ui, tr!("menu-window"), |ui| {
-            let mut sections = MenuSections::new();
-            sections.section(ui, true, |ui| {
-                if let Some(tab) = self.maximized_tab {
-                    if ui
-                        .add(MenuEntry::new(tr!(
-                            "action-restore-window",
-                            title = tab_title(&self.state, tab)
-                        )))
-                        .on_hover_text(tr!("action-restore-window", "hint"))
-                        .clicked()
-                    {
-                        self.maximized_tab = None;
-                        ui.close();
-                    }
-                } else {
-                    // The most recently focused floating window —
-                    // last element of `floating_tabs`, see the head doc of
-                    // `window_stack.rs`. The Project Manager never appears
-                    // there, it is not a floating window, so there is
-                    // nothing special to exclude here.
-                    let active = self.floating_tabs.last().copied();
-                    let can_maximize = active.is_some();
-                    if ui
-                        .add_enabled(can_maximize, MenuEntry::new(tr!("action-maximize-window")))
-                        .on_hover_text(tr!("action-maximize-window", "hint"))
-                        .on_disabled_hover_text(tr!("disabled-no-window"))
-                        .clicked()
-                    {
-                        self.maximized_tab = active;
-                        ui.close();
-                    }
-                }
-            });
-            sections.section(ui, true, |ui| {
-                // Detaching and reattaching wait for the end of a column pick
-                // (#630).
-                let picking = self.state.picking();
-                if self.pm_detached {
-                    if ui
-                        .add_enabled(
-                            !picking,
-                            MenuEntry::new(tr!("action-reattach-project-manager")),
-                        )
-                        .on_hover_text(tr!("action-reattach-project-manager", "hint"))
-                        .on_disabled_hover_text(tr!("action-reattach-project-manager", "disabled"))
-                        .clicked()
-                    {
-                        self.reattach_project_manager();
-                        ui.close();
-                    }
-                } else if ui
-                    .add_enabled(
-                        !picking,
-                        MenuEntry::new(tr!("action-detach-project-manager")),
-                    )
-                    .on_hover_text(tr!("action-detach-project-manager", "hint"))
-                    .on_disabled_hover_text(tr!("action-detach-project-manager", "disabled"))
-                    .clicked()
-                {
-                    self.detach_project_manager();
-                    ui.close();
-                }
-            });
-            // No "Attach Left/Right" here: the Project Manager is a fixed
-            // panel, pinned to the left, since this task (see the head doc of
-            // `app.rs`, § attaching left or right — the right side and the
-            // repositioning by dragging are future work deliberately out of
-            // scope).
         })
         .response
     }
@@ -2026,7 +1951,6 @@ mod tests {
                 tr!("menu-analysis"),
                 tr!("extension-menu-title"),
                 tr!("menu-view"),
-                tr!("menu-window"),
                 tr!("menu-help")
             ],
         );
@@ -2041,7 +1965,6 @@ mod tests {
                 tr!("menu-analysis"),
                 tr!("extension-menu-title"),
                 tr!("menu-view"),
-                tr!("menu-window"),
                 tr!("menu-help")
             ],
             "witness: the menu specific to the active content changes in the same place",
@@ -2820,7 +2743,7 @@ mod tests {
         assert_closed(&mut app, &ctx, tab);
 
         let (ctx, menu) = open_menu(&mut app, tab, &tr!("menu-workbook"));
-        let label = tr!("menu-window-show-metadata-row");
+        let label = tr!("menu-workbook-show-metadata-row");
         let checkbox = active(&menu, &label);
         let visible = checkbox.toggled.unwrap();
         assert!(click_at(&mut app, &ctx, tab, checkbox.center).is_empty());
@@ -3858,46 +3781,6 @@ mod tests {
             vec![Action::ResetObjectManagerSettings]
         );
         assert_closed(&mut app, &ctx, None);
-        session.shutdown().unwrap();
-    }
-
-    #[test]
-    fn the_window_menu_follows_the_active_window_and_the_project_manager() {
-        let (session, mut app, graph) = bench();
-        let tab = Some(Tab::Graph(graph));
-        let (ctx, menu) = open_menu(&mut app, tab, &tr!("menu-window"));
-        assert!(active(&menu, &tr!("action-detach-project-manager")).enabled);
-        assert!(find_entry(&menu, &tr!("action-reattach-project-manager")).is_none());
-        let maximize = active(&menu, &tr!("action-maximize-window"));
-        assert!(maximize.enabled);
-        let pos = maximize.center;
-        assert!(click_at(&mut app, &ctx, tab, pos).is_empty());
-        assert_eq!(
-            app.maximized_tab,
-            Some(Tab::Graph(graph)),
-            "maximizes the foreground window"
-        );
-
-        let restore = tr!(
-            "action-restore-window",
-            title = tab_title(&app.state, Tab::Graph(graph))
-        );
-        let (ctx, menu) = open_menu(&mut app, tab, &tr!("menu-window"));
-        assert!(find_entry(&menu, &tr!("action-maximize-window")).is_none());
-        let pos = active(&menu, &restore).center;
-        click_at(&mut app, &ctx, tab, pos);
-        assert_eq!(app.maximized_tab, None);
-
-        // No floating window: nothing to maximize.
-        app.floating_tabs.clear();
-        let (_, menu) = open_menu(&mut app, None, &tr!("menu-window"));
-        assert!(!active(&menu, &tr!("action-maximize-window")).enabled);
-
-        // Detached Project Manager: the entry becomes "reattach".
-        app.pm_detached = true;
-        let (_, menu) = open_menu(&mut app, None, &tr!("menu-window"));
-        assert!(find_entry(&menu, &tr!("action-detach-project-manager")).is_none());
-        assert!(active(&menu, &tr!("action-reattach-project-manager")).enabled);
         session.shutdown().unwrap();
     }
 

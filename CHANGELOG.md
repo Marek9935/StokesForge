@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Removed
+
+- The **Window** menu (#803). Maximize, Restore, Detach and Reattach stay on the buttons of the window and panel headers.
+
 ## [1.3.0] - 2026-12-30
 
 ### Added
