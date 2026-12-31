@@ -59,7 +59,7 @@ See [The screen](../guide/import.md#the-screen).
 
 ### 3. Check the names
 
-Under **Columns**, **Column Names** should read **Line 1**: the first line of the file gives the column names, so it is not read as data. If the names come out as a row of data, click the line number of the names line in the grid and choose **Long Name**.
+Under **Columns**, the **Long Name** row shows the names read on **line 1** of the file: that line gives the long names, so it is not read as data. If the names come out as a row of data, click the line number of the names line in the grid and choose **Long Name**.
 
 See [Give a line a role](../guide/import.md#give-a-line-a-role).
 

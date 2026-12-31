@@ -69,7 +69,6 @@ fn zone_color(zone: Zone, dark: bool) -> Color32 {
         Zone::Units => import_color(dark, ImportColor::Units),
         Zone::Comments => import_color(dark, ImportColor::Comments),
         Zone::XPrime => import_color(dark, ImportColor::XPrime),
-        Zone::Names => import_color(dark, ImportColor::ColumnNames),
         Zone::Data => import_color(dark, ImportColor::Footer),
         Zone::Ignored => import_color(dark, ImportColor::Header).gamma_multiply(0.6),
     }
@@ -2177,7 +2176,6 @@ fn selection_groups(sel: &Sel, sc: &SelCtx<'_>) -> Vec<Vec<BarButton>> {
                     LineRoleCmd::Units,
                     LineRoleCmd::Comments,
                     LineRoleCmd::XPrime,
-                    LineRoleCmd::Names,
                 ]
                 .map(role_button)
                 .into(),
@@ -3170,9 +3168,9 @@ mod tests {
         };
         grid.click(cell, LEFT);
         let usual = relative(&mut grid);
-        assert_eq!(usual.len(), 9, "{usual:?}");
+        assert_eq!(usual.len(), 8, "{usual:?}");
         assert!(usual.iter().all(|(_, r)| r.height() == 26.0), "{usual:?}");
-        // The rules between the buttons: after Column names and after Data
+        // The rules between the buttons: after x' and after Data
         // ends here.
         let shapes = grid.settle();
         let boxes: Vec<egui::Rect> = grid.bar().into_iter().map(|(_, r)| r).collect();
@@ -3204,7 +3202,7 @@ mod tests {
             })
             .map(|(i, _)| i)
             .collect();
-        assert_eq!(ruled, [4, 6], "{boxes:?}");
+        assert_eq!(ruled, [3, 5], "{boxes:?}");
         // Pressing a role moves nothing.
         let before = relative(&mut grid);
         grid.press(&super::LineRoleCmd::Comments.name());

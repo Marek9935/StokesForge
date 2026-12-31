@@ -270,10 +270,6 @@ pub fn why_text(choice: &AutoChoice) -> String {
             let line: usize = *line;
             tr!("import-why-name-xprime", line = line)
         }
-        Why::Names { line } => {
-            let line: usize = *line;
-            tr!("import-why-names", line = line)
-        }
         Why::LongName { line } => {
             let line: usize = *line;
             tr!("import-why-long-name", line = line)

@@ -463,7 +463,6 @@ import-delimiter-whitespace = Espaces
 import-delimiter-fixed = Largeur fixe
 
 # Étape 3 : en-tête et fin des données.
-import-column-names = Noms des colonnes
 
 # Étape 4 : colonnes.
 
@@ -539,7 +538,6 @@ import-why-data-start = La ligne { $line } est la première ligne de nombres : 
 import-why-marker = La ligne { $line } dit { $text } : l'en-tête s'arrête là, quelle que soit sa longueur.
 import-why-xprime = La ligne { $line } n'a que des nombres, avec une case vide au début : ce sont les temps de chaque spectre (x').
 import-why-name-xprime = La ligne { $line } commence par un mot, puis des nombres : le mot est le nom, les nombres sont les x'.
-import-why-names = La ligne { $line } est du texte juste au-dessus des nombres : ce sont les noms des colonnes.
 import-why-long-name = La ligne { $line } est du texte au-dessus des nombres : ce sont les noms longs.
 import-why-units = La ligne { $line } est du texte sous les noms longs : ce sont les unités.
 import-why-same-line = Les noms de la ligne { $line } portent leur unité entre parenthèses : Nom (unité).
@@ -2977,7 +2975,6 @@ import-check-data-detail = { $rows ->
     [one] { $columns } colonne
    *[other] { $columns } colonnes
 }
-import-check-names = La ligne { $line } donne les noms des colonnes
 import-check-xprime = La ligne { $line } est x′ (les temps)
 import-check-xprime-detail = { $count } valeurs : { $first } – { $last }
 import-check-namexp = La ligne { $line } donne les noms et x′
@@ -3086,7 +3083,6 @@ import-sepsymbol-space = espace
 import-sepsymbol-tab = tabulation
 import-found-label-data = Données
 import-found-value-lines = Lignes { $first } à { $last }
-import-found-label-names = Noms des colonnes
 import-found-value-line = Ligne { $line }
 import-found-label-xprime = x'
 import-found-label-points = Points

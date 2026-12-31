@@ -5309,12 +5309,10 @@ fn import_preview_reflects_current_recipe_settings_and_reports_parse_errors() {
     );
 
     state.set_import_paths(vec![file.clone()]);
-    // The detector read the file and found its names row; undo that.
-    state
-        .import_state_mut()
-        .unwrap()
-        .recipe
-        .has_column_header_row = false;
+    // The detector read the file and found its names line; forget it.
+    let recipe = &mut state.import_state_mut().unwrap().recipe;
+    recipe.header_layout = Default::default();
+    recipe.subheader_roles.long_name = None;
     let table = state
         .import_preview()
         .expect("a preview, a file is chosen")

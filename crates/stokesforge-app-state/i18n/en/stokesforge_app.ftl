@@ -462,7 +462,6 @@ import-delimiter-whitespace = Whitespace
 import-delimiter-fixed = Fixed width
 
 # Step 3: header and data end.
-import-column-names = Column names
 
 # Step 4: columns.
 
@@ -538,7 +537,6 @@ import-why-data-start = Line { $line } is the first line of numbers: { $rows } r
 import-why-marker = Line { $line } says { $text }: the header stops there, however long it is.
 import-why-xprime = Line { $line } has only numbers, with an empty box at the start: these are the times of each spectrum (x').
 import-why-name-xprime = Line { $line } starts with a word, then numbers: the word is the name, the numbers are x'.
-import-why-names = Line { $line } is text just above the numbers: these are the column names.
 import-why-long-name = Line { $line } is text above the numbers: these are the long names.
 import-why-units = Line { $line } is text under the long names: these are the units.
 import-why-same-line = The names of line { $line } carry their unit in brackets: Name (unit).
@@ -2978,7 +2976,6 @@ import-check-data-detail = { $rows ->
     [one] { $columns } column
    *[other] { $columns } columns
 }
-import-check-names = Line { $line } gives the column names
 import-check-xprime = Line { $line } is x′ (the times)
 import-check-xprime-detail = { $count } values: { $first } – { $last }
 import-check-namexp = Line { $line } gives the names and x′
@@ -3087,7 +3084,6 @@ import-sepsymbol-space = space
 import-sepsymbol-tab = tab
 import-found-label-data = Data
 import-found-value-lines = Lines { $first } to { $last }
-import-found-label-names = Column Names
 import-found-value-line = Line { $line }
 import-found-label-xprime = x'
 import-found-label-points = Points

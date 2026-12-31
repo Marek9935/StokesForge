@@ -312,7 +312,6 @@ pub enum ImportColor {
     Units,
     Comments,
     XPrime,
-    ColumnNames,
     Header,
     Footer,
     /// Text of a line that carries several roles.
@@ -328,7 +327,6 @@ pub fn import_color(dark: bool, which: ImportColor) -> Color32 {
         ImportColor::Units => ((15, 130, 55), (95, 205, 120)),
         ImportColor::Comments => ((135, 55, 205), (190, 140, 255)),
         ImportColor::XPrime => ((205, 100, 0), (255, 165, 60)),
-        ImportColor::ColumnNames => ((45, 50, 150), (150, 160, 255)),
         ImportColor::Header => ((105, 110, 118), (150, 155, 165)),
         ImportColor::Footer => ((20, 125, 135), (80, 205, 215)),
         ImportColor::MultiRole => ((195, 20, 75), (255, 95, 135)),
