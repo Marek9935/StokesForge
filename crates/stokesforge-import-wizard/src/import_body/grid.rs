@@ -45,6 +45,11 @@ pub(super) use screen::{footer_buttons, import_screen};
 
 const ROW_H: f32 = 20.0;
 const LETTER_H: f32 = 22.0;
+/// Height of a data boundary handle, centred on its boundary.
+const HANDLE_H: f32 = 11.0;
+/// Room between the column letters and the rows: the handle of a data zone
+/// that starts at the first row stays under the corner button.
+const HANDLE_CLEAR: f32 = 7.0;
 const HINT_H: f32 = 0.0;
 const MINI_W: f32 = 46.0;
 const BAND_W: f32 = 24.0;
@@ -429,7 +434,7 @@ fn make_geom(
         pos2(body.right(), body.top() + HINT_H),
     );
     let letters_top = hint.bottom();
-    let rows_top = letters_top + LETTER_H;
+    let rows_top = letters_top + LETTER_H + HANDLE_CLEAR;
     let nums_left = origin_x + BAND_W;
     let grid_left = (nums_left + NUM_W + 4.0).max(origin_x + corner_w);
     let rows_bottom = (body.bottom() - SB).max(rows_top + ROW_H);
@@ -482,7 +487,10 @@ fn make_geom(
             pos2(htrack.left() + hp, htrack.top() + 1.0),
             vec2(hl, SB - 2.0),
         ),
-        corner: Rect::from_min_max(pos2(origin_x, letters_top), pos2(grid_left - 2.0, rows_top)),
+        corner: Rect::from_min_max(
+            pos2(origin_x, letters_top),
+            pos2(grid_left - 2.0, letters_top + LETTER_H),
+        ),
         content_h,
         content_w,
     }
@@ -1209,7 +1217,7 @@ fn handle_rects(g: &Geom, scroll: egui::Vec2, v: &View<'_>) -> Option<(Rect, Rec
     let cx = (x0 + x1) / 2.0;
     let top = row_y(g, scroll, band.r0);
     let bottom = row_y(g, scroll, band.r1) + ROW_H;
-    let mk = |y: f32| Rect::from_center_size(pos2(cx, y), vec2(38.0, 11.0));
+    let mk = |y: f32| Rect::from_center_size(pos2(cx, y), vec2(38.0, HANDLE_H));
     let (h0, h1) = (mk(top), mk(bottom));
     let visible =
         |r: Rect| r.center().y >= g.rows_top - 1.0 && r.center().y <= g.rows_top + g.view_h + 1.0;
@@ -3214,6 +3222,10 @@ mod tests {
                 .min_by(|a, b| a.area().total_cmp(&b.area()))
                 .unwrap();
             assert!(frame.contains_rect(text.0), "{frame:?} {text:?}");
+            // Clear of the handle of a data zone that starts at row 1.
+            // Witness: `HANDLE_CLEAR` at 0.
+            let handle_top = one.y - super::ROW_H / 2.0 - super::HANDLE_H / 2.0;
+            assert!(frame.bottom() <= handle_top, "{frame:?} {handle_top}");
             let cell_a = painted
                 .iter()
                 .filter_map(|s| match &s.shape {

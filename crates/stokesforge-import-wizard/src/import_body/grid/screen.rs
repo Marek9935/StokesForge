@@ -15,8 +15,8 @@ use super::guide;
 use super::panel::{self, Left};
 use super::{
     action_bar, build_bands, build_rows, file_grid, fold_range, import_result_table, load_gs,
-    make_geom, metrics, refused_card, store_gs, unfold_width, GridOut, GridUi, Sel, View, LETTER_H,
-    SB,
+    make_geom, metrics, refused_card, store_gs, unfold_width, GridOut, GridUi, Sel, View,
+    HANDLE_CLEAR, LETTER_H, SB,
 };
 use crate::import_body::ImportRequests;
 use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
@@ -549,7 +549,7 @@ fn import_screen_inner(
                     .layout_no_wrap("M".into(), font.clone(), Color32::WHITE)
                     .size()
                     .x;
-                check::focus_scroll(&mut gs, map, body.height() - LETTER_H - SB);
+                check::focus_scroll(&mut gs, map, body.height() - LETTER_H - HANDLE_CLEAR - SB);
                 let rows = build_rows(map, gs.unfolded, gs.frozen_fold);
                 check::apply_focus_scroll(&mut gs, &rows);
                 let metrics = metrics(&ctx, map, &recipe, cw);

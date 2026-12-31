@@ -1213,7 +1213,7 @@ mod tests {
             .expect("the guide");
         assert_ne!(card, window_layer(), "the card is over the window");
         let card_area = ctx.memory(|memory| memory.area_rect(card.id)).unwrap();
-        let cell = at(&painted, "799");
+        let cell = at(&painted, "800");
         let line = egui::pos2(card_area.left() - 40.0, cell.y);
         let secondary = egui::PointerButton::Secondary;
         quick_click(&ctx, &mut bench.state, &mut actions, line, secondary);
