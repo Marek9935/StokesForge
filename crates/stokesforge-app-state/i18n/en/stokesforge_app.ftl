@@ -645,6 +645,8 @@ history-transpose-rows = Transpose Rows
 history-recalculate-transpose = Recalculate Transposed Sheet
 history-transpose-auto-on = Check Recalculate Automatically
 history-transpose-auto-off = Uncheck Recalculate Automatically
+history-transpose-follow-value = Follow X Value
+history-transpose-follow-row = Follow Row Numbers
 
 ## Undo and Redo
 
@@ -1869,6 +1871,10 @@ analysis-kind-reconvolution = Reconvolution
 analysis-kind-direct-deconvolution = Direct Deconvolution
 error-model-calculated-column-read-only = This column is produced by a calculation. Detach it from the calculation to edit its values
 error-model-transpose-no-x-prime = Column { $letter } ({ $name }) has no x' value. Set one to transpose a row
+error-model-transpose-value-not-found = { $value } is not found in column { $letter } ({ $name })
+error-model-transpose-no-x-column = Column { $letter } ({ $name }) has no X column to find { $value } in
+error-model-transpose-value-duplicated = { $value } is on several rows of column { $letter } ({ $name })
+error-model-transpose-x-disagrees = On row { $row }, column { $letter } ({ $name }) holds { $value } and column { $other_letter } ({ $other_name }) holds { $other_value }
 error-model-transpose-source-reads-it = Column { $letter } of { $source } calculates from { $sheet }. Remove that formula to follow
 error-model-calculation-reads-following-sheet = { $sheet } follows { $source }, so { $source } cannot calculate from it. Uncheck Recalculate automatically on { $sheet } first
 error-model-transpose-not-numeric = Column { $letter } ({ $name }) contains text, so the row cannot be transposed
@@ -2835,6 +2841,13 @@ transpose-recalculate = Recalculate
 transpose-recalculate-hint = Rewrites the linked columns from { $source }
 transpose-relink = Relink
 transpose-relink-hint = Rewrites the linked columns from { $source } and erases the values edited in them
+transpose-follow = Follows:
+    .hint = What each column reads in the source: the same X value wherever it moves, or the same row number
+transpose-follow-value = X value
+transpose-follow-row = Row number
+transpose-follow-rows = Follow row numbers instead
+    .hint = Each column reads the same row number of the source, whatever its X value
+transpose-refused-title = Rows Not Transposed
 transpose-relink-title = Relink transposed sheet
 transpose-relink-confirm = Values edited in the linked columns of { $sheet } will be erased. Undo brings them back
 transpose-auto = Recalculate automatically

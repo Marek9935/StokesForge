@@ -1257,6 +1257,14 @@ impl History {
                 project.transpose_rows(source, &rows)?;
                 Ok(structural(before, project, label))
             }
+            Command::TransposeRowsByNumber { source, rows } => {
+                project.transpose_rows_by_number(source, &rows)?;
+                Ok(structural(before, project, label))
+            }
+            Command::SetTransposeFollow { sheet, follow } => {
+                project.set_transpose_follow(sheet, follow)?;
+                Ok(structural(before, project, label))
+            }
             Command::RecalculateTranspose { sheet } => {
                 project.recalculate_transpose(sheet)?;
                 Ok(structural(before, project, label))
@@ -1618,7 +1626,9 @@ impl History {
             | Command::RemoveCalculation { .. }
             | Command::TransposeRows { .. }
             | Command::RecalculateTranspose { .. }
-            | Command::SetTransposeAuto { .. } => {
+            | Command::SetTransposeAuto { .. }
+            | Command::TransposeRowsByNumber { .. }
+            | Command::SetTransposeFollow { .. } => {
                 unreachable!("apply_data called with a structural command")
             }
         }
@@ -2498,6 +2508,8 @@ fn prior_columns(tree: &Tree, command: &Command) -> PriorColumns {
         | Command::TransposeRows { .. }
         | Command::RecalculateTranspose { .. }
         | Command::SetTransposeAuto { .. }
+        | Command::TransposeRowsByNumber { .. }
+        | Command::SetTransposeFollow { .. }
         | Command::SetWindowMeta { .. }
         | Command::SetSheetRawMark { .. }
         | Command::SetNoteText { .. }

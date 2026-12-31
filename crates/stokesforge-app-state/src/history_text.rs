@@ -134,6 +134,10 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
         HistoryLabel::RecalculateTranspose => tr!("history-recalculate-transpose"),
         HistoryLabel::SetTransposeAuto { auto: true } => tr!("history-transpose-auto-on"),
         HistoryLabel::SetTransposeAuto { auto: false } => tr!("history-transpose-auto-off"),
+        HistoryLabel::SetTransposeFollow { by_value: true } => {
+            tr!("history-transpose-follow-value")
+        }
+        HistoryLabel::SetTransposeFollow { by_value: false } => tr!("history-transpose-follow-row"),
         HistoryLabel::EditPlotSpec(kind) => match kind {
             PlotEditKind::Visibility => tr!("history-plot-visibility"),
             PlotEditKind::RenameSeries => tr!("history-plot-rename-series"),

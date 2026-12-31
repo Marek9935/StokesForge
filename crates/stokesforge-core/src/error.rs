@@ -2,6 +2,42 @@
 
 use crate::id::NodeId;
 
+/// The two X cells of [`CoreError::TransposeXDisagrees`], boxed: every
+/// `CoreResult` would otherwise carry their size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct XDisagreement {
+    /// The row, 1 = the first.
+    pub row: usize,
+    /// Position letter of the first X column.
+    pub letter: String,
+    /// Its name.
+    pub name: String,
+    /// Its value on the row.
+    pub value: String,
+    /// Position letter of the other X column.
+    pub other_letter: String,
+    /// Its name.
+    pub other_name: String,
+    /// Its value on the row.
+    pub other_value: String,
+}
+
+impl std::fmt::Display for XDisagreement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "on row {}, column {} ({}) holds {} and column {} ({}) holds {}",
+            self.row,
+            self.letter,
+            self.name,
+            self.value,
+            self.other_letter,
+            self.other_name,
+            self.other_value
+        )
+    }
+}
+
 /// Data model error. One variant per cause, never a catch-all.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CoreError {
@@ -95,6 +131,39 @@ pub enum CoreError {
         /// Name of the column.
         name: String,
     },
+    /// A transposed sheet follows an X value its source no longer holds (#784).
+    #[error("cannot transpose: {value} is not found in column {letter} ({name})")]
+    TransposeValueNotFound {
+        /// The value, with the unit of the X column.
+        value: String,
+        /// Position letter of the X column.
+        letter: String,
+        /// Name of the X column.
+        name: String,
+    },
+    /// The same for a Y column that has no X column any more (#784).
+    #[error("cannot transpose: column {letter} ({name}) has no X column to find {value} in")]
+    TransposeNoXColumn {
+        /// The value.
+        value: String,
+        /// Position letter of the Y column.
+        letter: String,
+        /// Name of the Y column.
+        name: String,
+    },
+    /// An X value to follow is on several rows of an X column (#784).
+    #[error("cannot transpose: {value} is on several rows of column {letter} ({name})")]
+    TransposeValueDuplicated {
+        /// The value, with the unit of the X column.
+        value: String,
+        /// Position letter of the X column.
+        letter: String,
+        /// Name of the X column.
+        name: String,
+    },
+    /// Two X columns of the source hold different values on a row (#784).
+    #[error("cannot transpose: {0}")]
+    TransposeXDisagrees(Box<XDisagreement>),
     /// Checking "Recalculate automatically" refused (#463), and so are
     /// Recalculate, Relink and Analyze Rows on a checked sheet (#484): a
     /// column of the source calculates from the transposed sheet.

@@ -7,7 +7,10 @@ use stokesforge_analysis::model::Model;
 use stokesforge_app_state::analysis::Preset;
 use stokesforge_app_state::i18n::{self, Language};
 use stokesforge_app_state::state::{Action, AlertKind, AppState};
-use stokesforge_core::{Column, ColumnMeta, NodeId, Project, TRANSPOSE_MARK};
+use stokesforge_commands::Command;
+use stokesforge_core::{
+    Column, ColumnMeta, FollowMode, NodeId, Project, ValueBlock, TRANSPOSE_MARK,
+};
 use stokesforge_plot::{PanelSpec, PlotSpec, SeriesRef, SeriesSpec};
 use stokesforge_session::Session;
 
@@ -711,5 +714,86 @@ fn the_no_x_prime_text_has_a_plural() {
     assert_eq!(
         stokesforge_app_state::tr!("alert-no-x-prime", count = 2, sheets = "A, B"),
         "A, B have no x' values. The analysis uses the column numbers 1, 2, 3… as x'."
+    );
+}
+
+/// A source `X, S0, S1` whose X holds 450 twice.
+fn setup_doubled_x(dir: &std::path::Path) -> Setup {
+    let mut s = setup(dir);
+    let mut x = Column::from_f64(&[450.0, 460.0, 450.0, 470.0]);
+    x.set_meta(ColumnMeta {
+        role: stokesforge_core::ColumnRole::X,
+        ..ColumnMeta::default()
+    });
+    s.session
+        .handle()
+        .execute(Command::AddColumn {
+            sheet: s.sheet,
+            index: Some(0),
+            name: Some("Wavelength".into()),
+            column: x,
+        })
+        .unwrap();
+    s.state.refresh();
+    s
+}
+
+/// (#784) A value on two rows is asked first; "Follow row numbers instead"
+/// transposes by number and opens the analysis, Cancel leaves nothing.
+/// Witness: the refusal as a plain error.
+#[test]
+fn a_value_present_twice_offers_to_follow_row_numbers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    let before = s.state.tree().clone();
+    open_rows(&mut s, &[2]);
+    let offer = s.state.follow_rows_offer().expect("asked").to_string();
+    assert!(offer.contains("450"), "{offer}");
+    assert!(transposed(&s).is_none());
+    s.state.dispatch(Action::ConfirmFollowRows(false));
+    assert!(s.state.follow_rows_offer().is_none());
+    assert_eq!(s.state.tree(), &before);
+
+    open_rows(&mut s, &[2]);
+    s.state.dispatch(Action::ConfirmFollowRows(true));
+    let sheet = transposed(&s).expect("transposed");
+    let info = s.state.transpose_info(sheet).unwrap();
+    assert_eq!(info.follow, FollowMode::RowNumber);
+    assert!(s.state.analysis_form().is_some());
+}
+
+/// (#784) Analysing the same value again reuses its column after the row
+/// moved. Witness: the columns looked up by row number.
+#[test]
+fn analysing_the_same_value_again_reuses_its_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    open_rows(&mut s, &[1]);
+    s.state.dispatch(Action::ApplyAnalysis);
+    let sheet = transposed(&s).unwrap();
+    let column = s.state.tree().children(sheet).unwrap()[1];
+    assert_eq!(name(&s, column), "460");
+    // A snapshot: the link still says the second row.
+    s.state
+        .dispatch(Action::SetTransposeAuto { sheet, auto: false });
+    // 460 moves from the second row to the fourth.
+    let x = s.state.tree().children(s.sheet).unwrap()[0];
+    s.session
+        .handle()
+        .execute(Command::SetCells {
+            column: x,
+            start: 0,
+            values: ValueBlock::Float(vec![450.0, 470.0, 450.0, 460.0]),
+            expected_version: None,
+        })
+        .unwrap();
+    s.state.refresh();
+    open_rows(&mut s, &[3]);
+    let form = s.state.analysis_form().expect("the window is open");
+    assert_eq!(form.series[0].y, column);
+    let named = s.state.tree().children(sheet).unwrap();
+    assert!(
+        named.iter().all(|c| !name(&s, *c).starts_with("460 (")),
+        "no second column for the value"
     );
 }

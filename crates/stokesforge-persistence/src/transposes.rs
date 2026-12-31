@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use stokesforge_core::{
-    NodeId, TransposeLink, TransposeSourceColumn, TransposeXInput, TransposedRow, Tree as ModelTree,
+    FollowMode, NodeId, TransposeLink, TransposeSourceColumn, TransposeXInput, TransposedRow,
+    Tree as ModelTree,
 };
 
 /// A "row" column of the transposed sheet: the row of the source, the
@@ -23,6 +24,10 @@ pub(crate) struct TransposedRowRecord {
     pub(crate) row: u64,
     pub(crate) column: u64,
     pub(crate) stamp: u64,
+    /// The X value the column follows, in `f64` bits (#784). Absent: the row
+    /// number. A file that holds one is written in format 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) value: Option<u64>,
 }
 
 /// A column of the source as the link read it.
@@ -62,6 +67,9 @@ pub(crate) struct TransposeRecord {
     /// does not make the sheet stale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) x_inputs: Option<Vec<TransposeXInputRecord>>,
+    /// The sheet follows X values (#784). Absent: the row number.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) follow_value: bool,
 }
 
 /// The links of the tree, in the order of their sheet (two saves of the same
@@ -97,6 +105,7 @@ fn links_to_records<'a>(
                     row: u64::try_from(r.row).unwrap_or(u64::MAX),
                     column: r.column.raw(),
                     stamp: r.stamp,
+                    value: r.value,
                 })
                 .collect(),
             inputs: link
@@ -118,6 +127,7 @@ fn links_to_records<'a>(
                     })
                     .collect()
             }),
+            follow_value: link.follow == FollowMode::XValue,
         })
         .collect()
 }
@@ -157,8 +167,14 @@ pub(crate) fn records_to_transposes(
                     row: usize::try_from(r.row).unwrap_or(usize::MAX),
                     column: NodeId::from_raw(r.column),
                     stamp: r.stamp,
+                    value: r.value.filter(|_| record.follow_value),
                 })
                 .collect(),
+            follow: if record.follow_value {
+                FollowMode::XValue
+            } else {
+                FollowMode::RowNumber
+            },
             inputs: record
                 .inputs
                 .iter()
@@ -199,6 +215,7 @@ mod tests {
             inputs: Vec::new(),
             auto_recalc: false,
             x_inputs: None,
+            follow_value: false,
         }
     }
 
@@ -220,6 +237,7 @@ mod tests {
             row: 0,
             column: 1_000_000_000_001,
             stamp: 0,
+            value: None,
         });
         let kept = records_to_transposes(
             vec![ghost, not_a_sheet, itself, huge, ok],

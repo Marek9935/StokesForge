@@ -285,6 +285,11 @@ pub enum HistoryLabel {
         /// The new state of the box.
         auto: bool,
     },
+    /// Choosing what the columns of a transposed sheet follow (#784).
+    SetTransposeFollow {
+        /// The X value (`false`: the row number).
+        by_value: bool,
+    },
     /// Targeted edit of the graph content, always by replacing the spec.
     EditPlotSpec(PlotEditKind),
     /// A group of actions undone as one block.
@@ -576,6 +581,10 @@ impl fmt::Display for HistoryLabel {
             }
             HistoryLabel::SetTransposeAuto { auto: false } => {
                 f.write_str("Uncheck Recalculate Automatically")
+            }
+            HistoryLabel::SetTransposeFollow { by_value: true } => f.write_str("Follow X Value"),
+            HistoryLabel::SetTransposeFollow { by_value: false } => {
+                f.write_str("Follow Row Numbers")
             }
             HistoryLabel::Macro(kind) => kind.fmt(f),
             HistoryLabel::Extension { name } => f.write_str(name),

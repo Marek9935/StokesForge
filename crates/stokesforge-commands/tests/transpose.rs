@@ -3,7 +3,7 @@
 //! (the "Analyser des lignes" group undoes sheet and calculation as one block).
 
 use stokesforge_commands::{Command, History, MacroKind};
-use stokesforge_core::{Column, ColumnMeta, CoreError, NodeId, Project, ValueBlock};
+use stokesforge_core::{Column, ColumnMeta, CoreError, FollowMode, NodeId, Project, ValueBlock};
 
 struct World {
     project: Project,
@@ -469,4 +469,48 @@ fn an_existing_row_of_a_modified_checked_sheet_with_a_reader_is_refused_too() {
         .unwrap()
         .to_vec();
     assert_ne!(typed_back[0], -1.0);
+}
+
+/// (#784) Choosing what a sheet follows is one undoable entry; a refused
+/// choice leaves none. Witness: the mode left out of the undone tree.
+#[test]
+fn choosing_what_a_sheet_follows_is_undone_and_redone() {
+    let mut w = world();
+    let mut x = Column::from_f64(&[400.0, 450.0]);
+    x.set_meta(ColumnMeta {
+        role: stokesforge_core::ColumnRole::X,
+        ..ColumnMeta::default()
+    });
+    let project = &mut w.project;
+    let book = project.tree().parent(w.sheet).unwrap().unwrap();
+    let sheet = project.add_worksheet(book, Some("X")).unwrap();
+    project.add_column(sheet, None, Some("W"), x).unwrap();
+    let mut y = Column::from_f64(&[1.0, 2.0]);
+    y.set_meta(ColumnMeta {
+        x_prime: Some(0.0),
+        ..ColumnMeta::default()
+    });
+    project.add_column(sheet, None, Some("S"), y).unwrap();
+    run(
+        &mut w,
+        Command::TransposeRows {
+            source: sheet,
+            rows: vec![1],
+        },
+    );
+    let transposed = w.project.tree().transposed_from(sheet).unwrap().0;
+    let by_value = w.project.tree().clone();
+    run(
+        &mut w,
+        Command::SetTransposeFollow {
+            sheet: transposed,
+            follow: FollowMode::RowNumber,
+        },
+    );
+    let by_number = w.project.tree().clone();
+    assert_ne!(by_value, by_number);
+    assert!(w.history.undo(&mut w.project).unwrap());
+    assert_eq!(w.project.tree().as_ref(), by_value.as_ref());
+    assert!(w.history.redo(&mut w.project).unwrap());
+    assert_eq!(w.project.tree().as_ref(), by_number.as_ref());
 }

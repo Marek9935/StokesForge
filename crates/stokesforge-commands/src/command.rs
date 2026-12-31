@@ -32,7 +32,7 @@
 //! touching the structure.
 
 use stokesforge_core::{
-    CalculationDraft, Column, ColumnMeta, ColumnType, CopyInsertion, NodeCopy, NodeId,
+    CalculationDraft, Column, ColumnMeta, ColumnType, CopyInsertion, FollowMode, NodeCopy, NodeId,
     RawSheetMark, Tree, ValueBlock, WindowMeta,
 };
 use stokesforge_plot::{GraphTheme, PlotSpec, SavedColors};
@@ -410,6 +410,22 @@ pub enum Command {
         /// Rows requested.
         rows: Vec<usize>,
     },
+    /// [`Command::TransposeRows`] on a sheet that follows the row number
+    /// (#784): a new sheet starts so, an existing one switches to it.
+    TransposeRowsByNumber {
+        /// Source sheet.
+        source: NodeId,
+        /// Rows requested.
+        rows: Vec<usize>,
+    },
+    /// Chooses what the columns of a transposed sheet follow (#784): the X
+    /// value or the row number. Structural, like `SetTransposeAuto`.
+    SetTransposeFollow {
+        /// Transposed sheet.
+        sheet: NodeId,
+        /// The new mode.
+        follow: FollowMode,
+    },
     /// Refreshes a transposed sheet from its source (#253): rewrites the
     /// linked columns (edited values are lost, undoable).
     RecalculateTranspose {
@@ -520,7 +536,12 @@ impl Command {
             Command::SetFolderOrder { folder, .. } => HistoryLabel::SortFolder {
                 name: name(*folder),
             },
-            Command::TransposeRows { .. } => HistoryLabel::TransposeRows,
+            Command::TransposeRows { .. } | Command::TransposeRowsByNumber { .. } => {
+                HistoryLabel::TransposeRows
+            }
+            Command::SetTransposeFollow { follow, .. } => HistoryLabel::SetTransposeFollow {
+                by_value: *follow == FollowMode::XValue,
+            },
             Command::RecalculateTranspose { .. } => HistoryLabel::RecalculateTranspose,
             Command::SetTransposeAuto { auto, .. } => {
                 HistoryLabel::SetTransposeAuto { auto: *auto }
@@ -600,6 +621,8 @@ impl Command {
                 | Command::TransposeRows { .. }
                 | Command::RecalculateTranspose { .. }
                 | Command::SetTransposeAuto { .. }
+                | Command::TransposeRowsByNumber { .. }
+                | Command::SetTransposeFollow { .. }
         )
     }
 }

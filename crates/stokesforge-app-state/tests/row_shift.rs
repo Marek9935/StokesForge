@@ -48,7 +48,9 @@ fn setup_with(prepare: impl FnOnce(&mut Project, NodeId, &[NodeId], NodeId)) -> 
             project.add_column(sheet, None, Some(name), column).unwrap()
         })
         .collect();
-    let transposed = project.transpose_rows(sheet, &FOLLOWED).unwrap();
+    // By row number: a followed X value moves with its row and is not
+    // concerned (#784).
+    let transposed = project.transpose_rows_by_number(sheet, &FOLLOWED).unwrap();
     prepare(&mut project, sheet, &cols, transposed);
     let session = Session::spawn(project, None).unwrap();
     let state = AppState::new_with_preferences(
@@ -127,9 +129,9 @@ fn lines(rows: &str) -> Option<Vec<String>> {
 #[test]
 fn deleting_a_row_above_or_a_followed_row_names_the_sheet_and_its_rows() {
     for (deleted, expected) in [
-        (0, lines("Row 2, Row 3")),
-        (1, lines("Row 2, Row 3")),
-        (2, lines("Row 3")),
+        (0, lines("10, 20")),
+        (1, lines("10, 20")),
+        (2, lines("20")),
         (3, None),
     ] {
         let mut s = setup();
@@ -163,7 +165,7 @@ fn only_a_column_that_feeds_the_rows_counts() {
     let mut s = setup();
     let c = s.cols.clone();
     delete_cells(&mut s, c[2], 0, 0);
-    assert_eq!(s.state.column_use_lines(), lines("Row 2, Row 3"));
+    assert_eq!(s.state.column_use_lines(), lines("10, 20"));
     drop(s);
 
     let mut s = setup();
@@ -176,7 +178,7 @@ fn only_a_column_that_feeds_the_rows_counts() {
     let mut s = setup_with(|p, _, c, _| set_formula(p, c[3], c[0]));
     let c = s.cols.clone();
     delete_cells(&mut s, c[0], 0, 0);
-    assert_eq!(s.state.column_use_lines(), lines("Row 2, Row 3"));
+    assert_eq!(s.state.column_use_lines(), lines("10, 20"));
 }
 
 #[test]
@@ -196,7 +198,7 @@ fn a_followed_last_row_is_named_when_a_row_above_is_deleted() {
         p.transpose_rows(sheet, &[4]).unwrap();
     });
     delete_row(&mut s, 3);
-    assert_eq!(s.state.column_use_lines(), lines("Row 5"));
+    assert_eq!(s.state.column_use_lines(), lines("40"));
 }
 
 /// The Delete key: the first press only clears, the second one deletes.
@@ -209,7 +211,7 @@ fn only_the_second_delete_opens_the_window() {
     assert_eq!(s.state.column_use_lines(), None, "first press");
     let second = s.state.consume_delete_key(s.sheet).unwrap();
     s.state.dispatch(second);
-    assert_eq!(s.state.column_use_lines(), lines("Row 2, Row 3"));
+    assert_eq!(s.state.column_use_lines(), lines("10, 20"));
 }
 
 #[test]
@@ -373,7 +375,7 @@ fn undo_still_works_after_a_long_recalculation() {
         let expected = if whole_column {
             Some(vec!["G (formula)".to_string()])
         } else {
-            lines("Row 2, Row 3")
+            lines("10, 20")
         };
         assert_eq!(s.state.column_use_lines(), expected, "{case}");
         if wait_first {
@@ -391,4 +393,17 @@ fn undo_still_works_after_a_long_recalculation() {
         assert!(s.state.snapshot().history.can_redo, "{case}: undone");
         assert!(!s.state.can_undo(), "{case}: the deletion, nothing else");
     }
+}
+
+/// (#784) Columns that follow an X value read it wherever its row goes: no
+/// window. Witness: the mode ignored by the alert.
+#[test]
+fn followed_x_values_raise_no_window() {
+    let mut s = setup_with(|project, _, _, transposed| {
+        project
+            .set_transpose_follow(transposed, stokesforge_core::FollowMode::XValue)
+            .unwrap();
+    });
+    delete_row(&mut s, 0);
+    assert_eq!(s.state.column_use_lines(), None);
 }

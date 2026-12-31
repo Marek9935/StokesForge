@@ -1686,7 +1686,7 @@ fn a_row_that_would_lose_a_point_is_refused() {
     set_x(&mut fx, ColumnRole::X, None);
     let before = drawn(&fx.state.snapshot().tree, fx.graph);
     pick_row(&mut fx, id, 2);
-    assert_eq!(linked(&fx)[1], ("Row 3".to_string(), vec![3.0]));
+    assert_eq!(linked(&fx)[1], ("30".to_string(), vec![3.0]));
     assert_eq!(drawn(&fx.state.snapshot().tree, fx.graph), before);
 }
 

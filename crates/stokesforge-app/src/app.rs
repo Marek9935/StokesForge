@@ -263,7 +263,7 @@ use stokesforge_widgets::keys::{
     SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_UNDO,
 };
 use tab::{active_tab_kind, tab_for_window, tab_node, Tab};
-use transpose_ui::transpose_relink_window;
+use transpose_ui::{follow_rows_window, transpose_relink_window};
 use window_detach::snapshot_stamp;
 use window_stack::window_nodes;
 
@@ -1761,6 +1761,7 @@ impl StokesForgeApp {
         calculation_delete_window(ctx, &self.state, actions);
         analysis_replace_window(ctx, &self.state, actions);
         transpose_relink_window(ctx, &self.state, actions);
+        follow_rows_window(ctx, &self.state, actions);
         stale_export_window(ctx, &self.state, actions);
         column_use_window(ctx, &self.state, actions);
         full_copy_window(ctx, &self.state, actions);

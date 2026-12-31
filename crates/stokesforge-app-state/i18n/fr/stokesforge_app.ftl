@@ -645,6 +645,8 @@ history-transpose-rows = Transposer les lignes
 history-recalculate-transpose = Recalculer la feuille transposée
 history-transpose-auto-on = Cocher Recalculer automatiquement
 history-transpose-auto-off = Décocher Recalculer automatiquement
+history-transpose-follow-value = Suivre la valeur de X
+history-transpose-follow-row = Suivre les numéros de ligne
 
 ## Annuler et rétablir
 
@@ -1868,6 +1870,10 @@ analysis-kind-reconvolution = Reconvolution
 analysis-kind-direct-deconvolution = Déconvolution directe
 error-model-calculated-column-read-only = Cette colonne est produite par un calcul. La détacher du calcul pour modifier ses valeurs
 error-model-transpose-no-x-prime = La colonne { $letter } ({ $name }) n'a pas de x'. Lui en donner un pour transposer une ligne
+error-model-transpose-value-not-found = { $value } est introuvable dans la colonne { $letter } ({ $name })
+error-model-transpose-no-x-column = La colonne { $letter } ({ $name }) n'a pas de colonne X où trouver { $value }
+error-model-transpose-value-duplicated = { $value } est sur plusieurs lignes de la colonne { $letter } ({ $name })
+error-model-transpose-x-disagrees = À la ligne { $row }, la colonne { $letter } ({ $name }) contient { $value } et la colonne { $other_letter } ({ $other_name }) contient { $other_value }
 error-model-transpose-source-reads-it = La colonne { $letter } de { $source } calcule depuis { $sheet }. Retirer cette formule pour suivre
 error-model-calculation-reads-following-sheet = { $sheet } suit { $source } : { $source } ne peut donc rien calculer depuis elle. Décocher d'abord Recalculer automatiquement sur { $sheet }
 error-model-transpose-not-numeric = La colonne { $letter } ({ $name }) contient du texte, la ligne ne peut donc pas être transposée
@@ -2834,6 +2840,13 @@ transpose-recalculate = Recalculer
 transpose-recalculate-hint = Réécrit les colonnes liées depuis { $source }
 transpose-relink = Relier de nouveau
 transpose-relink-hint = Réécrit les colonnes liées depuis { $source } et efface les valeurs qui y ont été modifiées
+transpose-follow = Suit :
+    .hint = Ce que chaque colonne lit dans la source : la même valeur de X où qu'elle se déplace, ou le même numéro de ligne
+transpose-follow-value = Valeur de X
+transpose-follow-row = Numéro de ligne
+transpose-follow-rows = Suivre les numéros de ligne à la place
+    .hint = Chaque colonne lit le même numéro de ligne de la source, quelle que soit sa valeur de X
+transpose-refused-title = Lignes non transposées
 transpose-relink-title = Relier de nouveau la feuille transposée
 transpose-relink-confirm = Les valeurs modifiées dans les colonnes liées de { $sheet } seront effacées. Annuler les rétablit
 transpose-auto = Recalculer automatiquement

@@ -141,8 +141,11 @@ Y columns, "Column number", only in the transposed sheet) and the
 Analysis); the right-click of those rows is the rows menu with Plot and Send to
 grayed out ("Set x' values to plot a row"), Analysis active. The transposed sheet carries
 a band at the top of the grid (`app/transpose_ui.rs`): origin, "Out of date" when the
-source has changed, "Values edited" when a value of a linked column has been edited, and
-Recalculate (Relink with confirmation in the latter case). Model details:
+source has changed, "Values edited" when a value of a linked column has been edited, the list
+"Follows: X value / Row number" (#784, `Action::SetTransposeFollow`), a red second line when a
+followed value is gone, and Recalculate (Relink with confirmation in the latter case). A
+transposition refused by the X values opens "Rows Not Transposed"
+(`AppState::follow_rows_offer`), for an analysis as for an extension. Model details:
 [`../data-model.md`](../data-model.md), "Linked transposed sheets (#253)".
 
 **Overlaid layers (#167).** Graph › New Axis Layer (Top X, Right Y, Top X Right Y),

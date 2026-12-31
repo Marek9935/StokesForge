@@ -3,10 +3,21 @@
 //!
 //! Analysis stays entirely in columns. A sheet "`<Source>ᵀ`" carries
 //! an x' column (the x' of the source columns) then one column per requested
-//! row. A row whose X is a number keeps it (#784): the column is named after
-//! it ("450 nm") and holds it as x'. The value is that of the X of the leftmost
-//! Y column; without one (no X, text, empty or date-time cell) the column is
-//! named after the row number ("Row 10"). A source with no x' on any Y column is read in **index
+//! row. A row on which every Y column's X holds the same number keeps it
+//! (#784): the column is named after it ("450 nm") and holds it as x'.
+//! Otherwise (no X, text, empty or date-time cell) it is named after the row
+//! number ("Row 10").
+//!
+//! A link follows either that **X value** or the **row number**
+//! ([`FollowMode`], chosen in the banner of the sheet). By value, each read
+//! looks it up again in the X column of every Y column: it must be found
+//! exactly once in each, on the same row (exact `f64` equality). Otherwise the
+//! whole sheet keeps its numbers, out of date
+//! ([`TransposeLink::missing_value`]). The same rules refuse a transposition
+//! whose clicked value is ambiguous. A column without a value follows its row
+//! number in both modes.
+//!
+//! A source with no x' on any Y column is read in **index
 //! mode** (#493): the x' column holds the rank 1, 2, 3... of the Y columns,
 //! only in the transposed sheet (the link keeps `NaN` bits; the source is never
 //! written). The link is a **recomputable snapshot**: it remembers what
@@ -29,7 +40,7 @@
 //! The link is carried by the tree ([`Tree::transposes`]), like calculations:
 //! it travels with the history snapshots and the file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::column::{Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, MixedCell};
@@ -41,6 +52,7 @@ use crate::node::NodeKind;
 use crate::number_format::format_exact;
 use crate::project::{spreadsheet_name, Project};
 use crate::tree::Tree;
+use crate::XDisagreement;
 
 /// The suffix of the name of a transposed sheet.
 pub const TRANSPOSE_MARK: char = '\u{1D40}';
@@ -75,15 +87,39 @@ pub struct TransposeXInput {
     pub version: u64,
 }
 
+/// What the "row" columns of a transposed sheet follow in their source (#784).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FollowMode {
+    /// The value of X of the row, wherever it moves.
+    XValue,
+    /// The row number (#253).
+    RowNumber,
+}
+
 /// A "row" column of the transposed sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TransposedRow {
-    /// The row of the source, 0 = the first.
+    /// The row of the source, 0 = the first: where the value was last found
+    /// for a column that follows one.
     pub row: usize,
     /// The column of the transposed sheet that carries it.
     pub column: NodeId,
     /// The fingerprint of its values at the last write by the link.
     pub stamp: u64,
+    /// The X value it follows, in `f64` bits; `None`: it follows the row
+    /// number. Always `None` in [`FollowMode::RowNumber`].
+    pub value: Option<u64>,
+}
+
+impl TransposedRow {
+    /// Whether this column is the one of a click on `row`, which stands for
+    /// the value `clicked`.
+    fn matches(&self, clicked: Option<f64>, row: usize) -> bool {
+        match self.value {
+            Some(bits) => clicked == Some(f64::from_bits(bits)),
+            None => clicked.is_none() && self.row == row,
+        }
+    }
 }
 
 /// The link of a transposed sheet with its source.
@@ -103,6 +139,9 @@ pub struct TransposeLink {
     /// The X columns of those Y columns (#784). `None`: a link written before
     /// they were read, which an edit of an X does not make stale.
     pub x_inputs: Option<Vec<TransposeXInput>>,
+    /// What the "row" columns follow (#784). A link written before the choice
+    /// existed, or whose source has no X column, follows the row number.
+    pub follow: FollowMode,
     /// The "Recalculate automatically" box (#463): the sheet follows its
     /// source by itself. A new link is checked; a file written before the box
     /// existed opens unchecked.
@@ -148,6 +187,39 @@ impl TransposeLink {
         let modified = changed(self.x_column, self.x_stamp)
             || self.rows.iter().any(|r| changed(r.column, r.stamp));
         TransposeState { stale, modified }
+    }
+
+    /// For each of `rows` of the source, the column of the transposed sheet
+    /// that stands for it, by the value of its X (#784) or by its number.
+    pub fn row_columns(&self, tree: &Tree, rows: &[usize]) -> Vec<Option<NodeId>> {
+        let grids = (self.follow == FollowMode::XValue)
+            .then(|| XGrids::new(tree, &read_inputs(tree, self.source)));
+        rows.iter()
+            .map(|&row| {
+                let clicked = grids
+                    .as_ref()
+                    .and_then(|grids| grids.clicked(tree, row).unwrap_or(None));
+                self.rows
+                    .iter()
+                    .find(|r| r.matches(clicked, row))
+                    .map(|r| r.column)
+            })
+            .collect()
+    }
+
+    /// Why a followed X value cannot be read any more (#784), for the first
+    /// column still there: the sheet then keeps all its numbers. `None` if
+    /// every value is found.
+    pub fn missing_value(&self, tree: &Tree) -> Option<CoreError> {
+        let mut followed = self
+            .rows
+            .iter()
+            .filter(|r| r.value.is_some())
+            .filter(|r| tree.node(r.column).is_some_and(|n| n.as_column().is_some()))
+            .peekable();
+        followed.peek()?;
+        let grids = XGrids::new(tree, &read_inputs(tree, self.source));
+        followed.find_map(|r| grids.row_of(tree, r).err())
     }
 
     /// The link read no x' at all (#493): its x' column holds the rank
@@ -323,6 +395,12 @@ fn read_x_inputs(tree: &Tree, source: NodeId) -> Vec<TransposeXInput> {
         .collect()
 }
 
+/// What a link keeps of the X columns: `None` without any, so that the file of
+/// such a sheet stays as it was.
+fn tracked_x_inputs(tree: &Tree, source: NodeId) -> Option<Vec<TransposeXInput>> {
+    Some(read_x_inputs(tree, source)).filter(|read| !read.is_empty())
+}
+
 fn is_numeric(column: &Column) -> bool {
     match column.values() {
         ColumnValues::Float(_) => true,
@@ -335,26 +413,242 @@ pub fn transposed_name(source_name: &str) -> String {
     format!("{source_name}{TRANSPOSE_MARK}")
 }
 
-/// The value of X a clicked row stands for (#784), with the unit of its column.
-struct ClickedX {
+/// The value of X the Y columns have in common on a row, with its unit.
+struct RowX {
     value: f64,
     unit: String,
 }
 
-/// The cell of row `row` in the X of the leftmost Y column. `None` without an
-/// X, on a text or empty cell, and on a date-time column (its number is a
-/// timestamp nobody reads in a column name).
-fn clicked_x(tree: &Tree, inputs: &[TransposeSourceColumn], row: usize) -> Option<ClickedX> {
-    let x = x_for(tree, inputs.first()?.column)?;
-    let column = tree.node(x)?.as_column()?;
-    if column.column_type() == ColumnType::DateTime {
+/// Position letters and name of a column.
+fn letter_and_name(tree: &Tree, column: NodeId) -> (String, String) {
+    (
+        tree.column_letters(column).unwrap_or_default(),
+        tree.node(column)
+            .map(|n| n.name().to_string())
+            .unwrap_or_default(),
+    )
+}
+
+fn unit_of(tree: &Tree, column: NodeId) -> String {
+    tree.node(column)
+        .and_then(|n| n.as_column())
+        .map(|c| c.meta().unit.clone())
+        .unwrap_or_default()
+}
+
+/// The refusal of two X columns that do not hold the same value on row `row`.
+fn x_disagrees(tree: &Tree, row: usize, x: NodeId, other: NodeId) -> CoreError {
+    let cell = |column: NodeId| {
+        let value = tree
+            .node(column)
+            .and_then(|n| n.as_column())
+            .and_then(Column::numeric_view)
+            .and_then(|values| values.get(row).copied())
+            .unwrap_or(f64::NAN);
+        value_label(value, &unit_of(tree, column))
+    };
+    let (letter, name) = letter_and_name(tree, x);
+    let (other_letter, other_name) = letter_and_name(tree, other);
+    CoreError::TransposeXDisagrees(Box::new(XDisagreement {
+        row: row.saturating_add(1),
+        letter,
+        name,
+        value: cell(x),
+        other_letter,
+        other_name,
+        other_value: cell(other),
+    }))
+}
+
+/// The X column of one or several Y columns, its values indexed.
+struct Grid {
+    column: NodeId,
+    unit: String,
+    date_time: bool,
+    values: Arc<Vec<f64>>,
+    /// Value to the first row that holds it, and whether another one does.
+    rows: HashMap<u64, (usize, bool)>,
+}
+
+/// The key of a value in [`Grid::rows`]: exact equality, `-0` being `0`.
+fn value_key(value: f64) -> u64 {
+    (value + 0.0).to_bits()
+}
+
+/// The X columns of the Y columns of a source (#784), read once per operation:
+/// a sheet may transpose every row of its source, and searching the X column
+/// again for each would grow with the square of the number of rows.
+struct XGrids {
+    grids: Vec<Grid>,
+    /// Each Y column with the grid that is its X.
+    inputs: Vec<(NodeId, Option<usize>)>,
+}
+
+impl XGrids {
+    fn new(tree: &Tree, inputs: &[TransposeSourceColumn]) -> Self {
+        let mut grids: Vec<Grid> = Vec::new();
+        let inputs = inputs
+            .iter()
+            .map(|input| {
+                let x =
+                    x_for(tree, input.column).and_then(|x| Some((x, tree.node(x)?.as_column()?)));
+                let grid = x.map(|(x, column)| {
+                    if let Some(at) = grids.iter().position(|g| g.column == x) {
+                        return at;
+                    }
+                    let values = column.numeric_view().unwrap_or_default();
+                    let mut rows = HashMap::with_capacity(values.len());
+                    for (row, value) in values.iter().enumerate() {
+                        if value.is_finite() {
+                            rows.entry(value_key(*value))
+                                .and_modify(|found: &mut (usize, bool)| found.1 = true)
+                                .or_insert((row, false));
+                        }
+                    }
+                    grids.push(Grid {
+                        column: x,
+                        unit: column.meta().unit.clone(),
+                        date_time: column.column_type() == ColumnType::DateTime,
+                        values,
+                        rows,
+                    });
+                    grids.len() - 1
+                });
+                (input.column, grid)
+            })
+            .collect();
+        Self { grids, inputs }
+    }
+
+    /// The one value every Y column has as X on row `row`. `None` if one of
+    /// them has none: no X, a text or empty cell, or a date-time column (its
+    /// number is a timestamp nobody reads in a column name). An error if two
+    /// of them differ.
+    fn row_x(&self, tree: &Tree, row: usize) -> CoreResult<Option<RowX>> {
+        let mut first: Option<(NodeId, f64)> = None;
+        let mut unit: Option<&str> = None;
+        let mut every = true;
+        for (_, grid) in &self.inputs {
+            let cell = grid
+                .map(|at| &self.grids[at])
+                .filter(|grid| !grid.date_time)
+                .and_then(|grid| Some((grid, *grid.values.get(row)?)))
+                .filter(|(_, value)| value.is_finite());
+            let Some((grid, value)) = cell else {
+                every = false;
+                continue;
+            };
+            match first {
+                None => first = Some((grid.column, value)),
+                Some((other, seen)) if seen != value => {
+                    return Err(x_disagrees(tree, row, other, grid.column));
+                }
+                Some(_) => {}
+            }
+            unit = Some(match unit {
+                Some(unit) if unit != grid.unit => "",
+                _ => &grid.unit,
+            });
+        }
+        Ok(first.filter(|_| every).map(|(_, value)| RowX {
+            value,
+            unit: unit.unwrap_or_default().to_string(),
+        }))
+    }
+
+    /// The value a click on `row` makes the column follow: that of
+    /// [`XGrids::row_x`], refused if an X column holds it more than once.
+    fn clicked(&self, tree: &Tree, row: usize) -> CoreResult<Option<f64>> {
+        let Some(x) = self.row_x(tree, row)? else {
+            return Ok(None);
+        };
+        self.find(tree, x.value)?;
+        Ok(Some(x.value))
+    }
+
+    /// The row that holds `value` now: found once in the X of every Y column,
+    /// and on the same row in all.
+    fn find(&self, tree: &Tree, value: f64) -> CoreResult<usize> {
+        let mut found: Option<(NodeId, usize)> = None;
+        for (y, grid) in &self.inputs {
+            let Some(grid) = grid.map(|at| &self.grids[at]) else {
+                let (letter, name) = letter_and_name(tree, *y);
+                return Err(CoreError::TransposeNoXColumn {
+                    value: format_exact(value),
+                    letter,
+                    name,
+                });
+            };
+            let label = || value_label(value, &grid.unit);
+            let Some(&(row, again)) = grid.rows.get(&value_key(value)) else {
+                let (letter, name) = letter_and_name(tree, grid.column);
+                return Err(CoreError::TransposeValueNotFound {
+                    value: label(),
+                    letter,
+                    name,
+                });
+            };
+            if again {
+                let (letter, name) = letter_and_name(tree, grid.column);
+                return Err(CoreError::TransposeValueDuplicated {
+                    value: label(),
+                    letter,
+                    name,
+                });
+            }
+            match found {
+                None => found = Some((grid.column, row)),
+                Some((other, at)) if at != row => {
+                    return Err(x_disagrees(tree, at, other, grid.column));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(found.map_or(0, |(_, row)| row))
+    }
+
+    /// The row of the source that `entry` reads now.
+    fn row_of(&self, tree: &Tree, entry: &TransposedRow) -> CoreResult<usize> {
+        match entry.value {
+            None => Ok(entry.row),
+            Some(bits) => self.find(tree, f64::from_bits(bits)),
+        }
+    }
+}
+
+/// Whether `name` and `long_name` are still the ones written for the X value
+/// `value` (#784): "450 nm", "450 nm (2)", or the number alone.
+fn carries_value_label(name: &str, long_name: &str, value: f64) -> bool {
+    let number = format_exact(value);
+    let (base, suffix) = match name.rfind(" (") {
+        Some(at) if name.ends_with(')') => name.split_at(at),
+        _ => (name, ""),
+    };
+    if base == number {
+        long_name.strip_prefix(&number).is_some_and(|rest| {
+            (rest.starts_with(' ') || rest.starts_with(suffix))
+                && rest.contains(&format!("{suffix} of "))
+        })
+    } else {
+        base.strip_prefix(&number)
+            .is_some_and(|unit| unit.starts_with(' '))
+            && long_name.starts_with(&format!("{name} of "))
+    }
+}
+
+/// The refusal a transposition of `rows` of `source` would meet because of the
+/// X values (#784): grids that disagree, or a value present twice. `None` when
+/// the sheet follows, or would follow, the row number. The interface offers
+/// that mode next to it.
+pub fn transpose_value_refusal(tree: &Tree, source: NodeId, rows: &[usize]) -> Option<CoreError> {
+    let follow = tree
+        .transposed_from(source)
+        .map_or(FollowMode::XValue, |(_, link)| link.follow);
+    if follow == FollowMode::RowNumber {
         return None;
     }
-    let value = column.numeric_view()?.get(row).copied()?;
-    value.is_finite().then(|| ClickedX {
-        value,
-        unit: column.meta().unit.clone(),
-    })
+    let grids = XGrids::new(tree, &read_inputs(tree, source));
+    rows.iter().find_map(|row| grids.clicked(tree, *row).err())
 }
 
 /// "450 nm", or "450" without a unit: the shortest exact number.
@@ -390,16 +684,43 @@ impl Project {
     ///   keeps its reading (it stays stale).
     /// - A checked sheet whose source has a column calculating from it is
     ///   refused (`CoreError::TransposeSourceReadsIt`, #484), before any write.
+    ///
+    /// A sheet that follows the X value (#784) also refuses a clicked row
+    /// whose value is ambiguous ([`transpose_value_refusal`]).
     pub fn transpose_rows(&mut self, source: NodeId, rows: &[usize]) -> CoreResult<NodeId> {
+        self.transpose_rows_atomic(source, rows, false)
+    }
+
+    /// Like [`Project::transpose_rows`], but the sheet follows the row number
+    /// (#784): a new sheet starts so, an existing one switches to it.
+    pub fn transpose_rows_by_number(
+        &mut self,
+        source: NodeId,
+        rows: &[usize],
+    ) -> CoreResult<NodeId> {
+        self.transpose_rows_atomic(source, rows, true)
+    }
+
+    fn transpose_rows_atomic(
+        &mut self,
+        source: NodeId,
+        rows: &[usize],
+        by_number: bool,
+    ) -> CoreResult<NodeId> {
         let before = self.tree().clone();
-        let result = self.transpose_rows_inner(source, rows);
+        let result = self.transpose_rows_inner(source, rows, by_number);
         if result.is_err() {
             self.replace_tree(before);
         }
         result
     }
 
-    fn transpose_rows_inner(&mut self, source: NodeId, rows: &[usize]) -> CoreResult<NodeId> {
+    fn transpose_rows_inner(
+        &mut self,
+        source: NodeId,
+        rows: &[usize],
+        by_number: bool,
+    ) -> CoreResult<NodeId> {
         if rows.is_empty() {
             return Err(CoreError::Structure("no row to transpose".to_string()));
         }
@@ -419,6 +740,11 @@ impl Project {
                     rows: Vec::new(),
                     inputs: Vec::new(),
                     x_inputs: None,
+                    follow: if read_x_inputs(self.tree(), source).is_empty() {
+                        FollowMode::RowNumber
+                    } else {
+                        FollowMode::XValue
+                    },
                     auto_recalc: true,
                 };
                 (sheet, link, true)
@@ -437,36 +763,47 @@ impl Project {
                 return Err(refusal);
             }
         }
+        if by_number {
+            follow_row_numbers(&mut link);
+        }
         // A stale, untouched sheet is refreshed first: it would otherwise be
-        // inconsistent (new columns longer than the old ones).
-        let refresh = fresh_sheet || (state.stale && !state.modified);
+        // inconsistent (new columns longer than the old ones). Not when a
+        // followed value is gone (#784): the sheet keeps its numbers.
+        let refresh = fresh_sheet
+            || (state.stale && !state.modified && link.missing_value(self.tree()).is_none());
         let mut seen = Vec::new();
         for row in rows {
             if !seen.contains(row) {
                 seen.push(*row);
             }
         }
+        let grids = XGrids::new(self.tree(), &inputs);
         for row in &seen {
+            let clicked = match link.follow {
+                FollowMode::XValue => grids.clicked(self.tree(), *row)?,
+                FollowMode::RowNumber => None,
+            };
             if !link.rows.iter().any(|r| {
-                r.row == *row
+                r.matches(clicked, *row)
                     && self
                         .tree()
                         .node(r.column)
                         .is_some_and(|n| n.as_column().is_some())
             }) {
-                link.rows.retain(|r| r.row != *row);
+                link.rows.retain(|r| !r.matches(clicked, *row));
                 let placeholder = TransposedRow {
                     row: *row,
                     column: sheet,
                     stamp: 0,
+                    value: clicked.map(f64::to_bits),
                 };
                 link.rows.push(placeholder);
             }
         }
-        self.write_transpose(sheet, &mut link, &inputs, refresh, &seen)?;
+        self.write_transpose(sheet, &mut link, &inputs, refresh)?;
         if refresh {
             link.inputs = inputs;
-            link.x_inputs = Some(read_x_inputs(self.tree(), source));
+            link.x_inputs = tracked_x_inputs(self.tree(), source);
         }
         Arc::make_mut(self.tree_arc_mut())
             .transposes_mut()
@@ -498,10 +835,12 @@ impl Project {
         if let Some(refusal) = self.tree().transpose_loop_refusal(sheet) {
             return Err(refusal);
         }
-        let rows: Vec<usize> = link.rows.iter().map(|r| r.row).collect();
-        self.write_transpose(sheet, &mut link, &inputs, true, &rows)?;
+        if let Some(refusal) = link.missing_value(self.tree()) {
+            return Err(refusal);
+        }
+        self.write_transpose(sheet, &mut link, &inputs, true)?;
         link.inputs = inputs;
-        link.x_inputs = Some(read_x_inputs(self.tree(), link.source));
+        link.x_inputs = tracked_x_inputs(self.tree(), link.source);
         Arc::make_mut(self.tree_arc_mut())
             .transposes_mut()
             .insert(sheet, Arc::new(link));
@@ -546,6 +885,11 @@ impl Project {
         mut link: TransposeLink,
     ) -> CoreResult<bool> {
         let inputs = self.checked_transpose_inputs(link.source)?;
+        // A value that is gone refuses the whole follow, before any write
+        // (#784).
+        if let Some(refusal) = link.missing_value(self.tree()) {
+            return Err(refusal);
+        }
         let x_values = x_prime_values(&inputs);
         let index_mode = is_index_mode(&inputs);
         let source_name = self.tree().get(link.source)?.name().to_string();
@@ -572,11 +916,16 @@ impl Project {
             self.refresh_x_long_name(link.x_column, &source_name, index_mode)?;
             link.x_stamp = self.stamp_of(link.x_column)?;
         }
+        let grids = XGrids::new(self.tree(), &inputs);
+        written |= self.relabel_rows(sheet, &link, &source_name, &grids)?;
         for index in 0..link.rows.len() {
-            let TransposedRow { row, column, .. } = link.rows[index];
+            let entry = link.rows[index];
+            let column = entry.column;
             if !is_column(self, column) {
                 continue;
             }
+            let row = grids.row_of(self.tree(), &entry)?;
+            link.rows[index].row = row;
             let data: Vec<f64> = columns
                 .iter()
                 .map(|values| values.get(row).copied().unwrap_or(f64::NAN))
@@ -585,7 +934,7 @@ impl Project {
             link.rows[index].stamp = self.stamp_of(column)?;
         }
         link.inputs = inputs;
-        link.x_inputs = Some(read_x_inputs(self.tree(), link.source));
+        link.x_inputs = tracked_x_inputs(self.tree(), link.source);
         Arc::make_mut(self.tree_arc_mut())
             .transposes_mut()
             .insert(sheet, Arc::new(link));
@@ -624,6 +973,37 @@ impl Project {
             }
         }
         link.auto_recalc = auto;
+        Arc::make_mut(self.tree_arc_mut())
+            .transposes_mut()
+            .insert(sheet, Arc::new(link));
+        Ok(())
+    }
+
+    /// Chooses what the "row" columns of the transposed sheet `sheet` follow
+    /// (#784). To the X value: each column takes the value of the row it reads,
+    /// refused like a transposition if one is ambiguous. Atomic. The values are
+    /// not touched here: the session pass follows right after the command.
+    pub fn set_transpose_follow(&mut self, sheet: NodeId, follow: FollowMode) -> CoreResult<()> {
+        let mut link =
+            self.tree().transpose_link(sheet).cloned().ok_or_else(|| {
+                CoreError::Structure(format!("{sheet} is not a transposed sheet"))
+            })?;
+        match follow {
+            FollowMode::RowNumber => follow_row_numbers(&mut link),
+            FollowMode::XValue if link.follow == FollowMode::XValue => {}
+            FollowMode::XValue => {
+                let grids = XGrids::new(self.tree(), &read_inputs(self.tree(), link.source));
+                for entry in &mut link.rows {
+                    if self.tree().node(entry.column).is_some() {
+                        entry.value = grids.clicked(self.tree(), entry.row)?.map(f64::to_bits);
+                    }
+                }
+                if link.x_inputs.is_none() {
+                    link.x_inputs = tracked_x_inputs(self.tree(), link.source);
+                }
+                link.follow = FollowMode::XValue;
+            }
+        }
         Arc::make_mut(self.tree_arc_mut())
             .transposes_mut()
             .insert(sheet, Arc::new(link));
@@ -712,7 +1092,7 @@ impl Project {
     }
 
     /// Writes the columns of the link. `refresh`: all of them (x' and rows already there),
-    /// otherwise only those of `fresh_rows` that have no column yet.
+    /// otherwise only the new ones (their `column` is still the sheet).
     /// Missing columns are created. Updates the fingerprints written.
     fn write_transpose(
         &mut self,
@@ -720,7 +1100,6 @@ impl Project {
         link: &mut TransposeLink,
         inputs: &[TransposeSourceColumn],
         refresh: bool,
-        fresh_rows: &[usize],
     ) -> CoreResult<()> {
         let source_name = self.tree().get(link.source)?.name().to_string();
         let x_values = x_prime_values(inputs);
@@ -760,23 +1139,37 @@ impl Project {
         }
 
         // The rows.
+        let grids = XGrids::new(self.tree(), inputs);
+        if refresh {
+            // Before the new columns take their names.
+            self.relabel_rows(sheet, link, &source_name, &grids)?;
+        }
         for index in 0..link.rows.len() {
-            let TransposedRow { row, column, .. } = link.rows[index];
-            let present = column != sheet
+            let entry = link.rows[index];
+            let column = entry.column;
+            let fresh = column == sheet;
+            if !fresh && !refresh {
+                continue;
+            }
+            let present = !fresh
                 && self
                     .tree()
                     .node(column)
                     .is_some_and(|n| n.as_column().is_some());
+            let row = match grids.row_of(self.tree(), &entry) {
+                Ok(row) => row,
+                // A deleted column whose value is gone too stays deleted.
+                Err(_) if !fresh && !present => continue,
+                Err(refusal) => return Err(refusal),
+            };
+            link.rows[index].row = row;
             let data: Vec<f64> = columns
                 .iter()
                 .map(|values| values.get(row).copied().unwrap_or(f64::NAN))
                 .collect();
             if !present {
-                if !fresh_rows.contains(&row) && !refresh {
-                    continue;
-                }
                 let (name, long_name, x_prime) =
-                    self.row_column_names(sheet, &source_name, inputs, row)?;
+                    self.row_column_names(sheet, &source_name, &grids, row)?;
                 let mut created = Column::from_f64(&data);
                 created.set_meta(ColumnMeta {
                     role: ColumnRole::Y,
@@ -788,7 +1181,7 @@ impl Project {
                 let id = self.add_column(sheet, None, Some(&name), created)?;
                 link.rows[index].column = id;
                 link.rows[index].stamp = self.stamp_of(id)?;
-            } else if refresh {
+            } else {
                 self.overwrite(column, data)?;
                 link.rows[index].stamp = self.stamp_of(column)?;
             }
@@ -796,16 +1189,68 @@ impl Project {
         Ok(())
     }
 
-    /// Name, long name and x' of a new "row" column (#784). The name is frozen
-    /// here: neither a recalculation nor a follow rewrites it.
+    /// Rewrites name, long name and x' of the columns whose row now holds
+    /// another X (#784): a column named "450 nm" must not show what was
+    /// measured at 400. A column renamed by the user, whose x' was changed, or
+    /// named after its row number is left alone. Returns whether one changed.
+    fn relabel_rows(
+        &mut self,
+        sheet: NodeId,
+        link: &TransposeLink,
+        source_name: &str,
+        grids: &XGrids,
+    ) -> CoreResult<bool> {
+        let mut moved = Vec::new();
+        for entry in &link.rows {
+            let Some(node) = self.tree().node(entry.column) else {
+                continue;
+            };
+            let Some(meta) = node.as_column().map(Column::meta) else {
+                continue;
+            };
+            let Some(old) = meta.x_prime else {
+                continue;
+            };
+            let Ok(row) = grids.row_of(self.tree(), entry) else {
+                continue;
+            };
+            let now = grids.row_x(self.tree(), row).unwrap_or(None);
+            if now.is_some_and(|x| x.value == old)
+                || !carries_value_label(node.name(), &meta.long_name, old)
+            {
+                continue;
+            }
+            moved.push((entry.column, meta.clone(), row));
+        }
+        // All old names are freed first: a column often takes the value its
+        // neighbour had, and must not be numbered "(2)" for it.
+        for (column, ..) in &moved {
+            let parked = self.free_child_name(sheet, &format!("relabel {column}"))?;
+            self.rename_without_follow(*column, &parked)?;
+        }
+        let changed = !moved.is_empty();
+        for (column, mut meta, row) in moved {
+            let (name, long_name, x_prime) =
+                self.row_column_names(sheet, source_name, grids, row)?;
+            self.rename_without_follow(column, &name)?;
+            meta.long_name = long_name;
+            meta.x_prime = x_prime;
+            self.set_column_meta(column, meta)?;
+        }
+        Ok(changed)
+    }
+
+    /// Name, long name and x' of a "row" column (#784).
     fn row_column_names(
         &self,
         sheet: NodeId,
         source_name: &str,
-        inputs: &[TransposeSourceColumn],
+        grids: &XGrids,
         row: usize,
     ) -> CoreResult<(String, String, Option<f64>)> {
-        let Some(x) = clicked_x(self.tree(), inputs, row) else {
+        // Grids that disagree have no one value: the row number (reachable
+        // by a sheet that follows row numbers only).
+        let Some(x) = grids.row_x(self.tree(), row).unwrap_or(None) else {
             let number = row.saturating_add(1);
             let name = self.free_child_name(sheet, &format!("Row {number}"))?;
             return Ok((name, format!("Row {number} of {source_name}"), None));
@@ -928,6 +1373,14 @@ impl Project {
         for sheet in dead {
             tree.transposes_mut().remove(&sheet);
         }
+    }
+}
+
+/// Makes every column of `link` follow its row number.
+fn follow_row_numbers(link: &mut TransposeLink) {
+    link.follow = FollowMode::RowNumber;
+    for entry in &mut link.rows {
+        entry.value = None;
     }
 }
 
