@@ -12,7 +12,9 @@
 //!   key, so it is the focused one);
 //! - no graph object is selected (`selected_manager_target`: series, free
 //!   text, shape, title or legend; the Object Manager selection is the
-//!   view's): copy-paste of an object is not defined by #149;
+//!   view's): copy-paste of an object is not defined by #149. The gesture is
+//!   then consumed and refused with a message that says to press Esc (#791),
+//!   unless a modal window is open, which keeps the key;
 //! - no input field has focus (`keyboard_focus_outside_grid`): a Ctrl+C in
 //!   a field copies its text.
 //!
@@ -103,17 +105,29 @@ pub(super) fn held_figure_copy_shift(ctx: &egui::Context) -> bool {
     now || before
 }
 
+/// What Ctrl+C or Ctrl+Shift+C on a figure comes to.
+pub(super) enum CopyGesture {
+    /// The figure is copied, with its data when Shift was held.
+    Copy { with_data: bool },
+    /// Something is selected on the graph: nothing is copied, and said (#791).
+    Refused,
+}
+
 /// Is this the "copy the figure" gesture? If so, it **removes** the
-/// `Event::Copy` so that nobody else handles it, and says whether Shift was
-/// held ([`held_figure_copy_shift`]): Ctrl+Shift+C is Copy Graph with Data
-/// (#661), told apart from Ctrl+C by the Shift (`egui-winit` sends the same
-/// `Event::Copy`).
+/// `Event::Copy` so that nobody else handles it, and says whether it copies or
+/// is refused by a selection. Shift held ([`held_figure_copy_shift`]) makes it
+/// Copy Graph with Data (#661), told apart from Ctrl+C by the Shift
+/// (`egui-winit` sends the same `Event::Copy`).
 ///
 /// `view` is the view of the graph that the gesture would target: its selection decides.
-pub(super) fn take_figure_copy_gesture(ctx: &egui::Context, view: &GraphView) -> Option<bool> {
+pub(super) fn take_figure_copy_gesture(
+    ctx: &egui::Context,
+    view: &GraphView,
+) -> Option<CopyGesture> {
+    let selected = selected_manager_target(view).is_some();
     if keyboard_focus_outside_grid(ctx)
         || super::project_manager::owns_keyboard(ctx)
-        || selected_manager_target(view).is_some()
+        || (selected && super::dialogs::modal_shown(ctx))
     {
         return None;
     }
@@ -125,12 +139,16 @@ pub(super) fn take_figure_copy_gesture(ctx: &egui::Context, view: &GraphView) ->
             .retain(|event| !matches!(event, egui::Event::Copy));
         input.events.len() != before
     });
-    taken.then_some(with_data)
+    taken.then_some(if selected {
+        CopyGesture::Refused
+    } else {
+        CopyGesture::Copy { with_data }
+    })
 }
 
 /// Pushes [`Action::CopyGraphFigure`] (Ctrl+C) or [`Action::CopyGraphWithData`]
 /// (Ctrl+Shift+C) if the gesture is the one for the figure of `graph`, framed
-/// by `view`.
+/// by `view`; [`Action::RefuseGraphCopy`] if a selection refuses it.
 pub(super) fn request_figure_copy(
     ctx: &egui::Context,
     view: &GraphView,
@@ -143,8 +161,13 @@ pub(super) fn request_figure_copy(
     if !copy_event_pending(ctx) {
         return;
     }
-    let Some(with_data) = take_figure_copy_gesture(ctx, view) else {
-        return;
+    let with_data = match take_figure_copy_gesture(ctx, view) {
+        Some(CopyGesture::Copy { with_data }) => with_data,
+        Some(CopyGesture::Refused) => {
+            actions.push(Action::RefuseGraphCopy);
+            return;
+        }
+        None => return,
     };
     if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph) {
         let spec = Box::new(view.framed_spec(&spec));
@@ -473,10 +496,11 @@ mod tests {
         session.shutdown().unwrap();
     }
 
-    /// A selected object keeps Ctrl+C: copy-paste of graphical objects is not
-    /// defined by #149, and the event stays readable.
+    /// A selected object refuses Ctrl+C (copy-paste of graphical objects is not
+    /// defined by #149) and says so (#791): one message, the event consumed.
+    /// Witness: return `None` instead of `Refused`.
     #[test]
-    fn a_selected_object_keeps_ctrl_c() {
+    fn a_selected_object_refuses_ctrl_c_with_a_message() {
         let (session, mut app, graph) = bench();
         let ctx = context();
         let tab = Some(Tab::Graph(graph));
@@ -486,16 +510,81 @@ mod tests {
             spec.series_at(series).is_some(),
             "witness: the series exists"
         );
-        app.with_graph_view(graph, |view| view.select_series(Some(series), &spec));
-        let (actions, remaining) = paint_app(&mut app, &ctx, tab, copy_events());
-        assert!(actions.is_empty(), "{actions:?}");
-        assert!(is_copy(&remaining), "the event must stay");
+        let legend = stokesforge_plot::TextTarget::Legend { panel: 0 };
+        for select in [
+            (|view, spec, series, _| view.select_series(Some(series), spec)) as Select,
+            |view, spec, _, legend| view.select_text(Some(legend), spec),
+        ] {
+            app.with_graph_view(graph, |view| select(view, &spec, series, legend));
+            // Ctrl+C and Ctrl+Shift+C alike.
+            for shift in [false, true] {
+                let events = [vec![mods(shift)], copy_events()].concat();
+                let (actions, remaining) = paint_app(&mut app, &ctx, tab, events);
+                assert_eq!(actions, vec![Action::RefuseGraphCopy]);
+                assert!(!is_copy(&remaining), "the event must be consumed");
+                // The memo of Shift is one pass old only.
+                paint_app(&mut app, &ctx, tab, vec![mods(false)]);
+                paint_app(&mut app, &ctx, tab, Vec::new());
+            }
+        }
 
         // Once deselected, the figure goes out: the selection was indeed
         // what decided.
-        app.with_graph_view(graph, |view| view.select_series(None, &spec));
+        app.with_graph_view(graph, |view| view.clear_selection());
         let (actions, _) = paint_app(&mut app, &ctx, tab, copy_events());
-        assert_eq!(actions.len(), 1);
+        assert!(is_plain(&actions, graph), "{actions:?}");
+
+        app.state.dispatch(Action::RefuseGraphCopy);
+        let status = app.state.status().expect("a message");
+        assert!(status.text.contains("Esc"), "{}", status.text);
+        session.shutdown().unwrap();
+    }
+
+    type Select = fn(
+        &mut GraphView,
+        &stokesforge_plot::PlotSpec,
+        stokesforge_plot::SeriesRef,
+        stokesforge_plot::TextTarget,
+    );
+
+    /// A selection does not turn a Ctrl+C meant for someone else into a
+    /// refusal: the Project Manager or an open dialog keeps it. Witnesses: push
+    /// the refusal before the focus tests; drop `modal_shown`.
+    #[test]
+    fn no_refusal_when_the_key_belongs_elsewhere() {
+        let (session, mut app, graph) = bench();
+        let ctx = context();
+        let tab = Some(Tab::Graph(graph));
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec)
+        });
+        super::super::project_manager::set_focus_for_test(&ctx, true);
+        let (actions, remaining) = paint_app(&mut app, &ctx, tab, copy_events());
+        assert!(actions.is_empty(), "{actions:?}");
+        assert!(is_copy(&remaining), "the event stays for the panel");
+        super::super::project_manager::set_focus_for_test(&ctx, false);
+
+        let dialog = |app: &mut StokesForgeApp, events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            let mut remaining = Vec::new();
+            input(&ctx, events, |ui| {
+                app.request_active_figure_copy(ui.ctx(), tab, &mut actions);
+                remaining = ui.input(|input| input.events.clone());
+                super::super::dialogs::modal_read_only(
+                    ui.ctx(),
+                    egui::Id::new("dialog"),
+                    "Dialog",
+                    super::super::dialogs::PlainSize::Default,
+                    |_| {},
+                );
+            });
+            (actions, remaining)
+        };
+        dialog(&mut app, Vec::new());
+        let (actions, remaining) = dialog(&mut app, copy_events());
+        assert!(actions.is_empty(), "{actions:?}");
+        assert!(is_copy(&remaining), "the event stays for the dialog");
         session.shutdown().unwrap();
     }
 

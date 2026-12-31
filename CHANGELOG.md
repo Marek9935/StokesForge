@@ -29,6 +29,11 @@ without a message, see `docs/persistence.md`).
 - With several texts, free texts, shapes or curves selected, the **Text format** and object format toolbars show only the settings they all share: a differing font, size, line width or colour shows an empty box, as in word processors, no alignment button is lit and **Bold** and **Italic** are unpressed (a click puts all the texts in bold or italic, a second one takes it off all). Leaving such a field changes nothing; a typed or picked value applies to all of them (#756).
 - The line color and line width of the Format bar now reach **every selected curve**, in one step of **Undo**, instead of the last clicked one only (#756).
 
+### Fixed
+
+- <kbd>Esc</kbd> on a graph now deselects whatever is selected (legend, title, curve, text, shape, colour bar, layers).
+- <kbd>Ctrl</kbd>+<kbd>C</kbd> on a graph with something selected now says that nothing was copied, instead of doing nothing.
+
 ## [1.3.0] - undated
 
 ### Changed

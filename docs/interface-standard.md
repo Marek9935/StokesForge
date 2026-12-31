@@ -864,6 +864,9 @@ History: #227, #237 (width "a few digits"), #241 (Results panel).
   viewport: a graph behind a window takes none of the figure's keys, #727). The grid keeps its exception
   (empty first); sheet tabs have no Del (the menu is enough,
   `keys.rs`).
+- **Esc on a graph** deselects (#791), after every other use of the key (a
+  dialog, a popup, a field, the pick mode, the Page Layout Mode), one thing per
+  press; only the graph in front of its viewport.
 - **Double-click** (S-K3 → S-R7): text or name (cell, tab, title) → in-place
   editing; object (series, axis) → Properties; empty background of a graph → view
   reset; Project Manager → activates or restores the window, **never

@@ -1789,6 +1789,9 @@ pub enum Action {
         /// Framed spec to copy.
         spec: Box<PlotSpec>,
     },
+    /// Ctrl+C or Ctrl+Shift+C on a graph with a selection (#791): nothing is
+    /// copied, and the status says to deselect first. No command, no history.
+    RefuseGraphCopy,
     /// "Copy All" of a table of computed values (#564): its tab-separated
     /// text and its HTML table, offered together to the system clipboard by the
     /// window ([`AppState::take_table_clipboard`]). No command, no history.
@@ -8659,6 +8662,7 @@ impl AppState {
             Action::ExportGraph { .. }
             | Action::CopyGraphFigure { .. }
             | Action::CopyGraphWithData { .. } => self.export_unless_stale(action),
+            Action::RefuseGraphCopy => self.warn(tr!("status-graph-copy-refused-selection")),
             Action::SetAnnotation {
                 graph,
                 target,
