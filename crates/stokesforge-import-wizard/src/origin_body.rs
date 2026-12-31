@@ -14,7 +14,9 @@ use stokesforge_app_state::tr;
 use stokesforge_import::origin::OriginDesignation;
 use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::Icon;
-use stokesforge_widgets::menu_sections::{caret_button, context_menu, drop_down, MenuEntry};
+use stokesforge_widgets::menu_sections::{
+    caret_button, context_menu, drop_down, toggle_on_hover, MenuEntry,
+};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_widgets::theme;
 
@@ -142,6 +144,7 @@ fn to_and_folder(ui: &mut egui::Ui, state: &AppState, requested: &mut Vec<Action
         Some(ToPick::Layout(value)) => requested.push(Action::SetOriginLayout(value)),
         None => {}
     }
+    let mut buttons = vec![button];
     if let Some(folder) = state.import_folder() {
         let choices = state.import_folder_choices();
         let button = caret_button(
@@ -156,7 +159,9 @@ fn to_and_folder(ui: &mut egui::Ui, state: &AppState, requested: &mut Vec<Action
         if let Some(picked) = picked {
             requested.push(Action::SetImportFolder(picked));
         }
+        buttons.push(button);
     }
+    toggle_on_hover(ui.ctx(), &buttons);
 }
 
 /// The box "Include the columns formulas read" (#556, #557): greyed out, with

@@ -25,6 +25,7 @@ use stokesforge_widgets::hover_help::{help_text, hover_help};
 use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 use stokesforge_widgets::list_row::{with_list_row_height, ListRowBackground, LIST_ROW_HEIGHT};
 use stokesforge_widgets::menu_sections::{caret_button, drop_down, menu_choice, MenuSections};
+use stokesforge_widgets::tab_strip::TAB_STRIP_HEIGHT;
 use stokesforge_widgets::theme::{self, import_color, ImportColor};
 
 /// What the left panel needs to paint one frame.
@@ -257,7 +258,11 @@ fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView) {
     let encoding = recipe.encoding;
     let full = |name: String, value: String| format!("{name}: {value}");
 
-    ui.horizontal(|ui| {
+    // The line of the File | Result tabs, to its right.
+    let line = egui::vec2(ui.available_width(), TAB_STRIP_HEIGHT);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(line, layout, |ui| {
+        ui.set_min_height(TAB_STRIP_HEIGHT);
         ui.label(theme::section_heading(tr!("import-format-title")));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             hover_help(ui, |ui| {

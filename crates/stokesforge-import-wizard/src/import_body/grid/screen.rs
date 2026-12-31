@@ -22,7 +22,7 @@ use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
 use stokesforge_widgets::menu_sections::{
-    caret_button, drop_down, keep_above, menu_choice, MenuEntry, MenuSections,
+    caret_button, drop_down, keep_above, menu_choice, toggle_on_hover, MenuEntry, MenuSections,
 };
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
 use stokesforge_widgets::theme;
@@ -65,7 +65,10 @@ fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportReques
     let status = state.shown_file_status();
     let mut picked = None;
     let mut removed = false;
-    ui.horizontal(|ui| {
+    let row = vec2(ui.available_width(), TAB_STRIP_HEIGHT);
+    let line = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(row, line, |ui| {
+        ui.set_min_height(TAB_STRIP_HEIGHT);
         // The room the end of the row needs: the status of the file, the
         // button to remove it and « Add Files… », measured in the language
         // in use (a longer text must not push the button out of the window).
@@ -161,6 +164,7 @@ fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportReques
             vec2(strip_w, TAB_STRIP_HEIGHT),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
+                ui.spacing_mut().interact_size.y = TAB_STRIP_HEIGHT;
                 // Two strips live on this screen: tell their scroll areas apart.
                 ui.push_id("stokesforge_import_file_tabs", |ui| {
                     tab_strip(
@@ -178,42 +182,45 @@ fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportReques
         if overflow {
             picked = more_files(ui, &tabs, &marks, current, hidden).or(picked);
         }
-        // The state of the file shown, by its icon.
-        if status == ShownFileStatus::Refused {
-            ui.add(icon_image(Icon::Close, IconRole::Danger));
-            ui.label(
-                egui::RichText::new(tr!("import-status-refused"))
-                    .color(ui.visuals().error_fg_color),
-            );
-        } else if let ShownFileStatus::Check(doubts) = status {
-            ui.add(icon_image(Icon::Stale, IconRole::Neutral));
-            ui.label(
-                egui::RichText::new(tr!("import-status-check", count = doubts))
-                    .color(theme::warning_color(ui.visuals().dark_mode)),
-            );
-        } else {
-            ui.add(icon_image(Icon::Check, IconRole::Neutral).tint(theme::help_icon_tint()));
-            ui.label(theme::dimmed_text(tr!("import-status-ready")));
-        }
-        if many
-            && icon_button(
-                ui,
-                Icon::Close,
-                IconRole::Neutral,
-                tr!("import-files-remove"),
-            )
-            .clicked()
-        {
-            removed = true;
-        }
-        let add = ui
-            .add(egui::Button::new(tr!("import-files-add-files")))
-            .on_hover_text(tr!("import-files-add-files", "hint"));
-        if cursors::clickable(add).clicked() {
-            requests.picks.push(Action::PickFile(
-                stokesforge_app_state::file_picker::PickRequest::AddImportFiles,
-            ));
-        }
+        // Flush right, like the buttons of the line below: added from the right.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let add = ui
+                .add(egui::Button::new(tr!("import-files-add-files")))
+                .on_hover_text(tr!("import-files-add-files", "hint"));
+            if cursors::clickable(add).clicked() {
+                requests.picks.push(Action::PickFile(
+                    stokesforge_app_state::file_picker::PickRequest::AddImportFiles,
+                ));
+            }
+            if many
+                && icon_button(
+                    ui,
+                    Icon::Close,
+                    IconRole::Neutral,
+                    tr!("import-files-remove"),
+                )
+                .clicked()
+            {
+                removed = true;
+            }
+            // The state of the file shown, by its icon.
+            if status == ShownFileStatus::Refused {
+                ui.label(
+                    egui::RichText::new(tr!("import-status-refused"))
+                        .color(ui.visuals().error_fg_color),
+                );
+                ui.add(icon_image(Icon::Close, IconRole::Danger));
+            } else if let ShownFileStatus::Check(doubts) = status {
+                ui.label(
+                    egui::RichText::new(tr!("import-status-check", count = doubts))
+                        .color(theme::warning_color(ui.visuals().dark_mode)),
+                );
+                ui.add(icon_image(Icon::Stale, IconRole::Neutral));
+            } else {
+                ui.label(theme::dimmed_text(tr!("import-status-ready")));
+                ui.add(icon_image(Icon::Check, IconRole::Neutral).tint(theme::help_icon_tint()));
+            }
+        });
     });
     if let Some(i) = picked {
         state.set_import_preview_index(i);
@@ -364,6 +371,9 @@ fn grid_tab_row(
         vec2(160.0, TAB_STRIP_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
+            // The strip is a `horizontal`: at the default height it would
+            // start centred and hang below the line.
+            ui.spacing_mut().interact_size.y = TAB_STRIP_HEIGHT;
             ui.push_id("stokesforge_import_view_tabs", |ui| {
                 tab_strip(
                     ui,
@@ -486,8 +496,13 @@ fn import_screen_inner(
         pos2(left_rect.right() + theme::SPACE_SECTION, content.top()),
         content.max,
     );
-    let tabs_rect = Rect::from_min_size(right.min, vec2(right.width(), TAB_STRIP_HEIGHT + 2.0));
-    let body = Rect::from_min_max(pos2(right.left(), tabs_rect.bottom()), right.max);
+    // One line with the title of the left panel; the gap keeps the mark of the
+    // tab clear of the grid.
+    let tabs_rect = Rect::from_min_size(right.min, vec2(right.width(), TAB_STRIP_HEIGHT));
+    let body = Rect::from_min_max(
+        pos2(right.left(), tabs_rect.bottom() + theme::SPACE_ITEM),
+        right.max,
+    );
     let receipt_rect = Rect::from_min_max(
         pos2(avail.left(), content.bottom() + theme::SPACE_ITEM),
         avail.max,
@@ -643,6 +658,7 @@ pub(crate) fn footer_buttons(
         Icon::CaretUp,
     );
     drop_down(&button, |ui| destination_menu(ui, state));
+    let mut buttons = vec![button];
     // The folder of the new workbooks: unused when importing into the active
     // workbook, so greyed out then.
     let choices = state.import_folder_choices();
@@ -658,12 +674,15 @@ pub(crate) fn footer_buttons(
         );
         let shown = ui.add_enabled_ui(!into_active, |ui| {
             let button = caret_button(ui, label, Icon::CaretUp);
-            drop_down(&button, |ui| import_to::folder_menu(ui, &choices, &folder)).flatten()
+            let picked =
+                drop_down(&button, |ui| import_to::folder_menu(ui, &choices, &folder)).flatten();
+            (button, picked)
         });
         shown
             .response
             .on_disabled_hover_text(tr!("disabled-import-folder-active-book"));
-        let picked = shown.inner;
+        let (button, picked) = shown.inner;
+        buttons.push(button);
         if let Some(picked) = picked {
             state.dispatch(Action::SetImportFolder(picked));
         }
@@ -674,6 +693,8 @@ pub(crate) fn footer_buttons(
         Icon::CaretUp,
     );
     drop_down(&button, |ui| template_menu(ui, state, requests));
+    buttons.push(button);
+    toggle_on_hover(ui.ctx(), &buttons);
 }
 
 fn destination_menu(ui: &mut egui::Ui, state: &mut AppState) {
@@ -984,5 +1005,144 @@ mod tests {
         footer.pass(Vec::new());
         assert!(!footer.is_open(), "Escape closes it");
         assert!(footer.asked.is_empty(), "{:?}", footer.asked);
+    }
+
+    /// #770: with one footer menu open, passing over another button opens its
+    /// menu, as the titles of the menu bar do; at rest, hovering opens nothing.
+    /// The folder list leaves no strip of its own above the rule. Witnesses: no
+    /// `toggle_on_hover`; the end margin of `page_scroll_area` in the list.
+    #[test]
+    fn the_footer_menus_switch_on_hover() {
+        let mut footer = Footer::new();
+        let to = footer.at(&tr!("import-footer-to", value = ""));
+        let folder = footer.at(&tr!("import-footer-folder", value = ""));
+        let template = footer.at(&tr!("import-footer-template", value = ""));
+        let per_file = tr!("import-destination-each");
+        let new_folder = tr!("import-folder-new");
+        let hover = |footer: &mut Footer, pos| {
+            footer.pass(vec![egui::Event::PointerMoved(pos)]);
+            for _ in 0..3 {
+                footer.pass(Vec::new());
+            }
+        };
+
+        hover(&mut footer, template);
+        assert!(!footer.is_open(), "at rest, hovering opens nothing");
+
+        footer.click(to);
+        assert!(footer.find(&per_file).is_some(), "To: opens");
+        hover(&mut footer, template);
+        assert!(footer.is_open(), "Template opens on hover");
+        assert!(footer.find(&per_file).is_none(), "To: closed");
+
+        hover(&mut footer, folder);
+        assert!(!footer.is_open(), "Template closed");
+        let root = footer
+            .shown
+            .iter()
+            .filter(|t| t.text == tr!("import-folder-root"))
+            .max_by(|a, b| a.center.y.total_cmp(&b.center.y))
+            .expect("the root row")
+            .center;
+        let new = footer.at(&new_folder);
+        // One row of 22 and the rule of 3.
+        assert!(
+            (new.y - root.y - 25.0).abs() < 1.0,
+            "a strip without an entry: {} between the rows",
+            new.y - root.y
+        );
+
+        hover(&mut footer, to);
+        assert!(footer.find(&per_file).is_some(), "back to To:");
+        assert!(footer.find(&new_folder).is_none(), "Folder: closed");
+    }
+
+    /// #770: the band above the content lies on common lines. The title of the
+    /// left panel, the File | Result tabs and their buttons share one; the file
+    /// tab, its state and « Add Files… » another, which ends flush with « Show
+    /// Guide »; nothing paints over the mark of the selected « File » tab.
+    /// Witnesses: the strip at its default height; no gap above the grid; the
+    /// state of the file added from the left.
+    #[test]
+    fn the_top_band_is_aligned_and_the_tab_mark_is_clear() {
+        let mut bench = bench(&crate::import_body::test_bench::kinetic_630_by_241());
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..4 {
+            crate::import_body::test_bench::paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        let shapes = crate::import_body::test_bench::shapes(
+            &ctx,
+            &mut bench.state,
+            &mut actions,
+            Vec::new(),
+        );
+        let shown = texts(&shapes);
+        let at = |text: String| {
+            shown
+                .iter()
+                .find(|t| t.text == text)
+                .unwrap_or_else(|| panic!("{text} not painted: {shown:?}"))
+                .center
+        };
+        let tab = at(tr!("import-grid-view-file"));
+        for other in [
+            tr!("import-format-title"),
+            tr!("import-grid-view-result"),
+            tr!("import-grid-unfold"),
+            tr!("import-guide-show"),
+        ] {
+            let y = at(other.clone()).y;
+            assert!((y - tab.y).abs() <= 1.0, "{other}: {y} against {}", tab.y);
+        }
+        let name = at("jasco.csv".to_owned());
+        for other in [
+            tr!("import-status-check", count = 2),
+            tr!("import-files-add-files"),
+        ] {
+            let y = at(other.clone()).y;
+            assert!((y - name.y).abs() <= 1.0, "{other}: {y} against {}", name.y);
+        }
+        // The frame of a button: the smallest filled rectangle around its text.
+        let right_of = |centre: egui::Pos2| {
+            shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.rect.contains(centre) => Some(r.rect),
+                    _ => None,
+                })
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .expect("a button frame")
+                .right()
+        };
+        let add = right_of(at(tr!("import-files-add-files")));
+        let guide = right_of(at(tr!("import-guide-show")));
+        assert!((add - guide).abs() <= 1.0, "right edges {add} and {guide}");
+
+        let (index, mark) = shapes
+            .iter()
+            .enumerate()
+            .find_map(|(i, s)| match &s.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == theme::accent()
+                        && (r.rect.height() - 2.0).abs() < 0.1
+                        && r.rect.x_range().contains(tab.x)
+                        && r.rect.top() > tab.y =>
+                {
+                    assert!(s.clip_rect.contains_rect(r.rect), "the mark is clipped");
+                    Some((i, r.rect))
+                }
+                _ => None,
+            })
+            .expect("the mark of the File tab");
+        let over: Vec<Rect> = shapes[index + 1..]
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill.a() > 0 => Some(r.rect.intersect(s.clip_rect)),
+                _ => None,
+            })
+            .filter(|r| r.intersect(mark).is_positive())
+            .collect();
+        assert!(over.is_empty(), "{over:?} paints over the mark {mark}");
     }
 }

@@ -215,6 +215,8 @@ join its layer and its group.
 ### Import windows (#770)
 
 The drop-downs are menus: they open from a `caret_button` through `drop_down`.
+The buttons of the footer (`To:`, `Folder:`, `Template:`) switch on hover like
+the titles of the menu bar.
 
 | Button | Menu |
 |---|---|
@@ -291,9 +293,9 @@ without a click. With the bar at rest, hovering opens nothing. If the pointer
 heads toward the open popup (a diagonal toward an entry that crosses the
 neighboring title), no switch happens; the switch happens as soon as the
 pointer no longer aims at the popup (`is_moving_towards_rect` tolerance, as for
-egui's submenus). A single piece of code, `toggle_on_hover` (`app/menus.rs`),
-shared by the active tab and the detached window. A click on the title that is
-already open closes it.
+egui's submenus). A single piece of code, `toggle_on_hover`
+(`menu_sections.rs`), shared with the drop-down buttons that stand side by side
+in a footer (#770). A click on the title that is already open closes it.
 
 ## Adding an entry
 

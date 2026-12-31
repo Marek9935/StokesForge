@@ -138,7 +138,9 @@ pub(super) fn folder_menu(
     let mut pick = None;
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
+        // No end margin: in a menu it is a strip without an entry (#764).
         theme::page_scroll_area()
+            .content_margin(egui::Margin::ZERO)
             .max_height(260.0)
             .auto_shrink([true, true])
             .id_salt("stokesforge_import_folder_list")
