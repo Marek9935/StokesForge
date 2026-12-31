@@ -104,6 +104,7 @@ mod import_check;
 mod import_folder;
 mod import_grid;
 mod import_plans;
+mod import_result;
 mod import_template;
 mod import_tocheck;
 mod object_edit;
@@ -136,6 +137,7 @@ pub use import_grid::{
     row_of_line, spans_of, zones_in, zones_of, GridCmd, Kv, LineRoleCmd, LinesView, Row, Spans,
     Zone, FOLD_KEEP, FOLD_MIN, ROLE_CMDS, ZONES,
 };
+pub use import_result::{ResultColumn, ResultPreview, ResultSheet};
 pub use import_template::{
     automatic_conditions, condition_sentence, doubt_text, template_count_warnings, template_rules,
     AutoCondition, ConditionRow, ManageState, Offer, RememberedAnswer, SaveDraft, TemplateRow,
@@ -2577,9 +2579,25 @@ fn cell_in(
     number: fn(f64) -> String,
     missing_text: &str,
 ) -> String {
-    let Some(column) = tree.node(column).and_then(Node::as_column) else {
-        return String::new();
-    };
+    tree.node(column)
+        .and_then(Node::as_column)
+        .map_or_else(String::new, |column| {
+            column_cell(column, row, number, missing_text)
+        })
+}
+
+/// What the grid paints for row `row` of a column that is not in the project
+/// yet (the preview of the Import window, #807).
+pub(crate) fn column_display_text(column: &Column, row: usize) -> String {
+    column_cell(column, row, format_grid, MISSING_TEXT_DISPLAY)
+}
+
+fn column_cell(
+    column: &Column,
+    row: usize,
+    number: fn(f64) -> String,
+    missing_text: &str,
+) -> String {
     // A **mixed** column is read by `Column::cell`, not by `Column::get`:
     // only this path tells an empty cell (`Empty`) from a text cell
     // without a value — which `get` confuses, both as `Cell::Text(None)`.
@@ -4165,6 +4183,8 @@ pub struct ImportState {
     /// Bytes of the chosen files, read once per path (the file
     /// is no longer reread each frame).
     bytes: std::cell::RefCell<ImportBytesCache>,
+    /// The workbook the import would create, built once per reading (#807).
+    result: std::cell::RefCell<Option<import_result::Cached>>,
     /// What the detector and the templates said about each file, and the
     /// recipe edited per kind of file.
     pub auto: ImportAuto,
@@ -9258,6 +9278,7 @@ impl AppState {
             seen_recipe: recipe.clone(),
             recipe,
             bytes: Default::default(),
+            result: Default::default(),
             auto: ImportAuto::default(),
             cache: Default::default(),
             checks: ImportChecks::default(),

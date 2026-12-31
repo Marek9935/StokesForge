@@ -465,7 +465,6 @@ import-delimiter-fixed = Fixed width
 import-column-names = Column names
 
 # Step 4: columns.
-import-columns-values = Values
 
 # Step 5: metadata.
 

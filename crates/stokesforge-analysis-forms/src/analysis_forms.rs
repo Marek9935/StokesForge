@@ -454,17 +454,20 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
             edited.response.on_hover_text(&shown);
         }
         // The list: the columns of the series' workbook, whatever their number.
-        egui::ComboBox::from_id_salt(id.with("aux"))
-            .selected_text("")
-            .width(0.0)
-            .show_ui(ui, |ui| {
+        stokesforge_widgets::form::drop_list(
+            ui,
+            egui::ComboBox::from_id_salt(id.with("aux"))
+                .selected_text("")
+                .width(0.0),
+            |ui| {
                 for (y, label) in &candidates {
                     let current = form.aux.as_ref().is_some_and(|a| a.y == *y);
                     if ui.selectable_label(current, label).clicked() {
                         picked = Some(aux_for(tree, *y));
                     }
                 }
-            });
+            },
+        );
         // Browse the project and click the column (#630): the window steps aside.
         if ui
             .button(tr!("analysis-pick-button"))
@@ -537,17 +540,20 @@ fn references_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, 
             if !shown.is_empty() && !edited.response.has_focus() {
                 edited.response.on_hover_text(&shown);
             }
-            egui::ComboBox::from_id_salt(id.with(("reference", row)))
-                .selected_text("")
-                .width(0.0)
-                .show_ui(ui, |ui| {
+            stokesforge_widgets::form::drop_list(
+                ui,
+                egui::ComboBox::from_id_salt(id.with(("reference", row)))
+                    .selected_text("")
+                    .width(0.0),
+                |ui| {
                     for (y, label) in candidates.iter().filter(|(y, _)| !others.contains(y)) {
                         let current = form.references[row].as_ref().is_some_and(|a| a.y == *y);
                         if ui.selectable_label(current, label).clicked() {
                             picked.push((row, aux_for(tree, *y)));
                         }
                     }
-                });
+                },
+            );
             if ui
                 .button(tr!("analysis-pick-button"))
                 .on_hover_text(tr!("analysis-pick-button", "hint"))
@@ -1493,13 +1499,15 @@ fn graph_target(
             .map(|(_, name)| name.clone())
             .unwrap_or_default();
         rows.field(|ui| {
-            egui::ComboBox::from_id_salt(id.with("target-graph"))
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
+            stokesforge_widgets::form::drop_list(
+                ui,
+                egui::ComboBox::from_id_salt(id.with("target-graph")).selected_text(shown),
+                |ui| {
                     for (graph, name) in graphs {
                         ui.selectable_value(&mut form.graph, Some(*graph), name);
                     }
-                });
+                },
+            );
         });
     }
 }

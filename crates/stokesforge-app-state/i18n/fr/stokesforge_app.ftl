@@ -466,7 +466,6 @@ import-delimiter-fixed = Largeur fixe
 import-column-names = Noms des colonnes
 
 # Étape 4 : colonnes.
-import-columns-values = Valeurs
 
 # Étape 5 : métadonnées.
 

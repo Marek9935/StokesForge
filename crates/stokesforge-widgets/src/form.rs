@@ -34,7 +34,7 @@ use crate::theme;
 use stokesforge_ui_memory::{Key, Slot};
 
 use crate::hover_help::help_beside;
-use crate::menu_sections::keep_above;
+use crate::menu_sections::{keep_above, rows_of_a_list};
 
 /// A form being painted: see [`form`].
 pub struct Form<'a> {
@@ -427,7 +427,8 @@ impl<T> ChoiceOption<T> {
 }
 
 /// The application's drop-down list: egui's `ComboBox`, its list kept above
-/// the window it belongs to. What [`choice_by`] drops from four options, and
+/// the window it belongs to, its rows touching like a menu's (#809, guard
+/// `drop_down_lists_go_through_drop_list`). What [`choice_by`] drops from four options, and
 /// what a list with sections or a field of its own is made of.
 pub fn drop_list(
     ui: &mut egui::Ui,
@@ -439,6 +440,7 @@ pub fn drop_list(
     let response = combo
         .show_ui(ui, |ui| {
             keep_above(ui.ctx(), window, ui.layer_id());
+            rows_of_a_list(ui);
             contents(ui);
             shown = Some((ui.layer_id(), ui.min_rect().height()));
         })
@@ -738,6 +740,49 @@ mod tests {
             });
         }
         assert!(overflow <= 0.5, "{overflow}");
+    }
+
+    /// #809: the rows of a drop-down list touch. A click between two of them
+    /// picks one, it does not close the list on nothing. Witness: egui's own
+    /// spacing, which leaves a gap between the rows.
+    #[test]
+    fn a_click_between_two_rows_of_a_list_picks_one() {
+        let context = context();
+        let options = [
+            ChoiceOption::new(0, "Alpha"),
+            ChoiceOption::new(1, "Bravo"),
+            ChoiceOption::new(2, "Charlie"),
+            ChoiceOption::new(3, "Delta"),
+        ];
+        let mut value = 0;
+        let mut content = |ui: &mut egui::Ui| {
+            choice(ui, "list", &mut value, &options);
+        };
+        let place = |shapes: &[egui::epaint::ClippedShape], label: &str| {
+            texts(shapes)
+                .iter()
+                .find(|t| t.text == label)
+                .unwrap()
+                .center
+        };
+        image(&context, Vec::new(), &mut content);
+        let closed = image(&context, Vec::new(), &mut content);
+        click(
+            &context,
+            place(&closed, "Alpha"),
+            egui::PointerButton::Primary,
+            &mut content,
+        );
+        image(&context, Vec::new(), &mut content);
+        let open = image(&context, Vec::new(), &mut content);
+        let (b, c) = (place(&open, "Bravo"), place(&open, "Charlie"));
+        click(
+            &context,
+            egui::pos2(b.x, (b.y + c.y) / 2.0),
+            egui::PointerButton::Primary,
+            &mut content,
+        );
+        assert!(value == 1 || value == 2, "picked {value}");
     }
 
     /// S-C1, S-C2: 2–3 options as radios, side by side as long as each label

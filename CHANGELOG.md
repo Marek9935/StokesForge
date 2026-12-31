@@ -42,6 +42,9 @@ without a message, see `docs/persistence.md`).
 ### Fixed
 
 - **Import window**: a list or menu no longer opens behind the window or under the guide (#770).
+- **Import window**: the data handle goes up to the first line of the file (#806).
+- **Import window**: the **Result** tab shows the worksheet to come, its columns side by side under their header rows with the values read, instead of one line per column (#807).
+- Drop-down lists: a click between two rows no longer closes the list; rows touch, as in menus (#809).
 - <kbd>Esc</kbd> on a graph now deselects whatever is selected (legend, title, curve, text, shape, colour bar, layers).
 - <kbd>Ctrl</kbd>+<kbd>C</kbd> on a graph with something selected now says that nothing was copied, instead of doing nothing.
 

@@ -10,10 +10,10 @@
 //! through [`import_contents`], then [`apply_requests`] with how the window ended.
 
 mod grid;
+mod result;
 #[cfg(test)]
 mod test_bench;
 
-use stokesforge_app_state::errors;
 use stokesforge_app_state::state::{Action, AppState, GridCmd, LineRoleCmd};
 use stokesforge_app_state::tr;
 use stokesforge_import::sniff::{AutoWhat, SniffRefusal};
@@ -32,19 +32,6 @@ fn role_color(role: LineRoleCmd, dark: bool) -> Option<egui::Color32> {
         LineRoleCmd::DataEnd => import_color(dark, ImportColor::Footer),
         LineRoleCmd::Clear => return None,
     })
-}
-
-/// Label of the role of a column in the result table.
-fn column_role_label(role: stokesforge_import::ColumnRoleChoice) -> String {
-    use stokesforge_import::ColumnRoleChoice;
-    match role {
-        ColumnRoleChoice::Auto => tr!("common-auto"),
-        ColumnRoleChoice::X => "X".to_string(),
-        ColumnRoleChoice::Y => "Y".to_string(),
-        ColumnRoleChoice::XError => tr!("column-role-x-error"),
-        ColumnRoleChoice::YError => tr!("column-role-y-error"),
-        ColumnRoleChoice::Ignore => tr!("import-option-none"),
-    }
 }
 
 /// Two options of the same variant, whatever they carry: choosing one again
@@ -78,68 +65,6 @@ fn column_letters(mut index: usize) -> String {
         index = index / 26 - 1;
     }
     letters.iter().rev().collect()
-}
-
-/// "Result" tab: one row per imported column, from the real
-/// parse of the file shown.
-fn import_result_table(ui: &mut egui::Ui, state: &AppState) {
-    let table = match state.import_preview() {
-        None => {
-            ui.weak(tr!("import-preview-empty"));
-            return;
-        }
-        Some(Err(message)) => {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                errors::import::read_message(&message),
-            );
-            return;
-        }
-        Some(Ok(table)) => table,
-    };
-    let Some(import) = state.import_state() else {
-        return;
-    };
-    ui.weak(tr!("import-result-count", count = table.columns.len()));
-    let dash = "–";
-    let opt = |text: &Option<String>| text.clone().unwrap_or_else(|| dash.to_string());
-    // RAW-SCROLL(#347): table preview, rows are the content: no end margin
-    egui::ScrollArea::both()
-        .id_salt("stokesforge_import_result_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            egui::Grid::new("stokesforge_import_result_grid")
-                .striped(true)
-                .spacing([14.0, 3.0])
-                .show(ui, |ui| {
-                    for title in [
-                        "#".to_string(),
-                        tr!("column-long-name"),
-                        tr!("column-units"),
-                        tr!("column-comments"),
-                        tr!("column-x-prime"),
-                        tr!("column-role"),
-                        tr!("import-columns-values"),
-                    ] {
-                        ui.label(stokesforge_widgets::theme::table_header(title));
-                    }
-                    ui.end_row();
-                    for (index, column) in table.columns.iter().enumerate() {
-                        ui.label(column_letters(index));
-                        ui.label(opt(&column.long_name));
-                        ui.label(opt(&column.unit));
-                        ui.label(opt(&column.comment));
-                        ui.label(
-                            column
-                                .x_prime
-                                .map_or(dash.to_string(), |value| format!("{value}")),
-                        );
-                        ui.label(column_role_label(import.recipe.column_role(index)));
-                        ui.label(column.values.len().to_string());
-                        ui.end_row();
-                    }
-                });
-        });
 }
 
 // -- Automatic choices ---------------------------------------------------
