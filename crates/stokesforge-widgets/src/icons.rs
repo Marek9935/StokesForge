@@ -80,6 +80,8 @@ pub enum Icon {
     PlotBar,
     Bold,
     Italic,
+    /// The size of a text (#756).
+    TextSize,
     Subscript,
     Superscript,
     Formula,
@@ -307,6 +309,11 @@ const VARIANTS: &[(Icon, IconRole, Svg)] = &[
         Icon::Italic,
         IconRole::Neutral,
         svg!("text-italic.neutral.svg"),
+    ),
+    (
+        Icon::TextSize,
+        IconRole::Neutral,
+        svg!("text-aa.neutral.svg"),
     ),
     (
         Icon::Subscript,

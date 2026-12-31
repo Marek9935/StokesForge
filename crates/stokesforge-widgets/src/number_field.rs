@@ -279,6 +279,8 @@ pub(crate) fn number_field_core<T: Number>(
     // "Auto" entry; the presets are then shifted by one notch.
     let offset = usize::from(quantity.auto == AutoKind::Field);
     let focused = ctx.memory(|memory| memory.has_focus(id));
+    // Several differing values (#756): no value to step from.
+    let stepless = page.is_some_and(TargetPage::is_multiple);
 
     // — Keyboard, before the field: the `TextEdit` would take ↑/↓ and Enter. —
     // Escape closes the list without giving the value back (S-F7). egui itself
@@ -315,7 +317,7 @@ pub(crate) fn number_field_core<T: Number>(
                 }
                 presets.open = false;
             }
-        } else {
+        } else if !stepless {
             let steps = i32::from(key(ui, &keys::KEY_SHIFT_ARROW_UP)) * 10
                 - i32::from(key(ui, &keys::KEY_SHIFT_ARROW_DOWN)) * 10
                 + i32::from(key(ui, &keys::KEY_ARROW_UP))
@@ -406,7 +408,7 @@ pub(crate) fn number_field_core<T: Number>(
     // — Wheel (#233, #235): hovering is enough, without focus; one notch = the
     // neighboring preset. A field without a list never reacts: the window
     // scrolls. —
-    if has_presets && response.hovered() && !presets.open {
+    if has_presets && !stepless && response.hovered() && !presets.open {
         let notches = wheel_notches(ui);
         if notches != 0 {
             let moved = step_preset(quantity, current, notches);

@@ -87,9 +87,27 @@ pub use stokesforge_render::{bind_spec, AutoMargins, FigureTexts, FontChoice};
 /// still takes `size` as a parameter.
 pub const DEFAULT_SIZE: (u32, u32) = pipeline::DEFAULT_FIGURE_SIZE;
 
+/// Whether measuring `spec` needs Typst: a title is there, or the tick numbers
+/// of an axis have a font or a face of their own (#756), which sizes its band.
+fn needs_typst(spec: &PlotSpec) -> bool {
+    let titled = (spec.title_visible && !spec.title.is_empty())
+        || spec
+            .panels
+            .iter()
+            .any(|panel| panel.title_visible && !panel.title.is_empty());
+    titled
+        || spec.panels.iter().any(|panel| {
+            [&panel.bottom, &panel.left].into_iter().any(|axis| {
+                !axis.tick_label_family.trim().is_empty()
+                    || axis.tick_label_bold
+                    || axis.tick_label_italic
+            })
+        })
+}
+
 /// Runs `run` on a throwaway backend that measures text the way the export
-/// does, Typst included (invariant 4). Typst is only built when a title is
-/// there to measure.
+/// does, Typst included (invariant 4). Typst is only built when something
+/// needs it ([`needs_typst`]).
 fn with_probe<R, E>(
     spec: &PlotSpec,
     measurer: &TextMeasurer,
@@ -103,12 +121,7 @@ where
 {
     use plotters::drawing::IntoDrawingArea;
     let mut buffer = String::new();
-    let titled = (spec.title_visible && !spec.title.is_empty())
-        || spec
-            .panels
-            .iter()
-            .any(|panel| panel.title_visible && !panel.title.is_empty());
-    if !titled {
+    if !needs_typst(spec) {
         let probe =
             MeasuredSvgBackend::with_string(&mut buffer, (1, 1), measurer).into_drawing_area();
         return Ok(run(&probe)?);
@@ -394,7 +407,7 @@ fn freeze_axis(axis: &mut stokesforge_plot::AxisSpec, drawn: (f64, f64)) -> bool
 }
 
 /// Draws `plot` once on a throwaway SVG backend that measures like the export
-/// (Typst included when a title is there) and returns the geometry.
+/// (Typst included when [`needs_typst`]) and returns the geometry.
 fn draw_geometry(
     plot: &ResolvedPlot<'_>,
     size: (u32, u32),
@@ -404,12 +417,7 @@ fn draw_geometry(
 ) -> Result<DrawnPlot, SvgError> {
     let spec = plot.spec;
     let mut buffer = String::new();
-    let titled = (spec.title_visible && !spec.title.is_empty())
-        || spec
-            .panels
-            .iter()
-            .any(|panel| panel.title_visible && !panel.title.is_empty());
-    if !titled {
+    if !needs_typst(spec) {
         let backend = MeasuredSvgBackend::with_string(&mut buffer, size, measurer);
         return Ok(pipeline::draw_with_texts(backend, plot, texts)?);
     }

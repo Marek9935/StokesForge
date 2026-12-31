@@ -1064,7 +1064,9 @@ fn graph_context_menu(
         } else {
             match component {
                 Some(PlotComponent::Text(text)) => Some(VisibilityTarget::Text(text)),
-                Some(PlotComponent::Axis { panel, side }) => axis_target(view, panel, side),
+                Some(
+                    PlotComponent::Axis { panel, side } | PlotComponent::TickLabels { panel, side },
+                ) => axis_target(view, panel, side),
                 _ => None,
             }
         };
@@ -1795,7 +1797,7 @@ fn plot_target(
         None => PlotTarget::Background,
         Some(PlotComponent::Title) => PlotTarget::Title,
         Some(PlotComponent::PlotArea { .. }) => PlotTarget::PlotArea,
-        Some(PlotComponent::Axis { panel, side }) => {
+        Some(PlotComponent::Axis { panel, side } | PlotComponent::TickLabels { panel, side }) => {
             PlotTarget::Axis(place(drawn_index(panel), field_of(side)))
         }
         // The context menu reads the free text through `GraphView::annotation_at`,
@@ -1809,6 +1811,7 @@ fn plot_target(
             TextTarget::Title => PlotTarget::Title,
             TextTarget::PanelTitle { .. } => PlotTarget::LayerTitle,
             TextTarget::AxisTitle { panel, side } => PlotTarget::AxisTitle(place(panel, side)),
+            TextTarget::TickLabels { panel, side } => PlotTarget::Axis(place(panel, side)),
             TextTarget::Legend { .. } => PlotTarget::Legend,
             TextTarget::ColorBar { .. } => PlotTarget::ColorBar,
         },
@@ -3705,6 +3708,104 @@ pub(super) mod tests {
         }
     }
 
+    /// The middle one of the points of the figure on the component `wanted`.
+    fn point_on(painted: &PaintedGraph, wanted: PlotComponent) -> egui::Pos2 {
+        let points: Vec<_> = (0..700)
+            .flat_map(|y| (0..900).map(move |x| egui::pos2(x as f32, y as f32)))
+            .filter(|at| painted.view.component_at(*at) == Some(wanted))
+            .collect();
+        *points
+            .get(points.len() / 2)
+            .expect("the component is drawn")
+    }
+
+    /// #756: a click on the numbers of an axis selects them (the top mirror
+    /// stands for its source), Ctrl + click adds and removes them, a click on
+    /// the line chooses the axis as before, Ctrl + drag on the numbers still
+    /// pans that scale and Escape clears. Witnesses: `tick_labels_clicked`
+    /// left out of the click (nothing selected); the pan taken for a drag of
+    /// the labels.
+    #[test]
+    fn a_click_on_tick_numbers_selects_them_and_on_the_line_the_axis() {
+        use stokesforge_render_egui::{AxisSide as Drawn, TextTarget, TreeNode};
+        let side = |side| TextTarget::TickLabels { panel: 0, side };
+        let (bottom, left) = (
+            side(stokesforge_plot::AxisSide::Bottom),
+            side(stokesforge_plot::AxisSide::Left),
+        );
+        let mut spec = PlotSpec::empty("Figure");
+        let top = &mut spec.panels.get_mut(0).unwrap().top;
+        top.visible = true;
+        top.mirror = true;
+        top.tick_labels = true;
+        let mut painted = PaintedGraph::new(spec.clone());
+        let numbers = |side| PlotComponent::TickLabels { panel: 0, side };
+        let x = point_on(&painted, numbers(Drawn::Bottom));
+        let y = point_on(&painted, numbers(Drawn::Left));
+        let mirror = point_on(&painted, numbers(Drawn::Top));
+        let line = point_on(
+            &painted,
+            PlotComponent::Axis {
+                panel: 0,
+                side: Drawn::Bottom,
+            },
+        );
+        let primary = egui::PointerButton::Primary;
+        let (none, ctrl) = (egui::Modifiers::NONE, egui::Modifiers::COMMAND);
+
+        painted.click(mirror, primary, none);
+        assert_eq!(painted.view.selected_text(), Some(bottom), "the mirror");
+        painted.click(x, primary, none);
+        assert_eq!(painted.view.selected_text(), Some(bottom));
+        assert_eq!(painted.view.chosen_tree_node(), None);
+        painted.click(y, primary, ctrl);
+        assert_eq!(painted.view.selected_object_set().len(), 2);
+        assert_eq!(painted.view.selected_text(), Some(left));
+        painted.click(y, primary, ctrl);
+        assert_eq!(painted.view.selected_object_set().len(), 1);
+
+        painted.click(line, primary, none);
+        assert_eq!(painted.view.selected_text(), None, "the line");
+        assert!(matches!(
+            painted.view.chosen_tree_node(),
+            Some(TreeNode::Axis(0, stokesforge_plot::AxisSide::Bottom))
+        ));
+
+        painted.click(x, primary, none);
+        let range = |painted: &PaintedGraph| {
+            let framed = painted.view.framed_spec(&spec);
+            let panel = &framed.panels[0];
+            (panel.bottom.clone(), panel.left.clone())
+        };
+        let before = range(&painted);
+        painted.frame(vec![
+            egui::Event::ModifiersChanged(ctrl),
+            egui::Event::PointerMoved(x),
+        ]);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: primary,
+            pressed,
+            modifiers: ctrl,
+        };
+        painted.frame(vec![button(x, true)]);
+        let to = x + egui::vec2(60.0, 0.0);
+        painted.frame(vec![egui::Event::PointerMoved(to)]);
+        painted.frame(vec![egui::Event::PointerMoved(to)]);
+        painted.frame(vec![button(to, false)]);
+        let after = range(&painted);
+        assert_ne!(after.0, before.0, "the X scale panned");
+        assert_eq!(after.1, before.1, "that scale only");
+        assert_eq!(painted.view.selected_text(), Some(bottom));
+
+        painted.frame(vec![
+            egui::Event::ModifiersChanged(none),
+            stokesforge_ui_testkit::key(egui::Key::Escape),
+        ]);
+        assert_eq!(painted.view.selected_text(), None, "Escape");
+        assert!(painted.actions.is_empty(), "{:?}", painted.actions);
+    }
+
     /// #737: a right-click on an axis of the figure chooses its row, unless a
     /// text stays selected, then no node is kept. Witness: drop
     /// `drop_node_under_selection` in `graph_context_menu`.
@@ -5230,6 +5331,11 @@ pub(super) mod tests {
             },
             TextTarget::Legend { panel: 0 },
             TextTarget::ColorBar { panel: 0 },
+            // #756: the tick numbers too.
+            TextTarget::TickLabels {
+                panel: 0,
+                side: AxisSide::Bottom,
+            },
         ] {
             let mut view = GraphView::new();
             view.select_text(Some(text), &spec(&state));
@@ -5255,6 +5361,9 @@ pub(super) mod tests {
                 run(&state, &mut view, false).is_empty(),
                 "{text:?}: already hidden"
             );
+            state.dispatch(Action::Undo);
+            assert_eq!(text.visible(&spec(&state)), Some(true), "{text:?}: undone");
+            state.dispatch(Action::Redo);
         }
         session.shutdown().unwrap();
     }

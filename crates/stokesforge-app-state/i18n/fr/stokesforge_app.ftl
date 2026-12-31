@@ -1018,6 +1018,7 @@ plot-target-color-bar = Barre de couleurs
 
 plot-color-auto-contrast = Auto (contraste avec le fond)
 plot-color-auto-graph = Auto (couleur du graphe)
+plot-color-auto-axis = Auto (couleur de l'axe)
 plot-color-auto-white = Auto (blanc)
 plot-color-same-as-line = Comme le trait
 
@@ -1035,6 +1036,8 @@ plot-axes-title-size = Taille du titre de l'axe
     .hint = Taille du titre de l'axe, en points. Auto suit l'échelle du texte
 plot-axes-tick-label-size = Taille des étiquettes de graduation
     .hint = Taille des nombres de cet axe, en points. Auto suit l'échelle du texte
+plot-axes-tick-label-color = Couleur des étiquettes de graduation
+    .hint = Couleur des nombres de cet axe ; le trait et les graduations gardent la couleur de l'axe
 plot-general-background = Fond
     .hint = Sur fond sombre, les couleurs Auto passent au blanc
 plot-general-text-color = Couleur du texte
@@ -1187,7 +1190,7 @@ plot-axes-tick-both = Des deux côtés
 plot-axes-show-mirror = Afficher l'axe miroir
     .hint = Même échelle que l'axe opposé. Seul celui du haut peut avoir un titre, avec une unité
 plot-axes-color = Couleur de l'axe
-    .hint = Trait, graduations et nombres de l'axe ; le quadrillage la reprend, estompée
+    .hint = Trait, graduations et nombres de l'axe (sauf réglage dans Étiquettes) ; le quadrillage la reprend, estompée
 
 # Onglet Séries
 

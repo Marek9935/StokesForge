@@ -406,6 +406,12 @@ non-default value (`v1-before-text-settings` keeps the previous one, which reads
 back with Auto tick numbers). An older version that re-saves the file drops it
 without a message.
 
+`AxisSpecRecord` also gained `tick_label_family`, `tick_label_bold`,
+`tick_label_italic` and `tick_label_color` (#756: the font, face and colour of
+the tick numbers), each written only when set, so an unstyled axis writes the
+same bytes and `FORMAT_VERSION` did not move. An older version drops them when
+it saves.
+
 ## Regular Grid: the empty space around the grid (#505)
 
 `PlotSpecRecord` gained `grid_slack` (`Option<GridSlackRecord>`: `left`, `top`,
@@ -950,7 +956,10 @@ keeps the frame, which is what an older record reads as. The colour bar's own fo
 default bar writes nothing, so the v1 witness stays byte-identical and
 `FORMAT_VERSION` did not move. The key `font`, which a pre-release build wrote
 with another meaning, is ignored on reading. An older version that saves the
-file again drops `text_font` without a message. Witness `tests/witnesses/v1/project.stf`
+file again drops `text_font` without a message. `TextFontRecord::bold` /
+`italic` (#756, legend `font` and bar `text_font`) are written only when set
+(`skip_serializing_if`), so `FORMAT_VERSION` did not move; an older version
+drops them when it saves. Witness `tests/witnesses/v1/project.stf`
 regenerated with every box setting non-default; unit tests in `schema.rs`
 (`a_legend_without_box_settings_reads_as_the_default`,
 `the_legend_box_round_trips_and_a_default_one_writes_nothing`).
