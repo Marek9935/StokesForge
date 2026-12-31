@@ -29,6 +29,11 @@ without a message, see `docs/persistence.md`).
 - Analysing a row keeps its X value: the column of the transposed sheet is named after it (**450 nm**) and holds it as x'. The sheet follows that value by default, so inserting or deleting rows no longer changes what it reads; a **Follows:** list in its banner switches to the row number. A value that is gone leaves the numbers and is named in red. A transposition by value is refused when the value is ambiguous, with **Follow row numbers instead**. Sheets transposed before keep following row numbers. Editing an X column now makes the transposed sheet out of date.
 - `.stf`: a file holding a column that follows an X value is written in format 2, which older versions refuse to open. Other files are unchanged. New additive fields of a transposed link: the X columns read and what it follows (an older version that saves the file again loses the former without a message).
 
+### Fixed
+
+- <kbd>Esc</kbd> on a graph now deselects whatever is selected (legend, title, curve, text, shape, colour bar, layers).
+- <kbd>Ctrl</kbd>+<kbd>C</kbd> on a graph with something selected now says that nothing was copied, instead of doing nothing.
+
 ## [1.3.0] - undated
 
 ### Changed
