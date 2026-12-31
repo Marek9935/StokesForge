@@ -199,6 +199,8 @@ mod rename_theme_window;
 mod results_pane;
 mod save_theme_window;
 mod script_console;
+#[cfg(test)]
+mod selection_keys_tests;
 mod server;
 mod server_stats;
 mod settings_contents;

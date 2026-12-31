@@ -1637,6 +1637,8 @@ fn annotation_interactions(
             annotation_editor_ui(ui.ctx(), view, graph, scale, editor, actions)
         }
         None => {
+            // After the editors: the Esc that closes one does nothing else.
+            escape_deselects(ui.ctx(), view, tree, graph, front);
             // Delete removes the selected text or object, or hides the
             // selected title or legend, when no field has
             // focus (otherwise the key belongs to the input), and only in the
@@ -1695,6 +1697,42 @@ fn annotation_interactions(
                 }
             }
         }
+    }
+}
+
+/// Esc clears the selection of the figure (#791), one thing per press: the key
+/// is left to a dialog, a popup, a field, the pick mode and the Page Layout
+/// Mode, and it is consumed only if something is selected. A window behind
+/// takes no key (#727), and a press in progress on the pointer keeps the
+/// selection it is dragging.
+fn escape_deselects(
+    ctx: &egui::Context,
+    view: &mut GraphView,
+    tree: &Tree,
+    graph: NodeId,
+    front: bool,
+) {
+    if !front
+        || view.layout_mode()
+        || super::pick_mode::active(ctx)
+        || super::dialogs::modal_shown(ctx)
+        || super::page_layout::popup_was_open(ctx)
+        // egui drops the focus on Esc at the start of the pass (#406): the
+        // mark of the last frame says a field was being typed in.
+        || super::page_layout::field_had_focus(ctx)
+        || keyboard_focus_outside_grid(ctx)
+        || super::project_manager::owns_keyboard(ctx)
+        || ctx.input(|input| input.pointer.any_down())
+    {
+        return;
+    }
+    let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph) else {
+        return;
+    };
+    if view.has_selection(&spec)
+        && ctx.input_mut(|input| input.consume_shortcut(&stokesforge_widgets::keys::KEY_ESCAPE))
+    {
+        view.clear_selection();
     }
 }
 

@@ -1687,6 +1687,30 @@ impl GraphView {
         }
     }
 
+    /// Whether anything of the figure is selected (#791): objects, titles,
+    /// legends and colour bars, other layers of a free placement, or a node of
+    /// the Object Manager tree.
+    pub fn has_selection(&self, spec: &PlotSpec) -> bool {
+        self.selected_object().is_some()
+            || !self.extra_series.is_empty()
+            || !self.extra_objects.is_empty()
+            || !self.extra_layers(spec).is_empty()
+            || self.tree_node.is_some()
+    }
+
+    /// Deselects everything [`Self::has_selection`] counts, anchors included.
+    /// The tool, the active layer and the framing stay.
+    pub fn clear_selection(&mut self) {
+        self.clear_object_lead();
+        self.extra_series.clear();
+        self.extra_objects.clear();
+        self.extra_layers.clear();
+        self.series_anchor = None;
+        self.object_anchor = None;
+        self.set_before_click = None;
+        self.tree_node = None;
+    }
+
     /// Deselects the free text (after its deletion, for example).
     pub fn clear_annotation_selection(&mut self) {
         self.selected_annotation = None;
