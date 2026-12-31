@@ -69,7 +69,7 @@ At the bottom, three drop-down lists and two buttons: **To:** (where the data go
 
 ### What was found
 
-The groups **Data**, **Columns** and **Sheet** list what StokesForge read, each row with the line it comes from: the lines of data, the number of points, the column names, the x' line (the times of a kinetic), the Long Name, the units of X and Y, the Comments, the footer, and the name of the sheet. A sheet takes the name of the file, or the value of a title key such as `TITLE` when the file has one.
+The groups **Data**, **Columns** and **Sheet** list what StokesForge read, each row with the line it comes from: the lines of data, the number of points, the x' line (the times of a kinetic), the Long Name, the units of X and Y, the Comments, the footer, and the name of the sheet. A sheet takes the name of the file, or the value of a title key such as `TITLE` when the file has one.
 
 Hover a row, and its line is framed in the grid. A long value is cut with "…": hover it to read it whole. Click a value to correct it: a small window lets you pick another line, or another key of the file.
 
@@ -77,7 +77,7 @@ Hover a row, and its line is framed in the grid. A long value is cut with "…":
 
 You do not need a dialog to say what a line is. In the grid:
 
-- Click a **line number**. A small bar offers the role of the line, in groups: **Long Name**, **Units**, **Comments**, **x'**, **Column names** | **Data starts here**, **Data ends here** | **File info** (**Ignore** is not available yet). On a line of information, it also offers **Do not keep this info** (or **Keep this info**). A right-click opens the same bar: inside the selection it keeps it, elsewhere it selects what is under the pointer. The bar closes by itself when the pointer leaves it or when the grid scrolls.
+- Click a **line number**. A small bar offers the role of the line, in groups: **Long Name**, **Units**, **Comments**, **x'** | **Data starts here**, **Data ends here** | **File info** (**Ignore** is not available yet). On a line of information, it also offers **Do not keep this info** (or **Keep this info**). A right-click opens the same bar: inside the selection it keeps it, elsewhere it selects what is under the pointer. The bar closes by itself when the pointer leaves it or when the grid scrolls.
 - Click a **value** to use it, for example `NANOMETERS` as the units of X.
 - Click a **column letter** to give a column a role (X, Y, error…) or to read it as **Text**.
 - Drag the two **data handles** at the left of the grid to move the first and the last line of data.
@@ -251,7 +251,7 @@ The status bar ends with the count, for example "2 formulas set, 1 kept as value
 
 ### What is kept
 
-- The column names, long names, units and comments, and the X and Y roles.
+- The long names, units and comments, and the X and Y roles.
 - The header lines that the import reads as names, long names, units or comments are also kept as they were in the file, per column, in the **Note** window of the column (**Show Metadata**). Editing a title or a unit afterwards does not change them. An Origin file keeps its long names, units and comments the same way.
 - The information of a Horiba file, when the workbook holds some, goes into the metadata of the columns.
 

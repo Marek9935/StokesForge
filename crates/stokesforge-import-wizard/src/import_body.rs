@@ -28,7 +28,6 @@ fn role_color(role: LineRoleCmd, dark: bool) -> Option<egui::Color32> {
         LineRoleCmd::Units => import_color(dark, ImportColor::Units),
         LineRoleCmd::Comments => import_color(dark, ImportColor::Comments),
         LineRoleCmd::XPrime => import_color(dark, ImportColor::XPrime),
-        LineRoleCmd::Names => import_color(dark, ImportColor::ColumnNames),
         LineRoleCmd::DataEnd => import_color(dark, ImportColor::Footer),
         LineRoleCmd::Clear => return None,
     })

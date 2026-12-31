@@ -274,7 +274,7 @@ left to check.
 
 - **The detector reads every file once** (`stokesforge_import::sniff`, state
   in `state/import_auto.rs`) and proposes the whole configuration: encoding,
-  delimiter, decimal, where the data start and stop, the x' line, column names,
+  delimiter, decimal, where the data start and stop, the x' line, long names,
   units and titles written as `KEY;value` lines. A saved template whose
   conditions the file meets is applied at once and its name shown ("Auto ·
   name"); when two meet as many conditions, one is used and a point to check

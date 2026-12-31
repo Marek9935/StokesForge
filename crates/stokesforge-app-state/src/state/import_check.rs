@@ -76,7 +76,6 @@ pub enum CheckKind {
     Data,
     Points,
     XPrime,
-    Names,
     NameXPrime,
     XUnit,
     YUnit,
@@ -90,14 +89,13 @@ pub enum CheckKind {
 
 impl CheckKind {
     /// Every kind, in declaration order.
-    pub const ALL: [CheckKind; 15] = [
+    pub const ALL: [CheckKind; 14] = [
         CheckKind::Separator,
         CheckKind::Decimal,
         CheckKind::Encoding,
         CheckKind::Data,
         CheckKind::Points,
         CheckKind::XPrime,
-        CheckKind::Names,
         CheckKind::NameXPrime,
         CheckKind::XUnit,
         CheckKind::YUnit,
@@ -118,7 +116,6 @@ impl CheckKind {
             CheckKind::Data => "check-data",
             CheckKind::Points => "check-points",
             CheckKind::XPrime => "check-x-prime",
-            CheckKind::Names => "check-names",
             CheckKind::NameXPrime => "check-names-x-prime",
             CheckKind::XUnit => "check-x-unit",
             CheckKind::YUnit => "check-y-unit",
@@ -581,7 +578,7 @@ fn compute_fingerprint(map: &FileMap, sniff: &Sniff, facts: FileFacts) -> Finger
         parts.join(" · ")
     } else if has_xprime && columns > 2 {
         tr!("import-shape-matrix", count = curves.to_string())
-    } else if sniff.recipe.has_column_header_row {
+    } else if sniff.recipe.subheader_roles.long_name.is_some() {
         tr!("import-shape-named", count = columns.to_string())
     } else {
         tr!("import-shape-plain", count = columns.to_string())
@@ -762,7 +759,9 @@ fn x_prime_applies(n_cols: usize) -> bool {
 }
 
 fn long_name_line(map: &FileMap) -> Option<usize> {
-    (map.first..map.line_count()).find(|&i| map.subheader_roles.get(i).is_some_and(|r| r.long_name))
+    (map.first..map.line_count())
+        .find(|&i| map.subheader_roles.get(i).is_some_and(|r| r.long_name))
+        .or(map.column_header)
 }
 
 fn unit_line(map: &FileMap) -> Option<usize> {
@@ -1207,36 +1206,6 @@ pub fn build_view(
     // Names, x', and names on the x' line.
     let xp_line = first_x_prime_line(map).filter(|_| x_prime_applies(n_cols));
     let ln_line = long_name_line(map);
-    if let Some(row) = map.column_header {
-        found(
-            &mut rows,
-            CheckKind::Names,
-            FoundGroup::Columns,
-            tr!("import-found-label-names"),
-            tr!("import-found-value-line", line = (row + 1).to_string()),
-            FoundRole::None,
-            String::new(),
-            Confidence::Sure,
-            vec![Evidence {
-                line: row + 1,
-                cell: Some(0),
-            }],
-            None,
-        );
-        out.push(finding(
-            CheckKind::Names,
-            Confidence::Sure,
-            source_or_file(&ctx, CheckKind::Names),
-            tr!("import-check-names", line = (row + 1).to_string()),
-            vec![],
-            String::new(),
-            vec![Evidence {
-                line: row + 1,
-                cell: Some(0),
-            }],
-            None,
-        ));
-    }
     if let Some(i) = xp_line {
         let numbers = row_numbers(map, recipe, i, comma);
         let count = numbers.len();

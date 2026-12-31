@@ -4193,9 +4193,6 @@ pub struct ImportState {
     pub(crate) cache: std::cell::RefCell<import_auto::ImportCache>,
     /// What the screen is sure of, what it doubts, the templates in use.
     pub checks: ImportChecks,
-    /// A column names line that is not just above the data (the recipe cannot
-    /// hold it, the grid remembers it).
-    pub names_unwired: Option<usize>,
     /// The first-use guide is open.
     pub guide_open: bool,
     /// Which opening of the import window this is (a new number at each
@@ -9282,7 +9279,6 @@ impl AppState {
             auto: ImportAuto::default(),
             cache: Default::default(),
             checks: ImportChecks::default(),
-            names_unwired: None,
             guide_open: !self.object_manager_preferences.import_guide_hidden(),
             opening: {
                 static OPENINGS: std::sync::atomic::AtomicU64 =

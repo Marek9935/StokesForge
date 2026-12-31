@@ -34,21 +34,19 @@ pub enum Zone {
     Units,
     Comments,
     XPrime,
-    Names,
     Data,
     Footer,
     Ignored,
 }
 
 /// Every zone, in display order.
-pub const ZONES: [Zone; 10] = [
+pub const ZONES: [Zone; 9] = [
     Zone::Info,
     Zone::Marker,
     Zone::LongName,
     Zone::Units,
     Zone::Comments,
     Zone::XPrime,
-    Zone::Names,
     Zone::Data,
     Zone::Footer,
     Zone::Ignored,
@@ -68,7 +66,6 @@ impl Zone {
             Zone::Units => tr!("column-units"),
             Zone::Comments => tr!("column-comments"),
             Zone::XPrime => tr!("column-x-prime"),
-            Zone::Names => tr!("import-column-names"),
             Zone::Data => tr!("import-grid-zone-data"),
             Zone::Footer => tr!("import-grid-zone-footer"),
             Zone::Ignored => tr!("import-grid-zone-ignored"),
@@ -79,12 +76,7 @@ impl Zone {
     pub fn tints_row(self) -> bool {
         matches!(
             self,
-            Zone::LongName
-                | Zone::Units
-                | Zone::Comments
-                | Zone::XPrime
-                | Zone::Names
-                | Zone::Marker
+            Zone::LongName | Zone::Units | Zone::Comments | Zone::XPrime | Zone::Marker
         )
     }
 }
@@ -136,7 +128,8 @@ pub fn zones_of(map: &FileMap, i: usize, marker: Option<&str>) -> u16 {
                 bits
             }
         }
-        LineRole::ColumnHeaderRow => Zone::Names.bit(),
+        // A saved recipe with a names line: it gives the long names (#807).
+        LineRole::ColumnHeaderRow => Zone::LongName.bit(),
         LineRole::Data => Zone::Data.bit(),
         LineRole::Footer => Zone::Footer.bit(),
         LineRole::Comment | LineRole::Skipped => Zone::Ignored.bit(),
@@ -292,19 +285,17 @@ pub enum LineRoleCmd {
     Units,
     Comments,
     XPrime,
-    Names,
     DataEnd,
     Clear,
 }
 
 /// Every role command, in the order of the role bar.
-pub const ROLE_CMDS: [LineRoleCmd; 8] = [
+pub const ROLE_CMDS: [LineRoleCmd; 7] = [
     LineRoleCmd::DataStart,
     LineRoleCmd::LongName,
     LineRoleCmd::Units,
     LineRoleCmd::Comments,
     LineRoleCmd::XPrime,
-    LineRoleCmd::Names,
     LineRoleCmd::DataEnd,
     LineRoleCmd::Clear,
 ];
@@ -317,7 +308,6 @@ impl LineRoleCmd {
             Self::Units => tr!("column-units"),
             Self::Comments => tr!("column-comments"),
             Self::XPrime => tr!("column-x-prime"),
-            Self::Names => tr!("import-column-names"),
             Self::DataEnd => tr!("import-role-data-end"),
             Self::Clear => tr!("import-role-clear"),
         }
@@ -342,13 +332,12 @@ pub struct LinesView {
     pub unit: Option<usize>,
     pub comment: Option<(usize, usize)>,
     pub x_prime: Option<usize>,
-    /// Column names line; wired only when it is the line just before the data.
-    pub names: Option<usize>,
 }
 
-/// The roles of the recipe as file lines. `names_unwired` is the names line
-/// that is not the line just before the data (the recipe cannot hold it).
-pub fn lines_view(recipe: &ImportRecipe, first: usize, names_unwired: Option<usize>) -> LinesView {
+/// The roles of the recipe as file lines. The names line of a saved recipe
+/// (`has_column_header_row`) reads as its Long Name line when it has no other
+/// (#807).
+pub fn lines_view(recipe: &ImportRecipe, first: usize) -> LinesView {
     let main = recipe.header_layout.main_header_lines;
     let sub = recipe.header_layout.subheader_lines;
     let names_row = usize::from(recipe.has_column_header_row);
@@ -360,26 +349,24 @@ pub fn lines_view(recipe: &ImportRecipe, first: usize, names_unwired: Option<usi
         data_start,
         long_name: roles
             .long_name
-            .map(|r| (file(r.from), file(r.last_joined()))),
+            .map(|r| (file(r.from), file(r.last_joined())))
+            .or_else(|| {
+                recipe
+                    .has_column_header_row
+                    .then(|| (data_start - 1, data_start - 1))
+            }),
         unit: roles.unit.map(|r| file(r.from)),
         comment: roles.comment.map(|r| (file(r.from), file(r.last_joined()))),
         x_prime: roles.x_prime.map(|r| file(r.from)),
-        names: if recipe.has_column_header_row {
-            Some(data_start - 1)
-        } else {
-            names_unwired
-        },
     }
 }
 
 /// Writes `view` back into the recipe: main header = lines before the first
-/// role line, sub-header = the rest up to the data (names line excluded).
+/// role line, sub-header = the rest up to the data.
 pub fn apply_lines(recipe: &mut ImportRecipe, view: &LinesView) {
     let first = view.first;
     let data = view.data_start.max(first);
-    let names_wired = view.names.is_some_and(|n| n + 1 == data && n >= first);
-    let header_end = data - usize::from(names_wired);
-    let total = header_end - first;
+    let total = data - first;
     let role_starts = [
         view.long_name.map(|r| r.0),
         view.unit,
@@ -400,7 +387,7 @@ pub fn apply_lines(recipe: &mut ImportRecipe, view: &LinesView) {
         subheader_lines: sub,
         auto_detect: false,
     };
-    recipe.has_column_header_row = names_wired;
+    recipe.has_column_header_row = false;
     // The marker stays while the main header keeps its length.
     if recipe.main_until_marker.is_some() && main != old_main {
         recipe.main_until_marker = None;
@@ -427,8 +414,8 @@ pub struct Spans {
 }
 
 /// The spans of a recipe (`first`: file line of the first non-blank line).
-pub fn spans_of(recipe: &ImportRecipe, first: usize, unwired: Option<usize>) -> Spans {
-    spans_of_view(lines_view(recipe, first, unwired), &recipe.data_end)
+pub fn spans_of(recipe: &ImportRecipe, first: usize) -> Spans {
+    spans_of_view(lines_view(recipe, first), &recipe.data_end)
 }
 
 fn spans_of_view(view: LinesView, data_end: &DataEnd) -> Spans {
@@ -448,7 +435,6 @@ impl Spans {
             LineRoleCmd::Units => self.view.unit.map(|l| (l, l)),
             LineRoleCmd::Comments => self.view.comment,
             LineRoleCmd::XPrime => self.view.x_prime.map(|l| (l, l)),
-            LineRoleCmd::Names => self.view.names.map(|l| (l, l)),
             LineRoleCmd::DataEnd => self.end_mark.map(|m| (m, m)),
             LineRoleCmd::Clear => None,
         }
@@ -475,7 +461,6 @@ fn remove_role(view: &mut LinesView, data_end: &mut DataEnd, role: LineRoleCmd) 
         LineRoleCmd::Units => view.unit = None,
         LineRoleCmd::Comments => view.comment = None,
         LineRoleCmd::XPrime => view.x_prime = None,
-        LineRoleCmd::Names => view.names = None,
         LineRoleCmd::DataEnd => {
             if matches!(data_end, DataEnd::LinesAfterHeader(_)) {
                 *data_end = DataEnd::None;
@@ -532,7 +517,6 @@ pub fn assign_role(
         LineRoleCmd::Units => view.unit = Some(first),
         LineRoleCmd::Comments => view.comment = Some((first, last)),
         LineRoleCmd::XPrime => view.x_prime = Some(first),
-        LineRoleCmd::Names => view.names = Some(first),
         LineRoleCmd::DataEnd => {
             // On a data line, the data stops after it; elsewhere, before it.
             let n = if is_data(last) {
@@ -712,12 +696,11 @@ impl AppState {
         let Some(import) = self.import_state.as_mut() else {
             return String::new();
         };
-        let unwired = import.names_unwired;
         let recipe = &mut import.recipe;
         recipe.unify_header();
-        let mut view = lines_view(recipe, first, unwired);
+        let mut view = lines_view(recipe, first);
         let before = view;
-        let end_mark_before = spans_of(recipe, first, unwired).end_mark;
+        let end_mark_before = spans_of(recipe, first).end_mark;
         let set: BTreeSet<usize> = lines.iter().copied().collect();
         let is_data = |n: usize| map.roles.get(n.wrapping_sub(1)) == Some(&LineRole::Data);
         let note = assign_role(&mut view, &mut recipe.data_end, role, &set, &is_data);
@@ -736,7 +719,7 @@ impl AppState {
             }
         }
         if view != before {
-            Self::store_view(import, &view);
+            apply_lines(&mut import.recipe, &view);
             anchor_header_marker(&mut import.recipe, map);
         }
         note
@@ -758,23 +741,15 @@ impl AppState {
         };
         let recipe = &mut import.recipe;
         recipe.unify_header();
-        let mut view = lines_view(recipe, first, import.names_unwired);
+        let mut view = lines_view(recipe, first);
         let before = view;
         view.data_start = first_line;
         let count = (last_line + 1).saturating_sub(first_line).max(1);
         recipe.data_end = data_end_rule(map, recipe, first_line, last_line, count);
         if view != before {
-            Self::store_view(import, &view);
+            apply_lines(&mut import.recipe, &view);
         }
         anchor_header_marker(&mut import.recipe, map);
-    }
-
-    /// Writes a changed view back to the recipe and remembers a names line
-    /// that is not just above the data.
-    fn store_view(import: &mut super::ImportState, view: &LinesView) {
-        let wired = view.names.is_some_and(|n| n + 1 == view.data_start);
-        import.names_unwired = if wired { None } else { view.names };
-        apply_lines(&mut import.recipe, view);
     }
 
     /// The roles of the file lines of the recipe being edited (what the grid
@@ -782,7 +757,7 @@ impl AppState {
     pub fn import_spans(&self) -> Option<Spans> {
         let first = self.grid_first_line()?;
         let import = self.import_state.as_ref()?;
-        Some(spans_of(&import.recipe, first, import.names_unwired))
+        Some(spans_of(&import.recipe, first))
     }
 
     // -- Answers of the review that edit the recipe ------------------------------
@@ -876,5 +851,24 @@ impl AppState {
     /// recipe is not touched.
     pub fn check_mark_checked(&mut self, kind: CheckKind) {
         self.check_decide(kind);
+    }
+}
+
+#[cfg(test)]
+mod saved_names_line_tests {
+    use super::*;
+
+    /// #807: a saved template with a names line shows it as Long Name, and an
+    /// edit writes it back as that role. Witness: no role on the line.
+    #[test]
+    fn a_saved_names_line_reads_as_long_name() {
+        let mut recipe = ImportRecipe::new("t");
+        recipe.has_column_header_row = true;
+        let mut view = lines_view(&recipe, 1);
+        assert_eq!((view.long_name, view.data_start), (Some((1, 1)), 2));
+        view.data_start = 3;
+        apply_lines(&mut recipe, &view);
+        assert!(!recipe.has_column_header_row);
+        assert_eq!(lines_view(&recipe, 1), view);
     }
 }

@@ -69,7 +69,6 @@ pub enum AutoWhat {
     DataStart,
     Marker,
     XPrime,
-    Names,
     LongName,
     Units,
     SameLine,
@@ -104,9 +103,6 @@ pub enum Why {
         count: usize,
     },
     LongNameXPrime {
-        line: usize,
-    },
-    Names {
         line: usize,
     },
     LongName {
@@ -269,7 +265,6 @@ impl AutoWhat {
             AutoWhat::DataStart => header_total(r) == header_total(a),
             AutoWhat::Marker => r.main_until_marker == a.main_until_marker,
             AutoWhat::XPrime => r.subheader_roles.x_prime == a.subheader_roles.x_prime,
-            AutoWhat::Names => r.has_column_header_row == a.has_column_header_row,
             AutoWhat::LongName => r.subheader_roles.long_name == a.subheader_roles.long_name,
             AutoWhat::Units => r.subheader_roles.unit == a.subheader_roles.unit,
             AutoWhat::SameLine => {
@@ -305,17 +300,6 @@ impl AutoWhat {
             }
             AutoWhat::Marker => recipe.main_until_marker = None,
             AutoWhat::XPrime => roles.x_prime = None,
-            AutoWhat::Names => {
-                if recipe.has_column_header_row {
-                    recipe.has_column_header_row = false;
-                    // The line is no longer the names: it goes back to the header.
-                    if recipe.main_until_marker.is_some() {
-                        recipe.header_layout.subheader_lines += 1;
-                    } else {
-                        recipe.header_layout.main_header_lines += 1;
-                    }
-                }
-            }
             AutoWhat::LongName => roles.long_name = None,
             AutoWhat::Units => {
                 roles.unit = None;
@@ -1442,11 +1426,7 @@ fn try_split(bytes: &[u8], inp: &Input<'_>, runs: &[(usize, usize)]) -> Option<S
         a.sniff.choices.retain(|c| {
             !matches!(
                 c.what,
-                AutoWhat::Names
-                    | AutoWhat::LongName
-                    | AutoWhat::Units
-                    | AutoWhat::SameLine
-                    | AutoWhat::XPrime
+                AutoWhat::LongName | AutoWhat::Units | AutoWhat::SameLine | AutoWhat::XPrime
             )
         });
     }
@@ -1595,7 +1575,6 @@ fn assemble(
     // The lines just above the data.
     let mut roles = recipe.subheader_roles;
     let mut role_top: Option<usize> = None; // first role line (sub-header)
-    let mut names_row = false;
     let mut role_choices: Vec<AutoChoice> = Vec::new();
     let mut role_bits = 0u8;
     let known_family = matches!(family, Some(Family::Jasco | Family::Jcamp));
@@ -1680,12 +1659,15 @@ fn assemble(
                     why: Why::SameLine { line: line_no(l1) },
                 });
             } else {
-                names_row = true;
-                role_bits |= 2;
+                // A lone text line: the long names (#807: a column keeps its
+                // letter, so there is no separate "column names" role).
+                roles.long_name = Some(SubheaderLineRange::single(1));
+                role_top = Some(l1);
+                role_bits |= 4;
                 role_choices.push(AutoChoice {
-                    what: AutoWhat::Names,
+                    what: AutoWhat::LongName,
                     lines: vec![line_no(l1)],
-                    why: Why::Names { line: line_no(l1) },
+                    why: Why::LongName { line: line_no(l1) },
                 });
             }
         }
@@ -1728,9 +1710,8 @@ fn assemble(
             recipe.name_unit_slash = true;
         }
         role_top = Some(forced.names);
-        names_row = false;
     }
-    let header_end = data_idx - usize::from(names_row);
+    let header_end = data_idx;
     let top = role_top.unwrap_or(header_end);
     // A lone capitals line right before the roles: the marker. An Ocean
     // Optics file has its own: the `>>>>>Begin ... Data<<<<<` line.
@@ -1748,7 +1729,7 @@ fn assemble(
         subheader_lines: sub,
         auto_detect: false,
     };
-    recipe.has_column_header_row = names_row;
+    recipe.has_column_header_row = false;
     recipe.skip_text_rows = text_rows;
     let sub_start = first + main;
     let rel = |idx: usize| idx + 1 - sub_start;
@@ -1836,11 +1817,7 @@ fn assemble(
     }
 
     // `key;value` lines of the header and the footer.
-    let skip: BTreeSet<usize> = role_top
-        .into_iter()
-        .chain(marker_idx)
-        .chain(names_row.then(|| data_idx - 1))
-        .collect();
+    let skip: BTreeSet<usize> = role_top.into_iter().chain(marker_idx).collect();
     let mut kv: Vec<(usize, String, String)> = Vec::new();
     for (idx, line) in raw.iter().enumerate() {
         let in_header = idx >= first && idx < header_end;
@@ -2199,11 +2176,12 @@ mod tests {
     #[test]
     fn a_names_line_is_found() {
         let s = sniff(&public("generic_named_header.csv"), "f").unwrap();
-        assert!(s.recipe.has_column_header_row);
+        assert!(!s.recipe.has_column_header_row);
+        assert!(s.recipe.subheader_roles.long_name.is_some());
         assert_eq!(s.recipe.separator, Separator::Comma);
         assert_eq!(s.rows, 30);
         let t = crate::parse(&public("generic_named_header.csv"), &s.recipe).unwrap();
-        assert_eq!(t.columns[1].name.as_deref(), Some("Signal"));
+        assert_eq!(t.columns[1].long_name.as_deref(), Some("Signal"));
     }
 
     #[test]
@@ -2567,7 +2545,7 @@ mod tests {
         assert_eq!(r.blocks.len(), 1);
         assert_eq!(r.blocks[0].rows, rows);
         assert_eq!(r.recipe.separator, Separator::Comma);
-        assert!(r.recipe.has_column_header_row);
+        assert!(r.recipe.subheader_roles.long_name.is_some());
         assert_eq!(
             crate::parse(s.as_bytes(), &r.recipe).unwrap().row_count(),
             rows
@@ -2807,12 +2785,14 @@ mod tests {
         let bytes =
             b"Spectrum data,,,,\n[nm],A1,B1,C1,D1\n400,0.1,0.2,0.3,0.4\n401,0.1,0.2,0.3,0.4\n";
         let r = sniff(bytes, "f").unwrap();
-        assert!(r.recipe.has_column_header_row);
-        assert_eq!(r.recipe.subheader_roles.long_name, None);
+        assert_eq!(
+            r.recipe.subheader_roles.long_name,
+            Some(SubheaderLineRange::single(1))
+        );
         assert_eq!(r.recipe.subheader_roles.unit, None);
         assert!(!r.recipe.subheader_roles.same_line_name_unit);
         let t = crate::parse(bytes, &r.recipe).unwrap();
-        assert_eq!(t.columns[1].name.as_deref(), Some("A1"));
+        assert_eq!(t.columns[1].long_name.as_deref(), Some("A1"));
         assert_eq!(t.columns[1].unit, None);
     }
 
@@ -2874,10 +2854,14 @@ mod tests {
         let tail = ">>>>>End Processed Spectral Data<<<<<\n>>>>>Begin Calibration Data<<<<<\n[uJoule/count]\n1.5\n2.5\n3.5\n>>>>>End Calibration Data<<<<<\n";
         let bytes = ocean(0, true, tail);
         let s = sniff(&bytes, "x.JazIrrad").unwrap();
-        assert!(s.recipe.has_column_header_row);
+        assert!(s.recipe.subheader_roles.long_name.is_some());
         let t = crate::parse(&bytes, &s.recipe).unwrap();
         assert_eq!(t.row_count(), 8);
-        let names: Vec<_> = t.columns.iter().map(|c| c.name.clone().unwrap()).collect();
+        let names: Vec<_> = t
+            .columns
+            .iter()
+            .map(|c| c.long_name.clone().unwrap())
+            .collect();
         assert_eq!(names, ["W", "D", "S", "P"]);
     }
 
@@ -2971,7 +2955,7 @@ mod tests {
         let s = sniff(b"counts/s;t\n1;2\n3;4\n5;6\n", "x.csv").unwrap();
         assert!(!s.recipe.name_unit_slash);
         let t = crate::parse(b"counts/s;t\n1;2\n3;4\n5;6\n", &s.recipe).unwrap();
-        assert_eq!(t.columns[0].name.as_deref(), Some("counts/s"));
+        assert_eq!(t.columns[0].long_name.as_deref(), Some("counts/s"));
     }
 
     fn plate(with_times: bool) -> Vec<u8> {

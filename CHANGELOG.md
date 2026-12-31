@@ -36,6 +36,7 @@ without a message, see `docs/persistence.md`).
 
 ### Removed
 
+- **Import window**: the **Column names** line role is gone, it named no column (a column keeps its letter). A line of names just above the numbers is now read as **Long Name**; saved templates still open (#807).
 - The matrix object is removed (#785): it could not be edited and held no data. A project that holds one opens without it; its name and comment are lost at the next save. Scripts no longer get `"matrix"` from `kind`, and `pyst.__api_version__` is 0.23.
 - The **Window** menu (#803). Maximize, Restore, Detach and Reattach stay on the buttons of the window and panel headers.
 
