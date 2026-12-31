@@ -2937,7 +2937,6 @@ import-grid-view-result = Résultat
 import-grid-fold = Replier
 import-grid-unfold = Déplier
 import-grid-fold-row = ⋯ { $count } lignes de données ⋯  (clic : tout afficher)
-import-grid-fold-row-lines = ⋯ { $count } lignes ⋯  (clic : tout afficher)
 import-grid-zone-info = Infos du fichier
 import-grid-zone-marker = Repère
 import-grid-zone-data = Données

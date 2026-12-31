@@ -14,9 +14,9 @@ use super::check::{self, CheckCmd};
 use super::guide;
 use super::panel::{self, Left};
 use super::{
-    action_bar, build_bands, build_rows, closed_folds, file_grid, fold_ranges, import_result_table,
-    load_gs, make_geom, metrics, refused_card, store_gs, unfold_width, GridOut, GridUi, Sel, View,
-    LETTER_H, SB,
+    action_bar, build_bands, build_rows, file_grid, fold_range, import_result_table, load_gs,
+    make_geom, metrics, refused_card, store_gs, unfold_width, GridOut, GridUi, Sel, View, LETTER_H,
+    SB,
 };
 use crate::import_body::ImportRequests;
 use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
@@ -416,7 +416,6 @@ fn import_screen_inner(
         gs.last_path = shown;
         gs.pan = egui::Vec2::ZERO;
         gs.unfolded = false;
-        gs.opened.clear();
         gs.sel = Sel::None;
         gs.extras.clear();
         gs.bar_rect = Rect::NOTHING;
@@ -550,21 +549,14 @@ fn import_screen_inner(
                     .layout_no_wrap("M".into(), font.clone(), Color32::WHITE)
                     .size()
                     .x;
-                check::focus_scroll(&mut gs, body.height() - LETTER_H - SB);
-                let marker = recipe.main_until_marker.clone();
-                let folds = gs.frozen_fold.clone().unwrap_or_else(|| {
-                    closed_folds(map, marker.as_deref(), gs.unfolded, &gs.opened)
-                });
-                let rows = build_rows(map, &folds);
+                check::focus_scroll(&mut gs, map, body.height() - LETTER_H - SB);
+                let rows = build_rows(map, gs.unfolded, gs.frozen_fold);
                 check::apply_focus_scroll(&mut gs, &rows);
                 let metrics = metrics(&ctx, map, &recipe, cw);
+                let marker = recipe.main_until_marker.clone();
                 let bands = build_bands(&rows, map, marker.as_deref());
                 let spans = state.import_spans();
-                let corner_w = if fold_ranges(map, marker.as_deref()).is_empty() {
-                    0.0
-                } else {
-                    unfold_width(ui)
-                };
+                let corner_w = fold_range(map).map_or(0.0, |_| unfold_width(ui));
                 let view = View {
                     map,
                     recipe: &recipe,

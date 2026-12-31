@@ -10,8 +10,8 @@
 
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind};
 use stokesforge_app_state::state::{
-    kv_of, row_of_line, AppState, CheckKind, CheckView, ChipId, Evidence, GridCmd, PropChoice,
-    ReviewInfo, Row,
+    fold_range, kv_of, row_of_line, AppState, CheckKind, CheckView, ChipId, Evidence, GridCmd,
+    PropChoice, ReviewInfo, Row,
 };
 use stokesforge_app_state::tr;
 use stokesforge_ui_memory::{Key, Slot};
@@ -516,7 +516,7 @@ fn fingerprint_popup(
 
 /// Scrolls so that the first line of the focus sits at a third of the grid,
 /// unless it is already visible. Called once per change of target.
-pub(super) fn focus_scroll(gs: &mut GridUi, view_h: f32) {
+pub(super) fn focus_scroll(gs: &mut GridUi, map: &stokesforge_import::FileMap, view_h: f32) {
     let Some(focus) = gs.focus.clone() else {
         // The review ended: back to the top of the file.
         if matches!(gs.focus_line, Some((_, true))) {
@@ -533,8 +533,13 @@ pub(super) fn focus_scroll(gs: &mut GridUi, view_h: f32) {
         return;
     }
     gs.focus_line = Some((line, focus.review));
-    // Opens the fold that holds the line, if one does.
-    gs.opened.insert(line);
+    if !gs.unfolded {
+        if let Some((a, b)) = fold_range(map) {
+            if line >= a && line <= b {
+                gs.unfolded = true;
+            }
+        }
+    }
     gs.focus_scroll_to = Some((line, view_h));
     if focus.review {
         gs.pan.x = 0.0;

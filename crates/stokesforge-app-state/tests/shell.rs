@@ -22149,9 +22149,7 @@ fn a_role_given_to_lines_is_written_to_the_recipe_and_given_back_by_the_same_cli
 
 #[test]
 fn a_long_data_zone_folds_and_the_rows_keep_every_other_line() {
-    use stokesforge_app_state::state::{
-        build_rows, closed_folds, fold_ranges, row_of_line, Row, FOLD_KEEP,
-    };
+    use stokesforge_app_state::state::{build_rows, fold_range, row_of_line, Row, FOLD_KEEP};
     let _recipes = isolate_recipe_store();
     let dir = tempfile::tempdir().unwrap();
     let (_session, mut state) = start_demo(dir.path());
@@ -22162,54 +22160,15 @@ fn a_long_data_zone_folds_and_the_rows_keep_every_other_line() {
     import_window_on(&mut state, dir.path(), &[("long.csv", &text)]);
     let map = state.import_file_map().unwrap();
     let map = map.as_ref().as_ref().unwrap();
+    let (from, to) = fold_range(map).expect("100 data lines fold");
     let (first, last) = map.data_range.unwrap();
-    let folds = fold_ranges(map, None);
-    assert_eq!(folds, [(first + FOLD_KEEP, last - FOLD_KEEP)]);
-    let (from, to) = folds[0];
-    let rows = build_rows(map, &folds);
+    assert_eq!((from, to), (first + FOLD_KEEP, last - FOLD_KEEP));
+    let rows = build_rows(map, false, None);
     assert_eq!(rows.len(), map.line_count() - (to - from));
     assert!(rows.contains(&Row::Fold(from, to)));
+    assert_eq!(build_rows(map, true, None).len(), map.line_count());
     // A line inside the fold sits on the fold row.
     assert_eq!(rows[row_of_line(&rows, from + 3)], Row::Fold(from, to));
-    assert_eq!(build_rows(map, &[]).len(), map.line_count());
-    // All open, or one line of the fold opened: nothing stays closed.
-    assert!(closed_folds(map, None, true, &Default::default()).is_empty());
-    assert!(closed_folds(map, None, false, &[from + 3].into()).is_empty());
-    assert_eq!(closed_folds(map, None, false, &[first].into()), folds);
-}
-
-#[test]
-fn each_long_section_folds_on_its_own_and_a_short_one_does_not() {
-    use stokesforge_app_state::state::{build_rows, closed_folds, fold_ranges, Row, FOLD_KEEP};
-    let _recipes = isolate_recipe_store();
-    let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state) = start_demo(dir.path());
-    let mut text = String::new();
-    for i in 0..30 {
-        text.push_str(&format!("KEY{i};v\n"));
-    }
-    text.push_str("XYDATA\n");
-    for i in 0..40 {
-        text.push_str(&format!("{};{}\n", 800 - i, i));
-    }
-    import_window_on(&mut state, dir.path(), &[("two.csv", &text)]);
-    let map = state.import_file_map().unwrap();
-    let map = map.as_ref().as_ref().unwrap();
-    let (first, last) = map.data_range.unwrap();
-    let folds = fold_ranges(map, None);
-    assert_eq!(folds.len(), 2, "{folds:?} {:?}", map.roles);
-    assert_eq!(folds[0].0, FOLD_KEEP);
-    assert_eq!(folds[1], (first + FOLD_KEEP, last - FOLD_KEEP));
-    let rows = build_rows(map, &folds);
-    assert_eq!(
-        rows.iter().filter(|r| matches!(r, Row::Fold(..))).count(),
-        2
-    );
-    // Opening one leaves the other closed.
-    assert_eq!(
-        closed_folds(map, None, false, &[folds[0].0].into()),
-        [folds[1]]
-    );
 }
 
 #[test]

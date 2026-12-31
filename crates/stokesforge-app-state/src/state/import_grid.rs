@@ -152,73 +152,45 @@ pub fn zones_of(map: &FileMap, i: usize, marker: Option<&str>) -> u16 {
 
 // -- Rows, with the fold -----------------------------------------------------
 
-/// A section of the file is folded when it has more lines than this.
-pub const FOLD_MIN: usize = 20;
-/// Lines kept visible at each end of a fold.
+/// A long data zone is folded when it has more lines than this.
+pub const FOLD_MIN: usize = 30;
+/// Data lines kept visible at each end of a fold.
 pub const FOLD_KEEP: usize = 8;
-// A fold must hide something.
-const _: () = assert!(FOLD_MIN >= 2 * FOLD_KEEP);
 
-/// A row of the grid: a line, or the folded lines in the middle of a section.
+/// A row of the grid: a line, or the folded data lines in the middle.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Row {
     Line(usize),
-    /// Folded lines `from..=to` (0-based file lines).
+    /// Folded data lines `from..=to` (0-based file lines).
     Fold(usize, usize),
 }
 
-/// The lines each long section can hide (0-based, both included), top to
-/// bottom. A section is a run of lines with the same role; lines without a
-/// role never fold.
-pub fn fold_ranges(map: &FileMap, marker: Option<&str>) -> Vec<(usize, usize)> {
-    let lines = map.line_count();
-    let mut folds = Vec::new();
-    let mut start = 0;
-    for end in 1..=lines {
-        let zones = zones_of(map, start, marker);
-        if end < lines && zones_of(map, end, marker) == zones {
-            continue;
-        }
-        if zones != Zone::Ignored.bit() && end - start > FOLD_MIN {
-            folds.push((start + FOLD_KEEP, end - 1 - FOLD_KEEP));
-        }
-        start = end;
-    }
-    folds
+/// The data lines hidden by the fold (0-based, both included), if the data
+/// zone is long enough to fold.
+pub fn fold_range(map: &FileMap) -> Option<(usize, usize)> {
+    let (a, b) = map.data_range?;
+    (b + 1 - a > FOLD_MIN).then(|| (a + FOLD_KEEP, b - FOLD_KEEP))
 }
 
-/// The folds that are closed: none once `all_open`, else those in which no
-/// line of `opened` lies.
-pub fn closed_folds(
+/// The rows of the grid. `frozen` keeps the fold where it was while a data
+/// boundary is dragged, so that the lines under the pointer do not run away
+/// as the data gets shorter.
+pub fn build_rows(
     map: &FileMap,
-    marker: Option<&str>,
-    all_open: bool,
-    opened: &BTreeSet<usize>,
-) -> Vec<(usize, usize)> {
-    if all_open {
-        return Vec::new();
-    }
-    let mut folds = fold_ranges(map, marker);
-    folds.retain(|&(from, to)| opened.range(from..=to).next().is_none());
-    folds
-}
-
-/// The rows of the grid with `folds` closed (sorted, not overlapping).
-pub fn build_rows(map: &FileMap, folds: &[(usize, usize)]) -> Vec<Row> {
+    unfolded: bool,
+    frozen: Option<Option<(usize, usize)>>,
+) -> Vec<Row> {
+    let fold = match frozen {
+        Some(fold) => fold,
+        None if unfolded => None,
+        None => fold_range(map),
+    };
     let mut rows = Vec::with_capacity(map.line_count());
-    let mut folds = folds.iter().copied().peekable();
-    let mut i = 0;
-    while i < map.line_count() {
-        match folds.peek() {
-            Some(&(from, to)) if i == from => {
-                rows.push(Row::Fold(from, to));
-                folds.next();
-                i = to + 1;
-            }
-            _ => {
-                rows.push(Row::Line(i));
-                i += 1;
-            }
+    for i in 0..map.line_count() {
+        match fold {
+            Some((a, b)) if i == a => rows.push(Row::Fold(a, b)),
+            Some((a, b)) if i > a && i <= b => {}
+            _ => rows.push(Row::Line(i)),
         }
     }
     rows
