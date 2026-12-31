@@ -436,12 +436,15 @@ breaks nothing.
   in a `PlotSpec` (`anchor`, `set_anchor`, `text`, `set_text`);
   `PlotSpec::reset_text_anchors` removes them all. No dedicated command:
   everything goes through `SetPlotSpec`.
-- `TextFont { family, size }` (issues #77, #78): the font and size of a whole
+- `TextFont { family, size, width, align, bold, italic }` (issues #77, #78): the font and size of a whole
   text **zone** — never a tag inside its content. Empty / `None`
   = the font of the graph and the size of the pipeline. Fields `PlotSpec::title_font`,
   `PanelSpec::title_font`, `AxisSpec::title_font`, `LegendSpec::font`; a free
   text keeps its size in `AnnotationSpec::size` and gets `font`.
-  `TextTarget::font` / `set_font` address them. No dedicated command:
+  `TextTarget::font` / `set_font` address them. `bold` / `italic` (#756,
+  `Option<bool>`, unset = `None`) are read for the legend and the colour bar:
+  the bar follows the legend flag by flag (`shown_font`), and `set_font` keeps
+  `Some(false)` only where it overrides the legend. No dedicated command:
   `SetPlotSpec` (`Action::SetTextFont` on the application side).
 - **Color of a zone** (#90): `PlotSpec::title_color`, `AxisSpec::title_color`,
   `PanelSpec::title_color`, `LegendSpec::color` (empty = automatic).

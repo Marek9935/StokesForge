@@ -2543,3 +2543,19 @@ fn the_two_backends_agree_on_the_grid_of_an_overlaid_layer() {
     let (b, _) = agree(tree, &grid, SIZE, "grid of the overlaid layer");
     assert!(b.len() > a.len(), "the grid adds strokes");
 }
+
+/// #756: on screen (through Typst, as the application draws it) a bold legend
+/// has a wider box than a regular one. Witness: the face measured or drawn
+/// without its flag leaves the row as wide.
+#[test]
+fn a_bold_legend_is_wider_on_screen() {
+    let width = |bold: bool| {
+        let mut fixture = minimal();
+        let panel = fixture.spec.panels.get_mut(0).expect("panel");
+        panel.legend.font.bold = bold.then_some(true);
+        let drawn = drawn_with_typst(fixture.project.tree(), &fixture.spec, (600, 400));
+        drawn.panels[0].legend_rows[0].width
+    };
+    let (plain, bold) = (width(false), width(true));
+    assert!(bold > plain, "bold {bold}, regular {plain}");
+}

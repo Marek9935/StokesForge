@@ -250,6 +250,7 @@ pub fn non_trivial_spec(
                 size: Some(18.0),
                 width: Some(0.4),
                 align: stokesforge_plot::TextAlign::Right,
+                ..Default::default()
             },
             tick_color: "#fefefe".to_string(),
             // #176: mirror axis, without tick labels.

@@ -156,6 +156,19 @@ system font → Noto Sans Math (fallback). Tests: `formula.rs`
 (`an_areas_font_is_set_in_the_source_with_its_math`), `geometry.rs`
 (`the_font_size_of_a_text_box_changes_its_size`), `stokesforge-render-svg/tests/typst.rs`.
 
+Bold and italic of a whole area (#756): the legend and the colour bar hold no
+markup, so `TextFont::bold` / `italic` say it (titles keep `#strong` / `#emph`
+in their text). `formula::with_face` adds the flags to the style family and
+`formula::source` puts `#set text(weight: "bold")` / `#set text(style: "italic")`
+before the text, so both backends measure and draw the same faces; a family
+without the face falls back as for a title. The legend entries, the bar's title,
+break labels and tick labels follow (a styled bar's ticks are literal Typst, like
+a bar with a set font); unset, the styles are those of before. The bar follows
+the legend flag by flag (`ColorBarSpec::shown_font`), `Some(false)` overriding.
+The `epaint` fallback of a text that does not compile stays regular. Tests:
+`color_bar.rs` and `legend_box.rs` of `stokesforge-render-svg`,
+`a_bold_legend_is_wider_on_screen`.
+
 ### Text variables and the legend text (#501, #499)
 
 Legend text (#499): the text of each entry is `core::series_label(series, tree,

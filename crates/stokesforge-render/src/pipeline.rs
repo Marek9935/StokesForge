@@ -2866,9 +2866,12 @@ pub(crate) fn draw_centered_text<DB: DrawingBackend>(
         FontFamily::Name(name) => crate::formula::font_of_family(name),
         _ => None,
     };
-    let family = crate::formula::family_with_layout(
-        crate::formula::rotated_family_font(rotation, font),
-        crate::formula::layout_of(style),
+    let family = crate::formula::family_with_face(
+        crate::formula::family_with_layout(
+            crate::formula::rotated_family_font(rotation, font),
+            crate::formula::layout_of(style),
+        ),
+        crate::formula::face_of(style),
     );
     let turned = TextStyle {
         font: (family.as_str(), style.font.get_size()).into_font(),
@@ -5015,12 +5018,15 @@ fn draw_panel<'a, DB: DrawingBackend>(
                 legend_ink,
                 canvas.dim_in_pixel().0,
             ),
-            literal: literal_style_font(
-                spec.legend
-                    .font
-                    .resolved_size(graph, graph.base_size(TextRole::Label)),
-                legend_ink,
-                spec.legend.font.resolved_family(graph),
+            literal: crate::formula::with_face(
+                literal_style_font(
+                    spec.legend
+                        .font
+                        .resolved_size(graph, graph.base_size(TextRole::Label)),
+                    legend_ink,
+                    spec.legend.font.resolved_family(graph),
+                ),
+                (spec.legend.font.is_bold(), spec.legend.font.is_italic()),
             ),
         },
         colors: legend::LegendColors {
@@ -5760,11 +5766,14 @@ fn font_style(
             font.align,
         )
     });
-    crate::formula::rich_style_layout(
-        font.resolved_size(graph, default_size),
-        color,
-        font.resolved_family(graph),
-        layout,
+    crate::formula::with_face(
+        crate::formula::rich_style_layout(
+            font.resolved_size(graph, default_size),
+            color,
+            font.resolved_family(graph),
+            layout,
+        ),
+        (font.is_bold(), font.is_italic()),
     )
 }
 

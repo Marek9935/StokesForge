@@ -1066,6 +1066,11 @@ pub(crate) struct TextFontRecord {
     pub(crate) width: Option<f64>,
     #[serde(default)]
     pub(crate) align: TextAlignRecord,
+    /// Bold and italic of the whole area (#756): written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bold: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) italic: Option<bool>,
 }
 
 impl TextFontRecord {

@@ -1436,6 +1436,29 @@ mod tests {
             .collect()
     }
 
+    /// #756: a theme carries the legend's and the colour bar's bold and
+    /// italic, applied with the parts that carry their fonts. Witness:
+    /// `apply_legend` or `apply_color_bar` copying family and size only.
+    #[test]
+    fn a_theme_carries_the_bold_and_italic_of_the_legend_and_the_bar() {
+        let mut source = graph(&[&["#111111"]]);
+        let first = source.panels.get_mut(0).unwrap();
+        first.legend.font.bold = Some(true);
+        first.color_bar = Some(ColorBarSpec {
+            font: crate::TextFont {
+                italic: Some(true),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let mut target = graph(&[&["#222222"]]);
+        target.panels.get_mut(0).unwrap().color_bar = Some(ColorBarSpec::default());
+        target.apply_theme_families(&theme_of(&source), ThemeFamilies::all());
+        assert!(panel(&target, 0).legend.font.is_bold());
+        let bar = panel(&target, 0).color_bar.as_ref().unwrap();
+        assert_eq!(bar.font.italic, Some(true));
+    }
+
     #[test]
     fn family_keys_are_stable_and_round_trip() {
         for family in ThemeFamily::ALL {

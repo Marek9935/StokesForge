@@ -275,7 +275,23 @@ impl TextTarget {
 
     /// Sets the font and size of the text. Returns `false` without changing anything if
     /// the panel does not exist.
-    pub fn set_font(&self, spec: &mut PlotSpec, font: crate::TextFont) -> bool {
+    ///
+    /// Bold and italic (#756): `Some(false)` is kept only where it overrides
+    /// something, that is on a colour bar whose legend is bold (italic); it
+    /// is stored as `None` everywhere else, so that a flag switched off writes
+    /// nothing and the bar follows the legend again. A gesture that changes
+    /// both sets the legend first.
+    pub fn set_font(&self, spec: &mut PlotSpec, mut font: crate::TextFont) -> bool {
+        let legend = match *self {
+            Self::ColorBar { .. } => self
+                .panel_index(spec)
+                .and_then(|index| spec.panels.get(index))
+                .map(|panel| (panel.legend.font.is_bold(), panel.legend.font.is_italic())),
+            _ => None,
+        };
+        let (bold_above, italic_above) = legend.unwrap_or_default();
+        font.bold = font.bold.filter(|bold| *bold || bold_above);
+        font.italic = font.italic.filter(|italic| *italic || italic_above);
         if let Self::Title = self {
             spec.title_font = font;
             return true;
@@ -502,6 +518,33 @@ mod tests {
     /// #614: the bar has a font of its own, empty fields follow the legend's;
     /// without a bar there is nothing to set. Witness: the bar writing the
     /// legend's font (the legend assertion fails).
+    /// #756: a flag switched off is not stored, except where it overrides the
+    /// legend (colour bar), and the bar's shown font merges the two. Witness:
+    /// `Some(false)` stored on the legend, or dropped on an overriding bar.
+    #[test]
+    fn a_flag_switched_off_is_kept_only_where_it_overrides() {
+        let mut spec = crate::PlotSpec::empty("g");
+        let mut panel = crate::PanelSpec::at(0, 0);
+        panel.color_bar = Some(crate::ColorBarSpec::default());
+        spec.panels = vec![panel].into();
+        let legend = TextTarget::Legend { panel: 0 };
+        let bar = TextTarget::ColorBar { panel: 0 };
+        let flag = |bold| crate::TextFont {
+            bold,
+            ..Default::default()
+        };
+        legend.set_font(&mut spec, flag(Some(false)));
+        bar.set_font(&mut spec, flag(Some(false)));
+        assert_eq!(legend.font(&spec).unwrap().bold, None);
+        assert_eq!(bar.font(&spec).unwrap().bold, None);
+
+        legend.set_font(&mut spec, flag(Some(true)));
+        assert!(bar.shown_font(&spec).unwrap().is_bold(), "follows");
+        bar.set_font(&mut spec, flag(Some(false)));
+        assert_eq!(bar.font(&spec).unwrap().bold, Some(false));
+        assert_eq!(bar.shown_font(&spec).unwrap().bold, None, "overrides");
+    }
+
     #[test]
     fn the_color_bar_font_is_set_and_read() {
         let mut spec = PlotSpec::empty("T");

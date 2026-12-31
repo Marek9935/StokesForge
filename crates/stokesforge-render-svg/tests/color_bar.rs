@@ -6,7 +6,9 @@ use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{ColorBarSegment, ColorBarSpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
 use stokesforge_render::TextMeasurer;
-use stokesforge_render_svg::render_to_string;
+use stokesforge_render_svg::{
+    render_to_string, render_to_string_with_typst, FontChoice, SvgTextMode,
+};
 
 const STORED: &str = "#112233";
 
@@ -674,4 +676,84 @@ fn the_graph_text_color_draws_the_colour_bar_labels() {
     };
     assert!(break_label_fill("#123456").contains("FILL=\"#123456\""));
     assert!(!break_label_fill("").contains("#123456"));
+}
+
+/// The export through Typst, texts left as SVG text so that their weight and
+/// style can be read.
+fn export_typst(spec: &PlotSpec, project: &Project) -> String {
+    let plot = resolve_spec(project.tree(), spec);
+    render_to_string_with_typst(
+        &plot,
+        (480, 360),
+        &TextMeasurer::default(),
+        &FontChoice::default(),
+        SvgTextMode::Text,
+    )
+    .expect("export")
+}
+
+/// `(content, bold, italic)` of every `<text>` of a document.
+fn faces(document: &str) -> Vec<(String, bool, bool)> {
+    document
+        .split("<text")
+        .skip(1)
+        .filter_map(|tag| {
+            let (attributes, rest) = tag.split_once('>')?;
+            let content = rest.split("</text>").next()?.trim().to_string();
+            Some((
+                content,
+                attributes.contains("font-weight=\"700\"")
+                    || attributes.contains("font-weight=\"bold\""),
+                attributes.contains("font-style=\"italic\""),
+            ))
+        })
+        .collect()
+}
+
+fn face_of(document: &str, content: &str) -> (bool, bool) {
+    let found = faces(document)
+        .into_iter()
+        .find(|(text, ..)| text == content)
+        .unwrap_or_else(|| panic!("{content:?} is not written as text: {document}"));
+    (found.1, found.2)
+}
+
+/// A graph with a titled bar (title "Time", ticks 0 and 57, default vertical
+/// orientation) and the legend hidden, so that only the bar can change.
+fn faced_bar(
+    legend: (Option<bool>, Option<bool>),
+    own: (Option<bool>, Option<bool>),
+) -> (String, Project) {
+    let mut project = Project::new("Bar").expect("project");
+    let mut titled = bar();
+    titled.title = "Time".to_string();
+    (titled.font.bold, titled.font.italic) = own;
+    let mut spec = spec_with(&mut project, Some(titled), &[0.0, 57.0]);
+    let panel = spec.panels.get_mut(0).expect("panel");
+    panel.legend.visible = false;
+    (panel.legend.font.bold, panel.legend.font.italic) = legend;
+    (export_typst(&spec, &project), project)
+}
+
+/// #756: the bar follows the legend's bold and italic field by field, can be
+/// set itself and can switch the legend's off. Title (rotated, it goes through
+/// `draw_centered_text`) and tick labels. Witnesses: `shown_font` not merging
+/// the flags, the ticks left unstyled, or the rotated title losing the face.
+#[test]
+fn the_bar_follows_the_legend_face_and_has_its_own() {
+    let unset = (None, None);
+    let bold = (Some(true), None);
+    let both = (Some(true), Some(true));
+    let (plain, _) = faced_bar(unset, unset);
+    for text in ["Time", "0", "57"] {
+        assert_eq!(face_of(&plain, text), (false, false), "{text}");
+        assert_eq!(face_of(&faced_bar(both, unset).0, text), (true, true));
+        assert_eq!(face_of(&faced_bar(unset, both).0, text), (true, true));
+        assert_eq!(
+            face_of(&faced_bar(bold, (None, Some(true))).0, text),
+            (true, true)
+        );
+    }
+    let off = faced_bar(both, (Some(false), Some(false))).0;
+    assert_eq!(off, plain, "switched off on the bar: the unstyled bar");
 }
