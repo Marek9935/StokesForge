@@ -759,9 +759,15 @@ fn drop_retired_nodes(
     path: &Path,
 ) -> PersistenceResult<Option<u64>> {
     use schema::KindRecord;
+    // An identifier held by two records is a damaged file: neither is
+    // dropped, so that `Tree::from_nodes` refuses the duplicate.
+    let mut holders = std::collections::HashMap::<u64, usize>::new();
+    for record in records.iter() {
+        *holders.entry(record.id).or_default() += 1;
+    }
     let retired: std::collections::HashSet<u64> = records
         .iter()
-        .filter(|r| is_retired(r))
+        .filter(|r| is_retired(r) && holders[&r.id] == 1)
         .map(|r| r.id)
         .collect();
     let highest = retired.iter().copied().max();

@@ -124,8 +124,8 @@ Nothing asks for confirmation (a single Ctrl+Z gives everything back, #229); the
 names the remaining graphs that used the data.
 
 Copy captures the content at the time of the gesture, then writes it to the system
-clipboard; paste reads that, without rereading the source objects. Workbooks,
-notes transfer between projects and between processes; graphs
+clipboard; paste reads that, without rereading the source objects. Workbooks
+and notes transfer between projects and between processes; graphs
 between projects carry their columns in a hidden workbook (#107).
 Paste in a folder's menu places the copies there. The grid refuses this object transport instead of
 turning it into cells. `Action::MoveObjects` moves rows between folders in a single undoable group (Cut + Paste, and the drag below).

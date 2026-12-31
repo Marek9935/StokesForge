@@ -26,7 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Removed
 
-- The matrix object is removed (#785): it could not be edited and held no data. A project that holds one opens without it; its name and comment are lost at the next save.
+- The matrix object is removed (#785): it could not be edited and held no data. A project that holds one opens without it; its name and comment are lost at the next save. Scripts no longer get `"matrix"` from `kind`, and `pyst.__api_version__` is 0.23.
 
 ### Fixed
 

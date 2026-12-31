@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use stokesforge_core::{Column, NodeCopy, NodeId, NodeKind, Project};
 use stokesforge_persistence::clipboard::{decode_objects, encode_objects};
 use stokesforge_persistence::{
-    load, load_with_report, save, save_with_geometries, ViewTables, WindowGeometry,
+    load, load_with_report, save, save_with_geometries, PersistenceError, ViewTables,
+    WindowGeometry,
 };
 use stokesforge_plot::{PanelSpec, Panels, PlotSpec, RawVariant, SeriesSpec};
 
@@ -163,6 +164,53 @@ fn the_name_of_a_dropped_matrix_is_free_and_its_identifier_is_not() {
         .add_workbook(root, Some("MBook1"))
         .expect("the name is free");
     assert!(book.raw() > matrix.raw(), "{book} after {matrix}");
+}
+
+/// A damaged file where the matrix carries the identifier of a note: refused
+/// as a duplicate, never opened with one of the two missing.
+#[test]
+fn a_matrix_sharing_an_identifier_is_refused() {
+    /// Gives the matrix the note's identifier and takes it out of the lists.
+    fn damage(value: &mut rmpv::Value, matrix: u64, note: u64) {
+        match value {
+            rmpv::Value::Array(items) => {
+                items.retain(|item| item.as_u64() != Some(matrix));
+                for item in items {
+                    damage(item, matrix, note);
+                }
+            }
+            rmpv::Value::Map(entries) => {
+                for (key, value) in entries {
+                    if key.as_str() == Some("id") && value.as_u64() == Some(matrix) {
+                        *value = rmpv::Value::from(note);
+                    }
+                    damage(value, matrix, note);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("folder");
+    let path = dir.path().join("damaged.stf");
+    let mut project = Project::new("Old").expect("project");
+    let root = project.root();
+    let note = project.add_note(root, Some("Note1"), "a").expect("note");
+    let matrix = add_old_matrix(&mut project, root, "MBook1", &OLD_MATRIX);
+    save(&project, &path).expect("old file");
+
+    let file = read(&path);
+    let mut body: rmpv::Value = rmp_serde::from_slice(&file[8..]).expect("body");
+    damage(&mut body, matrix.raw(), note.raw());
+    let mut bytes = file[..8].to_vec();
+    bytes.extend(rmp_serde::to_vec_named(&body).expect("encoded"));
+    std::fs::write(&path, bytes).expect("write");
+
+    let result = load(&path);
+    assert!(
+        matches!(result, Err(PersistenceError::InvalidModel { .. })),
+        "{result:?}"
+    );
 }
 
 /// Only the matrix is retired: a kind of a newer version stays.
