@@ -417,9 +417,24 @@ Analyses work on columns. To analyse a row, for example a spectrum recorded acro
 2. Select the whole rows and right-click.
 3. Choose **Analysis** and a category.
 
-StokesForge adds a linked sheet named like the source with a `ᵀ` suffix. A formula can call it with a plain capital `T`: `Sheet1T!B` reads `Sheet1ᵀ!B` (see [Projects and workbooks](projects-and-workbooks.md)). It holds the x' values and one column per row, called **Row N**. The analysis then runs on those columns like on any other. If you cancel the analysis window, nothing is added.
+StokesForge adds a linked sheet named like the source with a `ᵀ` suffix. A formula can call it with a plain capital `T`: `Sheet1T!B` reads `Sheet1ᵀ!B` (see [Projects and workbooks](projects-and-workbooks.md)). It holds the x' values and one column per row. When the sheet has an X column, the column of a row is named after its X value, for example **450 nm**, and holds it as its own x'; without a usable X value on the row (no X column, text, an empty cell, a date) it is called **Row N**. The analysis then runs on those columns like on any other. If you cancel the analysis window, nothing is added.
 
-A sheet is a table: its rows have no identity of their own, only a number. A transposed sheet follows a row number, not its content: deleting rows above changes what is read. With **Recalculate automatically** checked, a deletion at or above a followed row opens a window, **Transposed sheet affected**, which names the sheets and rows touched: **Undo** takes the deletion back, **Close** keeps it. It does not appear for a sheet whose values you edited, for a script, or for a deletion in another sheet that a formula of the source reads.
+### What the sheet follows
+
+A list in the banner, **Follows:**, says what each column reads in the source. You can change it at any time, and Undo takes the change back.
+
+- **X value** (the default when the sheet has an X column): the column reads the row where its X value is now. Inserting, deleting or trimming rows above changes nothing. The value must be found exactly, once, in the X column of every Y column, and on the same row in all of them. When it is not (removed, changed by a recalibration, now on two rows), the sheet keeps all its numbers, reads **Out of date** and says in red which value is missing in which column.
+- **Row number**: the column reads the same row number, whatever its X value. Deleting rows above changes what is read; the column is then renamed after its new X value, unless you renamed it or changed its x'.
+
+StokesForge does not transpose by X value when the value is ambiguous: two X columns of the sheet hold different values on the row, or the value is on several rows of its X column. A **Rows Not Transposed** window says why, with **Follow row numbers instead** and **Cancel**. Switching a sheet to **X value** is refused for the same reasons. A row without a usable X value follows its row number.
+
+A sheet is a table: its rows have no identity of their own, only a number. With **Recalculate automatically** checked, a deletion at or above a row followed by its number opens a window, **Transposed sheet affected**, which names the sheets and rows touched: **Undo** takes the deletion back, **Close** keeps it. It does not appear for a column that follows an X value, for a sheet whose values you edited, for a script, or for a deletion in another sheet that a formula of the source reads.
+
+A curve plotted from a row still reads that row number.
+
+A file that holds a column following an X value cannot be opened by an older version of StokesForge, which would read the wrong row: it says that the file is too new. Choose **Row number** on the sheets concerned and save to open it there.
+
+Sheets transposed before this choice existed keep following their row numbers.
 
 Only numeric columns can be transposed. A message names the column, by its letter, when it contains text, or when it has no x' value while other columns have one.
 
