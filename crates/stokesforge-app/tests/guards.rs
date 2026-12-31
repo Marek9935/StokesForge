@@ -776,7 +776,9 @@ fn unconfigured_menu_bar(mask: &[char], i: usize) -> bool {
 /// Rule of `docs/menus.md` § Rules: right-click menus go through
 /// `menu_sections::context_menu`, submenus and menu buttons through
 /// `menu_button`, entries through `MenuEntry`, the menu bar through
-/// `menu_config`; a drop-down of a caret button through `drop_down`.
+/// `menu_config`. A caret button opens its menu with `drop_down`, which has
+/// `Popup::menu` for its only allowed writing; the guard does not see a caret
+/// button opened otherwise (`Popup::from_toggle_button_response`).
 #[test]
 fn menus_go_through_the_helper() {
     let sources = sources::sources();
