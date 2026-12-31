@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Changed
 
+- **Bold** and **Italic** of the **Text format** toolbar now work on a selected **legend** and **color bar** (the whole legend or bar), alone or together with titles. The color bar follows the legend until you set it on its own. The two settings are saved in the `.stf` file only when set: an older version that saves the file again drops them. The missing-face message counts them too (#756).
 - With several texts, free texts, shapes or curves selected, the **Text format** and object format toolbars show only the settings they all share: a differing font, size, line width or colour shows an empty box, as in word processors, no alignment button is lit and **Bold** and **Italic** are unpressed (a click puts all the texts in bold or italic, a second one takes it off all). Leaving such a field changes nothing; a typed or picked value applies to all of them (#756).
 - The line color and line width of the Format bar now reach **every selected curve**, in one step of **Undo**, instead of the last clicked one only (#756).
 

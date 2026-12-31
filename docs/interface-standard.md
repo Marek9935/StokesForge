@@ -317,9 +317,11 @@ and closing its colour picker changes nothing. A typed or picked value applies
 to every member in one history entry. The draft of a field belongs to the set:
 it changes when the set does (#498). Kit: `TargetPage::multiple`,
 `color_picker::mixed_color_icon_button`; state: `TextFormatState::merged`.
-A click on Bold or Italic over several titles or free texts puts them all in
-bold (italic) unless all already are, in which case it takes it off all; the
-button is unpressed while they differ.
+A click on Bold or Italic over several titles, legends, colour bars or free
+texts puts them all in bold (italic) unless all already are, in which case it
+takes it off all; the button is unpressed while they differ. A legend or colour
+bar holds them as flags of its font (a colour bar shows the legend's until set
+on its own), a title or free text as markup.
 
 ## Input refused or brought back
 
