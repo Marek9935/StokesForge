@@ -12,8 +12,9 @@ use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 
 const ROW_H: f32 = 20.0;
-/// Width of the column of the row numbers and header names.
-const HEAD_W: f32 = 96.0;
+/// Least width of the column of the row numbers and header names, which
+/// widens to hold the longest name.
+const HEAD_MIN_W: f32 = 96.0;
 const COL_W: f32 = 112.0;
 const PAD: f32 = 6.0;
 
@@ -128,9 +129,16 @@ fn table(ui: &mut egui::Ui, sheet: &ResultSheet) {
         heads.push(Head::XPrime);
     }
     let head_h = heads.len() as f32 * ROW_H;
+    let font = TextStyle::Body.resolve(ui.style());
+    let head_w = heads.iter().fold(HEAD_MIN_W, |width, head| {
+        let text =
+            ui.painter()
+                .layout_no_wrap(head.label(), font.clone(), egui::Color32::PLACEHOLDER);
+        width.max(text.size().x + 2.0 * PAD)
+    });
     let rows = sheet.row_count();
     let size = vec2(
-        HEAD_W + sheet.columns.len() as f32 * COL_W,
+        head_w + sheet.columns.len() as f32 * COL_W,
         head_h + rows as f32 * ROW_H,
     );
     // RAW-SCROLL(#347): table preview, rows are the content: no end margin
@@ -150,7 +158,6 @@ fn table(ui: &mut egui::Ui, sheet: &ResultSheet) {
             let back = ui.visuals().panel_fill;
             let text = ui.visuals().text_color();
             let weak = ui.visuals().weak_text_color();
-            let font = TextStyle::Body.resolve(ui.style());
             let painter = ui.painter().clone();
             let write = |area: Rect, value: &str, right: bool, color: egui::Color32| {
                 let (at, align) = if right {
@@ -161,6 +168,25 @@ fn table(ui: &mut egui::Ui, sheet: &ResultSheet) {
                 painter
                     .with_clip_rect(area.intersect(painter.clip_rect()))
                     .text(at, align, value, font.clone(), color);
+            };
+            // The bottom and right rules of a cell, inside it: the fill of
+            // the next cell must not paint over them.
+            let rule = |area: Rect| {
+                let inner = area.shrink(0.5);
+                painter.line_segment(
+                    [
+                        pos2(area.left(), inner.bottom()),
+                        pos2(area.right(), inner.bottom()),
+                    ],
+                    line,
+                );
+                painter.line_segment(
+                    [
+                        pos2(inner.right(), area.top()),
+                        pos2(inner.right(), area.bottom()),
+                    ],
+                    line,
+                );
             };
             let cell = |x: f32, y: f32, w: f32| Rect::from_min_size(pos2(x, y), vec2(w, ROW_H));
 
@@ -174,20 +200,18 @@ fn table(ui: &mut egui::Ui, sheet: &ResultSheet) {
                     .take(last_col)
                     .skip(first_col)
                 {
-                    let area = cell(rect.left() + HEAD_W + c as f32 * COL_W, y, COL_W);
+                    let area = cell(rect.left() + head_w + c as f32 * COL_W, y, COL_W);
                     let value = column.text(r);
                     write(area, &value, column.is_number(r), text);
-                    painter.line_segment([area.left_bottom(), area.right_bottom()], line);
-                    painter.line_segment([area.right_top(), area.right_bottom()], line);
+                    rule(area);
                 }
             }
             // Row numbers, at the left edge.
             for r in first_row..last_row {
-                let area = cell(corner.x, rect.top() + head_h + r as f32 * ROW_H, HEAD_W);
+                let area = cell(corner.x, rect.top() + head_h + r as f32 * ROW_H, head_w);
                 painter.rect_filled(area, 0.0, header_fill);
                 write(area, &(r + 1).to_string(), true, weak);
-                painter.line_segment([area.left_bottom(), area.right_bottom()], line);
-                painter.line_segment([area.right_top(), area.right_bottom()], line);
+                rule(area);
             }
             // Header rows, at the top edge.
             for (h, head) in heads.iter().enumerate() {
@@ -199,13 +223,12 @@ fn table(ui: &mut egui::Ui, sheet: &ResultSheet) {
                     .take(last_col)
                     .skip(first_col)
                 {
-                    let area = cell(rect.left() + HEAD_W + c as f32 * COL_W, y, COL_W);
+                    let area = cell(rect.left() + head_w + c as f32 * COL_W, y, COL_W);
                     painter.rect_filled(area, 0.0, back);
                     painter.rect_filled(area, 0.0, header_fill);
                     let value = head.text(c, column);
                     write(area, &value, false, text);
-                    painter.line_segment([area.left_bottom(), area.right_bottom()], line);
-                    painter.line_segment([area.right_top(), area.right_bottom()], line);
+                    rule(area);
                     if !value.is_empty() {
                         ui.interact(
                             area,
@@ -215,12 +238,11 @@ fn table(ui: &mut egui::Ui, sheet: &ResultSheet) {
                         .on_hover_text(value);
                     }
                 }
-                let area = cell(corner.x, y, HEAD_W);
+                let area = cell(corner.x, y, head_w);
                 painter.rect_filled(area, 0.0, back);
                 painter.rect_filled(area, 0.0, header_fill);
                 write(area, &head.label(), false, weak);
-                painter.line_segment([area.left_bottom(), area.right_bottom()], line);
-                painter.line_segment([area.right_top(), area.right_bottom()], line);
+                rule(area);
             }
         });
 }
