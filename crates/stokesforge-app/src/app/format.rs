@@ -647,6 +647,13 @@ impl StokesForgeApp {
                     return true;
                 };
                 let on = !style_flag(&shown, format);
+                if on {
+                    if let Some(spec) =
+                        stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+                    {
+                        self.warn_if_flag_face_missing(ctx, &spec, target, format);
+                    }
+                }
                 return self.set_zone_font(graph, target, actions, |font| {
                     set_style_flag(font, format, on)
                 });
@@ -757,8 +764,8 @@ impl StokesForgeApp {
                 // every one (#756).
                 let applied = members.iter().all(|(.., has)| *has);
                 members.retain(|(.., has)| *has == applied);
-                // The first title taking the style whose family lacks it says so.
-                members
+                // The first member taking the style whose family lacks it says so.
+                let title_warned = members
                     .iter()
                     .filter_map(|(target, text, _)| Some((target, text.as_deref()?)))
                     .any(|(target, text)| {
@@ -768,6 +775,14 @@ impl StokesForgeApp {
                         let family = family.as_deref();
                         self.warn_if_face_missing(ctx, family, text, 0..length, format, true)
                     });
+                if !title_warned && !applied {
+                    members
+                        .iter()
+                        .filter(|(_, text, _)| text.is_none())
+                        .any(|(target, ..)| {
+                            self.warn_if_flag_face_missing(ctx, &spec, *target, format)
+                        });
+                }
                 // The legend before the colour bar, which follows it
                 // (`TextTarget::set_font`).
                 members.sort_by_key(|(target, ..)| matches!(target, TextTarget::ColorBar { .. }));
@@ -888,6 +903,46 @@ impl StokesForgeApp {
         } else {
             self.state.warn(text);
         }
+        true
+    }
+
+    /// [`Self::warn_if_face_missing`] for the legend or colour bar `target`,
+    /// whose flag of `format` the click puts on: its font as it will be, with
+    /// the markup of the legend names on top. `true` when it said so.
+    fn warn_if_flag_face_missing(
+        &self,
+        ctx: &egui::Context,
+        spec: &stokesforge_plot::PlotSpec,
+        target: TextTarget,
+        format: &stokesforge_app_state::text_format::TextFormat,
+    ) -> bool {
+        use stokesforge_app_state::face_gaps::note_for;
+        use stokesforge_app_state::text_format::styles_in;
+        let Some(mut font) = target.shown_font(spec) else {
+            return false;
+        };
+        set_style_flag(&mut font, format, true);
+        let family = font
+            .resolved_family(spec.graph_text())
+            .unwrap_or(stokesforge_render_egui::FontSet::default().sans_family_name());
+        let (bold, italic) = (font.is_bold(), font.is_italic());
+        let names = match target {
+            TextTarget::Legend { panel } => spec.panels.get(panel).map(|p| &p.series),
+            _ => None,
+        };
+        let note = note_for(family, bold, italic).or_else(|| {
+            names
+                .into_iter()
+                .flatten()
+                .filter(|s| !stokesforge_render_egui::formula::local_text_overrides(&s.name).font)
+                .flat_map(|s| styles_in(&s.name, 0..s.name.chars().count()))
+                .find_map(|(b, i)| note_for(family, b || bold, i || italic))
+        });
+        let Some(note) = note else {
+            return false;
+        };
+        // Said after the command of the click, like the titles'.
+        post_face_warning(ctx, note.message());
         true
     }
 
@@ -3575,6 +3630,54 @@ mod tests {
         screen.settle(&mut app);
         assert_eq!(now(&app), before);
         session.shutdown().unwrap();
+    }
+
+    /// B on an italic legend (alone, then with the colour bar) in a family
+    /// without Bold Italic is said at the click even when a title already has
+    /// that gap (#756, S-M4). Witness: the after-command diff alone, silent.
+    #[test]
+    fn a_missing_face_of_a_legend_is_said_although_a_title_already_lacks_it() {
+        use stokesforge_render_egui::ObjectRef;
+        let legend = TextTarget::Legend { panel: 0 };
+        let bar = TextTarget::ColorBar { panel: 0 };
+        for set in [false, true] {
+            let (session, mut app, graph, ctx) = setup();
+            add_color_bar(&mut app, graph);
+            set_title_family(&mut app, graph, "Libertinus Sans");
+            app.state.dispatch(Action::SetTextContent {
+                graph,
+                target: TextTarget::Title,
+                text: "#strong[#emph[x]]".into(),
+            });
+            app.state.dispatch(Action::SetTextFont {
+                graph,
+                target: legend,
+                font: TextFont {
+                    family: "Libertinus Sans".into(),
+                    italic: Some(true),
+                    ..Default::default()
+                },
+            });
+            let spec =
+                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+            app.with_graph_view(graph, |view| {
+                if set {
+                    view.select_object_set(
+                        ObjectRef::Text(bar),
+                        &[ObjectRef::Text(legend)],
+                        None,
+                        &spec,
+                    );
+                } else {
+                    view.select_text(Some(legend), &spec);
+                }
+            });
+            let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+            dispatch_then_say(&mut app, &ctx, actions);
+            let said = face_warning(&app).expect("a warning");
+            assert!(said.contains("Libertinus Sans"), "set {set}: {said}");
+            session.shutdown().unwrap();
+        }
     }
 
     /// Color, alignment, bold and italic of a set: a differing one lights no
