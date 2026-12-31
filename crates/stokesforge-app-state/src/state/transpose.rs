@@ -409,9 +409,14 @@ impl AppState {
             return;
         };
         if info.modified {
-            // #484: refuse before asking to overwrite what the refusal would
-            // keep anyway.
-            if let Some(refusal) = self.snapshot.tree.transpose_loop_refusal(sheet) {
+            // #484, #784: refuse before asking to overwrite what the refusal
+            // would keep anyway.
+            let tree = &self.snapshot.tree;
+            let refusal = tree.transpose_loop_refusal(sheet).or_else(|| {
+                tree.transpose_link(sheet)
+                    .and_then(|link| link.missing_value(tree))
+            });
+            if let Some(refusal) = refusal {
                 self.fail(errors::model::error_message(&refusal));
                 return;
             }

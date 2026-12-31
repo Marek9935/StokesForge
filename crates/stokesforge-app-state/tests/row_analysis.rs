@@ -797,3 +797,37 @@ fn analysing_the_same_value_again_reuses_its_column() {
         "no second column for the value"
     );
 }
+
+/// (#784) Relinking a modified sheet whose value is gone is refused at once:
+/// no "values will be erased" first. Witness: the check removed.
+#[test]
+fn relink_with_a_missing_value_is_refused_before_the_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    open_rows(&mut s, &[1]);
+    s.state.dispatch(Action::ApplyAnalysis);
+    let sheet = transposed(&s).unwrap();
+    type_in_the_sheet(&mut s, sheet);
+    let x = s.state.tree().children(s.sheet).unwrap()[0];
+    let set = |s: &mut Setup, values: Vec<f64>| {
+        s.session
+            .handle()
+            .execute(Command::SetCells {
+                column: x,
+                start: 0,
+                values: ValueBlock::Float(values),
+                expected_version: None,
+            })
+            .unwrap();
+        s.state.refresh();
+    };
+    set(&mut s, vec![450.0, 461.0]);
+    assert!(s.state.transpose_info(sheet).unwrap().missing.is_some());
+    s.state.dispatch(Action::RecalculateTranspose { sheet });
+    assert_eq!(s.state.pending_transpose_relink(), None);
+    let status = s.state.status().expect("a message");
+    assert!(
+        status.is_error() && status.text.contains("460"),
+        "{status:?}"
+    );
+}
