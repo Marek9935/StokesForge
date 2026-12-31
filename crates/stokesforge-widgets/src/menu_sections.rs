@@ -29,7 +29,11 @@
 //! submenu or menu button through [`menu_button`], every drop-down opened by a
 //! [`caret_button`] through [`drop_down`], every action entry is a
 //! [`MenuEntry`], and the menu bar takes [`menu_config`] (guard `menus_go_through_the_helper`,
-//! `tests/guards.rs`).
+//! `tests/guards.rs`, which refuses a menu built by hand; it does not see a
+//! caret button opened by something else than [`drop_down`]).
+//!
+//! A modal window is in the layer order of egui's popups, so a popup of a
+//! window stays above it only as its sublayer ([`keep_above`]).
 
 use egui::containers::menu::{is_in_menu, menu_style, MenuButton, MenuConfig, SubMenuButton};
 
@@ -59,13 +63,28 @@ pub fn menu_config() -> MenuConfig {
         .style(style_of_a_menu)
 }
 
+/// Keeps `layer` right above `window`, the window it belongs to. egui sorts the
+/// layers of one order by who asked to come to the top, and keeps their old
+/// places among those who asked in the same frame: a list reopened by a click
+/// that also raises its modal window (press and release in one frame) stayed
+/// behind the window. Call it in every frame that shows `layer`. Nothing to do
+/// for a window of a lower order, which its popups are always above.
+pub fn keep_above(ctx: &egui::Context, window: egui::LayerId, layer: egui::LayerId) {
+    if window.order == layer.order {
+        ctx.set_sublayer(window, layer);
+    }
+}
+
 /// The right-click menu of `response`.
 pub fn context_menu(response: &egui::Response, contents: impl FnOnce(&mut egui::Ui)) {
     let popup = egui::Popup::context_menu(response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .style(style_of_a_menu);
+    let above = |layer| keep_above(&response.ctx, response.layer_id, layer);
     if !(response.secondary_clicked() && popup.is_open()) {
-        popup.show(contents);
+        if let Some(shown) = popup.show(contents) {
+            above(shown.response.layer_id);
+        }
         return;
     }
     // A second right-click beside the open menu. egui moves the menu, then
@@ -75,9 +94,12 @@ pub fn context_menu(response: &egui::Response, contents: impl FnOnce(&mut egui::
     // say and egui forgets it. The pass only measures: discard it, or the empty
     // box of the popup, still at its old size, would show for one frame. The
     // next pass of the same frame has no click and paints the menu as usual.
-    popup
+    let shown = popup
         .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
         .show(|ui| sized_again(ui, contents));
+    if let Some(shown) = shown {
+        above(shown.response.layer_id);
+    }
     response
         .ctx
         .request_discard("a right-click menu moved: measure its new content");
@@ -277,11 +299,12 @@ pub fn drop_down<R>(
     button: &egui::Response,
     contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
-    egui::Popup::menu(button)
+    let shown = egui::Popup::menu(button)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .style(style_of_a_menu)
-        .show(contents)
-        .map(|shown| shown.inner)
+        .show(contents)?;
+    keep_above(&button.ctx, button.layer_id, shown.response.layer_id);
+    Some(shown.inner)
 }
 
 /// A standard button whose label ends with a small caret icon: it opens a menu

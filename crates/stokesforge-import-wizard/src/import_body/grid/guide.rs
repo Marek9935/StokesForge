@@ -10,6 +10,7 @@ use stokesforge_app_state::tr;
 
 use super::{row_of_line, row_y, Geom, GridUi, View, ROW_H};
 use stokesforge_widgets::keys::KEY_ESCAPE;
+use stokesforge_widgets::menu_sections::keep_above;
 use stokesforge_widgets::theme;
 
 const STEPS: u8 = 3;
@@ -55,13 +56,16 @@ pub(super) fn line_targets(
 
 /// Paints the card of the current step and its pointer, and handles its keys.
 /// Whether the guide is open, and what « Don't show again » keeps, is in the
-/// state.
+/// state. `window` is the layer of the Import window; `popup_open` says whether
+/// a list or menu was open when the frame began: Escape is then its.
 pub(super) fn show(
     ctx: &egui::Context,
     state: &mut AppState,
     gs: &mut GridUi,
     targets: &Targets,
     covered: bool,
+    window: egui::LayerId,
+    popup_open: bool,
 ) {
     if !state.import_guide_open() {
         restart(gs);
@@ -74,7 +78,7 @@ pub(super) fn show(
     let step = gs.guide_step;
     let mut dont = gs.guide_dont.unwrap_or_else(|| state.import_guide_hidden());
     gs.guide_dont = Some(dont);
-    if ctx.input_mut(|i| i.consume_shortcut(&KEY_ESCAPE)) {
+    if !popup_open && ctx.input_mut(|i| i.consume_shortcut(&KEY_ESCAPE)) {
         state.import_guide_finish(dont);
         restart(gs);
         return;
@@ -127,8 +131,9 @@ pub(super) fn show(
                     });
                 });
         });
-    // Over the wizard window, and clickable (a tooltip layer is not).
-    ctx.move_to_top(area.response.layer_id);
+    // Over the wizard window, and clickable (a tooltip layer is not). Not moved
+    // to the top: the lists and menus of the window open over the card.
+    keep_above(ctx, window, area.response.layer_id);
     gs.guide_dont = Some(dont);
     let card = area.response.rect;
     let target = match step {
@@ -141,7 +146,7 @@ pub(super) fn show(
             egui::Order::Foreground,
             egui::Id::new("stokesforge_import_guide_pointer"),
         ));
-        ctx.move_to_top(painter.layer_id());
+        keep_above(ctx, window, painter.layer_id());
         let from = if target.x < card.left() {
             card.left_center()
         } else {

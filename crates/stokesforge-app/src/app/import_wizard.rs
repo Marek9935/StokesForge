@@ -1034,4 +1034,123 @@ mod tests {
             "the last line ({y}) is above the footer ({cancel})"
         );
     }
+
+    /// A click whose press and release reach egui in the same frame (a tap, or
+    /// a slow frame).
+    fn quick_click(
+        ctx: &egui::Context,
+        state: &mut stokesforge_app_state::state::AppState,
+        actions: &mut Vec<Action>,
+        pos: egui::Pos2,
+        button: egui::PointerButton,
+    ) {
+        paint(ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
+        let events = [true, false]
+            .map(|pressed| egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            })
+            .to_vec();
+        paint(ctx, state, actions, events);
+        settle(ctx, state, actions);
+    }
+
+    fn window_layer() -> egui::LayerId {
+        egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("stokesforge_import_wizard"),
+        )
+    }
+
+    /// #770: a list reopened by a click that also raises the Import window
+    /// stays above it. Witness: no `keep_above` in `drop_down`.
+    #[test]
+    fn a_reopened_list_of_the_import_window_stays_above_it() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        let painted = without_guide(&ctx, &mut bench.state, &mut actions);
+        let to = painted
+            .iter()
+            .find(|t| t.text.starts_with("To: "))
+            .expect("the To: button")
+            .center;
+        let entry = tr!("import-destination-new");
+        let left = egui::PointerButton::Primary;
+        for round in ["first opening", "reopened", "reopened again"] {
+            quick_click(&ctx, &mut bench.state, &mut actions, to, left);
+            let painted = paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+            let at = painted
+                .iter()
+                .find(|t| t.text == entry)
+                .unwrap_or_else(|| panic!("{round}: no list"))
+                .center;
+            let top = ctx.layer_id_at(at).expect("a layer under the list");
+            assert_ne!(top, window_layer(), "{round}: the list is behind");
+            quick_click(&ctx, &mut bench.state, &mut actions, to, left);
+        }
+    }
+
+    /// #770: with the guide up, the menu of a right-click opens over its card,
+    /// and the first Escape closes the list, the second the guide. Witnesses:
+    /// `move_to_top` of the card in the guide; the guide taking Escape while a
+    /// list is open.
+    #[test]
+    fn the_menus_open_over_the_guide_and_take_escape_first() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let card = painted
+            .iter()
+            .find(|t| t.text == tr!("import-guide-next"))
+            .expect("the guide")
+            .center;
+        let guide = ctx.layer_id_at(card).expect("the card has a layer");
+        assert_ne!(guide, window_layer(), "the card is over the window");
+        // A right-click on a line just left of the card: its menu reaches over.
+        let area = |ctx: &egui::Context, id| ctx.memory(|memory| memory.area_rect(id)).unwrap();
+        let card_area = area(&ctx, guide.id);
+        let cell = painted.iter().find(|t| t.text == "799").unwrap().center;
+        let at = egui::pos2(card_area.left() - 40.0, cell.y);
+        let secondary = egui::PointerButton::Secondary;
+        quick_click(&ctx, &mut bench.state, &mut actions, at, secondary);
+        assert!(egui::Popup::is_any_open(&ctx), "the menu is open");
+        let painted_menu = paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        let entry = painted_menu
+            .iter()
+            .filter(|t| {
+                t.text == tr!("import-role-data-start") && card_area.x_range().max > t.center.x
+            })
+            .count();
+        assert!(entry > 0, "the menu of a line: {painted_menu:?}");
+        let under = egui::pos2(card_area.left() + 5.0, at.y + 8.0);
+        assert!(card_area.contains(under), "{card_area:?} {under:?}");
+        let top = ctx.layer_id_at(under).expect("a layer there");
+        assert!(top != guide && top != window_layer(), "{top:?}");
+        egui::Popup::close_all(&ctx);
+        settle(&ctx, &mut bench.state, &mut actions);
+        // Escape with a list open.
+        let to = painted
+            .iter()
+            .find(|t| t.text.starts_with("To: "))
+            .unwrap()
+            .center;
+        let left = egui::PointerButton::Primary;
+        quick_click(&ctx, &mut bench.state, &mut actions, to, left);
+        assert!(egui::Popup::is_any_open(&ctx), "the list is open");
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        settle(&ctx, &mut bench.state, &mut actions);
+        assert!(!egui::Popup::is_any_open(&ctx), "Escape closed the list");
+        assert!(bench.state.import_guide_open(), "the guide stays");
+        assert!(bench.state.import_state().is_some(), "and the window");
+    }
 }

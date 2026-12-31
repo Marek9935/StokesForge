@@ -54,7 +54,8 @@ An empty section disappears with its separators.
   is open), `MenuEntry` for
   an action entry, `menu_config` for
   the menu bar (guard `menus_go_through_the_helper`); an entry that acts calls
-  `ui.close()` itself. The **highlight is not the click zone**: it is 18 px tall,
+  `ui.close()` itself. A popup of a modal window is its sublayer
+  (`keep_above`), else it can stay behind the window. The **highlight is not the click zone**: it is 18 px tall,
   centred in a row of 22 px, so that it does not look heavy.
   Known limit: with three levels open (`Layout ▸ Align ▸`), a click on the root
   menu's margin or on its `Layout` row still closes everything.

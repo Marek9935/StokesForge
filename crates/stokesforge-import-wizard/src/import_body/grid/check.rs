@@ -20,6 +20,7 @@ use super::{fit_text, hatch, row_y, Geom, GridOut, GridUi, View, LETTER_H, ROW_H
 use stokesforge_widgets::keys::{
     KEY_ANSWER_1, KEY_ANSWER_2, KEY_ANSWER_3, KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE,
 };
+use stokesforge_widgets::menu_sections::keep_above;
 use stokesforge_widgets::theme;
 
 /// What the left panel asks the grid to show: set each frame by the row, the
@@ -147,7 +148,7 @@ pub(super) fn chip_popup(
     gs: &mut GridUi,
     out: &mut GridOut,
 ) {
-    egui::Popup::from_toggle_button_response(response)
+    let shown = egui::Popup::from_toggle_button_response(response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_min_width(300.0);
@@ -250,6 +251,9 @@ pub(super) fn chip_popup(
             }
             let _ = kind;
         });
+    if let Some(shown) = shown {
+        keep_above(&response.ctx, response.layer_id, shown.response.layer_id);
+    }
 }
 
 // -- Review -------------------------------------------------------------------------------

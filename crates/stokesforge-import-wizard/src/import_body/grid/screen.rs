@@ -22,7 +22,7 @@ use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
 use stokesforge_widgets::menu_sections::{
-    caret_button, drop_down, menu_choice, MenuEntry, MenuSections,
+    caret_button, drop_down, keep_above, menu_choice, MenuEntry, MenuSections,
 };
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
 use stokesforge_widgets::theme;
@@ -238,7 +238,7 @@ fn more_files(
     )
     .on_hover_text(tr!("import-files-more", "hint"));
     let mut picked = None;
-    egui::Popup::from_toggle_button_response(&more)
+    let shown = egui::Popup::from_toggle_button_response(&more)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             if let Some(i) = file_list(ui, tabs, marks, current) {
@@ -246,6 +246,9 @@ fn more_files(
                 ui.close();
             }
         });
+    if let Some(shown) = shown {
+        keep_above(&more.ctx, more.layer_id, shown.response.layer_id);
+    }
     picked
 }
 
@@ -415,6 +418,9 @@ fn import_screen_inner(
     covered: bool,
 ) {
     let ctx = ui.ctx().clone();
+    // Read before anything paints: a list closes itself on Escape when it is
+    // painted, and the guide, painted last, must not take that Escape too.
+    let popup_open = egui::Popup::is_any_open(&ctx);
     let mut gs = load_gs(&ctx);
     // A new file: back to the top, folded.
     let shown = state.import_shown_path();
@@ -593,7 +599,15 @@ fn import_screen_inner(
         check::receipt_line(&mut child, view);
     }
     ui.allocate_rect(avail, Sense::hover());
-    guide::show(&ctx, state, &mut gs, &guide_targets, covered);
+    guide::show(
+        &ctx,
+        state,
+        &mut gs,
+        &guide_targets,
+        covered,
+        ui.layer_id(),
+        popup_open,
+    );
 
     requests.grid.append(&mut out.cmds);
     requests.checks.append(&mut out.check);
