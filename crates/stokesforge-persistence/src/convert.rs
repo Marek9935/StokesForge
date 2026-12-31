@@ -1401,11 +1401,6 @@ pub(crate) fn kind_to_record(kind: &NodeKind) -> KindRecord {
             comment: meta.comment.clone(),
             spec: plot_spec_to_record(spec),
         },
-        NodeKind::Matrix { meta } => KindRecord::Matrix {
-            hidden: meta.hidden,
-            label: meta.label.clone(),
-            comment: meta.comment.clone(),
-        },
         NodeKind::Note { meta, text } => KindRecord::Note {
             hidden: meta.hidden,
             label: meta.label.clone(),
@@ -1560,17 +1555,6 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
                 hidden,
             },
             spec: record_to_plot_spec(right_axis::to_right_axis_layers(spec))?,
-        },
-        KindRecord::Matrix {
-            hidden,
-            label,
-            comment,
-        } => NodeKind::Matrix {
-            meta: WindowMeta {
-                label,
-                comment,
-                hidden,
-            },
         },
         KindRecord::Note {
             hidden,

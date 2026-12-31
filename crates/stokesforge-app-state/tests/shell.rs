@@ -4639,7 +4639,7 @@ fn the_project_graphs_are_listed_with_their_path() {
 
 // -- Miscellaneous: the Project Manager panel --
 
-/// The Project Manager stops at `Workbook`/`Graph`/`Matrix`/`Note`: never
+/// The Project Manager stops at `Workbook`/`Graph`/`Note`: never
 /// descending into the sheets of a workbook nor into the content of a
 /// graph (§1 of the task). `books()` remains the flat counterpart of `graphs()`,
 /// used by the initial layout of `stokesforge_app::app::StokesForgeApp::new`.
@@ -8649,7 +8649,7 @@ fn active_graph_is_some_only_for_a_graph_tab() {
     let graph = NodeId::from_raw(7);
     assert_eq!(active_graph(ActiveTabKind::Graph(graph)), Some(graph));
     assert_eq!(active_graph(ActiveTabKind::Book(graph)), None);
-    assert_eq!(active_graph(ActiveTabKind::Matrix(graph)), None);
+    assert_eq!(active_graph(ActiveTabKind::ScriptSettings(graph)), None);
     assert_eq!(active_graph(ActiveTabKind::Note(graph)), None);
     assert_eq!(active_graph(ActiveTabKind::None), None);
 }

@@ -1149,7 +1149,6 @@ fn project_tree_node_ui(
             let icon = match kind {
                 WindowKind::Book => (Icon::Workbook, IconRole::Workbook),
                 WindowKind::Graph => (Icon::Graph, IconRole::Graph),
-                WindowKind::Matrix => (Icon::Matrix, IconRole::Matrix),
                 WindowKind::Note => (Icon::Note, IconRole::Note),
                 WindowKind::ScriptSettings => (Icon::ScriptSettings, IconRole::Neutral),
             };
@@ -1653,12 +1652,12 @@ pub(super) mod tests {
         let book = Tab::Book(project.add_empty_workbook(root, None).unwrap());
         let graph = Tab::Graph(project.add_graph(root, None, PlotSpec::default()).unwrap());
         let note = Tab::Note(project.add_note(root, None, "").unwrap());
-        let matrix = Tab::Matrix(project.add_matrix(root, None).unwrap());
+        let other = Tab::Note(project.add_note(root, None, "").unwrap());
         let session = Session::spawn(project, None).unwrap();
         let state = AppState::new(session.handle(), "test.stf".to_string()).unwrap();
         let tree = state.project_tree();
         let context = stokesforge_ui_testkit::context();
-        let bench = Bench::new(windows([book, graph, note, matrix]));
+        let bench = Bench::new(windows([book, graph, note, other]));
         bench.paint(&context, &tree, Vec::new());
         let output = bench.paint(&context, &tree, Vec::new());
         let rects = |output: &egui::FullOutput, fill: egui::Color32| -> Vec<egui::Rect> {
@@ -2146,13 +2145,13 @@ pub(super) mod tests {
                     window(5, "Gamma", WindowKind::Note),
                 ],
             },
-            window(6, "Delta", WindowKind::Matrix),
+            window(6, "Delta", WindowKind::Graph),
         ];
         let tabs = [
             Tab::Book(NodeId::from_raw(2)),
             Tab::Graph(NodeId::from_raw(4)),
             Tab::Note(NodeId::from_raw(5)),
-            Tab::Matrix(NodeId::from_raw(6)),
+            Tab::Graph(NodeId::from_raw(6)),
         ];
         (tree, tabs)
     }

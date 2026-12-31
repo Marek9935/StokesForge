@@ -1496,3 +1496,31 @@ fn show_data_of_one_hidden_book_is_labelled_show_data() {
     state.dispatch(Action::ShowGraphData { graph });
     assert_eq!(state.undo_label().as_deref(), Some("Undo Show Data"));
 }
+
+/// A clipboard holding only a matrix, copied by an earlier version (#785):
+/// pasting it changes nothing and adds no history entry.
+#[test]
+fn pasting_only_a_retired_matrix_does_nothing() {
+    let mut source = Project::new("Old").unwrap();
+    let root = source.root();
+    let matrix = source
+        .insert_node(
+            root,
+            0,
+            "MBook1",
+            NodeKind::Unknown(stokesforge_plot::RawVariant {
+                name: "Matrix".into(),
+                payload: vec![0x80],
+            }),
+        )
+        .unwrap();
+    let copy = stokesforge_core::NodeCopy::capture(source.tree(), matrix).unwrap();
+    let text = stokesforge_persistence::clipboard::encode_objects("old", &[copy]).unwrap();
+
+    let (_session, mut state, _, _, _) = fixture();
+    let parent = state.tree().root();
+    let before = state.tree().clone();
+    state.dispatch(Action::PasteObjects { parent, text });
+    assert_eq!(state.tree(), &before);
+    assert_eq!(state.undo_label(), None);
+}

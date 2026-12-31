@@ -296,14 +296,6 @@ pub(crate) enum KindRecord {
         /// in memory before this phase.
         spec: PlotSpecRecord,
     },
-    /// Matrix.
-    Matrix {
-        hidden: bool,
-        /// Window label.
-        label: String,
-        /// Window comment.
-        comment: String,
-    },
     /// Note.
     Note {
         hidden: bool,
@@ -394,12 +386,6 @@ enum KindRecordKnown {
         #[serde(default)]
         spec: PlotSpecRecord,
     },
-    Matrix {
-        #[serde(default)]
-        hidden: bool,
-        label: String,
-        comment: String,
-    },
     Note {
         #[serde(default)]
         hidden: bool,
@@ -484,15 +470,6 @@ impl From<KindRecordKnown> for KindRecord {
                 label,
                 comment,
                 spec,
-            },
-            KindRecordKnown::Matrix {
-                hidden,
-                label,
-                comment,
-            } => KindRecord::Matrix {
-                hidden,
-                label,
-                comment,
             },
             KindRecordKnown::Note {
                 hidden,
@@ -627,11 +604,6 @@ enum KindRecordRef<'a> {
         comment: &'a str,
         spec: &'a PlotSpecRecord,
     },
-    Matrix {
-        hidden: bool,
-        label: &'a str,
-        comment: &'a str,
-    },
     Note {
         hidden: bool,
         label: &'a str,
@@ -721,16 +693,6 @@ impl Serialize for KindRecord {
                 label,
                 comment,
                 spec,
-            }
-            .serialize(serializer),
-            KindRecord::Matrix {
-                hidden,
-                label,
-                comment,
-            } => KindRecordRef::Matrix {
-                hidden: *hidden,
-                label,
-                comment,
             }
             .serialize(serializer),
             KindRecord::Note {

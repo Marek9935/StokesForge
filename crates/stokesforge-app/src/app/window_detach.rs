@@ -75,7 +75,7 @@
 //!
 //! [`StokesForgeApp::detach_tab`]/[`StokesForgeApp::reattach_tab`] move a
 //! [`Tab::Book`] or a [`Tab::Graph`] only ([`Tab::is_detachable`], #473: a note
-//! and a matrix stay in the main window) between the floating windows and an OS
+//! stays in the main window) between the floating windows and an OS
 //! window — a "Detach into a window" button in the header of each floating
 //! window (see § Confined floating windows), symmetric with "Reattach to the
 //! main window" on the detached window side. Several tabs can be detached at the
@@ -296,7 +296,7 @@ impl StokesForgeApp {
         if !self.floating_tabs.contains(&tab) {
             return;
         }
-        // A note and a matrix stay in the main window (#473).
+        // A note stays in the main window (#473).
         if !tab.is_detachable() {
             return;
         }
@@ -697,10 +697,10 @@ mod tests {
         }
     }
 
-    /// #473: only the workbook and the graph detach. A note and a matrix
-    /// stay floating, whoever asks.
+    /// #473: only the workbook and the graph detach. A note stays floating,
+    /// whoever asks.
     #[test]
-    fn a_note_and_a_matrix_do_not_detach() {
+    fn a_note_does_not_detach() {
         let mut project = Project::new("Not detachable").unwrap();
         let note = project
             .add_note(project.root(), Some("Journal"), "Start")
@@ -708,17 +708,15 @@ mod tests {
         let session = Session::spawn(project, None).unwrap();
         let state = AppState::new(session.handle(), String::new()).unwrap();
         let mut app = StokesForgeApp::new(state);
-        let matrix_tab = Tab::Matrix(NodeId::from_raw(999));
-        for tab in [Tab::Note(note), matrix_tab] {
-            app.open_tab(tab);
-            assert!(app.floating_tabs.contains(&tab), "{tab:?} must open");
-            app.detach_tab(tab);
-            assert!(
-                app.floating_tabs.contains(&tab),
-                "{tab:?} must stay floating"
-            );
-            assert!(!app.is_tab_detached(tab), "{tab:?}");
-        }
+        let tab = Tab::Note(note);
+        app.open_tab(tab);
+        assert!(app.floating_tabs.contains(&tab), "{tab:?} must open");
+        app.detach_tab(tab);
+        assert!(
+            app.floating_tabs.contains(&tab),
+            "{tab:?} must stay floating"
+        );
+        assert!(!app.is_tab_detached(tab), "{tab:?}");
         let (session, graph) = plotted_graph();
         let state = AppState::new(session.handle(), String::new()).unwrap();
         let mut app = StokesForgeApp::new(state);

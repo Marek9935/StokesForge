@@ -9,7 +9,7 @@ that displays them is `crates/stokesforge-widgets/src/icons.rs`; its `//!` says
 
 - **Yes**: a repeated action whose shape is recognized at a glance
   (close, detach, maximize, collapse, scroll the tabs), and the **object
-  type** of the project (folder, workbook, graph, matrix, note, Script Settings) everywhere it
+  type** of the project (folder, workbook, graph, note, Script Settings) everywhere it
   appears.
 - **No**: where a word is clearer ("#" of the gutter, a column name, a
   metadata summary); where the icon would only decorate. No icon in every
@@ -57,7 +57,7 @@ and only when it carries information that the shape does not:
 | Role | For | Hue |
 |---|---|---|
 | `Neutral` | everything else (default) | dark blue-gray |
-| `Workbook`, `Graph`, `Matrix`, `Note`, `Folder` | the project object of this type | yellow, blue, violet, orange, sand |
+| `Workbook`, `Graph`, `Note`, `Folder` | the project object of this type | yellow, blue, orange, sand |
 | `Danger` | the destructive action of a context | red |
 | `Accent`, `Muted` | the size padlock: closed (accent, filled) and open (muted, outline) (#505) | green, gray |
 

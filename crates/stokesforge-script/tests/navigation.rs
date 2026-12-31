@@ -97,7 +97,9 @@ fn bench() -> Bench {
     project
         .add_graph(root, Some("Graph1"), Default::default())
         .unwrap();
-    project.add_matrix(root, Some("Matrix1")).unwrap();
+    project
+        .add_script_settings(root, Some("Settings1"), "")
+        .unwrap();
 
     let actor = Session::spawn(project, None).unwrap();
     let session = actor.handle();
@@ -133,7 +135,7 @@ def names(handles):
     return [pyst.info(h)['name'] for h in handles]
 root_handle = pyst.root()
 assert pyst.info(root_handle) == dict(name='Reading', kind='folder', parent=None, row_count=None, column=None)
-assert names(pyst.children()) == ['Experiments', 'Empty', 'Note1', 'Graph1', 'Matrix1']
+assert names(pyst.children()) == ['Experiments', 'Empty', 'Note1', 'Graph1', 'Settings1']
 assert names(pyst.children(root_handle)) == names(pyst.children())
 folder = pyst.children()[0]
 book = pyst.children(folder)[0]
@@ -161,7 +163,7 @@ assert meta['formula'] is None and meta['x_prime'] is None and isinstance(meta['
 assert pyst.info(pyst.resolve('[Book1]Sheet1!Date'))['column']['type'] == 'datetime'
 assert pyst.info(pyst.resolve('[Book1]Sheet1!T'))['column']['type'] == 'mixed'
 assert pyst.children(a) == []
-for name, kind in [('Note1', 'note'), ('Graph1', 'graph'), ('Matrix1', 'matrix')]:
+for name, kind in [('Note1', 'note'), ('Graph1', 'graph'), ('Settings1', 'script_settings')]:
     h = pyst.resolve(f'[{name}]')
     assert pyst.info(h)['kind'] == kind
     assert pyst.info(h)['column'] is None and pyst.info(h)['row_count'] is None

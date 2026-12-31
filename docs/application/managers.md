@@ -125,7 +125,7 @@ names the remaining graphs that used the data.
 
 Copy captures the content at the time of the gesture, then writes it to the system
 clipboard; paste reads that, without rereading the source objects. Workbooks,
-notes and matrices transfer between projects and between processes; graphs
+notes transfer between projects and between processes; graphs
 between projects carry their columns in a hidden workbook (#107).
 Paste in a folder's menu places the copies there. The grid refuses this object transport instead of
 turning it into cells. `Action::MoveObjects` moves rows between folders in a single undoable group (Cut + Paste, and the drag below).
@@ -133,7 +133,7 @@ turning it into cells. `Action::MoveObjects` moves rows between folders in a sin
 
 
 The Project Manager shows the project tree **stopped** at `Workbook`,
-`Graph`, `Matrix`, `Note`: these four kinds are the clickable leaves of
+`Graph`, `Note`: these kinds are the clickable leaves of
 this panel, never expanded further (no descent into the sheets
 of a workbook, no descent into the content of a graph); folders
 are expandable nodes, following the real hierarchy of the tree.
@@ -143,7 +143,7 @@ duplicate access to the tree) rather than reinventing it: it returns
 a light structure (`ProjectTreeNode`, folders and typed windows with their
 `NodeId` and name), with no dependency on egui.
 
-Clicking a window opens or focuses it, for the four kinds:
+Clicking a window opens or focuses it, for each kind:
 
 - **`Tab::Book`** replaces the old single global `Tab::Grid`: one window
   per open workbook, with an internal sub-navigation between its sheets
@@ -165,11 +165,6 @@ Clicking a window opens or focuses it, for the four kinds:
   loss and by a save), `AppState::settings_view` parses the stored text once per
   revision for the Form tab, and a form edit is `Action::ChangeScriptSettings`
   (core rewrites one value, every other byte stays). See `docs/windows.md`.
-- **`Tab::Matrix`** is a **documented placeholder**: the window opens and
-  is focused like the other three, but shows only an explicit message
-  — `stokesforge-core::NodeKind::Matrix` has no content to edit today, and
-  the full matrix editor is explicitly out of scope for this
-  task.
 
 ### Data of a graph pasted between projects (#107)
 

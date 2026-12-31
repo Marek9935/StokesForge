@@ -362,7 +362,6 @@ tabs-next-worksheets = Show next sheets
 
 window-kind-workbook = Workbook
 window-kind-graph = Graph
-window-kind-matrix = Matrix
 window-kind-note = Note
 window-deleted = { $kind } { $id } (deleted)
 
@@ -600,7 +599,6 @@ history-add-worksheet = Add Sheet
 history-duplicate-worksheet = Duplicate Sheet
 history-duplicate-worksheet-named = Duplicate Sheet “{ $name }”
 history-add-graph = Add Graph
-history-add-matrix = Add Matrix
 history-add-note = Add Note
 history-add-script-settings = Add Script Settings
 history-remove-node = Delete
@@ -1609,7 +1607,6 @@ sheet-rename-empty = A sheet name cannot be empty; “{ $name }” kept
 sheet-rename-taken = A sheet named “{ $name }” already exists in this workbook; “{ $old }” kept
 sheet-delete-last = A workbook must keep at least one sheet
 sheet-delete-used = Sheet deleted; it was plotted by { $graphs }. Undo brings it back
-matrix-unavailable = Matrix editing is not available yet
 note-deleted = This note was deleted
 
 # Script console

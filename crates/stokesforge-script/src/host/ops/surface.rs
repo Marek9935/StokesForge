@@ -161,7 +161,6 @@ fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Worksheet { .. } => "worksheet",
         NodeKind::Column(_) => "column",
         NodeKind::Graph { .. } => "graph",
-        NodeKind::Matrix { .. } => "matrix",
         NodeKind::Note { .. } => "note",
         NodeKind::ScriptSettings { .. } => "script_settings",
         NodeKind::Unknown(_) => "unknown",

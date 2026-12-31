@@ -189,6 +189,21 @@ older one. A newer file is refused (S1). What cannot be fixed after V1 is
 | adding a `#[serde(default)]` field, a variant read with a fallback | stays (additive); regenerate the current witness |
 | removing or renaming a field or a variant, changing the meaning of a value, of the unit, of the order of a positional list | **goes up** |
 
+**Retired kind: the matrix (#785).** The one exception to "removing a variant
+raises the number", decided by the user (form 785-1). The `Matrix` node had no
+content and no editor. It was removed without raising `FORMAT_VERSION`, because
+older versions still read the files written now (they simply hold no matrix).
+Reading a file that holds one drops the node and its entry in its folder,
+silently; its geometry and any other per-node view data go with it, its
+identifier is never given again, and the next save writes nothing of it: its
+name, label and comment are lost. The reader recognises the kind by its name in
+the unknown-variant fallback ("Unknown variants" below, `drop_retired_nodes`);
+every other unknown kind is still kept and written back. The name `Matrix` is
+therefore not to be reused for a node kind. A matrix pasted from an older
+version running beside this one is dropped the same way. Every witness file holds one
+(`MBook1`) and is not edited: `tests/old_matrix.rs`, and the drift guard of
+`witness_files` states the difference.
+
 **Risk of an additive field.** It can ship in a `Z` version (1.0.1) or a `Y`
 version, without raising `FORMAT_VERSION`. But an older version that reads and
 then **re-saves** the file ignores the field and loses it, without a message.

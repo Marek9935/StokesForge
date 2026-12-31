@@ -31,7 +31,6 @@ pub enum IconRole {
     Neutral,
     Workbook,
     Graph,
-    Matrix,
     Note,
     Folder,
     Danger,
@@ -60,7 +59,6 @@ pub enum Icon {
     Folder,
     Workbook,
     Graph,
-    Matrix,
     Note,
     Open,
     Save,
@@ -193,7 +191,6 @@ const VARIANTS: &[(Icon, IconRole, Svg)] = &[
         svg!("table.workbook.svg"),
     ),
     (Icon::Graph, IconRole::Graph, svg!("chart-line.graph.svg")),
-    (Icon::Matrix, IconRole::Matrix, svg!("grid-nine.matrix.svg")),
     (Icon::Note, IconRole::Note, svg!("note.note.svg")),
     (
         Icon::Open,

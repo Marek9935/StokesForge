@@ -54,7 +54,6 @@ const FROZEN: &[&str] = &[
     "project.rs::Project::add_empty_workbook",
     "project.rs::Project::add_folder",
     "project.rs::Project::add_graph",
-    "project.rs::Project::add_matrix",
     "project.rs::Project::add_note",
     "project.rs::Project::add_script_settings",
     "project.rs::Project::add_workbook",

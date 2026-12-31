@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Removed
+
+- The matrix object is removed (#785): it could not be edited and held no data. A project that holds one opens without it; its name and comment are lost at the next save.
+
 ## [1.3.0] - undated
 
 ### Changed
