@@ -84,7 +84,7 @@ pub use column::{
 };
 pub use compose::PlannedSeries;
 pub use copy::{CopyInsertion, NodeCopy};
-pub use error::{CoreError, CoreResult};
+pub use error::{CoreError, CoreResult, XDisagreement};
 pub use formula::{
     evaluate as evaluate_formula, evaluate_with_x as evaluate_formula_with_x, sheet_token,
     topological_order, Callee, ColumnFormula, ColumnFunc, Formula, FormulaError, FormulaEvaluation,
@@ -108,7 +108,8 @@ pub use resolve::{
 };
 pub use sheet_refs::{FormulaInput, FormulaInputs};
 pub use transpose::{
-    content_stamp, transposed_name, unfollowable_column, TransposeLink, TransposeSourceColumn,
-    TransposeState, TransposedRow, TRANSPOSE_MARK, TRANSPOSE_X_NAME,
+    content_stamp, transpose_value_refusal, transposed_name, unfollowable_column, FollowMode,
+    TransposeLink, TransposeSourceColumn, TransposeState, TransposeXInput, TransposedRow,
+    TRANSPOSE_MARK, TRANSPOSE_X_NAME,
 };
 pub use tree::Tree;

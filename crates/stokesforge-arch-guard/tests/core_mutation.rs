@@ -89,6 +89,8 @@ const FROZEN: &[&str] = &[
     "transpose.rs::Project::follow_transpose",
     "transpose.rs::Project::recalculate_transpose",
     "transpose.rs::Project::set_transpose_auto",
+    "transpose.rs::Project::set_transpose_follow",
+    "transpose.rs::Project::transpose_rows_by_number",
     "transpose.rs::Project::transpose_rows",
 ];
 

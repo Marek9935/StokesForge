@@ -707,6 +707,10 @@ impl Project {
                     for input in &mut link.inputs {
                         input.column = renumber(input.column);
                     }
+                    for read in link.x_inputs.iter_mut().flatten() {
+                        read.y = renumber(read.y);
+                        read.x = renumber(read.x);
+                    }
                     Arc::make_mut(&mut self.tree)
                         .transposes_mut()
                         .insert(new_sheet, Arc::new(link));

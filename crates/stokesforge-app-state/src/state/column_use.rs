@@ -254,7 +254,9 @@ pub(super) fn shifted_rows(
             let mut rows: Vec<(usize, String)> = link
                 .rows
                 .iter()
-                .filter(|r| at <= r.row && r.row < reach)
+                // A column that follows an X value reads it wherever it went
+                // (#784): only a row number is shifted.
+                .filter(|r| r.value.is_none() && at <= r.row && r.row < reach)
                 .filter_map(|r| {
                     let node = tree.node(r.column)?;
                     node.as_column()?;

@@ -22,11 +22,11 @@ use stokesforge_core::{
 use stokesforge_plot::PlotSpec;
 
 use crate::clipboard::MAX_OBJECT_CLIPBOARD_BYTES;
-use crate::schema::{FORMAT_VERSION, MAGIC};
+use crate::schema::MAGIC;
 use crate::{file_body, read_stf, LoadReport, PersistenceError, ViewTables, DEFAULT_MAX_CELLS};
 
 /// Version of the envelope. It goes up when the envelope changes; the `.stf`
-/// inside keeps its own `FORMAT_VERSION`.
+/// inside keeps its own format version.
 pub const PAYLOAD_VERSION: u32 = 1;
 
 pub(crate) const ENVELOPE_MAGIC: &[u8; 4] = b"SFGP";
@@ -206,9 +206,10 @@ fn write_envelope(
     out.write_all(ENVELOPE_MAGIC).map_err(io)?;
     out.write_all(&PAYLOAD_VERSION.to_le_bytes()).map_err(io)?;
     out.write_all(MAGIC).map_err(io)?;
-    out.write_all(&FORMAT_VERSION.to_le_bytes()).map_err(io)?;
-    file_body(project, &ViewTables::default(), 0, document_graph)
-        .serialize(&mut rmp_serde::Serializer::new(out).with_struct_map())
+    let body = file_body(project, &ViewTables::default(), 0, document_graph);
+    out.write_all(&body.format_version().to_le_bytes())
+        .map_err(io)?;
+    body.serialize(&mut rmp_serde::Serializer::new(out).with_struct_map())
         .map_err(|source| io(std::io::Error::other(source)))?;
     Ok(())
 }

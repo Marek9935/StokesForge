@@ -374,7 +374,7 @@ pub fn save_with_geometries(
 
     let mut file = tempfile::NamedTempFile::new_in(parent_dir).map_err(io_err)?;
     file.write_all(MAGIC).map_err(io_err)?;
-    file.write_all(&FORMAT_VERSION.to_le_bytes())
+    file.write_all(&body.format_version().to_le_bytes())
         .map_err(io_err)?;
     file.write_all(&payload).map_err(io_err)?;
     file.flush().map_err(io_err)?;

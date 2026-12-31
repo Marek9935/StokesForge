@@ -158,6 +158,7 @@ pub use origin_import::{
     OriginTick,
 };
 pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
+pub use transpose::TransposeInfo;
 
 /// What a graph sent to Word or PowerPoint (Copy Graph, the embedded object)
 /// asks of the export: the invisible hit rectangle behind a graph without a
@@ -977,6 +978,16 @@ pub enum Action {
     },
     /// Answer to this confirmation (`true`: overwrite and update).
     ConfirmTransposeRelink(bool),
+    /// Answer to "Follow row numbers instead" after a transposition refused by
+    /// its X values (#784).
+    ConfirmFollowRows(bool),
+    /// Chooses what the columns of a transposed sheet follow (#784).
+    SetTransposeFollow {
+        /// Transposed sheet.
+        sheet: NodeId,
+        /// The new mode.
+        follow: stokesforge_core::FollowMode,
+    },
     /// Checks or unchecks "Recalculate automatically" on a transposed sheet
     /// (#463). Checking can be refused: the status bar says why.
     SetTransposeAuto {
@@ -4583,6 +4594,9 @@ pub struct AppState {
     /// Transposed sheet whose refresh waits for the confirmation
     /// to overwrite edited values (#253).
     pending_transpose_relink: Option<NodeId>,
+    pending_follow_rows: Option<transpose::FollowRowsOffer>,
+    /// See [`transpose::TransposeXMemo`].
+    transpose_x_memo: std::cell::RefCell<Option<transpose::TransposeXMemo>>,
     /// The export (or copy) of a graph that shows out-of-date series,
     /// waiting for the user's answer (#198).
     pending_stale_export: Option<Action>,
@@ -4855,6 +4869,8 @@ impl AppState {
             pending_analysis_replacement: false,
             analysis_rows_macro: false,
             pending_transpose_relink: None,
+            pending_follow_rows: None,
+            transpose_x_memo: std::cell::RefCell::new(None),
             pending_stale_export: None,
             column_use: None,
             pending_full_copy: None,
@@ -8055,6 +8071,10 @@ impl AppState {
             Action::OpenRowAnalysis { preset, rows } => self.open_row_analysis(&preset, &rows),
             Action::RecalculateTranspose { sheet } => self.recalculate_transpose(sheet),
             Action::ConfirmTransposeRelink(accept) => self.confirm_transpose_relink(accept),
+            Action::ConfirmFollowRows(accept) => self.confirm_follow_rows(accept),
+            Action::SetTransposeFollow { sheet, follow } => {
+                self.execute(Command::SetTransposeFollow { sheet, follow });
+            }
             Action::SetTransposeAuto { sheet, auto } => {
                 self.execute(Command::SetTransposeAuto { sheet, auto });
             }
@@ -9088,6 +9108,8 @@ impl AppState {
             Ok(snapshot) => {
                 if self.snapshot.epoch != snapshot.epoch {
                     self.renaming_sheet = None;
+                    self.drop_follow_rows_offer();
+                    self.pending_transpose_relink = None;
                     self.pending_row_drop = None;
                     self.pending_calculation_delete = None;
                     self.pending_analysis_replacement = false;

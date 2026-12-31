@@ -71,9 +71,9 @@ original rows, **left as is**, a rare case. Do not "fix" it without reopening
 G1/G2. `NodeCopy::capture` embeds all the x' columns of the sheet when a copied
 graph has such a series.
 
-**A transposed sheet follows a row number too (#773).** `TransposeLink::rows`
+**A transposed sheet may follow a row number too (#773).** `TransposeLink::rows`
 holds numbers that no command shifts: after a grid deletion at or above a
-followed row the sheet reads other data. Nothing tracks rows; the application
+row followed by its number (not by its X value, #784) the sheet reads other data. Nothing tracks rows; the application
 names the sheets touched in a window (`state/column_use.rs`, `shifted_rows`),
 for the grid deletion only: not for scripts, and not for a deletion in another
 sheet that a formula of the source reads.
@@ -301,8 +301,10 @@ rollback, `.stf`). It is not a node.
   case ignored), so `Sheet1T` and `Sheet1t` are refused beside `Sheet1ᵀ`;
   the loader stays exact (an older file with both still opens). A formula
   shows the real name, unquoted (`sheet_token`). It carries an "x'" column (the x' of the columns of the
-  source) then a "Row N" column per requested row, on demand; a row requested
-  again reuses its column. Long names "Row N of Source"; the unit of the "Row N"
+  source) then a column per requested row, on demand; a row requested
+  again reuses its column. The column is named after the X value of the row
+  ("450 nm", long name "450 nm", x' = the value) when every Y
+  column's X holds that same number, else "Row N" (#784); the unit of the "Row N"
   columns is that of the columns of the source when it is common. The model has
   no unit for x': the x' column carries none.
 - **Recalculable snapshot, or followed (#463).** The link keeps what it read
@@ -321,6 +323,20 @@ rollback, `.stf`). It is not a node.
   recalculation pass keeps the version of a formula column it recomputes to the
   same type and values (a link over such a column is not stale after an
   unrelated command, a reload or a formula that gives the same numbers).
+- **What a column follows (#784).** `TransposeLink::follow` is the choice of the
+  banner (`Command::SetTransposeFollow`), `TransposedRow::value` the bits of the
+  X value of a column that follows one (`None`: the row number). By value, each
+  read looks it up again: exact `f64` equality, once in the X of every Y column
+  and on the same row in all, else the whole sheet keeps its numbers
+  (`TransposeLink::missing_value`, red banner line). A transposition or a switch
+  to the value that meets a duplicated value or disagreeing X columns is refused;
+  the interface offers `Command::TransposeRowsByNumber`. The X columns are
+  indexed once per operation (`XGrids`): transposing every row stays linear.
+  A new link follows the value if the source has an X column; a file written
+  before follows row numbers. The X columns read are in
+  `TransposeLink::x_inputs`, apart from `inputs`. When a row followed by number
+  holds another X, name, long name and x' are rewritten unless the user changed
+  them (`relabel_rows`); a "Row N" column is never renamed.
 - **Recalculate automatically (#463).** `TransposeLink::auto_recalc` is the box
   of the banner: checked by default on a new link, unchecked on a file written
   before the box existed. Checked, the sheet **follows** its source: the pass of

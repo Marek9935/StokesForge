@@ -147,7 +147,7 @@ mod tests {
                 },
             )
             .unwrap();
-        project.transpose_rows(sheet, &[1]).unwrap();
+        project.transpose_rows_by_number(sheet, &[1]).unwrap();
         let session = Session::spawn(project, None).unwrap();
         let mut state = AppState::new_with_preferences(
             session.handle(),

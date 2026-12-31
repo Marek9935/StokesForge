@@ -150,7 +150,7 @@ This page defines the terms you meet in StokesForge, in alphabetical order. Each
 
 **To check** (import). What the Import window is not sure of, listed as sentences. **Mark as Checked** accepts a point, **Check Now** goes through them. See [Points to check](../guide/import.md#points-to-check).
 
-**Transposed sheet**. A sheet created from the rows of another sheet, named like it with a `ᵀ` suffix, so that you can analyse the rows. See [Linked sheets](../guide/projects-and-workbooks.md#linked-sheets).
+**Transposed sheet**. A sheet created from the rows of another sheet, named like it with a `ᵀ` suffix, so that you can analyse the rows. It follows each row by its X value or by its number. See [Linked sheets](../guide/projects-and-workbooks.md#linked-sheets).
 
 **Typst**. The markup language used for titles, legends and texts of a graph. Text between dollar signs is math. See [Titles and formulas](../guide/graphs.md#titles-and-formulas).
 
