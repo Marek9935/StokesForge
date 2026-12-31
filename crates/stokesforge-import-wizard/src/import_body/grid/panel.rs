@@ -397,10 +397,7 @@ fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView) {
     );
     if let Some(sep) = picked_separator {
         if let Some(import) = state.import_state_mut() {
-            // Picking the current kind again keeps its character or widths.
-            if !super::same_variant(&import.recipe.separator, &sep) {
-                import.recipe.separator = sep;
-            }
+            import.recipe.separator = sep;
         }
         state.check_touch(CheckKind::Separator);
     }
@@ -503,7 +500,8 @@ fn separator_menu(
                 Separator::Custom(_) => format!("{}…", tr!("import-option-other")),
                 other => separator_name(other),
             };
-            if choice(ui, selected, text) {
+            // The current kind picked again is no answer to the check.
+            if choice(ui, selected, text) && !selected {
                 picked = Some(sep);
             }
         }
@@ -1512,9 +1510,9 @@ mod tests {
     }
 
     /// #770: each list writes the recipe, marks its check and closes; picking
-    /// the current value again still marks it. Witnesses: no `check_touch`;
-    /// `choice` without `ui.close()`; a pick ignored when it is the current
-    /// value.
+    /// the current value again still marks it, but not for the delimiter.
+    /// Witnesses: no `check_touch`; `choice` without `ui.close()`; a pick of
+    /// the current delimiter kept; a pick of another current value ignored.
     #[test]
     fn each_format_list_writes_the_recipe_and_marks_the_check() {
         let _language = test_language(Language::English);
@@ -1543,7 +1541,8 @@ mod tests {
             assert_eq!(format.marked(), 0, "{row}");
             format.pick(index, &row);
             assert_eq!(read(format.recipe()), wanted, "{row} again");
-            assert_eq!(format.marked(), 1, "{row} again is checked");
+            let checked = usize::from(index != 0);
+            assert_eq!(format.marked(), checked, "{row} again");
         }
     }
 
