@@ -1153,4 +1153,71 @@ mod tests {
         assert!(bench.state.import_guide_open(), "the guide stays");
         assert!(bench.state.import_state().is_some(), "and the window");
     }
+
+    /// #770: « Add condition » drops a menu of the application: rows of the
+    /// menu's width, the rule keeps it open, an entry adds its condition and
+    /// closes it. Witness: a plain `egui::Popup::menu` in place of
+    /// `drop_down`.
+    #[test]
+    fn add_condition_is_a_drop_down_of_the_application() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        without_guide(&ctx, &mut bench.state, &mut actions);
+        bench.state.template_save_open();
+        settle(&ctx, &mut bench.state, &mut actions);
+        let conditions = |state: &stokesforge_app_state::state::AppState| {
+            state.template_save_draft().unwrap().conditions().len()
+        };
+        let before = conditions(&bench.state);
+        let button = format!("{}\u{2003}\u{2002}", tr!("import-condition-add"));
+        let (short, long) = (
+            tr!("import-condition-add-ext"),
+            tr!("import-condition-add-columns"),
+        );
+        click_text(&ctx, &mut bench.state, &mut actions, &button);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let at = |text: &str| {
+            painted
+                .iter()
+                .find(|t| t.text == text)
+                .unwrap_or_else(|| panic!("no {text}"))
+                .center
+        };
+        let (short_at, long_at) = (at(&short), at(&long));
+        let highlight = |state: &mut stokesforge_app_state::state::AppState,
+                         actions: &mut Vec<Action>,
+                         pos: egui::Pos2| {
+            paint(&ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
+            settle(&ctx, state, actions);
+            let fill = ctx.global_style().visuals.widgets.hovered.weak_bg_fill;
+            stokesforge_ui_testkit::image(&ctx, Vec::new(), |ui| {
+                super::import_window(ui.ctx(), state, actions)
+            })
+            .into_iter()
+            .find_map(|shape| match shape.shape {
+                egui::Shape::Rect(r) if r.fill == fill && r.rect.contains(pos) => Some(r.rect),
+                _ => None,
+            })
+            .expect("the row under the pointer is highlighted")
+        };
+        let short_row = highlight(&mut bench.state, &mut actions, short_at);
+        let long_row = highlight(&mut bench.state, &mut actions, long_at);
+        assert_eq!(short_row.x_range(), long_row.x_range(), "full width");
+        // The rule under the last entry of the section.
+        let rule = egui::pos2(short_row.center().x, short_row.bottom() + 3.5);
+        click_at(&ctx, &mut bench.state, &mut actions, rule);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        assert!(painted.iter().any(|t| t.text == short), "still open");
+        assert_eq!(conditions(&bench.state), before, "nothing added");
+        // The far end of a row is the row.
+        let end = egui::pos2(short_row.right() - 2.0, short_row.center().y);
+        click_at(&ctx, &mut bench.state, &mut actions, end);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        assert_eq!(conditions(&bench.state), before + 1, "added");
+        assert!(!painted.iter().any(|t| t.text == short), "closed");
+    }
 }
