@@ -4,7 +4,9 @@
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{ColorBarSegment, ColorBarSpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
+use stokesforge_plot::{
+    ColorBarPosition, ColorBarSegment, ColorBarSpec, PanelSpec, Panels, PlotSpec, SeriesSpec,
+};
 use stokesforge_render::TextMeasurer;
 use stokesforge_render_svg::{
     render_to_string, render_to_string_with_typst, FontChoice, SvgTextMode,
@@ -718,15 +720,16 @@ fn face_of(document: &str, content: &str) -> (bool, bool) {
     (found.1, found.2)
 }
 
-/// A graph with a titled bar (title "Time", ticks 0 and 57, default vertical
-/// orientation) and the legend hidden, so that only the bar can change.
+/// A graph with a titled bar (title "Time", ticks 0 and 57) at `position` and the legend hidden, so that only the bar can change.
 fn faced_bar(
+    position: ColorBarPosition,
     legend: (Option<bool>, Option<bool>),
     own: (Option<bool>, Option<bool>),
 ) -> (String, Project) {
     let mut project = Project::new("Bar").expect("project");
     let mut titled = bar();
     titled.title = "Time".to_string();
+    titled.position = position;
     (titled.font.bold, titled.font.italic) = own;
     let mut spec = spec_with(&mut project, Some(titled), &[0.0, 57.0]);
     let panel = spec.panels.get_mut(0).expect("panel");
@@ -736,24 +739,34 @@ fn faced_bar(
 }
 
 /// #756: the bar follows the legend's bold and italic field by field, can be
-/// set itself and can switch the legend's off. Title (rotated, it goes through
-/// `draw_centered_text`) and tick labels. Witnesses: `shown_font` not merging
+/// set itself and can switch the legend's off. Title and tick labels, below the
+/// frame and right of it (there the title is rotated, through
+/// `draw_centered_text`). Witnesses: `shown_font` not merging
 /// the flags, the ticks left unstyled, or the rotated title losing the face.
 #[test]
 fn the_bar_follows_the_legend_face_and_has_its_own() {
     let unset = (None, None);
     let bold = (Some(true), None);
     let both = (Some(true), Some(true));
-    let (plain, _) = faced_bar(unset, unset);
-    for text in ["Time", "0", "57"] {
-        assert_eq!(face_of(&plain, text), (false, false), "{text}");
-        assert_eq!(face_of(&faced_bar(both, unset).0, text), (true, true));
-        assert_eq!(face_of(&faced_bar(unset, both).0, text), (true, true));
-        assert_eq!(
-            face_of(&faced_bar(bold, (None, Some(true))).0, text),
-            (true, true)
-        );
+    for position in [ColorBarPosition::Below, ColorBarPosition::Right] {
+        let document = |legend, own| faced_bar(position.clone(), legend, own).0;
+        let plain = document(unset, unset);
+        for text in ["Time", "0", "57"] {
+            assert_eq!(face_of(&plain, text), (false, false), "{text}");
+            assert_eq!(
+                face_of(&document(both, unset), text),
+                (true, true),
+                "{text}"
+            );
+            assert_eq!(
+                face_of(&document(unset, both), text),
+                (true, true),
+                "{text}"
+            );
+            let mixed = document(bold, (None, Some(true)));
+            assert_eq!(face_of(&mixed, text), (true, true), "{text}");
+        }
+        let off = document(both, (Some(false), Some(false)));
+        assert_eq!(off, plain, "switched off on the bar: the unstyled bar");
     }
-    let off = faced_bar(both, (Some(false), Some(false))).0;
-    assert_eq!(off, plain, "switched off on the bar: the unstyled bar");
 }
