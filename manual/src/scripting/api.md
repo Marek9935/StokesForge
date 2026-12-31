@@ -87,7 +87,7 @@ for item in pyst.children():
 | Key | Value |
 |---|---|
 | `name` | The name of the object. For the root: the project name |
-| `kind` | `"folder"`, `"workbook"`, `"worksheet"`, `"column"`, `"graph"`, `"matrix"`, `"note"` or `"unknown"` |
+| `kind` | `"folder"`, `"workbook"`, `"worksheet"`, `"column"`, `"graph"`, `"note"`, `"script_settings"` or `"unknown"` |
 | `parent` | The handle of the parent, or `None` for the root |
 | `row_count` | For a column: its number of rows. For a sheet: the number of rows of its longest column. Otherwise `None` |
 | `column` | For a column: the dictionary below. Otherwise `None` |

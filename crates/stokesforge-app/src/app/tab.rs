@@ -1,5 +1,5 @@
 //! The [`Tab`] type: the designation of an open content window (workbook,
-//! graph, matrix, note) by its node, its two translations to the model
+//! graph, note) by its node, its two translations to the model
 //! ([`tab_for_window`], [`tab_node`]), its title ([`tab_title`],
 //! [`tab_title_from_tree`]) and its mirror readable by `stokesforge_app_state::state`
 //! ([`active_tab_kind`]).
@@ -19,7 +19,7 @@ use stokesforge_app_state::tr;
 /// module's top doc, §§ Project Manager and Script console: they are two fixed
 /// `egui::Panel`s, painted respectively by
 /// [`StokesForgeApp::project_manager_panel`](crate::app::StokesForgeApp::project_manager_panel) and [`StokesForgeApp::script_panel`](crate::app::StokesForgeApp::script_panel).
-/// [`Tab::Book`], [`Tab::Graph`], [`Tab::Matrix`], [`Tab::Note`] carry a
+/// [`Tab::Book`], [`Tab::Graph`], [`Tab::Note`] carry a
 /// [`NodeId`]: one instance per **open** window, focused rather than
 /// duplicated if reopened — see [`StokesForgeApp::open_tab`](crate::app::StokesForgeApp::open_tab).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,9 +29,6 @@ pub(super) enum Tab {
     Book(NodeId),
     /// An open graph, identified by its node.
     Graph(NodeId),
-    /// An open matrix, identified by its node. **Placeholder** content —
-    /// see [`matrix_contents`](crate::app::contents::matrix_contents).
-    Matrix(NodeId),
     /// An open note, identified by its node.
     Note(NodeId),
     /// An open Script Settings object, identified by its node (#548). Like
@@ -43,7 +40,7 @@ impl Tab {
     /// Can this window leave the main window for an OS window of its own?
     /// A single source (#473): the Detach icon of the header and the guard
     /// of `detach_tab` both read it. Only the workbook and the graph detach;
-    /// a note and a matrix stay in the main window.
+    /// a note stays in the main window.
     pub(super) fn is_detachable(self) -> bool {
         matches!(self, Tab::Book(_) | Tab::Graph(_))
     }
@@ -54,7 +51,6 @@ pub(super) fn tab_for_window(id: NodeId, kind: WindowKind) -> Tab {
     match kind {
         WindowKind::Book => Tab::Book(id),
         WindowKind::Graph => Tab::Graph(id),
-        WindowKind::Matrix => Tab::Matrix(id),
         WindowKind::Note => Tab::Note(id),
         WindowKind::ScriptSettings => Tab::ScriptSettings(id),
     }
@@ -64,11 +60,7 @@ pub(super) fn tab_for_window(id: NodeId, kind: WindowKind) -> Tab {
 /// node.
 pub(super) fn tab_node(tab: Tab) -> NodeId {
     match tab {
-        Tab::Book(id)
-        | Tab::Graph(id)
-        | Tab::Matrix(id)
-        | Tab::Note(id)
-        | Tab::ScriptSettings(id) => id,
+        Tab::Book(id) | Tab::Graph(id) | Tab::Note(id) | Tab::ScriptSettings(id) => id,
     }
 }
 
@@ -88,7 +80,6 @@ pub(super) fn tab_title_from_tree(tree: &Tree, tab: Tab) -> String {
     match tab {
         Tab::Book(id) => node_title_in(tree, id, || tr!("window-kind-workbook")),
         Tab::Graph(id) => node_title_in(tree, id, || tr!("window-kind-graph")),
-        Tab::Matrix(id) => node_title_in(tree, id, || tr!("window-kind-matrix")),
         Tab::Note(id) => node_title_in(tree, id, || tr!("window-kind-note")),
         Tab::ScriptSettings(id) => node_title_in(tree, id, || tr!("window-kind-script-settings")),
     }
@@ -102,7 +93,6 @@ pub(super) fn active_tab_kind(tab: Option<Tab>) -> ActiveTabKind {
     match tab {
         Some(Tab::Book(id)) => ActiveTabKind::Book(id),
         Some(Tab::Graph(id)) => ActiveTabKind::Graph(id),
-        Some(Tab::Matrix(id)) => ActiveTabKind::Matrix(id),
         Some(Tab::Note(id)) => ActiveTabKind::Note(id),
         Some(Tab::ScriptSettings(id)) => ActiveTabKind::ScriptSettings(id),
         None => ActiveTabKind::None,
@@ -116,10 +106,9 @@ mod tests {
     use stokesforge_plot::PlotSpec;
     use stokesforge_session::Session;
 
-    const KINDS: [WindowKind; 5] = [
+    const KINDS: [WindowKind; 4] = [
         WindowKind::Book,
         WindowKind::Graph,
-        WindowKind::Matrix,
         WindowKind::Note,
         WindowKind::ScriptSettings,
     ];
@@ -136,7 +125,6 @@ mod tests {
             vec![
                 Tab::Book(id),
                 Tab::Graph(id),
-                Tab::Matrix(id),
                 Tab::Note(id),
                 Tab::ScriptSettings(id)
             ]
@@ -165,9 +153,9 @@ mod tests {
     /// A project holding one window of each kind, plus one of each kind
     /// added then removed from the tree: the tabs left open on the latter
     /// designate a vanished node. Returns the live state (and its session,
-    /// to keep alive), the five present tabs and the five vanished ones, in
-    /// the order Book, Graph, Matrix, Note, Script Settings.
-    fn fixture() -> (Session, AppState, [Tab; 5], [Tab; 5]) {
+    /// to keep alive), the four present tabs and the four vanished ones, in
+    /// the order Book, Graph, Note, Script Settings.
+    fn fixture() -> (Session, AppState, [Tab; 4], [Tab; 4]) {
         let mut project = Project::new("Titles").unwrap();
         let root = project.root();
         let windows = |project: &mut Project, suffix: &str| {
@@ -180,11 +168,6 @@ mod tests {
                 Tab::Graph(
                     project
                         .add_graph(root, Some(&format!("Curve{suffix}")), PlotSpec::default())
-                        .unwrap(),
-                ),
-                Tab::Matrix(
-                    project
-                        .add_matrix(root, Some(&format!("Map{suffix}")))
                         .unwrap(),
                 ),
                 Tab::Note(
@@ -215,7 +198,7 @@ mod tests {
     #[test]
     fn a_tab_title_is_the_name_of_its_node() {
         let (_session, state, present, _) = fixture();
-        let expected_names = ["Book", "Curve", "Map", "Journal", "Config"];
+        let expected_names = ["Book", "Curve", "Journal", "Config"];
         for (tab, expected) in present.into_iter().zip(expected_names) {
             assert_eq!(tab_title(&state, tab), expected, "{tab:?}");
             assert_eq!(tab_title_from_tree(state.tree(), tab), expected, "{tab:?}");
@@ -233,7 +216,6 @@ mod tests {
         let kinds = [
             tr!("window-kind-workbook"),
             tr!("window-kind-graph"),
-            tr!("window-kind-matrix"),
             tr!("window-kind-note"),
             tr!("window-kind-script-settings"),
         ];
@@ -266,7 +248,6 @@ mod tests {
         let pairs = [
             (Some(Tab::Book(id)), ActiveTabKind::Book(id)),
             (Some(Tab::Graph(id)), ActiveTabKind::Graph(id)),
-            (Some(Tab::Matrix(id)), ActiveTabKind::Matrix(id)),
             (Some(Tab::Note(id)), ActiveTabKind::Note(id)),
             (
                 Some(Tab::ScriptSettings(id)),

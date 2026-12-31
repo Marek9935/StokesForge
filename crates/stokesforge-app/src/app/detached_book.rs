@@ -201,7 +201,7 @@ impl StokesForgeApp {
                 .detached_graphs
                 .get_mut(&graph)
                 .map(|window| &mut window.identity),
-            WindowKey::Tab(Tab::Matrix(_) | Tab::Note(_) | Tab::ScriptSettings(_)) => None,
+            WindowKey::Tab(Tab::Note(_) | Tab::ScriptSettings(_)) => None,
         }
     }
 

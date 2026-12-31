@@ -122,14 +122,13 @@ With several texts, free texts, shapes or curves selected, a setting on which th
 
 ### Project Manager
 
-The **Project Manager** shows the folders and windows of your project: workbooks, graphs, matrices and notes. Each kind has its own icon, which you meet again in other lists:
+The **Project Manager** shows the folders and windows of your project: workbooks, graphs and notes. Each kind has its own icon, which you meet again in other lists:
 
 | Icon | Kind |
 |---|---|
 | <img class="icon" src="../images/icons/folder-simple.folder.svg" alt=""> | Folder |
 | <img class="icon" src="../images/icons/table.workbook.svg" alt=""> | Workbook |
 | <img class="icon" src="../images/icons/chart-line.graph.svg" alt=""> | Graph |
-| <img class="icon" src="../images/icons/grid-nine.matrix.svg" alt=""> | Matrix |
 | <img class="icon" src="../images/icons/note.note.svg" alt=""> | Note |
 
 <img src="../images/interface-project-manager.png" alt="The Project Manager on the demo project: workbooks, graphs and folders. Closed windows are dimmed." width="260">
@@ -230,7 +229,7 @@ Click <img class="icon" src="../images/icons/arrow-square-out.neutral.svg" alt="
 
 The detached window has the same content as before. While a dialog (Graph Properties, Import, About...) is open in the main window, a gesture that changes something in a detached window is refused, and an orange band at the bottom of that window says which dialog to close first. A dialog opened from a detached window also opens in the main window, and the band says so. A value you typed in a cell stays open with its text until then. The band also shows, for 5 seconds, the warnings (orange) and errors (red) of a gesture made in that window; plain information stays in the main status bar. Use its <img class="icon" src="../images/icons/arrow-square-in.neutral.svg" alt=""> **Reattach to the main window** icon to put it back. If you close it, the window is closed like any other and you reopen it from the Project Manager.
 
-You can detach several windows at the same time. A note and a matrix always stay in the main window: their title bar has no detach icon.
+You can detach several windows at the same time. A note always stays in the main window: its title bar has no detach icon.
 
 What follows a detached window:
 

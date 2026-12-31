@@ -484,7 +484,7 @@ impl TextFormatState {
 /// What the contextual bar shows: decided by the foreground window.
 #[derive(Debug, Clone, Default)]
 pub enum ToolsContext {
-    /// Matrix, note, or no window: the graph tools, greyed out.
+    /// Note, or no window: the graph tools, greyed out.
     #[default]
     None,
     Graph {

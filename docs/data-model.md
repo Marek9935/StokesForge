@@ -21,7 +21,6 @@ Project
                   ├── Worksheet  { children }   columns
                   ├── Column(Column)            the values
                   ├── Graph      { spec, … }    a PlotSpec
-                  ├── Matrix     { … }
                   ├── Note       { … }
                   ├── ScriptSettings { …, text }  raw TOML text, opaque (#548)
                   └── Unknown(RawVariant)       read from a newer file
@@ -128,11 +127,11 @@ so in the project (`SetSavedColors`, undoable, `.stf`) or for the user
 (`couleurs.json`, outside the history), through `Action::SaveGradient` /
 `RemoveSavedGradient`.
 
-The lists of children live **inside** the kind of the node: a column, a graph, a
-matrix or a note has none, and this is guaranteed at compile time rather than by
+The lists of children live **inside** the kind of the node: a column, a graph or a
+note has none, and this is guaranteed at compile time rather than by
 a check.
 
-**Window** = workbook, graph, matrix or note — a node that can be shown as a
+**Window** = workbook, graph or note — a node that can be shown as a
 subwindow. Their names are unique within their **parent folder** (#105). A
 canonical path includes that folder; a bare name is refused if it is ambiguous.
 

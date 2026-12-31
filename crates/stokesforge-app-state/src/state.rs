@@ -3626,8 +3626,6 @@ pub enum ActiveTabKind {
     Book(NodeId),
     /// A graph.
     Graph(NodeId),
-    /// A matrix.
-    Matrix(NodeId),
     /// A note.
     Note(NodeId),
     /// A Script Settings object (#548).
@@ -4242,8 +4240,6 @@ pub enum WindowKind {
     Book,
     /// Graph — `Tab::Graph`.
     Graph,
-    /// Matrix — `Tab::Matrix`.
-    Matrix,
     /// Note — `Tab::Note`.
     Note,
     /// Script Settings — `Tab::ScriptSettings` (#548).
@@ -4253,7 +4249,7 @@ pub enum WindowKind {
 /// A node as the Project Manager panel shows it: an expandable
 /// folder, or a clickable leaf window. Built by
 /// [`AppState::project_tree`], which **stops** at `Workbook`/`Graph`/
-/// `Matrix`/`Note` — never descending into the sheets of a workbook nor
+/// `Note` — never descending into the sheets of a workbook nor
 /// into the content of a graph, these kinds are leaves of that tree
 /// even if they are not leaves of `Tree` (`Workbook` has `Worksheet`
 /// children in the model, but none in this view).
@@ -7386,7 +7382,7 @@ impl AppState {
 
     /// The project tree as the Project Manager panel shows it:
     /// expandable folders, clickable sheets (`Workbook`, `Graph`,
-    /// `Matrix`, `Note`) never expanded further — see the head doc
+    /// `Note`) never expanded further — see the head doc
     /// of [`ProjectTreeNode`]. Root excluded (it has no name to display
     /// as a panel node): its direct children are the root of
     /// the rendered tree.
@@ -7422,11 +7418,6 @@ impl AppState {
                         id: *id,
                         name,
                         kind: WindowKind::Graph,
-                    }),
-                    NodeKind::Matrix { .. } => Some(ProjectTreeNode::Window {
-                        id: *id,
-                        name,
-                        kind: WindowKind::Matrix,
                     }),
                     NodeKind::Note { .. } => Some(ProjectTreeNode::Window {
                         id: *id,
@@ -12183,6 +12174,10 @@ impl AppState {
                 .is_some_and(|mark| mark.origin == origin && mark.text == text)
         {
             self.paste_cut_objects(parent, text);
+            return;
+        }
+        // Nothing left to paste: only retired objects (#785).
+        if copies.is_empty() {
             return;
         }
         // A cut already pasted pastes once: the same text again does nothing.

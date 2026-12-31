@@ -68,8 +68,7 @@
 //!   `script_console.rs` (`script_panel`), `object_manager_ui.rs`
 //!   (`object_manager_panel`, `run_object_manager_request`);
 //! - content windows: `tab.rs` (the four kinds, [`Tab::Book`], [`Tab::Graph`],
-//!   [`Tab::Matrix`], [`Tab::Note`]), `contents.rs` (`tab_contents`, the note,
-//!   and `matrix_contents`, documented placeholder), `workbook.rs`, `grid.rs`,
+//!   [`Tab::Note`]), `contents.rs` (`tab_contents`, the note), `workbook.rs`, `grid.rs`,
 //!   `graph_window.rs`, `graph_text_edit.rs`, `file_drop.rs`; placement,
 //!   stack, maximization and frame: `window_placement.rs`, `window_stack.rs`,
 //!   `window_chrome.rs`; detaching into OS windows: `window_detach.rs`;
@@ -437,7 +436,7 @@ pub struct StokesForgeApp {
     /// What the detached panels showed the last time any window looked (a root
     /// pass or a panel's own pass): a change wakes them.
     panels_seen: Option<detached_panel::PanelsView>,
-    /// Content tabs (`Book`/`Graph`/`Matrix`/`Note`) currently
+    /// Content tabs (`Book`/`Graph`/`Note`) currently
     /// detached into a separate OS window — see the top doc of
     /// `window_detach.rs`, § Generic detaching of content tabs. One entry per detached tab; absent from
     /// `floating_tabs` while it is (same invariant as `pm_detached`
@@ -682,7 +681,7 @@ impl StokesForgeApp {
         match tab {
             Tab::Graph(graph) => self.detached_graphs.contains_key(&graph),
             Tab::Book(book) => self.detached_books.contains_key(&book),
-            Tab::Matrix(_) | Tab::Note(_) | Tab::ScriptSettings(_) => false,
+            Tab::Note(_) | Tab::ScriptSettings(_) => false,
         }
     }
 
@@ -717,7 +716,7 @@ impl StokesForgeApp {
         let removed = match tab {
             Tab::Graph(graph) => self.release_graph_window(graph).is_some(),
             Tab::Book(book) => self.release_book_window(book).is_some(),
-            Tab::Matrix(_) | Tab::Note(_) | Tab::ScriptSettings(_) => false,
+            Tab::Note(_) | Tab::ScriptSettings(_) => false,
         };
         if removed {
             ctx.send_viewport_cmd_to(

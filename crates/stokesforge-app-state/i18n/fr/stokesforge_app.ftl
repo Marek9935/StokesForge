@@ -364,7 +364,6 @@ tabs-next-worksheets = Afficher les feuilles suivantes
 
 window-kind-workbook = Classeur
 window-kind-graph = Graphique
-window-kind-matrix = Matrice
 window-kind-note = Note
 window-deleted = { $kind } { $id } (élément supprimé)
 
@@ -601,7 +600,6 @@ history-add-worksheet = Ajouter une feuille
 history-duplicate-worksheet = Dupliquer la feuille
 history-duplicate-worksheet-named = Dupliquer la feuille « { $name } »
 history-add-graph = Ajouter un graphique
-history-add-matrix = Ajouter une matrice
 history-add-note = Ajouter une note
 history-add-script-settings = Ajouter des réglages de script
 history-remove-node = Supprimer
@@ -1612,7 +1610,6 @@ sheet-rename-empty = Le nom d'une feuille ne peut pas être vide ; « { $name 
 sheet-rename-taken = Une feuille nommée « { $name } » existe déjà dans ce classeur ; « { $old } » conservé
 sheet-delete-last = Un classeur garde au moins une feuille
 sheet-delete-used = Feuille supprimée ; elle était tracée par { $graphs }. Annuler la rétablit
-matrix-unavailable = L'édition des matrices n'est pas encore disponible
 note-deleted = Cette note a été supprimée
 
 # Console de script

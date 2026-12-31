@@ -17,6 +17,7 @@ mod graph_payload;
 mod maximum_size;
 mod no_ui_dependency;
 mod office_document;
+mod old_matrix;
 mod ole_object;
 mod raw_sheet_mark;
 mod remote_formula;

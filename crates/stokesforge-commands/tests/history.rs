@@ -2051,45 +2051,21 @@ fn add_graph_round_trip_carries_its_spec() {
     assert_eq!(**f.project.tree(), *after);
 }
 
-#[test]
-fn add_matrix_round_trip() {
-    let mut f = fixture();
-    let mut history = History::new();
-    let before = snapshot(&f.project);
-    let root = f.project.root();
-
-    history
-        .execute(
-            &mut f.project,
-            Command::AddMatrix {
-                parent: root,
-                name: Some("Mat1".to_string()),
-            },
-        )
-        .expect("matrix addition");
-    let after = snapshot(&f.project);
-    assert!(f.project.resolve_path("[Mat1]").is_ok());
-
-    assert_eq!(history.undo(&mut f.project), Ok(true));
-    assert_eq!(**f.project.tree(), *before);
-    assert_eq!(history.redo(&mut f.project), Ok(true));
-    assert_eq!(**f.project.tree(), *after);
-}
-
-/// #437: an unnamed matrix or note skips a sibling folder bearing the first
+/// #437: an unnamed Script Settings object or note skips a sibling folder bearing the first
 /// candidate name; undo and redo keep the same id and name.
 #[test]
-fn unnamed_matrix_and_note_skip_a_sibling_folder_of_the_same_name() {
-    for (folder, expected) in [("MBook1", "MBook2"), ("Note1", "Note2")] {
+fn unnamed_settings_and_note_skip_a_sibling_folder_of_the_same_name() {
+    for (folder, expected) in [("Settings1", "Settings2"), ("Note1", "Note2")] {
         let mut project = Project::new("Demo").expect("project Demo");
         let root = project.root();
         project.add_folder(root, folder).expect("folder");
         let before = snapshot(&project);
         let mut history = History::new();
-        let command = if folder.starts_with("MBook") {
-            Command::AddMatrix {
+        let command = if folder.starts_with("Settings") {
+            Command::AddScriptSettings {
                 parent: root,
                 name: None,
+                text: String::new(),
             }
         } else {
             Command::AddNote {

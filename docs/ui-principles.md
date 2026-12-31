@@ -32,7 +32,7 @@ standard, table "Building blocks and guards".
 
 ## 2. Windows have a type
 
-Every window is modal (except the content ones: workbook, graph, matrix,
+Every window is modal (except the content ones: workbook, graph,
 note) and built by `app/dialogs.rs`, never by a raw `egui::Window`.
 The type fixes the footer, the button order, Escape and the focus: live
 settings, creation on a draft, choice, wizard, read-only,

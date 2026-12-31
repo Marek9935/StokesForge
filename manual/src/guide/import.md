@@ -46,7 +46,7 @@ Drag files from your file manager onto the main window. The border of the window
 Where the data goes depends on where you drop:
 
 - On an open workbook (its own border is lit): one new sheet per file, in that workbook.
-- Anywhere else (a graph, a note, a matrix, the Project Manager; the outline of the main window is lit): a new workbook.
+- Anywhere else (a graph, a note, the Project Manager; the outline of the main window is lit): a new workbook.
 
 A drop always creates new sheets. It never replaces or extends a sheet. If the window is already open, dropped files are added to its list.
 

@@ -12,7 +12,7 @@ use stokesforge_core::{NodeCopy, NodeId};
 use crate::calculations::{copied_calculations_to_records, CalculationRecord};
 use crate::schema::{FileBody, KindRecord, NodeRecord};
 use crate::transposes::{copied_transposes_to_records, TransposeRecord};
-use crate::{build_project, convert, PersistenceError, PersistenceResult, MAX_NODE_ID};
+use crate::{build_project, convert, is_retired, PersistenceError, PersistenceResult, MAX_NODE_ID};
 
 /// Maximum size of the published text: 64 MiB, hexadecimal included.
 pub const MAX_OBJECT_CLIPBOARD_BYTES: usize = 64 * 1024 * 1024;
@@ -129,7 +129,7 @@ pub fn decode_objects(text: &str) -> PersistenceResult<(String, Vec<NodeCopy>)> 
             }
         })
         .collect::<PersistenceResult<Vec<_>>>()?;
-    let record: ClipboardRecord =
+    let mut record: ClipboardRecord =
         rmp_serde::from_slice(&bytes).map_err(|err| corrupt(err.to_string()))?;
     if record.objects.is_empty() {
         return Err(corrupt("empty object clipboard".into()));
@@ -142,6 +142,13 @@ pub fn decode_objects(text: &str) -> PersistenceResult<(String, Vec<NodeCopy>)> 
             return Err(corrupt("invalid calculation data count".into()));
         }
     }
+    // A copied matrix (#785, an earlier version running beside this one) goes
+    // with its graph data, which follows the objects one for one. One inside a
+    // copied folder is dropped on build.
+    let retired = |object: &Vec<NodeRecord>| object.first().is_some_and(is_retired);
+    let mut keep = record.objects.iter().map(|object| !retired(object));
+    record.graph_data.retain(|_| keep.next().unwrap_or(true));
+    record.objects.retain(|object| !retired(object));
     let mut data = record.graph_data.into_iter();
     // The roots of one gesture are rebuilt in one project, so that a link
     // between two roots (calculation, transposed sheet, #391) survives and
