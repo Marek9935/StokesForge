@@ -58,6 +58,16 @@ pub enum TextTarget {
         /// The side of the axis.
         side: AxisSide,
     },
+    /// The tick numbers of an axis of a panel (#756), `side` being the axis
+    /// whose settings draw them ([`crate::PanelSpec::tick_label_source`]). It
+    /// has no text, no place of its own, and hiding it hides the numbers of
+    /// the mirror that writes them too.
+    TickLabels {
+        /// Index of the layer in [`PlotSpec::panels`].
+        panel: usize,
+        /// The source side.
+        side: AxisSide,
+    },
     /// The legend of a panel (the whole frame).
     Legend {
         /// Index of the layer in [`PlotSpec::panels`].
@@ -78,6 +88,7 @@ impl TextTarget {
             Self::Title => None,
             Self::PanelTitle { panel }
             | Self::AxisTitle { panel, .. }
+            | Self::TickLabels { panel, .. }
             | Self::Legend { panel }
             | Self::ColorBar { panel } => Some(panel),
         }
@@ -98,6 +109,10 @@ impl TextTarget {
                     .get(self.panel_index(spec)?)?
                     .axis(side)
                     .title_visible
+            }
+            Self::TickLabels { side, .. } => {
+                let panel = spec.panels.get(self.panel_index(spec)?)?;
+                written_sides(panel, side).any(|side| panel.axis(side).tick_labels)
             }
             Self::Legend { .. } => spec.panels.get(self.panel_index(spec)?)?.legend.visible,
             Self::ColorBar { .. } => {
@@ -129,6 +144,15 @@ impl TextTarget {
             Self::Title => unreachable!(),
             Self::PanelTitle { .. } => panel.title_visible = visible,
             Self::AxisTitle { side, .. } => panel.axis_mut(side).title_visible = visible,
+            // Hidden: the source and every mirror writing its numbers; shown:
+            // the source alone.
+            Self::TickLabels { side, .. } if visible => panel.axis_mut(side).tick_labels = true,
+            Self::TickLabels { side, .. } => {
+                let sides: Vec<AxisSide> = written_sides(panel, side).collect();
+                for side in sides {
+                    panel.axis_mut(side).tick_labels = false;
+                }
+            }
             Self::Legend { .. } => panel.legend.visible = visible,
             Self::ColorBar { .. } => {
                 if let Some(bar) = panel.color_bar.as_mut() {
@@ -150,6 +174,7 @@ impl TextTarget {
                     .axis(side)
                     .title_anchor
             }
+            Self::TickLabels { .. } => None,
             // A dragged legend hangs on the frame, not on data (#663): see
             // `is_moved` and `LegendSpec::offset`.
             Self::Legend { .. } => None,
@@ -215,7 +240,7 @@ impl TextTarget {
                 panel.axis_mut(side).title_anchor = anchor;
                 true
             }
-            Self::Legend { .. } => false,
+            Self::Legend { .. } | Self::TickLabels { .. } => false,
             Self::ColorBar { .. } => {
                 let Some(bar) = self
                     .panel_index(spec)
@@ -242,6 +267,11 @@ impl TextTarget {
                 .axis(side)
                 .title_font
                 .clone(),
+            Self::TickLabels { side, .. } => spec
+                .panels
+                .get(self.panel_index(spec)?)?
+                .axis(side)
+                .tick_font(),
             Self::Legend { .. } => spec
                 .panels
                 .get(self.panel_index(spec)?)?
@@ -306,6 +336,7 @@ impl TextTarget {
             Self::Title => unreachable!(),
             Self::PanelTitle { .. } => panel.title_font = font,
             Self::AxisTitle { side, .. } => panel.axis_mut(side).title_font = font,
+            Self::TickLabels { side, .. } => panel.axis_mut(side).set_tick_font(&font),
             Self::Legend { .. } => panel.legend.font = font,
             Self::ColorBar { .. } => {
                 let Some(bar) = panel.color_bar.as_mut() else {
@@ -332,6 +363,12 @@ impl TextTarget {
                 .get(self.panel_index(spec)?)?
                 .axis(side)
                 .title_color
+                .clone(),
+            Self::TickLabels { side, .. } => spec
+                .panels
+                .get(self.panel_index(spec)?)?
+                .axis(side)
+                .tick_label_color
                 .clone(),
             Self::Legend { .. } => spec
                 .panels
@@ -363,6 +400,7 @@ impl TextTarget {
             Self::Title => unreachable!(),
             Self::PanelTitle { .. } => panel.title_color = color,
             Self::AxisTitle { side, .. } => panel.axis_mut(side).title_color = color,
+            Self::TickLabels { side, .. } => panel.axis_mut(side).tick_label_color = color,
             Self::Legend { .. } => panel.legend.color = color,
             Self::ColorBar { .. } => return false,
         }
@@ -370,7 +408,7 @@ impl TextTarget {
     }
 
     /// The title text as displayed — `None` for the legend (its
-    /// texts are the series names) or if the panel does not exist. For an
+    /// texts are the series names), the tick numbers or if the panel does not exist. For an
     /// axis title, the whole label
     /// ([`crate::AxisSpec::display_label`], which joins a legacy unit).
     pub fn text(&self, spec: &PlotSpec) -> Option<String> {
@@ -385,7 +423,7 @@ impl TextTarget {
                     .axis(side)
                     .display_label(),
             ),
-            Self::Legend { .. } | Self::ColorBar { .. } => None,
+            Self::Legend { .. } | Self::ColorBar { .. } | Self::TickLabels { .. } => None,
         }
     }
 
@@ -421,9 +459,25 @@ impl TextTarget {
                 axis.unit.clear();
                 true
             }
-            Self::Legend { .. } | Self::ColorBar { .. } => false,
+            Self::Legend { .. } | Self::ColorBar { .. } | Self::TickLabels { .. } => false,
         }
     }
+}
+
+/// The sides that write their numbers with the settings of `source`: itself and
+/// the mirror repeating it.
+fn written_sides(
+    panel: &crate::PanelSpec,
+    source: AxisSide,
+) -> impl Iterator<Item = AxisSide> + '_ {
+    [
+        AxisSide::Bottom,
+        AxisSide::Left,
+        AxisSide::Right,
+        AxisSide::Top,
+    ]
+    .into_iter()
+    .filter(move |&side| panel.tick_label_source(side) == source)
 }
 
 impl PlotSpec {
@@ -513,6 +567,31 @@ mod tests {
         assert!(legend.reset_place(&mut spec));
         assert!(!legend.is_moved(&spec));
         assert!(!legend.reset_place(&mut spec));
+    }
+
+    /// #756: the tick numbers of a side are read and written on its axis;
+    /// hiding them hides the mirror that writes them, and nothing moves them.
+    /// Witness: the mirror left out of `set_visible`.
+    #[test]
+    fn tick_numbers_are_hidden_with_their_mirror_and_have_no_place() {
+        let mut spec = PlotSpec::empty("T");
+        let panel = spec.panels.get_mut(0).expect("panel");
+        panel.top.mirror = true;
+        panel.top.tick_labels = true;
+        let ticks = TextTarget::TickLabels {
+            panel: 0,
+            side: AxisSide::Bottom,
+        };
+        assert_eq!(ticks.visible(&spec), Some(true));
+        assert!(!ticks.set_anchor(&mut spec, Some(TextAnchor::new(1.0, 2.0))));
+        assert!(!ticks.is_moved(&spec) && !ticks.reset_place(&mut spec));
+        assert!(ticks.set_color(&mut spec, "#ff0000".into()));
+        assert_eq!(spec.panels[0].bottom.tick_label_color, "#ff0000");
+        assert_eq!(spec.panels[0].bottom.tick_color, "");
+        assert!(ticks.set_visible(&mut spec, false));
+        assert!(!spec.panels[0].bottom.tick_labels && !spec.panels[0].top.tick_labels);
+        assert!(spec.panels[0].left.tick_labels);
+        assert_eq!(ticks.visible(&spec), Some(false));
     }
 
     /// #614: the bar has a font of its own, empty fields follow the legend's;

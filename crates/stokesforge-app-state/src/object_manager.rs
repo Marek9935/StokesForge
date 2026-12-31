@@ -86,6 +86,10 @@ fn linked_label(spec: &PlotSpec, text: TextTarget) -> String {
             let overlaid = spec.panels.get(panel).is_some_and(|p| p.overlay.is_some());
             crate::tr!("plot-target-axis-title", side = side_key(overlaid, side))
         }
+        // No row lists them (#756); the axis title's name stands in.
+        TextTarget::TickLabels { panel, side } => {
+            linked_label(spec, TextTarget::AxisTitle { panel, side })
+        }
         TextTarget::Legend { .. } => crate::tr!("plot-target-legend"),
         TextTarget::ColorBar { .. } => crate::tr!("plot-target-color-bar"),
     }
@@ -468,6 +472,10 @@ impl VisibilityTarget {
                 TextTarget::Title => TextTarget::Title,
                 TextTarget::PanelTitle { panel } => TextTarget::PanelTitle { panel: to(panel)? },
                 TextTarget::AxisTitle { panel, side } => TextTarget::AxisTitle {
+                    panel: to(panel)?,
+                    side,
+                },
+                TextTarget::TickLabels { panel, side } => TextTarget::TickLabels {
                     panel: to(panel)?,
                     side,
                 },

@@ -497,6 +497,7 @@ pub(super) fn object_node_menu(
             text,
             stokesforge_plot::TextTarget::Legend { .. }
                 | stokesforge_plot::TextTarget::ColorBar { .. }
+                | stokesforge_plot::TextTarget::TickLabels { .. }
         )),
         _ => None,
     };

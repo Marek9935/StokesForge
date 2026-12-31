@@ -235,6 +235,49 @@ fn front_to_back(plot: &DrawnPlot, x: f64, y: f64, top_first: bool) -> Vec<usize
     order
 }
 
+/// The rectangles, in figure coordinates `[left, top, right, bottom]`, of the
+/// tick numbers each axis of `panel` writes (#756), with the side as
+/// [`PlotComponent::TickLabels`] reports it.
+pub fn tick_label_boxes(panel: &DrawnPanel) -> Vec<(AxisSide, [f64; 4])> {
+    let left = panel.pixel_origin.0 as f64;
+    let top = panel.pixel_origin.1 as f64;
+    let right = left + panel.pixel_size.0 as f64;
+    let bottom = top + panel.pixel_size.1 as f64;
+    let areas = &panel.axis_areas;
+    let (top_side, right_side) = overlay_sides(panel);
+    [
+        (AxisSide::Bottom, areas.bottom),
+        (top_side, areas.top),
+        (AxisSide::Left, areas.left),
+        (right_side, areas.right),
+    ]
+    .into_iter()
+    .enumerate()
+    .filter(|(_, (_, area))| area.labels_from > 0 && area.reach > area.labels_from)
+    .map(|(place, (side, area))| {
+        let near = f64::from(area.offset + area.labels_from);
+        let far = f64::from(area.offset + area.reach);
+        let rectangle = match place {
+            0 => [left, bottom + near, right, bottom + far],
+            1 => [left, top - far, right, top - near],
+            2 => [left - far, top, left - near, bottom],
+            _ => [right + near, top, right + far, bottom],
+        };
+        (side, rectangle)
+    })
+    .collect()
+}
+
+/// The sides the axes drawn above and right of `panel` stand for: its own, or
+/// for an overlaid layer its X and Y axes.
+fn overlay_sides(panel: &DrawnPanel) -> (AxisSide, AxisSide) {
+    if panel.overlay.is_some() {
+        (AxisSide::Bottom, AxisSide::Left)
+    } else {
+        (AxisSide::Top, AxisSide::Right)
+    }
+}
+
 /// The axis of a panel whose tick area contains `(x, y)`. The reported side
 /// is that of the axis **in the spec**: an overlaid layer shows its X axis
 /// at the top and its Y axis on the right, but they are still `Bottom` and
@@ -253,11 +296,7 @@ fn axis_component_at(
     let within_x = (left..=right).contains(&x);
     let within_y = (top..=bottom).contains(&y);
     let areas = &panel.axis_areas;
-    let (top_side, right_side) = if panel.overlay.is_some() {
-        (AxisSide::Bottom, AxisSide::Left)
-    } else {
-        (AxisSide::Top, AxisSide::Right)
-    };
+    let (top_side, right_side) = overlay_sides(panel);
     // Distance to the edge of the plot area, outward, in each candidate
     // area.
     let candidates = [

@@ -46,7 +46,7 @@ fn style_range(ctx: &egui::Context, field: Option<egui::Id>, text: &str) -> std:
     }
 }
 
-/// The titles and legends of a selection of several, the lead first (#732);
+/// The titles, tick numbers and legends of a selection of several, the lead first (#732);
 /// empty for one or none.
 fn linked_set(view: &GraphView) -> Vec<stokesforge_plot::TextTarget> {
     let lead = view.selected_text();
@@ -138,7 +138,7 @@ fn annotation_style(
 fn has_style_flags(target: TextTarget) -> bool {
     matches!(
         target,
-        TextTarget::Legend { .. } | TextTarget::ColorBar { .. }
+        TextTarget::Legend { .. } | TextTarget::ColorBar { .. } | TextTarget::TickLabels { .. }
     )
 }
 
@@ -185,7 +185,7 @@ fn zone_style(
         TextTarget::Title => TextRole::Title,
         TextTarget::PanelTitle { .. } => TextRole::PanelTitle,
         TextTarget::AxisTitle { .. } => TextRole::AxisTitle,
-        TextTarget::Legend { .. } => TextRole::Label,
+        TextTarget::Legend { .. } | TextTarget::TickLabels { .. } => TextRole::Label,
         // The bar's title, which the toolbar edits (#614).
         TextTarget::ColorBar { .. } => TextRole::AxisTitle,
     };
@@ -204,7 +204,8 @@ fn zone_style(
         color: target.color(spec),
         auto_family: font.family().is_none(),
         auto_size: font.size.is_none(),
-        align: Some(font.align),
+        // Tick numbers are laid out by their axis (#756).
+        align: (!matches!(target, TextTarget::TickLabels { .. })).then_some(font.align),
         ..Default::default()
     }
     .with_markup(text)
@@ -607,6 +608,9 @@ impl StokesForgeApp {
                 return true;
             }
             if let Some(target) = zone {
+                if matches!(target, TextTarget::TickLabels { .. }) {
+                    return true;
+                }
                 return self.set_zone_font(graph, target, actions, |font| font.align = align);
             }
             if selected_annotation.is_some() {
@@ -1688,6 +1692,72 @@ mod tests {
             targets(request_format(&mut app, &ctx, graph, color)),
             vec![titles[0], titles[1], legend]
         );
+        session.shutdown().unwrap();
+    }
+
+    /// #756: the title, the legend and the numbers of X and Y take one size and
+    /// one bold in one history entry each; the set of different sizes shows an
+    /// empty box; a colour set from the bar reaches the numbers, not the line;
+    /// Align is ignored for them. Witnesses: the numbers left out of
+    /// `has_style_flags` (no bold); `set_color` writing `tick_color`.
+    #[test]
+    fn a_format_reaches_the_tick_numbers_of_a_set_in_one_entry() {
+        use stokesforge_render_egui::ObjectRef;
+        let (session, mut app, graph, ctx) = setup();
+        let numbers = |side| TextTarget::TickLabels { panel: 0, side };
+        let (x, y) = (numbers(AxisSide::Bottom), numbers(AxisSide::Left));
+        let legend = TextTarget::Legend { panel: 0 };
+        let targets = [TextTarget::Title, legend, x, y];
+        let now = |app: &StokesForgeApp| {
+            stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap()
+        };
+        // The title differs from the others: an empty size box.
+        app.state.dispatch(Action::SetTextFont {
+            graph,
+            target: x,
+            font: TextFont {
+                size: Some(9.0),
+                ..Default::default()
+            },
+        });
+        let spec = now(&app);
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                ObjectRef::Text(x),
+                &[TextTarget::Title, legend, y].map(ObjectRef::Text),
+                None,
+                &spec,
+            )
+        });
+        let tab = Some(Tab::Graph(graph));
+        assert_eq!(app.text_format_state(&ctx, tab).size, None, "mixed");
+        let apply = |app: &mut StokesForgeApp, format: TextFormat| {
+            let actions = request_format(app, &ctx, graph, format);
+            assert_eq!(actions.len(), 1, "{actions:?}");
+            for action in actions {
+                app.state.dispatch(action);
+            }
+        };
+        let sizes = |app: &StokesForgeApp| targets.map(|t| t.font(&now(app)).unwrap().size);
+        apply(&mut app, TextFormat::Size(20.0));
+        assert_eq!(sizes(&app), [Some(20.0); 4]);
+        assert_eq!(app.text_format_state(&ctx, tab).size, Some(20.0));
+        app.state.dispatch(Action::Undo);
+        assert_eq!(sizes(&app), [None, None, Some(9.0), None], "one entry");
+        apply(&mut app, TextFormat::Bold);
+        assert!(x.font(&now(&app)).unwrap().is_bold() && y.font(&now(&app)).unwrap().is_bold());
+        apply(&mut app, TextFormat::Color("#ff0000".into()));
+        let left = &now(&app).panels[0].left;
+        assert_eq!(left.tick_label_color, "#ff0000");
+        assert_eq!(left.tick_color, "", "the line keeps its colour");
+
+        app.with_graph_view(graph, |view| view.select_text(Some(x), &spec));
+        assert_eq!(app.text_format_state(&ctx, tab).align, None);
+        let align = TextFormat::Align(stokesforge_plot::TextAlign::Right);
+        assert!(request_format(&mut app, &ctx, graph, align).is_empty());
+        apply(&mut app, TextFormat::Italic);
+        assert!(x.font(&now(&app)).unwrap().is_italic());
+        assert!(app.text_format_state(&ctx, tab).italic);
         session.shutdown().unwrap();
     }
 
