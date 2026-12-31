@@ -831,3 +831,21 @@ fn relink_with_a_missing_value_is_refused_before_the_confirmation() {
         "{status:?}"
     );
 }
+
+/// (#784) An offer left waiting does not survive its project. Witness: the
+/// offer kept on a change of epoch.
+#[test]
+fn a_new_project_drops_the_follow_rows_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    open_rows(&mut s, &[2]);
+    assert!(s.state.follow_rows_offer().is_some());
+    s.state.dispatch(Action::NewProject {
+        pending_edits: false,
+    });
+    s.state.dispatch(Action::ConfirmUnsaved(
+        stokesforge_app_state::state::UnsavedChoice::Discard,
+    ));
+    assert!(transposed(&s).is_none() && s.state.tree().children(s.sheet).is_err());
+    assert!(s.state.follow_rows_offer().is_none());
+}

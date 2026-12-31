@@ -254,6 +254,16 @@ impl AppState {
             .map(|offer| offer.message.as_str())
     }
 
+    /// Drops the offer of a project that was replaced: it names its sheets.
+    pub(super) fn drop_follow_rows_offer(&mut self) {
+        let Some(offer) = self.pending_follow_rows.take() else {
+            return;
+        };
+        if let FollowRowsRetry::Extension(request) = offer.retry {
+            self.extensions.refuse(request.id, offer.message);
+        }
+    }
+
     pub(super) fn offer_follow_rows(&mut self, message: String, retry: FollowRowsRetry) {
         // One question at a time: an extension still waiting is told no.
         self.confirm_follow_rows(false);
