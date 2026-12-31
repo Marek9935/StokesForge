@@ -380,6 +380,9 @@ pub struct TextFormatState {
     pub(crate) mixed_family: bool,
     pub(crate) mixed_size: bool,
     pub(crate) mixed_color: bool,
+    /// Every target is tick numbers, whose automatic colour is that of their
+    /// axis (#756).
+    pub(crate) axis_color: bool,
 }
 
 impl TextFormatState {
@@ -403,6 +406,7 @@ impl TextFormatState {
         let mut merged = lead.clone();
         merged.source = Some(source);
         let states = || members.iter().map(|(state, ..)| state);
+        merged.axis_color = states().all(|s| s.axis_color);
         let aligned = || {
             members
                 .iter()
@@ -441,6 +445,15 @@ impl TextFormatState {
         merged.bold = styled().next().is_some() && styled().all(|s| s.bold);
         merged.italic = styled().next().is_some() && styled().all(|s| s.italic);
         merged
+    }
+
+    /// The colour picker's automatic entry.
+    pub(crate) fn auto_color_label(&self) -> String {
+        if self.axis_color {
+            tr!("plot-color-auto-axis")
+        } else {
+            tr!("plot-color-auto-graph")
+        }
     }
 
     /// The B and I state of `range` of `text` (character indices), read like
@@ -1284,7 +1297,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
                     (Icon::TextColor, &tr!("format-color")),
                     "stokesforge_format_color_button",
                     ColorUsage::Text,
-                    Some(&tr!("plot-color-auto-graph")),
+                    Some(&env.text_style.auto_color_label()),
                     &mut picker,
                 )
             });
@@ -1315,7 +1328,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
                     "stokesforge_format_color_button",
                     &mut color,
                     ColorUsage::Text,
-                    Some(&tr!("plot-color-auto-graph")),
+                    Some(&env.text_style.auto_color_label()),
                     &mut picker,
                 )
             });

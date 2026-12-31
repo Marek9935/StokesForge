@@ -346,6 +346,9 @@ pub struct AxisArea {
     /// Depth past which a point of `reach` is on the tick numbers rather than
     /// on the line or the tick marks (#756); 0 when no number is written.
     pub labels_from: u32,
+    /// How far the end numbers go past the plot area along the axis (#756):
+    /// left and right of a horizontal one, above and below a vertical one.
+    pub overhang: (u32, u32),
     /// Distance, in pixels, between the plot area and the inner edge of the
     /// area: 0 in general, a multiple of `size` for the axis of a
     /// superimposed layer stacked behind the axes of older layers (#168).
@@ -3158,20 +3161,19 @@ impl CellPlan {
         // The room of a styled tick font goes to the bands the numbers are
         // written in: an overlaid layer writes its X axis at the top and its
         // Y axis on the right, a mirror repeats its source (#756).
-        let (below, beside) = match spec.overlay {
-            Some(_) => (0, 0),
-            None => (faces.x, faces.y),
-        };
-        let above = match spec.overlay {
-            Some(overlay) if !overlay.x_top => 0,
-            None if !spec.mirrors_top() => 0,
-            _ => faces.x,
-        };
-        let across = match spec.overlay {
-            Some(overlay) if !overlay.y_right => 0,
-            None if !spec.mirrors_right() => 0,
-            _ => faces.y,
-        };
+        let writes = |side| spec.writes_tick_numbers(side);
+        let overlaid = spec.overlay.is_some();
+        let room = |written: bool, pixels: u32| if written { pixels } else { 0 };
+        let (x, y) = (
+            writes(stokesforge_plot::AxisSide::Bottom),
+            writes(stokesforge_plot::AxisSide::Left),
+        );
+        let below = room(!overlaid && x, faces.x);
+        let beside = room(!overlaid && y, faces.y);
+        let top = writes(stokesforge_plot::AxisSide::Top);
+        let right = writes(stokesforge_plot::AxisSide::Right);
+        let above = room(if overlaid { x } else { top }, faces.x);
+        let across = room(if overlaid { y } else { right }, faces.y);
         let wider = |mut grow: Grow, room: u32| {
             grow.ticks += room;
             grow
@@ -3378,10 +3380,18 @@ fn need(width: u32, title: u32) -> u32 {
 /// [`AxisArea::labels_from`].
 #[derive(Debug, Clone, Copy, Default)]
 struct Reaches {
-    bottom: (u32, u32),
-    left: (u32, u32),
-    right: (u32, u32),
-    top: (u32, u32),
+    bottom: Reach,
+    left: Reach,
+    right: Reach,
+    top: Reach,
+}
+
+/// One axis of [`Reaches`].
+#[derive(Debug, Clone, Copy, Default)]
+struct Reach {
+    depth: u32,
+    labels_from: u32,
+    overhang: (u32, u32),
 }
 
 /// Depth from the axis line to the far edge of its `numbers`, `gap` pixels away
@@ -4736,26 +4746,62 @@ fn draw_panel<'a, DB: DrawingBackend>(
                 marks.clamp(gap / 2, gap).max(1)
             }
         };
-        let side = |numbers: &[String],
+        // The numbers are centred on their ticks: the end ones go past the
+        // plot area by up to half their size.
+        let overhang = |values: &[f64],
+                        numbers: &[String],
+                        style: &TextStyle<'static>,
+                        beside: bool|
+         -> Result<(u32, u32), DrawingAreaErrorKind<DB::ErrorType>> {
+            let (start, length) = if beside {
+                (origin.1, size.1)
+            } else {
+                (origin.0, size.0)
+            };
+            let end = start + length as i32;
+            let (mut before, mut after) = (0, 0);
+            for (&value, number) in values.iter().zip(numbers) {
+                if number.is_empty() {
+                    continue;
+                }
+                let (width, height) = area.estimate_text_size(number, style)?;
+                let plotting = chart.plotting_area();
+                let (at, extent) = if beside {
+                    (plotting.map_coordinate(&(x_range.0, value)).1, height)
+                } else {
+                    (plotting.map_coordinate(&(value, y_range.0)).0, width)
+                };
+                let half = extent.div_ceil(2) as i32;
+                before = before.max(start - (at - half));
+                after = after.max(at + half - end);
+            }
+            Ok((before.unsigned_abs(), after.unsigned_abs()))
+        };
+        let side = |values: &[f64],
+                    format: &dyn Fn(&f64) -> String,
                     style: &TextStyle<'static>,
                     beside: bool,
                     marks: u32|
-         -> Result<(u32, u32), DrawingAreaErrorKind<DB::ErrorType>> {
-            Ok((
-                depth(numbers, style, beside, gap)?.max(marks),
-                from(numbers, marks),
-            ))
+         -> Result<Reach, DrawingAreaErrorKind<DB::ErrorType>> {
+            let numbers = numbers(values, format);
+            Ok(Reach {
+                depth: depth(&numbers, style, beside, gap)?.max(marks),
+                labels_from: from(&numbers, marks),
+                overhang: overhang(values, &numbers, style, beside)?,
+            })
         };
         match overlay {
             Some(_) => Reaches {
                 top: side(
-                    &numbers(&x_values, &*labels_bottom),
+                    &x_values,
+                    &*labels_bottom,
                     &style(&spec.bottom),
                     false,
                     marks(&spec.bottom),
                 )?,
                 right: side(
-                    &numbers(&y_values, &*labels_left),
+                    &y_values,
+                    &*labels_left,
                     &style(&spec.left),
                     true,
                     marks(&spec.left),
@@ -4769,25 +4815,29 @@ fn draw_panel<'a, DB: DrawingBackend>(
                 };
                 Reaches {
                     bottom: side(
-                        &numbers(&x_values, &*labels_bottom),
+                        &x_values,
+                        &*labels_bottom,
                         &style(&spec.bottom),
                         false,
                         marks(&spec.bottom),
                     )?,
                     left: side(
-                        &numbers(&y_values, &*labels_left),
+                        &y_values,
+                        &*labels_left,
                         &style(&spec.left),
                         true,
                         marks(&spec.left),
                     )?,
                     right: side(
-                        &numbers(&y_values, &*labels_right),
+                        &y_values,
+                        &*labels_right,
                         &style(&spec.left),
                         true,
                         marks(&spec.right),
                     )?,
                     top: side(
-                        &numbers(&top_values, &*labels_top),
+                        &top_values,
+                        &*labels_top,
                         &style(&spec.bottom),
                         false,
                         marks(&spec.top),
@@ -4824,26 +4874,30 @@ fn draw_panel<'a, DB: DrawingBackend>(
         axis_areas: AxisAreas {
             bottom: AxisArea {
                 size: x_area,
-                reach: reaches.bottom.0.min(x_area),
-                labels_from: reaches.bottom.1,
+                reach: reaches.bottom.depth.min(x_area),
+                labels_from: reaches.bottom.labels_from,
+                overhang: reaches.bottom.overhang,
                 offset: 0,
             },
             left: AxisArea {
                 size: y_area,
-                reach: reaches.left.0.min(y_area),
-                labels_from: reaches.left.1,
+                reach: reaches.left.depth.min(y_area),
+                labels_from: reaches.left.labels_from,
+                overhang: reaches.left.overhang,
                 offset: 0,
             },
             right: AxisArea {
                 size: right_area,
-                reach: reaches.right.0.min(right_area),
-                labels_from: reaches.right.1,
+                reach: reaches.right.depth.min(right_area),
+                labels_from: reaches.right.labels_from,
+                overhang: reaches.right.overhang,
                 offset: if overlay.is_some() { right_offset } else { 0 },
             },
             top: AxisArea {
                 size: top_area,
-                reach: reaches.top.0.min(top_area),
-                labels_from: reaches.top.1,
+                reach: reaches.top.depth.min(top_area),
+                labels_from: reaches.top.labels_from,
+                overhang: reaches.top.overhang,
                 offset: if overlay.is_some() { top_offset } else { 0 },
             },
         },
@@ -5808,7 +5862,8 @@ const TICK_SAMPLE: &str = "-8888.8";
 /// of their own family, bold or italic: the growth of a fixed sample, its
 /// width beside a vertical axis, its height along a horizontal one, both
 /// measured by Typst. Zero without any of the three, so that the bands of an
-/// unstyled graph do not move. It never follows the data.
+/// unstyled graph do not move. It never follows the data. Which bands get it
+/// is [`CellPlan::add`]'s: the numbers may be written by a mirror alone.
 fn face_room<DB: DrawingBackend>(
     axis: &AxisSpec,
     graph: GraphText<'_>,
@@ -5817,7 +5872,7 @@ fn face_room<DB: DrawingBackend>(
 ) -> u32 {
     let font = axis.tick_font();
     let own = !font.family.trim().is_empty() || font.is_bold() || font.is_italic();
-    if !own || !axis.visible || !axis.tick_labels {
+    if !own {
         return 0;
     }
     let size = graph.size(font.size, graph.base_size(TextRole::Label));

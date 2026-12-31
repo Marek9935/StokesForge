@@ -354,6 +354,22 @@ impl PanelSpec {
         }
     }
 
+    /// The axis drawn as `side` writes tick numbers (#756): the bottom and
+    /// left ones when shown (on an overlaid layer, only where its axes are
+    /// drawn), the top and right ones as mirrors. Their font is that of
+    /// [`Self::tick_label_source`].
+    pub fn writes_tick_numbers(&self, side: crate::AxisSide) -> bool {
+        use crate::AxisSide;
+        let axis = self.axis(side);
+        axis.tick_labels
+            && match side {
+                AxisSide::Bottom => axis.visible && self.overlay.is_none_or(|o| o.x_top),
+                AxisSide::Left => axis.visible && self.overlay.is_none_or(|o| o.y_right),
+                AxisSide::Top => self.mirrors_top(),
+                AxisSide::Right => self.mirrors_right(),
+            }
+    }
+
     /// The top axis is a mirror of the bottom one (#176).
     pub fn mirrors_top(&self) -> bool {
         self.overlay.is_none() && self.top.mirror

@@ -190,3 +190,54 @@ fn the_target_follows_wide_numbers_and_long_tick_marks() {
     assert_eq!(below(24.0), axis(AxisSide::Bottom));
     assert_eq!(below(33.0), None);
 }
+
+/// #756: the end numbers, half outside the plot area, are picked there and
+/// boxed in full. Witness: the numbers limited to the span of the plot area.
+#[test]
+fn the_end_numbers_are_picked_and_boxed_past_the_plot_area() {
+    let (svg, drawn) = draw(|panels| {
+        let panel = &mut panels[0];
+        panel.bottom.tick_label_size = Some(20.0);
+        panel.left.tick_label_size = Some(20.0);
+        for axis in [&mut panel.bottom, &mut panel.left] {
+            axis.range_min = Some(0.0);
+            axis.range_max = Some(8.0);
+            axis.auto_range = false;
+        }
+    });
+    let panel = &drawn.panels[0];
+    let (left, top) = (panel.pixel_origin.0 as f64, panel.pixel_origin.1 as f64);
+    let right = left + panel.pixel_size.0 as f64;
+    let bottom = top + panel.pixel_size.1 as f64;
+    let number = |side| Some(PlotComponent::TickLabels { panel: 0, side });
+    let boxed = |side| {
+        stokesforge_render::hit::tick_label_boxes(panel)
+            .into_iter()
+            .find_map(|(drawn, rect)| (drawn == side).then_some(rect))
+            .expect("a box")
+    };
+    // The last X number, "8", is centred on the right edge.
+    let x = numbers(&svg, "8")
+        .into_iter()
+        .find(|at| at.1 > bottom)
+        .expect("the 8 of X");
+    assert_eq!(
+        component_at(&drawn, right + 3.0, x.1 + 8.0),
+        number(AxisSide::Bottom)
+    );
+    let bottom_box = boxed(AxisSide::Bottom);
+    assert!(bottom_box[2] >= right + 3.0, "{bottom_box:?}, {right}");
+    assert!(bottom_box[0] <= left - 3.0, "{bottom_box:?}, {left}");
+    // The first and last Y numbers are centred on the bottom and top edges.
+    let y = numbers(&svg, "8")
+        .into_iter()
+        .find(|at| at.0 < left)
+        .expect("the 8 of Y");
+    assert_eq!(
+        component_at(&drawn, y.0 - 4.0, top - 7.0),
+        number(AxisSide::Left)
+    );
+    let left_box = boxed(AxisSide::Left);
+    assert!(left_box[1] <= top - 8.0, "{left_box:?}, {top}");
+    assert!(left_box[3] >= bottom + 8.0, "{left_box:?}, {bottom}");
+}

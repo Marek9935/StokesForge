@@ -132,3 +132,25 @@ fn a_wider_tick_font_widens_the_y_band() {
     let (plain, bold) = (width(false), width(true));
     assert!(bold > plain, "bold {bold}, regular {plain}");
 }
+
+/// Numbers written by the right mirror alone still get the room of their left
+/// axis's font. Witness: the room gated on the source writing numbers.
+#[test]
+fn a_styled_font_has_room_when_only_the_mirror_writes_the_numbers() {
+    let width = |styled: bool| {
+        draw(|panel| {
+            panel.right.mirror = true;
+            panel.right.tick_labels = true;
+            panel.left.tick_labels = false;
+            panel.left.tick_label_size = Some(40.0);
+            if styled {
+                panel.left.tick_label_family = "Fira Sans".into();
+                panel.left.tick_label_bold = true;
+            }
+        })
+        .1
+         .0
+    };
+    let (plain, bold) = (width(false), width(true));
+    assert!(bold > plain, "bold {bold}, regular {plain}");
+}

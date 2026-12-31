@@ -206,6 +206,7 @@ fn zone_style(
         auto_size: font.size.is_none(),
         // Tick numbers are laid out by their axis (#756).
         align: (!matches!(target, TextTarget::TickLabels { .. })).then_some(font.align),
+        axis_color: matches!(target, TextTarget::TickLabels { .. }),
         ..Default::default()
     }
     .with_markup(text)
@@ -1744,6 +1745,12 @@ mod tests {
         assert_eq!(app.text_format_state(&ctx, tab).size, Some(20.0));
         app.state.dispatch(Action::Undo);
         assert_eq!(sizes(&app), [None, None, Some(9.0), None], "one entry");
+        let auto_color = |app: &StokesForgeApp| app.text_format_state(&ctx, tab).auto_color_label();
+        assert_eq!(
+            auto_color(&app),
+            tr!("plot-color-auto-graph"),
+            "with a title"
+        );
         apply(&mut app, TextFormat::Bold);
         assert!(x.font(&now(&app)).unwrap().is_bold() && y.font(&now(&app)).unwrap().is_bold());
         apply(&mut app, TextFormat::Color("#ff0000".into()));
@@ -1753,6 +1760,7 @@ mod tests {
 
         app.with_graph_view(graph, |view| view.select_text(Some(x), &spec));
         assert_eq!(app.text_format_state(&ctx, tab).align, None);
+        assert_eq!(auto_color(&app), tr!("plot-color-auto-axis"));
         let align = TextFormat::Align(stokesforge_plot::TextAlign::Right);
         assert!(request_format(&mut app, &ctx, graph, align).is_empty());
         apply(&mut app, TextFormat::Italic);

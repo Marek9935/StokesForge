@@ -62,7 +62,7 @@ pub fn note_for(family: &str, bold: bool, italic: bool) -> Option<FaceGapNote> {
 
 /// Every (family, face) of `spec` whose face is missing, without duplicates,
 /// in the order of the texts: titles, axis titles, legend entries, free texts,
-/// colour bars. A text with a hand-typed `#text(font: …)` is skipped (its
+/// tick numbers, colour bars. A text with a hand-typed `#text(font: …)` is skipped (its
 /// family is not the one of the area); a text with no `#strong` / `#emph` asks
 /// for nothing, unless its legend or colour bar is bold or italic as a whole.
 pub fn face_gaps(spec: &PlotSpec) -> Vec<FaceGapNote> {
@@ -121,6 +121,24 @@ pub fn face_gaps(spec: &PlotSpec) -> Vec<FaceGapNote> {
             .filter(|annotation| annotation.visible)
         {
             check(&annotation.text, annotation.resolved_family(graph), REGULAR);
+        }
+    }
+    // Tick numbers carry no markup: their axis's flags ask (#756).
+    for panel in spec.panels.iter() {
+        for side in [
+            AxisSide::Bottom,
+            AxisSide::Left,
+            AxisSide::Right,
+            AxisSide::Top,
+        ] {
+            if panel.writes_tick_numbers(side) {
+                let font = panel.axis(panel.tick_label_source(side)).tick_font();
+                ask(
+                    font.resolved_family(graph),
+                    font.is_bold(),
+                    font.is_italic(),
+                );
+            }
         }
     }
     // The flags of a whole legend or colour bar, drawn even where no name is
@@ -229,6 +247,29 @@ mod tests {
             bar.font.italic = Some(false);
         }
         assert!(face_gaps(&spec).is_empty(), "Libertinus Sans has a Bold");
+    }
+
+    /// #756: bold italic tick numbers ask for the face, written by their axis
+    /// or by its mirror alone; unwritten ones ask for nothing. Witnesses: the
+    /// numbers not scanned; only the source axis read.
+    #[test]
+    fn bold_italic_tick_numbers_ask_for_the_face() {
+        let mut spec = PlotSpec::empty("plain");
+        spec.text_font = "Libertinus Sans".into();
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.bottom.tick_label_bold = true;
+        panel.bottom.tick_label_italic = true;
+        let gaps = face_gaps(&spec);
+        assert_eq!(gaps.len(), 1, "{gaps:?}");
+        assert!(gaps[0].bold && gaps[0].italic);
+
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.bottom.tick_labels = false;
+        assert!(face_gaps(&spec).is_empty());
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.top.mirror = true;
+        panel.top.tick_labels = true;
+        assert_eq!(face_gaps(&spec).len(), 1);
     }
 
     /// #587: the missing-face message reads the markup like the buttons do,

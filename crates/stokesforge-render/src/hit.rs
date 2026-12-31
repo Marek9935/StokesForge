@@ -236,8 +236,8 @@ fn front_to_back(plot: &DrawnPlot, x: f64, y: f64, top_first: bool) -> Vec<usize
 }
 
 /// The rectangles, in figure coordinates `[left, top, right, bottom]`, of the
-/// tick numbers each axis of `panel` writes (#756), with the side as
-/// [`PlotComponent::TickLabels`] reports it.
+/// tick numbers each axis of `panel` writes (#756), end numbers in full, with
+/// the side as [`PlotComponent::TickLabels`] reports it.
 pub fn tick_label_boxes(panel: &DrawnPanel) -> Vec<(AxisSide, [f64; 4])> {
     let left = panel.pixel_origin.0 as f64;
     let top = panel.pixel_origin.1 as f64;
@@ -257,11 +257,12 @@ pub fn tick_label_boxes(panel: &DrawnPanel) -> Vec<(AxisSide, [f64; 4])> {
     .map(|(place, (side, area))| {
         let near = f64::from(area.offset + area.labels_from);
         let far = f64::from(area.offset + area.reach);
+        let (before, after) = (f64::from(area.overhang.0), f64::from(area.overhang.1));
         let rectangle = match place {
-            0 => [left, bottom + near, right, bottom + far],
-            1 => [left, top - far, right, top - near],
-            2 => [left - far, top, left - near, bottom],
-            _ => [right + near, top, right + far, bottom],
+            0 => [left - before, bottom + near, right + after, bottom + far],
+            1 => [left - before, top - far, right + after, top - near],
+            2 => [left - far, top - before, left - near, bottom + after],
+            _ => [right + near, top - before, right + far, bottom + after],
         };
         (side, rectangle)
     })
@@ -293,31 +294,31 @@ fn axis_component_at(
     let top = panel.pixel_origin.1 as f64;
     let right = left + panel.pixel_size.0 as f64;
     let bottom = top + panel.pixel_size.1 as f64;
-    let within_x = (left..=right).contains(&x);
-    let within_y = (top..=bottom).contains(&y);
     let areas = &panel.axis_areas;
     let (top_side, right_side) = overlay_sides(panel);
     // Distance to the edge of the plot area, outward, in each candidate
     // area.
     let candidates = [
-        (AxisSide::Bottom, within_x, y - bottom, areas.bottom),
-        (top_side, within_x, top - y, areas.top),
-        (AxisSide::Left, within_y, left - x, areas.left),
-        (right_side, within_y, x - right, areas.right),
+        (AxisSide::Bottom, x, left, right, y - bottom, areas.bottom),
+        (top_side, x, left, right, top - y, areas.top),
+        (AxisSide::Left, y, top, bottom, left - x, areas.left),
+        (right_side, y, top, bottom, x - right, areas.right),
     ];
     candidates
         .into_iter()
-        .find_map(|(side, aligned, depth, area)| {
+        .find_map(|(side, along, start, end, depth, area)| {
             let offset = area.offset as f64;
             let reach = (f64::from(area.reach) + margin).min(f64::from(area.size));
-            (aligned && depth > offset && depth <= offset + reach).then(|| {
-                let numbers = area.labels_from > 0 && depth > offset + f64::from(area.labels_from);
-                if numbers {
-                    PlotComponent::TickLabels { panel: index, side }
-                } else {
-                    PlotComponent::Axis { panel: index, side }
-                }
-            })
+            let numbers = area.labels_from > 0 && depth > offset + f64::from(area.labels_from);
+            // Among the numbers, the end ones stick out of the plot area.
+            let (before, after) = if numbers { area.overhang } else { (0, 0) };
+            let aligned = (start - f64::from(before)..=end + f64::from(after)).contains(&along);
+            let component = if numbers {
+                PlotComponent::TickLabels { panel: index, side }
+            } else {
+                PlotComponent::Axis { panel: index, side }
+            };
+            (aligned && depth > offset && depth <= offset + reach).then_some(component)
         })
 }
 
@@ -383,6 +384,7 @@ mod tests {
             size,
             reach: 28,
             labels_from: 0,
+            overhang: (0, 0),
             offset: 0,
         };
         DrawnPlot {
@@ -478,12 +480,14 @@ mod tests {
             size: 8,
             reach: 8,
             labels_from: 0,
+            overhang: (0, 0),
             offset: 0,
         };
         second.axis_areas.top = AxisArea {
             size: 8,
             reach: 8,
             labels_from: 0,
+            overhang: (0, 0),
             offset: 8,
         };
         plot.panels.push(second);
@@ -769,6 +773,7 @@ mod tests {
             size: 30,
             reach: 30,
             labels_from: 0,
+            overhang: (0, 0),
             offset: 0,
         };
         second.axis_areas = AxisAreas {
@@ -796,12 +801,14 @@ mod tests {
             size: 8,
             reach: 8,
             labels_from: 0,
+            overhang: (0, 0),
             offset: 0,
         };
         second.axis_areas.top = AxisArea {
             size: 8,
             reach: 8,
             labels_from: 0,
+            overhang: (0, 0),
             offset: 8,
         };
         second.axis_areas.bottom = AxisArea::default();
@@ -826,6 +833,7 @@ mod tests {
             size: 10,
             reach: 10,
             labels_from: 0,
+            overhang: (0, 0),
             offset: 0,
         };
         // Clamped to 1 px: the centre (2 px from every edge) stays interior.

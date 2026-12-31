@@ -509,7 +509,12 @@ pub(super) fn object_node_menu(
             _ => None,
         })
         .collect();
-    let text_moved = matches!(target, T::Text(_)).then_some(!moved_texts.is_empty());
+    // Tick numbers never move: a set of them only has no entry at all (#756).
+    let movable = chosen.iter().any(|t| {
+        matches!(t, T::Text(text)
+            if !matches!(text, stokesforge_plot::TextTarget::TickLabels { .. }))
+    });
+    let text_moved = (matches!(target, T::Text(_)) && movable).then_some(!moved_texts.is_empty());
     let deletable = target.removable(spec) && !matches!(target, T::Text(_));
     let mut sections = MenuSections::new();
     sections.section(
@@ -5198,6 +5203,49 @@ mod tests {
             let at = text_center(&output, &label);
             let (_, actions, _) = click_menu(&paint, at, egui::PointerButton::Primary);
             assert_eq!(actions, vec![expected], "{label}");
+        }
+    }
+
+    /// Tick numbers alone offer no Reset Position, not even greyed; with a
+    /// title in the set it is there (#756). Witness: the entry offered for any
+    /// text.
+    #[test]
+    fn tick_numbers_alone_offer_no_reset_position() {
+        let (_project, graph, spec) = titled_spec();
+        let numbers = |side| linked(TextTarget::TickLabels { panel: 0, side });
+        let (x, y) = (
+            numbers(stokesforge_plot::AxisSide::Bottom),
+            numbers(stokesforge_plot::AxisSide::Left),
+        );
+        for (set, offered) in [
+            (vec![x, y], false),
+            (vec![x, linked(TextTarget::Title)], true),
+        ] {
+            let ctx = stokesforge_ui_testkit::context();
+            let paint = || {
+                stokesforge_ui_testkit::frame_of(&ctx, egui::vec2(400.0, 300.0), Vec::new(), |ui| {
+                    object_node_menu(
+                        ui,
+                        MenuSurface::Figure,
+                        graph,
+                        x,
+                        &set,
+                        &spec,
+                        Shown::BASE,
+                        &mut Vec::new(),
+                        &mut Vec::new(),
+                    );
+                })
+            };
+            paint();
+            let output = paint();
+            // The menu is painted: Hide is always there.
+            text_center(&output, &tr!("action-hide-content"));
+            let label = tr!("action-reset-text-position");
+            let painted = output.shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == label)
+            });
+            assert_eq!(painted, offered, "{set:?}");
         }
     }
 
