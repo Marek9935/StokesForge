@@ -909,9 +909,9 @@ fn picker_contents(
     // -- Hexadecimal: applied only when readable, on commit ----------------
     let hex_id = popup_id.with("hex");
     let [r1, g1, b1] = new_rgb.unwrap_or(rgb);
-    // Differing colours have no code to show (#756): the field starts empty,
-    // so leaving it without typing reads nothing.
-    let unchosen = value == MIXED && new_rgb.is_none() && alpha == a0;
+    // An automatic colour and differing colours (#756) have no code to show:
+    // the field starts empty, so leaving it without typing reads nothing.
+    let unchosen = current.is_none() && new_rgb.is_none() && alpha == a0;
     let mut hex_text: String = Slot::<HexKey>::get(ui.ctx(), hex_id).unwrap_or_else(|| {
         if unchosen {
             String::new()
@@ -1294,11 +1294,18 @@ mod tests {
         assert!(click(auto).contains(&Some(String::new())));
     }
 
-    /// #756: with differing colours the hex field is empty, and going in and
-    /// out of it without typing reports nothing; a typed code is reported.
-    /// Witness: the field prefilled with the grey of the colour area.
+    /// #756: with differing colours, or an automatic one, the hex field is
+    /// empty, and going in and out of it without typing reports nothing; a
+    /// typed code is reported. Witness: the field prefilled with the grey of
+    /// the colour area.
     #[test]
-    fn leaving_the_hex_field_of_a_mixed_swatch_reports_nothing() {
+    fn leaving_the_hex_field_of_a_swatch_without_a_colour_reports_nothing() {
+        for start in [MIXED, ""] {
+            hex_field_reports_nothing_until_typed(start);
+        }
+    }
+
+    fn hex_field_reports_nothing_until_typed(start: &str) {
         let ctx = egui::Context::default();
         egui_extras::install_image_loaders(&ctx);
         let popup_id = std::cell::Cell::new(egui::Id::NULL);
@@ -1325,7 +1332,7 @@ mod tests {
                 if open {
                     Slot::<CustomKey>::set(ui.ctx(), custom_id(popup_id.get()), true);
                 }
-                let mut value = MIXED.to_owned();
+                let mut value = start.to_owned();
                 picker_contents(
                     ui,
                     popup_id.get(),
@@ -1334,7 +1341,7 @@ mod tests {
                     Some("Automatic"),
                     &mut env,
                 );
-                chosen = (value != MIXED).then_some(value);
+                chosen = (value != start).then_some(value);
             });
             output.textures_delta.clear();
             (output, chosen)

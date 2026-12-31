@@ -3355,6 +3355,44 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// A title whose size is set in its markup shows an empty size field: a
+    /// wheel notch over it changes nothing (#756). Witness: the field not
+    /// marked stepless: the notch picks the smallest size of the list.
+    #[test]
+    fn a_wheel_notch_on_a_size_set_in_the_markup_changes_nothing() {
+        let (session, mut app, graph, _) = setup();
+        app.state.dispatch(Action::SetTextContent {
+            graph,
+            target: TextTarget::Title,
+            text: "#text(size: 28pt)[Title]".into(),
+        });
+        let now = |app: &StokesForgeApp| {
+            stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap()
+        };
+        let before = now(&app);
+        let mut screen = Screen::new();
+        app.open_tab(Tab::Graph(graph));
+        screen.settle(&mut app);
+        app.with_graph_view(graph, |view| {
+            view.select_text(Some(TextTarget::Title), &before)
+        });
+        screen.settle(&mut app);
+        let field = find_text_center(&screen.output.shapes, &tr!("format-size"));
+        screen.paint(&mut app, vec![egui::Event::PointerMoved(field)]);
+        screen.paint(
+            &mut app,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, 1.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        screen.settle(&mut app);
+        assert_eq!(now(&app), before);
+        session.shutdown().unwrap();
+    }
+
     /// Color, alignment, bold and italic of a set: a differing one lights no
     /// align button and leaves B unpressed. Witness: the lead's values.
     #[test]

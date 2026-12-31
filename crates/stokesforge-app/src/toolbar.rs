@@ -1238,7 +1238,10 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
                 Some(tr!("format-size", "hint")),
             );
         });
-        let page = TargetPage::keyed(env.text_style.source).multiple(env.text_style.mixed_size);
+        // No value (differing sizes, or one set in the markup): nothing for a
+        // wheel notch or an arrow key to step from.
+        let stepless = env.text_style.mixed_size || env.text_style.size.is_none();
+        let page = TargetPage::keyed(env.text_style.source).multiple(stepless);
         let field = page.auto_number_field_effective(
             ui,
             "stokesforge_format_size",
