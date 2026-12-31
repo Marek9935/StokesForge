@@ -434,14 +434,25 @@ impl StokesForgeApp {
         actions: &mut Vec<Action>,
     ) {
         if let Some(graph) = active_graph(active_tab_kind(active_tab)) {
-            if let Some(target) = self.selected_series(graph) {
+            if let Some(lead) = self.selected_series(graph) {
+                // Every selected curve takes the format, in one history
+                // entry (#756).
+                let mut targets = self
+                    .read_graph_view(graph, GraphView::selected_series_set)
+                    .unwrap_or_default();
+                if !targets.contains(&lead) {
+                    targets.push(lead);
+                }
                 if let Some(mut spec) =
                     stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
                 {
-                    if spec
-                        .series_at_mut(target)
-                        .is_some_and(|series| format.apply_series(series))
-                    {
+                    let mut changed = false;
+                    for target in targets {
+                        changed |= spec
+                            .series_at_mut(target)
+                            .is_some_and(|series| format.apply_series(series));
+                    }
+                    if changed {
                         actions.push(Action::SetPlotSpec { graph, spec });
                     }
                 }
@@ -3342,6 +3353,70 @@ mod tests {
         let one = app.object_format_state(tab).unwrap();
         assert_eq!(one.line_width, Some(2.0));
         assert_ne!(one.target, mixed.target, "the draft key follows the set");
+        session.shutdown().unwrap();
+    }
+
+    /// A width typed in the empty field of several curves that differ reaches all of
+    /// them and no other, in one history entry; so does a colour. Witness: the
+    /// format applied to the lead alone.
+    #[test]
+    fn a_format_on_several_curves_reaches_all_in_one_step() {
+        let mut project = Project::new("Curves").unwrap();
+        let mut panel = PanelSpec::default();
+        for i in 0..3 {
+            let mut series = SeriesSpec::new(NodeId::from_raw(100 + i));
+            series.line.width = 7.5 + i as f64;
+            panel.series.push(series);
+        }
+        let spec = PlotSpec::empty("Curves").with_panels(panel);
+        let graph = project.add_graph(project.root(), None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let now = |app: &StokesForgeApp| {
+            stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap()
+        };
+        let before = now(&app);
+        let mut screen = Screen::new();
+        app.open_tab(Tab::Graph(graph));
+        screen.settle(&mut app);
+        // Where the width field is, read on the lead alone: a mixed field has
+        // nothing to find it by.
+        app.with_graph_view(graph, |view| {
+            view.select_series_set(SeriesRef::new(0, 0), &[], None, &before)
+        });
+        screen.settle(&mut app);
+        let field = text_start(&screen.output.shapes, "7.5");
+        app.with_graph_view(graph, |view| {
+            view.select_series_set(SeriesRef::new(0, 0), &[SeriesRef::new(0, 1)], None, &before)
+        });
+        screen.settle(&mut app);
+
+        assert_eq!(texts_at(&screen.output.shapes, field), [""; 0], "width");
+        screen.click(&mut app, field);
+        screen.type_text(&mut app, "5");
+        screen.press(&mut app, egui::Key::Enter);
+        let widths = |spec: &PlotSpec| -> Vec<f64> {
+            spec.panels[0].series.iter().map(|s| s.line.width).collect()
+        };
+        assert_eq!(widths(&now(&app)), [5.0, 5.0, 9.5]);
+        app.state.dispatch(Action::Undo);
+        assert_eq!(now(&app), before, "one Undo");
+
+        let mut actions = Vec::new();
+        app.format_object(
+            &stokesforge_app_state::object_format::ObjectFormat::LineColor("#ff0000".into()),
+            Some(Tab::Graph(graph)),
+            &mut actions,
+        );
+        assert_eq!(actions.len(), 1, "{actions:?}");
+        app.state.dispatch(actions.pop().unwrap());
+        let colors: Vec<_> = now(&app).panels[0]
+            .series
+            .iter()
+            .map(|s| s.line.color == "#ff0000")
+            .collect();
+        assert_eq!(colors, [true, true, false]);
         session.shutdown().unwrap();
     }
 }
