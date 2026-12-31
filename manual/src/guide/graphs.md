@@ -598,6 +598,8 @@ The tick labels are numbers and never go through this.
 
 The **Text format** toolbar has a row of its own and is always shown; its buttons are greyed out until a graph is in front. It edits the text you have selected on the graph or are editing.
 
+The numbers of an axis are selected too: click on them (a click on the line or the tick marks selects the axis), and <kbd>Ctrl</kbd>+click adds them to titles and legends, so that one size or **Bold** applies to all. The toolbar sets their font, size, **Bold**, **Italic** and color; the line and tick marks keep theirs. <kbd>Del</kbd> hides the numbers (**Ctrl+Z** or **Show tick labels** brings them back), <kbd>Ctrl</kbd>+drag on them still moves that scale, and a double-click still opens the axis settings.
+
 - It has **Bold**, **Italic**, **Subscript**, **Superscript** and **Math** buttons.
 - Fira Sans and Noto Sans have both a bold and an italic face. Libertinus Sans has no bold italic face: bold and italic together show italic at regular weight, and the status bar says so in orange ("Libertinus Sans has no bold italic face: shown in italic."). The same message appears for an installed font that lacks the face you asked for, and when you pick a font (in **Font**, in the font of the whole graph in Graph Properties, or through a theme) under text that is already bold and italic and the new font lacks that face.
 - It also has **Font**, **Size** and **Text color**. In **Font**, type part of a name to find a font (the list shows the names that contain every word you typed), or press the arrow to see them all; <kbd>Enter</kbd> takes the first one, <kbd>Esc</kbd> gives the old name back, and the text you were editing keeps its selection. Titles and the legend only take a font and a size.
