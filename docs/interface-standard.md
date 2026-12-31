@@ -92,7 +92,7 @@ mechanics.
 | S-G2 | `raison-en-bulle-propre` | The reason is the `.disabled` tooltip of the element itself, never mixed with the normal tooltip nor put on a group. |
 | S-G3 | `undo-redo-grises` | Disabled Undo and Redo say "Nothing to undo"; enabled, they name the action ("Undo Rename"). |
 | S-G4 | `champ-dependant-d-une-case` | A field that depends on a checkbox is disabled, value visible and kept; hidden only if the whole section loses its meaning. A parameter that belongs to one choice of a list (an axis scale's parameters, #656) is shown only while that choice is selected, never greyed. |
-| S-C1 | `radios-ou-liste` | Radios for 2 to 3 options, drop-down list from 4. |
+| S-C1 | `radios-ou-liste` | Radios for 2 to 3 options, drop-down list from 4. One exception: the decimal separator of the import window's File format is a list, like the three settings beside it (#770). |
 | S-C2 | `radios-cote-a-cote-ou-empiles` | Horizontal radios if each label is at most 3 words, vertical otherwise. |
 | S-C3 | `choix-de-menu-coche` | An exclusive choice in a menu is a check mark alone, without radio. |
 | S-C4 | `champ-vide-egale-auto` | A number or a text that has an Auto: emptied field = Auto (the text size of the format bar has one). |
@@ -746,7 +746,7 @@ History: #226.
 
 ## Choices, layout
 
-- **Radios** for 2–3 options, drop-down list from 4 (S-C1); horizontal if
+- **Radios** for 2–3 options, drop-down list from 4 (S-C1, one exception there); horizontal if
   each label is at most 3 words, vertical otherwise (S-C2).
 - **Exclusive choice in a menu**: check mark alone, without radio (S-C3, see
   `menus.md`).

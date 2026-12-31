@@ -60,7 +60,7 @@ If that import is still the last thing you did, StokesForge undoes it first. If 
 
 The window has two halves.
 
-- At the **left**: what StokesForge understood about the file, in sentences. First the format (**Delimiter**, **Decimal separator**, **Thousands separator**, **Encoding**), then the points to check, then **What was found**, then the **Advanced** fold.
+- At the **left**: what StokesForge understood about the file, in sentences. First the **File format**, four lists (**Delimiter**, **Decimal**, **Thousands**, **Encoding**) whose "?" says how each value was found, then the points to check, then **What was found**, then the **Advanced** fold.
 - At the **right**: the file as a grid, with the **File** and **Result** tabs. **File** shows the lines of the file with their numbers. **Result** shows the worksheet that will be created. Under the grid, a line starting with "You get" sums it up (how many sheets, columns and rows).
 
 Above them, one tab per file. With many files, the strip stays usable: filter the files by name, move with **Previous file** and **Next file**, and the tabs that do not fit are folded in a "+ n more" button. A tab says **Ready** or **Refused**.

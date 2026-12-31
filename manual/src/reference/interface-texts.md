@@ -80,6 +80,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Export… | Exporter… |
 | Extensions | Extensions |
 | File | Fichier |
+| File format | Format du fichier |
 | Fit Layout to Page | Ajuster la disposition à la page |
 | Fit Page to Layout | Ajuster la page à la disposition |
 | Fitting | Ajustement |

@@ -3101,6 +3101,7 @@ import-files-add-files = Ajouter des fichiers…
 import-destination-new = Nouveau classeur
 import-destination-each = Un classeur par fichier
 import-destination-active = Classeur actif
+import-format-title = Format du fichier
 import-format-delimiter = Séparateur
 import-format-decimal = Séparateur décimal
 import-format-thousands = Séparateur de milliers

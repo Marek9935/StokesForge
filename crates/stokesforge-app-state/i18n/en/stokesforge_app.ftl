@@ -3102,6 +3102,7 @@ import-files-add-files = Add Files…
 import-destination-new = New Workbook
 import-destination-each = One Workbook per File
 import-destination-active = Active Workbook
+import-format-title = File format
 import-format-delimiter = Delimiter
 import-format-decimal = Decimal separator
 import-format-thousands = Thousands separator

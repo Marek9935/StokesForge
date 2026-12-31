@@ -1,6 +1,6 @@
 //! The left panel of the import screen, built
-//! with the building blocks of the application. From top to bottom: the format
-//! sentence (each value opens a menu), the block of the points to check, the
+//! with the building blocks of the application. From top to bottom: the file
+//! format (four drop-down lists), the block of the points to check, the
 //! offer to save a template, « What was found » as readable rows. The model
 //! (what was found, how sure) is `stokesforge_app_state::state::import_check`;
 //! this file only paints it and turns clicks into [`CheckCmd`]s.
@@ -24,7 +24,7 @@ use stokesforge_widgets::form::{choice as form_choice, choice_by, form, ChoiceOp
 use stokesforge_widgets::hover_help::{help_text, hover_help};
 use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 use stokesforge_widgets::list_row::{with_list_row_height, ListRowBackground, LIST_ROW_HEIGHT};
-use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::{caret_button, drop_down, menu_choice, MenuSections};
 use stokesforge_widgets::theme::{self, import_color, ImportColor};
 
 /// What the left panel needs to paint one frame.
@@ -35,7 +35,7 @@ pub(super) struct Left<'a> {
     pub(crate) out: &'a mut GridOut,
 }
 
-/// Paints the left panel in `rect`: one scroll area, the format sentence
+/// Paints the left panel in `rect`: one scroll area, the file format
 /// always on top, then the review, or the offer, the points to check and what
 /// was found.
 pub(super) fn left_panel(ui: &mut egui::Ui, rect: Rect, l: Left<'_>) {
@@ -61,7 +61,7 @@ pub(super) fn left_panel(ui: &mut egui::Ui, rect: Rect, l: Left<'_>) {
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
             ui.set_width(rect.width() - theme::scroll_bar_allocated_width());
-            format_row(ui, state, &view, out);
+            format_row(ui, state, &view);
             if let Some(info) = state.check_review_info() {
                 check::review_panel(ui, &info, gs, out);
                 return;
@@ -97,7 +97,7 @@ pub(super) fn left_panel(ui: &mut egui::Ui, rect: Rect, l: Left<'_>) {
 /// How long the evidence of a clicked « To check » stays framed.
 const PIN_SECONDS: f64 = 6.0;
 
-// -- The format sentence -------------------------------------------------------
+// -- The file format -----------------------------------------------------------
 
 /// « Name (glyph) »: `Semicolon (;)`.
 fn named(name: String, glyph: impl std::fmt::Display) -> String {
@@ -167,41 +167,15 @@ fn encoding_value(encoding: Encoding, detected_name: &str) -> String {
     }
 }
 
-/// One cell of the format strip: a small caption over a framed chip that
-/// shows the value (a big symbol for a separator) and opens `menu`. The
-/// hover text spells out the full name and the current value.
-fn format_cell(
-    ui: &mut egui::Ui,
-    caption: String,
-    full_name: String,
-    chip: &str,
-    value: &str,
-    menu: impl FnOnce(&mut egui::Ui),
-) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        ui.label(theme::secondary_text(caption));
-        let response = ui.add(
-            egui::Button::new(theme::format_chip_text(chip))
-                .min_size(vec2(34.0, 28.0))
-                .corner_radius(6.0),
-        );
-        let response = cursors::clickable(response).on_hover_text(format!("{full_name}: {value}"));
-        egui::Popup::from_toggle_button_response(&response)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(menu);
-    });
-}
-
-/// What a delimiter chip shows: its character, else its short name.
-fn separator_chip(separator: &Separator, detected: &Separator) -> String {
+/// The closed list of a delimiter: its character, else its short name.
+fn separator_short(separator: &Separator, detected: &Separator) -> String {
     match separator {
         Separator::Auto => separator_glyph(detected),
         other => separator_glyph(other),
     }
 }
 
-fn decimal_chip(decimal: DecimalStyle, detected: DecimalStyle) -> String {
+fn decimal_short(decimal: DecimalStyle, detected: DecimalStyle) -> String {
     match if decimal == DecimalStyle::Auto {
         detected
     } else {
@@ -212,7 +186,7 @@ fn decimal_chip(decimal: DecimalStyle, detected: DecimalStyle) -> String {
     }
 }
 
-fn thousands_chip(thousands: Option<char>) -> String {
+fn thousands_short(thousands: Option<char>) -> String {
     match thousands {
         None => tr!("import-option-none"),
         Some(' ') => tr!("import-option-space"),
@@ -220,7 +194,8 @@ fn thousands_chip(thousands: Option<char>) -> String {
     }
 }
 
-/// A choice of a format menu; returns true when it was clicked.
+/// A choice of a format list; returns true when it was clicked, the current
+/// one included.
 fn choice(ui: &mut egui::Ui, selected: bool, text: String) -> bool {
     let clicked = menu_choice(ui, selected, text).clicked();
     if clicked {
@@ -229,173 +204,293 @@ fn choice(ui: &mut egui::Ui, selected: bool, text: String) -> bool {
     clicked
 }
 
-/// « Delimiter ; · Decimal separator , · Thousands separator none · Encoding
-/// Windows-1252 », always visible; the « ? » says how each was found.
-fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView, out: &mut GridOut) {
-    let _ = out;
+/// One setting of the format: its caption, then its list, which shows `short`;
+/// the hover text gives the full name and value. Both take the given widths, so
+/// that the two lines of a column are aligned.
+fn format_list(
+    ui: &mut egui::Ui,
+    (caption, caption_width): (String, f32),
+    (short, list_width): (String, f32),
+    hint: String,
+    menu: impl FnOnce(&mut egui::Ui),
+) {
+    let height = ui.spacing().interact_size.y;
+    ui.allocate_ui_with_layout(
+        vec2(caption_width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(caption_width);
+            ui.label(caption);
+        },
+    );
+    ui.allocate_ui_with_layout(
+        vec2(list_width, height),
+        egui::Layout::top_down_justified(egui::Align::Min),
+        |ui| {
+            let button = caret_button(ui, short, Icon::CaretDown).on_hover_text(hint);
+            drop_down(&button, menu);
+        },
+    );
+}
+
+/// The width a caption takes.
+fn caption_width(ui: &egui::Ui, text: &str) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    ui.painter()
+        .layout_no_wrap(text.to_string(), font, ui.visuals().text_color())
+        .size()
+        .x
+        .ceil()
+}
+
+/// « File format (?) », then Delimiter, Decimal, Thousands and Encoding, two on
+/// a line, always visible; the « ? » says how each was found.
+fn format_row(ui: &mut egui::Ui, state: &mut AppState, view: &CheckView) {
     let Some(import) = state.import_state() else {
         return;
     };
     let recipe = &import.recipe;
     let detected = &view.detected;
-    let sep_text = separator_value(&recipe.separator, &detected.separator);
-    let dec_text = decimal_value(recipe.decimal, detected.decimal);
-    let thou_text = thousands_name(recipe.thousands);
-    let enc_text = encoding_value(recipe.encoding, &view.encoding_name);
     let separator = recipe.separator.clone();
     let decimal = recipe.decimal;
     let thousands = recipe.thousands;
     let encoding = recipe.encoding;
-    let sep_chip = separator_chip(&recipe.separator, &detected.separator);
-    let dec_chip = decimal_chip(recipe.decimal, detected.decimal);
-    let thou_chip = thousands_chip(recipe.thousands);
-    let enc_chip = match recipe.encoding {
-        Encoding::Auto => view.encoding_name.clone(),
-        other => encoding_label(other),
-    };
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = theme::SPACE_SECTION;
-        {
-            {
-                format_cell(
-                    ui,
-                    tr!("import-format-short-delimiter"),
-                    tr!("import-format-delimiter"),
-                    &sep_chip,
-                    &sep_text,
-                    |ui| {
-                        separator_menu(ui, state, &separator, &detected.separator);
-                    },
-                );
-                format_cell(
-                    ui,
-                    tr!("import-format-short-decimal"),
-                    tr!("import-format-decimal"),
-                    &dec_chip,
-                    &dec_text,
-                    |ui| {
-                        let mut sections = MenuSections::new();
-                        let mut chosen = None;
-                        sections.section(ui, true, |ui| {
-                            let auto = decimal_value(DecimalStyle::Auto, detected.decimal);
-                            if choice(ui, decimal == DecimalStyle::Auto, auto) {
-                                chosen = Some(DecimalStyle::Auto);
-                            }
-                        });
-                        sections.section(ui, true, |ui| {
-                            for d in [DecimalStyle::Comma, DecimalStyle::Dot] {
-                                if choice(ui, decimal == d, decimal_name(d)) {
-                                    chosen = Some(d);
-                                }
-                            }
-                        });
-                        if let Some(d) = chosen {
-                            if let Some(import) = state.import_state_mut() {
-                                import.recipe.decimal = d;
-                            }
-                            state.check_touch(CheckKind::Decimal);
-                        }
-                    },
-                );
-                format_cell(
-                    ui,
-                    tr!("import-format-short-thousands"),
-                    tr!("import-format-thousands"),
-                    &thou_chip,
-                    &thou_text,
-                    |ui| {
-                        let mut chosen = None;
-                        for t in [None, Some(' '), Some(','), Some('.'), Some('\'')] {
-                            if choice(ui, thousands == t, thousands_name(t)) {
-                                chosen = Some(t);
-                            }
-                        }
-                        if let Some(t) = chosen {
-                            if let Some(import) = state.import_state_mut() {
-                                import.recipe.thousands = t;
-                            }
-                            state.check_touch(CheckKind::Decimal);
-                        }
-                    },
-                );
-                format_cell(
-                    ui,
-                    tr!("import-format-short-encoding"),
-                    tr!("import-format-encoding"),
-                    &enc_chip,
-                    &enc_text,
-                    |ui| {
-                        let mut sections = MenuSections::new();
-                        let mut chosen = None;
-                        sections.section(ui, true, |ui| {
-                            let auto = encoding_value(Encoding::Auto, &view.encoding_name);
-                            if choice(ui, encoding == Encoding::Auto, auto) {
-                                chosen = Some(Encoding::Auto);
-                            }
-                        });
-                        sections.section(ui, true, |ui| {
-                            for e in [
-                                Encoding::Utf8,
-                                Encoding::Windows1252,
-                                Encoding::Latin1,
-                                Encoding::Utf16Le,
-                                Encoding::Utf16Be,
-                            ] {
-                                if choice(ui, encoding == e, encoding_label(e)) {
-                                    chosen = Some(e);
-                                }
-                            }
-                        });
-                        if let Some(e) = chosen {
-                            if let Some(import) = state.import_state_mut() {
-                                import.recipe.encoding = e;
-                            }
-                            state.check_touch(CheckKind::Encoding);
-                        }
-                    },
-                );
-            }
-        }
-        hover_help(ui, |ui| {
-            ui.set_max_width(360.0);
-            ui.label(theme::bold(tr!("import-help-title")));
-            ui.label(tr!(
-                "import-help-sep",
-                sep = separator_glyph(&separator),
-                rows = view.n_rows.to_string(),
-                cols = view.n_cols.to_string()
-            ));
-            if !view.decimal_sample.is_empty() {
-                if separator == Separator::Comma {
-                    ui.label(tr!(
-                        "import-help-decimal-point",
-                        sample = view.decimal_sample.clone()
-                    ));
-                } else {
-                    ui.label(tr!(
-                        "import-help-decimal",
-                        sample = view.decimal_sample.clone(),
-                        sep = separator_glyph(&separator)
-                    ));
+    let full = |name: String, value: String| format!("{name}: {value}");
+
+    ui.horizontal(|ui| {
+        ui.label(theme::section_heading(tr!("import-format-title")));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            hover_help(ui, |ui| {
+                ui.set_max_width(360.0);
+                ui.label(theme::bold(tr!("import-help-title")));
+                ui.label(tr!(
+                    "import-help-sep",
+                    sep = separator_glyph(&separator),
+                    rows = view.n_rows.to_string(),
+                    cols = view.n_cols.to_string()
+                ));
+                if !view.decimal_sample.is_empty() {
+                    if separator == Separator::Comma {
+                        ui.label(tr!(
+                            "import-help-decimal-point",
+                            sample = view.decimal_sample.clone()
+                        ));
+                    } else {
+                        ui.label(tr!(
+                            "import-help-decimal",
+                            sample = view.decimal_sample.clone(),
+                            sep = separator_glyph(&separator)
+                        ));
+                    }
                 }
-            }
-            ui.label(view.encoding_detail.clone());
+                ui.label(view.encoding_detail.clone());
+            });
         });
     });
+
+    let captions = [
+        tr!("import-format-short-delimiter"),
+        tr!("import-format-short-decimal"),
+        tr!("import-format-short-thousands"),
+        tr!("import-format-short-encoding"),
+    ];
+    let shorts = [
+        separator_short(&separator, &detected.separator),
+        decimal_short(decimal, detected.decimal),
+        thousands_short(thousands),
+        match encoding {
+            Encoding::Auto => view.encoding_name.clone(),
+            other => encoding_label(other),
+        },
+    ];
+    let widths = captions.each_ref().map(|c| caption_width(ui, c));
+    let padding = 2.0 * ui.spacing().button_padding.x;
+    // What a list needs to show its value whole, beside its caret.
+    let needs = shorts
+        .each_ref()
+        .map(|v| caption_width(ui, &format!("{v}\u{2003}\u{2002}")) + padding);
+    let gap = theme::SPACE_ITEM;
+    let mut left = widths[0].max(widths[2]);
+    let mut right = widths[1].max(widths[3]);
+    let (first_need, second_need) = (needs[0].max(needs[2]), needs[1].max(needs[3]));
+    // What the captions leave to the two lists; the right one, which holds
+    // the encodings, takes a little more.
+    let lists = ui.available_width() - left - right - 2.0 * gap - theme::SPACE_SECTION;
+    let two_columns = first_need + second_need <= lists;
+    let (first, second) = if two_columns {
+        let first = (lists * 0.45)
+            .floor()
+            .clamp(first_need, lists - second_need);
+        (first, lists - first)
+    } else {
+        // Long texts (the pseudo-locale): one setting on each line.
+        left = left.max(right);
+        right = left;
+        let list = ui.available_width() - left - gap;
+        (list, list)
+    };
+    let [delimiter_caption, decimal_caption, thousands_caption, encoding_caption] = captions;
+    let [delimiter_short, decimal_short, thousands_short, encoding_short] = shorts;
+    let line =
+        |ui: &mut egui::Ui, a: &mut dyn FnMut(&mut egui::Ui), b: &mut dyn FnMut(&mut egui::Ui)| {
+            let row = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    add(ui);
+                });
+            };
+            if two_columns {
+                row(ui, &mut |ui| {
+                    a(ui);
+                    ui.add_space(theme::SPACE_SECTION - gap);
+                    b(ui);
+                });
+            } else {
+                row(ui, a);
+                row(ui, b);
+            }
+        };
+
+    let mut picked_separator = None;
+    let mut picked_decimal = None;
+    line(
+        ui,
+        &mut |ui| {
+            format_list(
+                ui,
+                (delimiter_caption.clone(), left),
+                (delimiter_short.clone(), first),
+                full(
+                    tr!("import-format-delimiter"),
+                    separator_value(&separator, &detected.separator),
+                ),
+                |ui| picked_separator = separator_menu(ui, &separator, &detected.separator),
+            );
+        },
+        &mut |ui| {
+            format_list(
+                ui,
+                (decimal_caption.clone(), right),
+                (decimal_short.clone(), second),
+                full(
+                    tr!("import-format-decimal"),
+                    decimal_value(decimal, detected.decimal),
+                ),
+                |ui| {
+                    let mut sections = MenuSections::new();
+                    sections.section(ui, true, |ui| {
+                        let auto = decimal_value(DecimalStyle::Auto, detected.decimal);
+                        if choice(ui, decimal == DecimalStyle::Auto, auto) {
+                            picked_decimal = Some(DecimalStyle::Auto);
+                        }
+                    });
+                    sections.section(ui, true, |ui| {
+                        for d in [DecimalStyle::Comma, DecimalStyle::Dot] {
+                            if choice(ui, decimal == d, decimal_name(d)) {
+                                picked_decimal = Some(d);
+                            }
+                        }
+                    });
+                },
+            );
+        },
+    );
+    if let Some(sep) = picked_separator {
+        if let Some(import) = state.import_state_mut() {
+            // Picking the current kind again keeps its character or widths.
+            if !super::same_variant(&import.recipe.separator, &sep) {
+                import.recipe.separator = sep;
+            }
+        }
+        state.check_touch(CheckKind::Separator);
+    }
+    if let Some(d) = picked_decimal {
+        if let Some(import) = state.import_state_mut() {
+            import.recipe.decimal = d;
+        }
+        state.check_touch(CheckKind::Decimal);
+    }
+    separator_field(ui, state, left, gap);
+
+    let mut picked_thousands = None;
+    let mut picked_encoding = None;
+    line(
+        ui,
+        &mut |ui| {
+            format_list(
+                ui,
+                (thousands_caption.clone(), left),
+                (thousands_short.clone(), first),
+                full(tr!("import-format-thousands"), thousands_name(thousands)),
+                |ui| {
+                    for t in [None, Some(' '), Some(','), Some('.'), Some('\'')] {
+                        if choice(ui, thousands == t, thousands_name(t)) {
+                            picked_thousands = Some(t);
+                        }
+                    }
+                },
+            );
+        },
+        &mut |ui| {
+            format_list(
+                ui,
+                (encoding_caption.clone(), right),
+                (encoding_short.clone(), second),
+                full(
+                    tr!("import-format-encoding"),
+                    encoding_value(encoding, &view.encoding_name),
+                ),
+                |ui| {
+                    let mut sections = MenuSections::new();
+                    sections.section(ui, true, |ui| {
+                        let auto = encoding_value(Encoding::Auto, &view.encoding_name);
+                        if choice(ui, encoding == Encoding::Auto, auto) {
+                            picked_encoding = Some(Encoding::Auto);
+                        }
+                    });
+                    sections.section(ui, true, |ui| {
+                        for e in [
+                            Encoding::Utf8,
+                            Encoding::Windows1252,
+                            Encoding::Latin1,
+                            Encoding::Utf16Le,
+                            Encoding::Utf16Be,
+                        ] {
+                            if choice(ui, encoding == e, encoding_label(e)) {
+                                picked_encoding = Some(e);
+                            }
+                        }
+                    });
+                },
+            );
+        },
+    );
+    if let Some(t) = picked_thousands {
+        if let Some(import) = state.import_state_mut() {
+            import.recipe.thousands = t;
+        }
+        state.check_touch(CheckKind::Decimal);
+    }
+    if let Some(e) = picked_encoding {
+        if let Some(import) = state.import_state_mut() {
+            import.recipe.encoding = e;
+        }
+        state.check_touch(CheckKind::Encoding);
+    }
 }
 
+/// The list of the delimiters; returns the one clicked.
 fn separator_menu(
     ui: &mut egui::Ui,
-    state: &mut AppState,
     current: &Separator,
     detected: &Separator,
-) {
+) -> Option<Separator> {
     let mut sections = MenuSections::new();
-    let mut chosen: Option<Separator> = None;
+    let mut picked = None;
     sections.section(ui, true, |ui| {
         let auto = separator_value(&Separator::Auto, detected);
         if choice(ui, matches!(current, Separator::Auto), auto) {
-            chosen = Some(Separator::Auto);
+            picked = Some(Separator::Auto);
         }
     });
     sections.section(ui, true, |ui| {
@@ -408,28 +503,36 @@ fn separator_menu(
                 Separator::Custom(_) => format!("{}…", tr!("import-option-other")),
                 other => separator_name(other),
             };
-            if menu_choice(ui, selected, text).clicked() && !selected {
-                chosen = Some(sep);
-                if !matches!(
-                    chosen,
-                    Some(Separator::Custom(_) | Separator::FixedWidth(_))
-                ) {
-                    ui.close();
-                }
+            if choice(ui, selected, text) {
+                picked = Some(sep);
             }
         }
     });
-    // The character or the widths of the two choices that need one.
+    picked
+}
+
+/// The character or the widths of the two delimiters that need one, on a line
+/// under the Delimiter list.
+fn separator_field(ui: &mut egui::Ui, state: &mut AppState, caption_width: f32, gap: f32) {
     let mut changed = false;
     if let Some(import) = state.import_state_mut() {
-        if let Some(sep) = chosen.take() {
-            import.recipe.separator = sep;
-            changed = true;
-        }
-        match &mut import.recipe.separator {
-            Separator::Custom(c) => {
-                ui.horizontal(|ui| {
-                    ui.label(tr!("import-grid-other-char"));
+        let caption = match &import.recipe.separator {
+            Separator::Custom(_) => tr!("import-grid-other-char"),
+            Separator::FixedWidth(_) => String::new(),
+            _ => return,
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.allocate_ui_with_layout(
+                vec2(caption_width, ui.spacing().interact_size.y),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(caption_width);
+                    ui.label(caption);
+                },
+            );
+            match &mut import.recipe.separator {
+                Separator::Custom(c) => {
                     let mut text = c.to_string();
                     if stokesforge_widgets::text_in_view::add(
                         ui,
@@ -442,29 +545,30 @@ fn separator_menu(
                             changed = true;
                         }
                     }
-                });
-            }
-            Separator::FixedWidth(widths) => {
-                let mut text = widths
-                    .iter()
-                    .map(usize::to_string)
-                    .collect::<Vec<_>>()
-                    .join(",");
-                if stokesforge_widgets::text_in_view::add(
-                    ui,
-                    egui::TextEdit::singleline(&mut text).desired_width(200.0),
-                )
-                .changed()
-                {
-                    *widths = text
-                        .split(',')
-                        .filter_map(|p| p.trim().parse::<usize>().ok())
-                        .collect();
-                    changed = true;
                 }
+                Separator::FixedWidth(widths) => {
+                    let mut text = widths
+                        .iter()
+                        .map(usize::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let room = ui.available_width().min(200.0);
+                    if stokesforge_widgets::text_in_view::add(
+                        ui,
+                        egui::TextEdit::singleline(&mut text).desired_width(room),
+                    )
+                    .changed()
+                    {
+                        *widths = text
+                            .split(',')
+                            .filter_map(|p| p.trim().parse::<usize>().ok())
+                            .collect();
+                        changed = true;
+                    }
+                }
+                _ => {}
             }
-            _ => {}
-        }
+        });
     }
     if changed {
         state.check_touch(CheckKind::Separator);
@@ -1185,5 +1289,325 @@ mod tests {
             shown.iter().any(|t| t == "1") && !shown.iter().any(|t| t == "1,"),
             "recipe value without the focus: {shown:?}"
         );
+    }
+
+    use crate::import_body::test_bench::{bench, Bench, SURE};
+    use stokesforge_app_state::i18n::{test_language, Language};
+    use stokesforge_ui_testkit::{click, Text};
+
+    /// The format block alone, as wide as in the narrowest left panel.
+    struct Format {
+        bench: Bench,
+        ctx: egui::Context,
+        shapes: Vec<egui::epaint::ClippedShape>,
+    }
+
+    /// The narrowest left panel (`LEFT_MIN_W`), less its scroll bar.
+    fn panel_width() -> f32 {
+        380.0 - theme::scroll_bar_allocated_width()
+    }
+
+    impl Format {
+        fn new() -> Self {
+            let mut bench = bench(SURE);
+            bench.state.check_review_sync();
+            let mut format = Self {
+                bench,
+                ctx: context(),
+                shapes: Vec::new(),
+            };
+            format.settle();
+            format
+        }
+
+        fn paint(ui: &mut egui::Ui, state: &mut AppState) {
+            let view = state.import_check().expect("a file is read");
+            let rect = Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(panel_width(), 600.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            child.set_width(rect.width());
+            format_row(&mut child, state, &view);
+        }
+
+        fn pass(&mut self, events: Vec<egui::Event>) {
+            let state = &mut self.bench.state;
+            self.shapes = image(&self.ctx, events, |ui| Self::paint(ui, state));
+        }
+
+        fn settle(&mut self) {
+            for _ in 0..3 {
+                self.pass(Vec::new());
+            }
+        }
+
+        fn click(&mut self, pos: egui::Pos2) {
+            let state = &mut self.bench.state;
+            click(&self.ctx, pos, egui::PointerButton::Primary, |ui| {
+                Self::paint(ui, state)
+            });
+            self.settle();
+        }
+
+        fn shown(&self) -> Vec<Text> {
+            texts(&self.shapes)
+        }
+
+        /// The height of a plain button: the standard control height.
+        fn control_height(&self) -> f32 {
+            let mut height = 0.0;
+            let ctx = context();
+            image(&ctx, Vec::new(), |ui| {
+                height = ui.button("Text").rect.height();
+            });
+            height
+        }
+
+        fn find(&self, text: &str) -> Option<egui::Pos2> {
+            self.shown()
+                .iter()
+                .find(|t| t.text.trim_end() == text)
+                .map(|t| t.center)
+        }
+
+        /// The frames of the four lists, in reading order (a text field is
+        /// taller).
+        fn lists(&self) -> Vec<Rect> {
+            let height = self.control_height();
+            let mut frames: Vec<Rect> = self
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(r)
+                        if r.brush.is_none()
+                            && r.rect.width() > 40.0
+                            && (r.rect.height() - height).abs() < 1.0 =>
+                    {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .collect();
+            frames.sort_by(|a, b| {
+                (a.top(), a.left())
+                    .partial_cmp(&(b.top(), b.left()))
+                    .unwrap()
+            });
+            frames
+        }
+
+        fn recipe(&self) -> &stokesforge_import::ImportRecipe {
+            &self.bench.state.import_state().unwrap().recipe
+        }
+
+        fn set(&mut self, change: impl FnOnce(&mut stokesforge_import::ImportRecipe)) {
+            change(&mut self.bench.state.import_state_mut().unwrap().recipe);
+            self.bench.state.check_review_sync();
+            self.settle();
+        }
+
+        /// Opens the list `index` and clicks its row `text`.
+        fn pick(&mut self, index: usize, text: &str) {
+            let list = self.lists()[index];
+            self.click(list.center());
+            let row = self
+                .shown()
+                .iter()
+                .find(|t| t.text == text && !list.contains(t.center))
+                .map(|t| t.center)
+                .unwrap_or_else(|| panic!("no {text}: {:?}", self.shown()));
+            self.click(row);
+            assert!(
+                !egui::Popup::is_any_open(&self.ctx),
+                "{text}: the list closes"
+            );
+        }
+
+        fn marked(&self) -> usize {
+            self.bench.state.remembered_answers().len()
+        }
+    }
+
+    /// #770: at 380 pt and in every language, the four lists are of the
+    /// standard height, inside the panel, their values whole: two aligned
+    /// columns, or one in the pseudo-locale.
+    /// Witnesses: captions and lists without their widths; a list at
+    /// `min_size` 28; the lists twice as wide.
+    #[test]
+    fn the_format_lists_are_two_aligned_columns_that_fit() {
+        for language in Language::ALL {
+            let _language = test_language(language);
+            let mut format = Format::new();
+            for (separator, encoding) in [
+                (Separator::Auto, Encoding::Auto),
+                (Separator::Whitespace, Encoding::Windows1252),
+                (Separator::FixedWidth(vec![10]), Encoding::Utf16Le),
+            ] {
+                format.set(|recipe| {
+                    recipe.separator = separator;
+                    recipe.encoding = encoding;
+                });
+                let lists = format.lists();
+                assert_eq!(lists.len(), 4, "{language:?}: {lists:?}");
+                if language == Language::PseudoEnglish {
+                    // Its long texts: one setting on each line.
+                    for list in &lists[1..] {
+                        assert_eq!(list.left(), lists[0].left(), "{lists:?}");
+                        assert_eq!(list.width(), lists[0].width(), "{lists:?}");
+                    }
+                } else {
+                    assert!(
+                        (lists[0].top() - lists[1].top()).abs() < 2.0,
+                        "{language:?}: {lists:?}"
+                    );
+                    assert_eq!(lists[0].left(), lists[2].left(), "{language:?}: {lists:?}");
+                    assert_eq!(lists[1].left(), lists[3].left(), "{language:?}: {lists:?}");
+                    assert_eq!(
+                        lists[0].width(),
+                        lists[2].width(),
+                        "{language:?}: {lists:?}"
+                    );
+                    assert_eq!(
+                        lists[1].width(),
+                        lists[3].width(),
+                        "{language:?}: {lists:?}"
+                    );
+                }
+                let right = 10.0 + panel_width() + 0.5;
+                let height = format.control_height();
+                for list in &lists {
+                    assert!(
+                        (list.height() - height).abs() < 0.5,
+                        "{language:?}: {list:?}"
+                    );
+                    assert!(list.right() <= right, "{language:?}: {lists:?}");
+                }
+                for clipped in &format.shapes {
+                    let egui::Shape::Text(text) = &clipped.shape else {
+                        continue;
+                    };
+                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    let words = &text.galley.job.text;
+                    assert_eq!(text.galley.rows.len(), 1, "{language:?}: {words} wraps");
+                    assert!(rect.right() <= right, "{language:?}: {words} is cut");
+                    if let Some(list) = lists
+                        .iter()
+                        .find(|l| l.contains(rect.left_center() + vec2(1.0, 0.0)))
+                    {
+                        // The value leaves the caret its room.
+                        let value = words.trim_end();
+                        let end = rect.left()
+                            + text.galley.rows[0]
+                                .glyphs
+                                .iter()
+                                .take(value.chars().count())
+                                .map(|g| g.advance_width)
+                                .sum::<f32>();
+                        assert!(
+                            end <= list.right() - stokesforge_widgets::icons::ICON_SIZE,
+                            "{language:?}: {value} under the caret of {list:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// #770: each list writes the recipe, marks its check and closes; picking
+    /// the current value again still marks it. Witnesses: no `check_touch`;
+    /// `choice` without `ui.close()`; a pick ignored when it is the current
+    /// value.
+    #[test]
+    fn each_format_list_writes_the_recipe_and_marks_the_check() {
+        let _language = test_language(Language::English);
+        type Read = fn(&stokesforge_import::ImportRecipe) -> String;
+        let separator: Read = |r| format!("{:?}", r.separator);
+        let decimal: Read = |r| format!("{:?}", r.decimal);
+        let thousands: Read = |r| format!("{:?}", r.thousands);
+        let encoding: Read = |r| format!("{:?}", r.encoding);
+        for (index, row, read, wanted) in [
+            (0, "Tab".to_owned(), separator, "Tab"),
+            (1, decimal_name(DecimalStyle::Comma), decimal, "Comma"),
+            (2, thousands_name(Some(' ')), thousands, "Some(' ')"),
+            (3, encoding_label(Encoding::Latin1), encoding, "Latin1"),
+        ] {
+            let mut format = Format::new();
+            assert_eq!(format.marked(), 0, "{row}");
+            format.pick(index, &row);
+            assert_eq!(read(format.recipe()), wanted, "{row}");
+            assert_eq!(format.marked(), 1, "{row} is checked");
+            for answer in format.bench.state.remembered_answers() {
+                format
+                    .bench
+                    .state
+                    .forget_remembered_answer(&answer.kind, &answer.doubt);
+            }
+            assert_eq!(format.marked(), 0, "{row}");
+            format.pick(index, &row);
+            assert_eq!(read(format.recipe()), wanted, "{row} again");
+            assert_eq!(format.marked(), 1, "{row} again is checked");
+        }
+    }
+
+    /// #770: « Other… » and « Fixed width » keep their field, under the lists'
+    /// first line, and what is typed reaches the recipe; picking the same kind
+    /// again keeps it. Witness: the pick always overwriting the separator.
+    #[test]
+    fn other_and_fixed_width_keep_their_field() {
+        let _language = test_language(Language::English);
+        for (row, typed, wanted) in [
+            (
+                format!("{}…", tr!("import-option-other")),
+                "#",
+                Separator::Custom('#'),
+            ),
+            (
+                tr!("import-delimiter-fixed"),
+                "0",
+                Separator::FixedWidth(vec![100]),
+            ),
+        ] {
+            let mut format = Format::new();
+            format.pick(0, &row);
+            let current = match &wanted {
+                Separator::Custom(_) => "|",
+                _ => "10",
+            };
+            // The list shows the character too: the field is off the lists.
+            let lists = format.lists();
+            let field = format
+                .shown()
+                .iter()
+                .find(|t| t.text == current && !lists.iter().any(|l| l.contains(t.center)))
+                .map(|t| t.center)
+                .unwrap_or_else(|| panic!("no field"));
+            assert!(
+                field.y > format.lists()[0].bottom() && field.y < format.lists()[2].top(),
+                "{row}: between the two lines"
+            );
+            format.click(field + vec2(6.0, 0.0));
+            format.pass(vec![egui::Event::Text(typed.to_owned())]);
+            format.settle();
+            assert_eq!(format.recipe().separator, wanted, "{row}");
+            format.pick(0, &row);
+            assert_eq!(format.recipe().separator, wanted, "{row} again");
+        }
+    }
+
+    /// #770: hovering the « ? » of the title says how each was found.
+    #[test]
+    fn the_help_of_the_format_says_how_each_was_found() {
+        let _language = test_language(Language::English);
+        let mut format = Format::new();
+        let title = tr!("import-help-title");
+        assert!(format.find(&title).is_none());
+        let line = format
+            .find(&tr!("import-format-title"))
+            .expect("the title")
+            .y;
+        let mark = egui::pos2(10.0 + panel_width() - 8.0, line);
+        format.pass(vec![egui::Event::PointerMoved(mark)]);
+        for _ in 0..10 {
+            format.pass(Vec::new());
+        }
+        assert!(format.find(&title).is_some(), "{:?}", format.shown());
     }
 }

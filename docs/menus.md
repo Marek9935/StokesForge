@@ -218,6 +218,7 @@ The drop-downs are menus: they open from a `caret_button` through `drop_down`.
 | `To:` (Import and Import from Origin) | destinations (greyed with its reason when not available) ─ import mode (into the active workbook only) ─ layout of the files or sheets |
 | `Folder:` (both) | the project folders, indented inside the row ─ New Folder… and its name field |
 | `Template:` | Auto and the templates (lone check mark) ─ Save as Template… · Manage Templates… |
+| File format: Delimiter, Decimal, Thousands, Encoding (left panel) | Auto (with what was detected) ─ the values (lone check mark); thousands in one section |
 | `Add condition` (Save and Manage Templates) | the conditions read from the file ─ columns, name, extension ─ a header key |
 
 The list of « + N more » files and the correction of a value are not menus of
