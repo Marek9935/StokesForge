@@ -334,7 +334,8 @@ impl StokesForgeApp {
                             )?;
                             // The colour bar takes no colour of its own.
                             let colored = !matches!(member, TextTarget::ColorBar { .. });
-                            Some((style, text.is_some(), colored))
+                            let has_text = text.is_some_and(|text| !text.is_empty());
+                            Some((style, has_text, colored))
                         })
                         .collect();
                     let source = egui::Id::new((graph, &set));
@@ -694,13 +695,23 @@ impl StokesForgeApp {
                 let texts: Vec<_> = set
                     .iter()
                     .filter_map(|target| Some((*target, target.text(&spec)?)))
+                    // An empty title has nothing to embolden, and would keep
+                    // the set from ever being all bold.
+                    .filter(|(_, text)| !text.is_empty())
                     .collect();
-                let Some((_, first)) = texts.first() else {
+                if texts.is_empty() {
                     return true;
-                };
-                let applied = is_applied(first, format);
-                let length = first.chars().count();
-                self.warn_if_face_missing(ctx, active_tab, first, 0..length, format, true);
+                }
+                // Put on every text until all have it, then taken off
+                // every one (#756).
+                let applied = texts.iter().all(|(_, text)| is_applied(text, format));
+                if let Some((_, text)) = texts
+                    .iter()
+                    .find(|(_, text)| is_applied(text, format) == applied)
+                {
+                    let length = text.chars().count();
+                    self.warn_if_face_missing(ctx, active_tab, text, 0..length, format, true);
+                }
                 texts
                     .into_iter()
                     .filter(|(_, text)| is_applied(text, format) == applied)
@@ -859,37 +870,39 @@ impl StokesForgeApp {
                     return;
                 };
                 let targets = self.selected_annotations(graph);
-                let Some(target) = targets.first().copied() else {
+                if targets.is_empty() {
+                    return;
+                }
+                let Some(spec) =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+                else {
                     return;
                 };
-                // The warning about a missing face is about the lead.
-                if let Some(lead) =
-                    stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-                        .and_then(|spec| target.get(&spec).cloned())
-                {
-                    if !matches!(
-                        format,
-                        TextFormat::Color(_) | TextFormat::Size(_) | TextFormat::AutoSize
-                    ) {
-                        let length = lead.text.chars().count();
-                        self.warn_if_face_missing(
-                            ctx,
-                            active_tab,
-                            &lead.text,
-                            0..length,
-                            &format,
-                            true,
-                        );
+                let texts: Vec<&str> = targets
+                    .iter()
+                    .filter_map(|target| Some(target.get(&spec)?.text.as_str()))
+                    .collect();
+                // Bold and Italic are taken off only when every text has them
+                // (#756); the other toggles follow the lead (#705). A text
+                // already in the state asked for is left alone.
+                let applied = match format {
+                    TextFormat::Bold | TextFormat::Italic => {
+                        texts.iter().all(|text| is_applied(text, &format))
+                    }
+                    _ => texts.first().is_some_and(|text| is_applied(text, &format)),
+                };
+                if !matches!(
+                    format,
+                    TextFormat::Color(_) | TextFormat::Size(_) | TextFormat::AutoSize
+                ) {
+                    if let Some(text) = texts
+                        .iter()
+                        .find(|text| is_applied(text, &format) == applied)
+                    {
+                        let length = text.chars().count();
+                        self.warn_if_face_missing(ctx, active_tab, text, 0..length, &format, true);
                     }
                 }
-                // The lead's state decides, as the bar shows it: a toggle that
-                // is on for the lead is taken off every text, else put on
-                // every text; a text already in that state is left alone
-                // (#705).
-                let lead_applied =
-                    stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-                        .and_then(|spec| target.get(&spec).cloned())
-                        .is_some_and(|lead| is_applied(&lead.text, &format));
                 // Color and size of a free text are model fields; the other
                 // formats wrap the whole text. Every selected text is edited,
                 // in one action (#705).
@@ -907,7 +920,7 @@ impl StokesForgeApp {
                         }
                         _ => {
                             let length = annotation.text.chars().count();
-                            if is_applied(&annotation.text, &format) == lead_applied {
+                            if is_applied(&annotation.text, &format) == applied {
                                 annotation.text = apply(&annotation.text, 0..length, &format).text;
                             }
                         }
@@ -1351,20 +1364,52 @@ mod tests {
         (session, app, graph, ctx)
     }
 
-    /// Bold on a set led by a bold title takes it off the lead and leaves the
-    /// title that was not bold alone (#732). Witness: the `== applied` filter
-    /// removed: the other title turns bold.
+    /// Bold on a set where only the lead title is bold puts the other one in
+    /// bold, B unpressed until then; a second click takes it off both (#756).
+    /// Witness: the lead's state deciding: the first click un-bolds the lead.
     #[test]
-    fn bold_on_a_set_of_titles_follows_the_lead() {
+    fn bold_on_a_mixed_set_of_titles_bolds_all_then_removes_all() {
         let (session, mut app, graph, ctx) = set_of_titles("#strong[Title]");
-        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
-        assert_eq!(
-            actions,
-            vec![Action::SetLinkedTexts {
-                graph,
-                edits: vec![LinkedTextEdit::Content(TextTarget::Title, "Title".into())],
-            }]
-        );
+        let layer = TextTarget::PanelTitle { panel: 0 };
+        // With an axis title left empty in the set.
+        let empty = TextTarget::AxisTitle {
+            panel: 0,
+            side: AxisSide::Bottom,
+        };
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        assert_eq!(empty.text(&spec).as_deref(), Some(""));
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_render_egui::ObjectRef::Text(TextTarget::Title),
+                &[
+                    stokesforge_render_egui::ObjectRef::Text(layer),
+                    stokesforge_render_egui::ObjectRef::Text(empty),
+                ],
+                None,
+                &spec,
+            )
+        });
+        for (pressed, edits) in [
+            (
+                false,
+                vec![LinkedTextEdit::Content(layer, "#strong[Layer]".into())],
+            ),
+            (
+                true,
+                vec![
+                    LinkedTextEdit::Content(TextTarget::Title, "Title".into()),
+                    LinkedTextEdit::Content(layer, "Layer".into()),
+                ],
+            ),
+        ] {
+            let state = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
+            assert_eq!(state.bold, pressed);
+            let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+            assert_eq!(actions, vec![Action::SetLinkedTexts { graph, edits }]);
+            for action in actions {
+                app.state.dispatch(action);
+            }
+        }
         session.shutdown().unwrap();
     }
 
@@ -2428,18 +2473,13 @@ mod tests {
         session.shutdown().unwrap();
     }
 
-    /// Several free texts in mixed states: the lead's state decides add or
-    /// remove for every text, as the bar shows it (#705). Lead bold, other
-    /// plain: one click on Bold leaves both plain; lead plain, other bold: both
-    /// bold. Witness: `apply` toggled text by text in the closure of
-    /// `format_zone`: the lead is un-bolded and the other bolded (and the
-    /// reverse), the pair is never the same.
+    /// Several free texts in mixed states, the lead bold or not: one click on
+    /// Bold bolds both, a second one takes it off both (#756). Witnesses: the
+    /// lead's state deciding (lead bold: the click un-bolds it); `apply`
+    /// toggled text by text.
     #[test]
-    fn a_toggle_format_follows_the_lead_for_every_selected_text() {
-        for (lead_text, other_text, bold_after) in [
-            ("#strong[Lead]", "Other", false),
-            ("Lead", "#strong[Other]", true),
-        ] {
+    fn bold_on_mixed_free_texts_bolds_all_then_removes_all() {
+        for (lead_text, other_text) in [("#strong[Lead]", "Other"), ("Lead", "#strong[Other]")] {
             let (session, mut app, graph, ctx) = setup();
             let mut second = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph)
                 .unwrap()
@@ -2474,19 +2514,21 @@ mod tests {
                     &spec,
                 )
             });
-            let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
-            for action in actions {
-                app.state.dispatch(action);
-            }
-            let now =
-                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
-            for annotation in &now.panels[0].annotations[..2] {
-                assert_eq!(
-                    annotation.text.contains("#strong"),
-                    bold_after,
-                    "{:?}",
-                    annotation.text
-                );
+            for bold_after in [true, false] {
+                let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+                for action in actions {
+                    app.state.dispatch(action);
+                }
+                let now =
+                    stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+                for annotation in &now.panels[0].annotations[..2] {
+                    assert_eq!(
+                        annotation.text.contains("#strong"),
+                        bold_after,
+                        "{:?}",
+                        annotation.text
+                    );
+                }
             }
             session.shutdown().unwrap();
         }
