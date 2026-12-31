@@ -24,7 +24,9 @@ use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
 use stokesforge_widgets::menu_sections::{
     caret_button, drop_down, keep_above, menu_choice, toggle_on_hover, MenuEntry, MenuSections,
 };
-use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
+use stokesforge_widgets::tab_strip::{
+    tab_strip, tab_strip_on_rule, TabStripSide, TAB_STRIP_HEIGHT,
+};
 use stokesforge_widgets::theme;
 
 /// The left panel takes 35 % of the width, but never less than this.
@@ -375,15 +377,7 @@ fn grid_tab_row(
             // start centred and hang below the line.
             ui.spacing_mut().interact_size.y = TAB_STRIP_HEIGHT;
             ui.push_id("stokesforge_import_view_tabs", |ui| {
-                tab_strip(
-                    ui,
-                    TabStripSide::Top,
-                    &tabs,
-                    gs.result_view,
-                    |v| result_view = v,
-                    None,
-                    || {},
-                );
+                tab_strip_on_rule(ui, &tabs, gs.result_view, |v| result_view = v);
             });
         },
     );
@@ -492,8 +486,10 @@ fn import_screen_inner(
         .max(LEFT_MIN_W)
         .min((content.width() - GRID_MIN_W).max(LEFT_MIN_W.min(content.width() * 0.5)));
     let left_rect = Rect::from_min_size(content.min, vec2(left_w, content.height()));
+    // The rule between the two halves stands in the middle of their gap.
+    let rule_x = left_rect.right() + theme::SPACE_SECTION;
     let right = Rect::from_min_max(
-        pos2(left_rect.right() + theme::SPACE_SECTION, content.top()),
+        pos2(rule_x + theme::SPACE_SECTION, content.top()),
         content.max,
     );
     // One line with the title of the left panel; the gap keeps the mark of the
@@ -503,9 +499,21 @@ fn import_screen_inner(
         pos2(right.left(), tabs_rect.bottom() + theme::SPACE_ITEM),
         right.max,
     );
+    // Under the left panel only: the rule between the halves goes down to the
+    // footer's.
     let receipt_rect = Rect::from_min_max(
         pos2(avail.left(), content.bottom() + theme::SPACE_ITEM),
-        avail.max,
+        pos2(left_rect.right(), avail.bottom()),
+    );
+    // The window's rules, painted before the tab strip so that its mark stays
+    // whole on the lower one.
+    let rule = ui.visuals().widgets.noninteractive.bg_stroke;
+    ui.painter()
+        .vline(rule_x, content.top()..=avail.bottom(), rule);
+    ui.painter().hline(
+        rule_x..=avail.right(),
+        tabs_rect.bottom() - rule.width / 2.0,
+        rule,
     );
 
     // The left panel first: what it hovers tells the grid what to show.
@@ -1144,5 +1152,92 @@ mod tests {
             .filter(|r| r.intersect(mark).is_positive())
             .collect();
         assert!(over.is_empty(), "{over:?} paints over the mark {mark}");
+    }
+
+    /// #770: a rule parts the two halves, from under the recognition line down
+    /// to the footer's, and another runs under the whole header band of the
+    /// right half, both those of the footer; the File tab's mark stands whole
+    /// on it, and the strip draws no rule of its own. Witnesses: either line
+    /// removed; `tab_strip` in place of `tab_strip_on_rule`; the horizontal
+    /// rule painted after the tabs.
+    #[test]
+    fn rules_part_the_halves_and_the_header_band() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..4 {
+            crate::import_body::test_bench::paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        let shapes = crate::import_body::test_bench::shapes(
+            &ctx,
+            &mut bench.state,
+            &mut actions,
+            Vec::new(),
+        );
+        let shown = texts(&shapes);
+        let at = |text: String| {
+            shown
+                .iter()
+                .find(|t| t.text == text)
+                .unwrap_or_else(|| panic!("{text} not painted: {shown:?}"))
+                .center
+        };
+        let stroke = ctx.global_style().visuals.widgets.noninteractive.bg_stroke;
+        let lines: Vec<(usize, [egui::Pos2; 2], egui::Stroke)> = shapes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| match &s.shape {
+                egui::Shape::LineSegment { points, stroke } => Some((i, *points, *stroke)),
+                _ => None,
+            })
+            .collect();
+        let tab = at(tr!("import-grid-view-file"));
+        let format = at(tr!("import-format-title"));
+        let recognised = at(tr!("import-recognised"));
+        // The body of the bench is 1280 x 740 at (10, 10).
+        let (_, v, _) = lines
+            .iter()
+            .find(|(_, p, s)| *s == stroke && p[0].x == p[1].x && (p[1].y - 750.0).abs() < 1.0)
+            .expect("the rule between the halves");
+        assert!(v[0].y > recognised.y && v[0].y < format.y, "{v:?}");
+        assert!(format.x < v[0].x && v[0].x < tab.x, "{v:?}");
+        let (index, h, _) = lines
+            .iter()
+            .find(|(_, p, s)| {
+                *s == stroke
+                    && p[0].y == p[1].y
+                    && p[0].x == v[0].x
+                    && (p[1].x - 1290.0).abs() < 1.0
+            })
+            .expect("the rule under the header band");
+        assert!(h[0].y > tab.y && h[0].y < tab.y + TAB_STRIP_HEIGHT, "{h:?}");
+        let mark = shapes
+            .iter()
+            .position(|s| {
+                matches!(&s.shape, egui::Shape::Rect(r) if r.fill == theme::accent()
+                    && (r.rect.height() - 2.0).abs() < 0.1
+                    && r.rect.x_range().contains(tab.x)
+                    && r.rect.y_range().contains(h[0].y))
+            })
+            .expect("the mark of the File tab, on the rule");
+        assert!(*index < mark, "the rule is under the mark");
+        // No second rule of another grey where the strip stands.
+        assert!(
+            !lines.iter().any(|(_, p, s)| *s != stroke
+                && p[0].y == p[1].y
+                && (p[0].y - h[0].y).abs() < 3.0
+                && p[0].x < tab.x
+                && p[1].x > tab.x),
+            "{lines:?}"
+        );
+        // « You get » stays on its side.
+        let receipt = shown
+            .iter()
+            .find(|t| t.text.starts_with("You get"))
+            .map(|t| t.center);
+        assert!(receipt.is_none_or(|r| r.x < v[0].x), "{receipt:?}");
     }
 }

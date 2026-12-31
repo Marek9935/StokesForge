@@ -170,6 +170,52 @@ pub fn tab_strip_with<
     if side == TabStripSide::Left {
         return tab_strip_vertical(ui, tabs, selected, &|_| None, on_select);
     }
+    horizontal_strip(
+        ui, side, tabs, selected, on_select, add_label, on_add, ops, on_event, true,
+    )
+}
+
+/// A [`TabStripSide::Top`] strip standing on a rule its caller has already
+/// painted, wider than the strip: it draws no rule of its own, and its marks
+/// cover the caller's.
+pub fn tab_strip_on_rule<
+    K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq + Send + Sync + 'static,
+>(
+    ui: &mut egui::Ui,
+    tabs: &[(K, String)],
+    selected: K,
+    on_select: impl FnMut(K),
+) {
+    horizontal_strip(
+        ui,
+        TabStripSide::Top,
+        tabs,
+        selected,
+        on_select,
+        None,
+        || {},
+        None,
+        |_| {},
+        false,
+    );
+}
+
+/// The horizontal strip of [`tab_strip_with`] and [`tab_strip_on_rule`].
+#[allow(clippy::too_many_arguments)]
+fn horizontal_strip<
+    K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq + Send + Sync + 'static,
+>(
+    ui: &mut egui::Ui,
+    side: TabStripSide,
+    tabs: &[(K, String)],
+    selected: K,
+    mut on_select: impl FnMut(K),
+    add_label: Option<&str>,
+    mut on_add: impl FnMut(),
+    ops: Option<&TabOps<K>>,
+    mut on_event: impl FnMut(TabEvent<K>),
+    own_rule: bool,
+) -> TabStripOutput {
     let config = TabStripConfig {
         side,
         tabs,
@@ -247,14 +293,16 @@ pub fn tab_strip_with<
         TabStripSide::Bottom => band.top() + 0.5,
         TabStripSide::Left => unreachable!("the vertical strip returned above"),
     };
-    ui.painter().set(
-        rule,
-        egui::Shape::hline(
-            band.x_range(),
-            rule_y,
-            egui::Stroke::new(1.0, theme::tab_rule_color()),
-        ),
-    );
+    if own_rule {
+        ui.painter().set(
+            rule,
+            egui::Shape::hline(
+                band.x_range(),
+                rule_y,
+                egui::Stroke::new(1.0, theme::tab_rule_color()),
+            ),
+        );
+    }
     Slot::<OverflowKey>::set(ui.ctx(), overflow_id, content.overflow);
     if step != 0 {
         ui.ctx().request_repaint();
