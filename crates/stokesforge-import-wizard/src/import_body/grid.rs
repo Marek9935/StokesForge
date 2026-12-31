@@ -28,8 +28,8 @@ use stokesforge_import::{
 use stokesforge_ui_memory::{Key, Slot};
 
 use super::{
-    column_letters, encoding_label, import_result_table, prop_color, prop_field_label,
-    prop_target_label, refused_card, role_color, same_variant, PILL_WIDTH,
+    column_letters, encoding_label, prop_color, prop_field_label, prop_target_label, refused_card,
+    role_color, same_variant, PILL_WIDTH,
 };
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::menu_sections::keep_above;
@@ -848,8 +848,10 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
                         let line0 = boundary_line(rows, map, boundary);
                         let (cur_first, cur_last) = gs.handle_plan.unwrap_or((a + 1, b + 1));
                         let plan = if drag == Drag::HandleStart {
-                            // New first data line (1-based), at most the last one.
-                            let first = (line0 + 1).min(cur_last).max(map.first + 2);
+                            // New first data line (1-based), from the first
+                            // line of the file that is not blank to the last
+                            // data line.
+                            let first = (line0 + 1).min(cur_last).max(map.first + 1);
                             (first, cur_last)
                         } else {
                             let last = line0.max(cur_first).min(map.line_count());
@@ -2875,8 +2877,12 @@ mod tests {
 
     impl Grid {
         fn new() -> Self {
+            Self::on(SURE)
+        }
+
+        fn on(content: &str) -> Self {
             let mut grid = Self {
-                bench: bench(SURE),
+                bench: bench(content),
                 ctx: context(),
                 actions: Vec::new(),
                 width: 1280.0,
@@ -2985,6 +2991,78 @@ mod tests {
 
     fn english() -> impl Drop {
         stokesforge_app_state::i18n::test_language(stokesforge_app_state::i18n::Language::English)
+    }
+
+    /// #806: the handle of the data zone goes up to the first line of the
+    /// file, so that a first line taken for a header can be read as data.
+    /// Witness: the start bounded to the second line.
+    #[test]
+    fn the_data_handle_reaches_the_first_line() {
+        let _language = english();
+        let mut grid = Grid::on("x;y\n101;102\n103;104\n105;106\n");
+        let data = |grid: &Grid| {
+            let map = grid.bench.state.import_file_map().expect("a file");
+            let map = map.as_ref().as_ref().expect("a map");
+            map.data_range.expect("data")
+        };
+        assert_eq!(data(&grid), (1, 3), "line 1 is read as names");
+        // The upper of the two handles of the data zone.
+        let top = grid
+            .settle()
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.size() == vec2(38.0, super::HANDLE_H) => {
+                    Some(r.rect.center())
+                }
+                _ => None,
+            })
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("a data handle");
+        let up = egui::pos2(top.x, top.y - 3.0 * ROW_H);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: LEFT,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        grid.pass(vec![egui::Event::PointerMoved(top)]);
+        grid.pass(vec![button(top, true)]);
+        grid.pass(vec![egui::Event::PointerMoved(up)]);
+        grid.pass(vec![egui::Event::PointerMoved(up)]);
+        grid.pass(vec![button(up, false)]);
+        grid.settle();
+        assert_eq!(data(&grid), (0, 3));
+    }
+
+    /// #807: the Result tab shows the workbook the import would create,
+    /// columns side by side under their header rows, with the values read.
+    /// Witness: one row per column and no value.
+    #[test]
+    fn the_result_tab_shows_the_workbook_to_come() {
+        let _language = english();
+        let mut grid = Grid::on("wave;signal\nnm;a.u.\n101;0.5\n102;0.75\n103;0.25\n");
+        let mut gs = load_gs(&grid.ctx);
+        gs.result_view = true;
+        store_gs(&grid.ctx, gs);
+        let shown = stokesforge_ui_testkit::texts(&grid.settle());
+        let at = |needle: &str| {
+            shown
+                .iter()
+                .find(|t| t.text == needle && t.center.x > 500.0)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "no {needle}: {:?}",
+                        shown.iter().map(|t| &t.text).collect::<Vec<_>>()
+                    )
+                })
+                .center
+        };
+        let (x, y) = (at("A(X)"), at("B(Y)"));
+        assert!((x.y - y.y).abs() < 1.0 && x.x < y.x, "side by side");
+        for value in ["101", "103", "0.75"] {
+            assert!(at(value).y > x.y, "{value} under the header");
+        }
+        assert!((at("101").x - at("103").x).abs() < 20.0, "one column");
     }
 
     /// #770: the right click and the left click open the same bar, on a line, a

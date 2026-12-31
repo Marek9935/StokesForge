@@ -889,6 +889,30 @@ fn selectable_buttons_outside_choice(sources: &[SourceFile]) -> Vec<String> {
     found
 }
 
+/// #809: a drop-down list opens its rows through the kit's `drop_list`, which
+/// makes them touch; a list opened by egui's own `.show_ui(` would close on a
+/// click between two rows.
+#[test]
+fn drop_down_lists_go_through_drop_list() {
+    let mut found = Vec::new();
+    for file in &sources::sources() {
+        let source = file.production();
+        for i in 0..source.mask.len() {
+            if starts_with_at(&source.mask, i, ".show_ui(") {
+                found.push(format!(
+                    "src/{}:{}",
+                    file.path,
+                    line_of(&source.original, i)
+                ));
+            }
+        }
+    }
+    assert!(
+        matches!(found.as_slice(), [only] if only.contains("widgets/form.rs:")),
+        "`ComboBox::show_ui` outside `drop_list` (`stokesforge_widgets::form`): {found:?}"
+    );
+}
+
 /// Rule #169 (`docs/application/windows-and-panels.md`, § Tabs, lists and
 /// selection): the
 /// rounded green background of an egui selected button marks only an

@@ -1160,8 +1160,8 @@ pub fn build_view(
             FoundRole::None,
             tr!(
                 "import-check-data-detail",
-                rows = rows_read.to_string(),
-                columns = n_cols.to_string()
+                rows = i64::try_from(rows_read).unwrap_or(i64::MAX),
+                columns = i64::try_from(n_cols).unwrap_or(i64::MAX)
             ),
             Confidence::Sure,
             vec![
@@ -1187,8 +1187,8 @@ pub fn build_view(
             ],
             tr!(
                 "import-check-data-detail",
-                rows = rows_read.to_string(),
-                columns = n_cols.to_string()
+                rows = i64::try_from(rows_read).unwrap_or(i64::MAX),
+                columns = i64::try_from(n_cols).unwrap_or(i64::MAX)
             ),
             vec![
                 Evidence {

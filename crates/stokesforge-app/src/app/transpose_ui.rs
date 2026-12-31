@@ -268,10 +268,12 @@ fn follow_choice(
         info.follow
     };
     let mut follow = current;
-    egui::ComboBox::from_id_salt(("transpose_follow", sheet))
-        .width(FOLLOW_COMBO_WIDTH)
-        .selected_text(name(follow))
-        .show_ui(ui, |ui| {
+    stokesforge_widgets::form::drop_list(
+        ui,
+        egui::ComboBox::from_id_salt(("transpose_follow", sheet))
+            .width(FOLLOW_COMBO_WIDTH)
+            .selected_text(name(follow)),
+        |ui| {
             for mode in [FollowMode::XValue, FollowMode::RowNumber] {
                 let reason = match mode {
                     FollowMode::XValue => info.value_blocked.as_deref(),
@@ -285,9 +287,9 @@ fn follow_choice(
                     follow = mode;
                 }
             }
-        })
-        .response
-        .on_hover_text(tr!("transpose-follow", "hint"));
+        },
+    )
+    .on_hover_text(tr!("transpose-follow", "hint"));
     if follow != current {
         actions.push(Action::SetTransposeFollow { sheet, follow });
     }

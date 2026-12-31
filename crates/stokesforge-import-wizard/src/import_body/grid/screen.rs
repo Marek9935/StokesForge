@@ -14,11 +14,10 @@ use super::check::{self, CheckCmd};
 use super::guide;
 use super::panel::{self, Left};
 use super::{
-    action_bar, build_bands, build_rows, file_grid, fold_range, import_result_table, load_gs,
-    make_geom, metrics, refused_card, store_gs, unfold_width, GridOut, GridUi, Sel, View,
-    HANDLE_CLEAR, LETTER_H, SB,
+    action_bar, build_bands, build_rows, file_grid, fold_range, load_gs, make_geom, metrics,
+    refused_card, store_gs, unfold_width, GridOut, GridUi, Sel, View, HANDLE_CLEAR, LETTER_H, SB,
 };
-use crate::import_body::ImportRequests;
+use crate::import_body::{result, ImportRequests};
 use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::form::drop_list;
@@ -539,7 +538,7 @@ fn import_screen_inner(
         Some(Ok(map)) => {
             if gs.result_view {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
-                import_result_table(&mut child, &*state);
+                result::import_result(&mut child, &*state);
             } else {
                 let dark = ui.visuals().dark_mode;
                 let font = FontId::monospace(12.0);

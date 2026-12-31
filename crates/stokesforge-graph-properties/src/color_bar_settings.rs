@@ -506,13 +506,15 @@ fn value_section(
                 .map_or_else(String::new, |(_, name)| name.clone());
             *commit |= form.row(tr!("plot-legend-row-column"), |ui| {
                 let mut picked = false;
-                egui::ComboBox::from_id_salt("color_bar_row_column")
-                    .selected_text(selected)
-                    .show_ui(ui, |ui| {
+                stokesforge_widgets::form::drop_list(
+                    ui,
+                    egui::ComboBox::from_id_salt("color_bar_row_column").selected_text(selected),
+                    |ui| {
                         for (id, name) in row_columns {
                             picked |= ui.selectable_value(chosen, *id, name).clicked();
                         }
-                    });
+                    },
+                );
                 picked
             });
         }

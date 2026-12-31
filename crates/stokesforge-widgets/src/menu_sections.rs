@@ -57,6 +57,27 @@ fn style_of_a_menu(style: &mut egui::Style) {
     style.spacing.interact_size.y = MENU_ROW_HEIGHT;
 }
 
+/// The rows of a drop-down list ([`drop_list`](crate::form::drop_list)) work
+/// like those of a menu (#809): they touch, so that no click falls between two
+/// of them (egui's list closes on any click). What egui paints behind a row is
+/// drawn inside the click zone, [`HIGHLIGHT_HEIGHT`] tall, as before.
+pub(crate) fn rows_of_a_list(ui: &mut egui::Ui) {
+    let inset = (MENU_ROW_HEIGHT - HIGHLIGHT_HEIGHT) / 2.0;
+    let spacing = ui.spacing_mut();
+    spacing.item_spacing.y = 0.0;
+    spacing.interact_size.y = MENU_ROW_HEIGHT;
+    let widgets = &mut ui.visuals_mut().widgets;
+    for state in [
+        &mut widgets.noninteractive,
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
+    ] {
+        state.expansion -= inset;
+    }
+}
+
 /// The configuration of the menus of a menu bar or menu button; submenus
 /// inherit it.
 pub fn menu_config() -> MenuConfig {

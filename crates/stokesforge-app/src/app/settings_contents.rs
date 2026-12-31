@@ -471,9 +471,10 @@ fn choice_field(
 ) -> egui::Response {
     let shown = choice_text(scalar).unwrap_or_default();
     let choices = hint.choices.clone().unwrap_or_default();
-    let response = egui::ComboBox::from_id_salt(salt)
-        .selected_text(shown.as_str())
-        .show_ui(ui, |ui| {
+    let response = stokesforge_widgets::form::drop_list(
+        ui,
+        egui::ComboBox::from_id_salt(salt).selected_text(shown.as_str()),
+        |ui| {
             for choice in &choices {
                 if ui
                     .add(egui::Button::selectable(*choice == shown, choice.as_str()))
@@ -483,8 +484,9 @@ fn choice_field(
                     *validated = choice_scalar(scalar.kind(), choice);
                 }
             }
-        });
-    response.response
+        },
+    );
+    response
 }
 
 // ------------------------------------------------------------ number reading

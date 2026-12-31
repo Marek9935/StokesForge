@@ -217,6 +217,9 @@ join its layer and its group.
 The settings of these windows that show their value are **drop-down lists**
 (`form::drop_list`, the `ComboBox` of every list of the application), not
 menus.
+Their rows touch like those of a menu, so that a click between two rows picks
+one instead of closing the list (#809); `drop_list` is the only way to open a
+list (guard `drop_down_lists_go_through_drop_list`).
 
 | List | Entries |
 |---|---|

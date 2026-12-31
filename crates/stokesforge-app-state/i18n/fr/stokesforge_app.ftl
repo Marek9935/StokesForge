@@ -466,7 +466,6 @@ import-delimiter-fixed = Largeur fixe
 import-column-names = Noms des colonnes
 
 # Étape 4 : colonnes.
-import-columns-values = Valeurs
 
 # Étape 5 : métadonnées.
 
@@ -484,7 +483,10 @@ import-layout-shared-x = Une feuille, X du premier fichier partagé
 # Volet d'aperçu.
 import-preview-title = Aperçu
 import-preview-empty = Choisir un fichier pour voir un aperçu
-import-result-count = { $count } colonnes après import
+import-result-count = { $count ->
+    [one] { $count } colonne après import
+   *[other] { $count } colonnes après import
+}
 import-role-data-start = Les données commencent ici
 import-role-data-end = Les données finissent ici
 import-role-clear = Effacer le rôle
@@ -2968,7 +2970,13 @@ import-sepname-comma = , virgule
 import-sepname-space = · espaces
 import-sepname-none = aucun séparateur
 import-check-data = Données : lignes { $c0 } à { $c1 }
-import-check-data-detail = { $rows } lignes, { $columns } colonnes
+import-check-data-detail = { $rows ->
+    [one] { $rows } ligne
+   *[other] { $rows } lignes
+}, { $columns ->
+    [one] { $columns } colonne
+   *[other] { $columns } colonnes
+}
 import-check-names = La ligne { $line } donne les noms des colonnes
 import-check-xprime = La ligne { $line } est x′ (les temps)
 import-check-xprime-detail = { $count } valeurs : { $first } – { $last }

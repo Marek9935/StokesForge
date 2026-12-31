@@ -465,7 +465,6 @@ import-delimiter-fixed = Fixed width
 import-column-names = Column names
 
 # Step 4: columns.
-import-columns-values = Values
 
 # Step 5: metadata.
 
@@ -483,7 +482,10 @@ import-layout-shared-x = One sheet, X of first file shared
 # Preview pane.
 import-preview-title = Preview
 import-preview-empty = Choose a file to see a preview
-import-result-count = { $count } columns after import
+import-result-count = { $count ->
+    [one] { $count } column after import
+   *[other] { $count } columns after import
+}
 import-role-data-start = Data starts here
 import-role-data-end = Data ends here
 import-role-clear = Clear role
@@ -2969,7 +2971,13 @@ import-sepname-comma = , comma
 import-sepname-space = · spaces
 import-sepname-none = no separator
 import-check-data = Data: lines { $c0 } to { $c1 }
-import-check-data-detail = { $rows } rows, { $columns } columns
+import-check-data-detail = { $rows ->
+    [one] { $rows } row
+   *[other] { $rows } rows
+}, { $columns ->
+    [one] { $columns } column
+   *[other] { $columns } columns
+}
 import-check-names = Line { $line } gives the column names
 import-check-xprime = Line { $line } is x′ (the times)
 import-check-xprime-detail = { $count } values: { $first } – { $last }

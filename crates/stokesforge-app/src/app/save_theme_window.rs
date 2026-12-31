@@ -79,15 +79,18 @@ pub(super) fn save_theme_window(
                         .hint_text(tr!("themes-save-field-hint"))
                         .desired_width(theme::FieldWidth::Medium.points(ui)),
                 );
-                egui::ComboBox::from_id_salt("save_theme_names")
-                    .selected_text(tr!("themes-save-existing"))
-                    .show_ui(ui, |ui| {
+                stokesforge_widgets::form::drop_list(
+                    ui,
+                    egui::ComboBox::from_id_salt("save_theme_names")
+                        .selected_text(tr!("themes-save-existing")),
+                    |ui| {
                         for name in &names {
                             if ui.selectable_label(false, name).clicked() {
                                 window.name = name.clone();
                             }
                         }
-                    });
+                    },
+                );
             });
             ui.add_space(theme::SPACE_SECTION);
             ui.label(theme::section_heading(tr!("themes-save-parts")));

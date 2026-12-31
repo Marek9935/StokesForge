@@ -531,16 +531,19 @@ fn condition_row(ui: &mut egui::Ui, index: usize, cond: &mut Condition) -> bool 
                 tr!("import-condition-equals")
             };
             ui.label(theme::bold(tr!("import-condition-add-columns")));
-            egui::ComboBox::from_id_salt(("stokesforge_cond_mode", index))
-                .selected_text(std::mem::take(&mut text))
-                .show_ui(ui, |ui| {
+            stokesforge_widgets::form::drop_list(
+                ui,
+                egui::ComboBox::from_id_salt(("stokesforge_cond_mode", index))
+                    .selected_text(std::mem::take(&mut text)),
+                |ui| {
                     changed |= ui
                         .selectable_value(at_least, false, tr!("import-condition-equals"))
                         .changed();
                     changed |= ui
                         .selectable_value(at_least, true, tr!("import-condition-atleast"))
                         .changed();
-                });
+                },
+            );
             let before = *n;
             stokesforge_widgets::number_field::number_field(
                 ui,
@@ -563,20 +566,24 @@ fn condition_row(ui: &mut egui::Ui, index: usize, cond: &mut Condition) -> bool 
                 "{} {key}",
                 tr!("import-condition-key-is")
             )));
-            egui::ComboBox::from_id_salt(("stokesforge_cond_mode", index))
-                .selected_text(if *contains {
-                    tr!("import-condition-contains")
-                } else {
-                    tr!("import-condition-equals")
-                })
-                .show_ui(ui, |ui| {
+            stokesforge_widgets::form::drop_list(
+                ui,
+                egui::ComboBox::from_id_salt(("stokesforge_cond_mode", index)).selected_text(
+                    if *contains {
+                        tr!("import-condition-contains")
+                    } else {
+                        tr!("import-condition-equals")
+                    },
+                ),
+                |ui| {
                     changed |= ui
                         .selectable_value(contains, false, tr!("import-condition-equals"))
                         .changed();
                     changed |= ui
                         .selectable_value(contains, true, tr!("import-condition-contains"))
                         .changed();
-                });
+                },
+            );
             changed |= stokesforge_widgets::text_in_view::add(
                 ui,
                 egui::TextEdit::singleline(value).desired_width(150.0),

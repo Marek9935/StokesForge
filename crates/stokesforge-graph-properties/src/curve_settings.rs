@@ -1308,12 +1308,13 @@ fn membership_editor(
                     count = panel.group_members(id).len()
                 )
             };
-            egui::ComboBox::from_id_salt("curve_group_choice")
-                .selected_text(match group {
+            stokesforge_widgets::form::drop_list(
+                ui,
+                egui::ComboBox::from_id_salt("curve_group_choice").selected_text(match group {
                     Some(id) => entry(id),
                     None => tr!("curve-group-none"),
-                })
-                .show_ui(ui, |ui| {
+                }),
+                |ui| {
                     ui.selectable_value(&mut chosen, None, tr!("curve-group-none"));
                     for id in panel.group_ids() {
                         ui.selectable_value(&mut chosen, Some(id), entry(id));
@@ -1321,7 +1322,8 @@ fn membership_editor(
                     if ui.selectable_label(false, tr!("curve-group-new")).clicked() {
                         new_group = true;
                     }
-                });
+                },
+            );
             if ui
                 .add_enabled(group.is_some(), egui::Button::new(tr!("curve-group-leave")))
                 .on_hover_text(tr!("curve-group-leave", "hint"))
@@ -1500,14 +1502,24 @@ fn gradient_popup_entry(
     label: String,
     stops: &[String],
 ) {
-    ui.horizontal(|ui| {
-        // The whole row is clicked (#213): the swatch as well as the name.
-        let swatch = gradient_swatch(ui, &gradient_colors(stops, ENTRY_STEPS));
-        if swatch.clicked() {
-            *choice = Some(value.clone());
-        }
-        ui.selectable_value(choice, Some(value), label);
+    // The whole row is clicked (#213): the swatch as well as the name, and the
+    // room above and below them (#809: a click there would close the list).
+    let row = egui::UiBuilder::new()
+        .id_salt(("gradient_entry", &label))
+        .sense(egui::Sense::click());
+    let row = ui.scope_builder(row, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_width(ui.available_width());
+            let swatch = gradient_swatch(ui, &gradient_colors(stops, ENTRY_STEPS));
+            if swatch.clicked() {
+                *choice = Some(value.clone());
+            }
+            ui.selectable_value(choice, Some(value.clone()), label);
+        });
     });
+    if row.response.clicked() {
+        *choice = Some(value);
+    }
 }
 
 /// Color gradients (#178, #213): choose (built-in, saved, custom), see their
@@ -1565,9 +1577,11 @@ fn gradient_editor(
                     ),
                     Some(GradientChoice::Custom) => tr!("curve-gradient-custom"),
                 };
-                egui::ComboBox::from_id_salt("curve_gradient_combo")
-                    .selected_text(selected_text)
-                    .show_ui(ui, |ui| {
+                stokesforge_widgets::form::drop_list(
+                    ui,
+                    egui::ComboBox::from_id_salt("curve_gradient_combo")
+                        .selected_text(selected_text),
+                    |ui| {
                         for (index, preset) in GRADIENT_PRESETS.iter().enumerate() {
                             let stops: Vec<String> =
                                 preset.stops.iter().map(|s| (*s).to_string()).collect();
@@ -1601,7 +1615,8 @@ fn gradient_editor(
                             tr!("curve-gradient-custom"),
                             &custom,
                         );
-                    });
+                    },
+                );
                 let saved = match &choice {
                     Some(GradientChoice::Saved(target, name)) => Some((*target, name.clone())),
                     _ => None,

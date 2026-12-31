@@ -105,22 +105,20 @@ pub struct ImportItem {
 /// ordinary file); a read or parse error gives one item in
 /// error.
 pub fn import_items(path: &Path, recipe: &ImportRecipe) -> Vec<ImportItem> {
-    let failed = |cause: ImportFailureCause| {
-        vec![ImportItem {
-            path: path.to_path_buf(),
-            recipe: recipe.clone(),
-            table: Err(ImportFailure {
-                path: path.to_path_buf(),
-                cause,
-            }),
-            block: None,
-        }]
-    };
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(err) => return failed(ImportFailureCause::Read(err.to_string())),
-    };
-    match stokesforge_import::parse_blocks(&bytes, recipe) {
+    match std::fs::read(path) {
+        Ok(bytes) => import_items_from_bytes(path, &bytes, recipe),
+        Err(err) => failed_item(path, recipe, ImportFailureCause::Read(err.to_string())),
+    }
+}
+
+/// [`import_items`] of a file already read (the preview of the Import window,
+/// #807, which keeps the bytes).
+pub fn import_items_from_bytes(
+    path: &Path,
+    bytes: &[u8],
+    recipe: &ImportRecipe,
+) -> Vec<ImportItem> {
+    match stokesforge_import::parse_blocks(bytes, recipe) {
         Ok(tables) => {
             let several = tables.len() > 1;
             tables
@@ -134,8 +132,20 @@ pub fn import_items(path: &Path, recipe: &ImportRecipe) -> Vec<ImportItem> {
                 })
                 .collect()
         }
-        Err(err) => failed(ImportFailureCause::Parse(err)),
+        Err(err) => failed_item(path, recipe, ImportFailureCause::Parse(err)),
     }
+}
+
+fn failed_item(path: &Path, recipe: &ImportRecipe, cause: ImportFailureCause) -> Vec<ImportItem> {
+    vec![ImportItem {
+        path: path.to_path_buf(),
+        recipe: recipe.clone(),
+        table: Err(ImportFailure {
+            path: path.to_path_buf(),
+            cause,
+        }),
+        block: None,
+    }]
 }
 
 /// A column to create: column `column` of item `item`.

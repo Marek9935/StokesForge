@@ -675,14 +675,17 @@ fn picker_contents(
         Slot::<CurvePaletteKey>::get(ui.ctx(), egui::Id::NULL).unwrap_or(0);
     if usage == ColorUsage::Curves {
         // The curves tool: a choice of named palettes.
-        egui::ComboBox::from_id_salt(popup_id.with("curve_palette"))
-            .width(PICKER_SIDE + 20.0)
-            .selected_text(curve_palette_name(curve_palette))
-            .show_ui(ui, |ui| {
+        crate::form::drop_list(
+            ui,
+            egui::ComboBox::from_id_salt(popup_id.with("curve_palette"))
+                .width(PICKER_SIDE + 20.0)
+                .selected_text(curve_palette_name(curve_palette)),
+            |ui| {
                 for index in 0..CURVE_PALETTES.len() {
                     ui.selectable_value(&mut curve_palette, index, curve_palette_name(index));
                 }
-            });
+            },
+        );
         Slot::<CurvePaletteKey>::set(ui.ctx(), egui::Id::NULL, curve_palette);
     }
     let current = parse_hex(value);
@@ -778,13 +781,16 @@ fn picker_contents(
                     });
                 }
             }
-            egui::ComboBox::from_id_salt(popup_id.with("save_target"))
-                .selected_text(target.label())
-                .show_ui(ui, |ui| {
+            crate::form::drop_list(
+                ui,
+                egui::ComboBox::from_id_salt(popup_id.with("save_target"))
+                    .selected_text(target.label()),
+                |ui| {
                     for candidate in [SaveTarget::Project, SaveTarget::User] {
                         ui.selectable_value(&mut target, candidate, candidate.label());
                     }
-                });
+                },
+            );
         });
         Slot::<SaveTargetKey>::set(ui.ctx(), egui::Id::NULL, target);
         ui.separator();

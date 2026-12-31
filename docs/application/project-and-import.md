@@ -320,7 +320,10 @@ left to check.
   or read it as text; the zones are colored; the data boundaries are handles.
   Each decision is a `GridCmd` applied to the recipe by
   `AppState::import_grid_cmd`. The **File** tab shows the raw file, the
-  **Result** tab the worksheet that will be created. An "auto" pill takes an
+  **Result** tab the worksheets that will be created (`state/import_result.rs`,
+  built by `import_items_from_bytes`, `plan_import` and `make_import_column`,
+  the same steps as the import, and rebuilt only when a file or a recipe
+  changes; `import_body/result.rs` paints only the cells in view). An "auto" pill takes an
   automatic choice back; it never deletes the choice by itself.
 - **The first-use guide** (`grid/guide.rs`, `import_guide_*`): three short
   steps over the grid, shown every time until **Don't show again** is ticked
