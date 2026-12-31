@@ -28,6 +28,11 @@ without a message, see `docs/persistence.md`).
 
 - The matrix object is removed (#785): it could not be edited and held no data. A project that holds one opens without it; its name and comment are lost at the next save.
 
+### Fixed
+
+- <kbd>Esc</kbd> on a graph now deselects whatever is selected (legend, title, curve, text, shape, colour bar, layers).
+- <kbd>Ctrl</kbd>+<kbd>C</kbd> on a graph with something selected now says that nothing was copied, instead of doing nothing.
+
 ## [1.3.0] - undated
 
 ### Changed

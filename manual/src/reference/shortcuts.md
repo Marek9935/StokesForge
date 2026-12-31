@@ -46,6 +46,7 @@ In a detached window only Undo, Redo and Save work. The other shortcuts act in t
 | Copy the graph (nothing selected) | <kbd>Ctrl</kbd>+<kbd>C</kbd> |
 | Copy the graph with its data | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
 | Delete the selected object (a title, legend or color bar is hidden) | <kbd>Del</kbd> |
+| Deselect | <kbd>Esc</kbd> |
 | Move the selected series up | <kbd>Ctrl</kbd>+<kbd>Up</kbd> |
 | Move the selected series down | <kbd>Ctrl</kbd>+<kbd>Down</kbd> |
 | Zoom | <kbd>Ctrl</kbd>+<kbd>Wheel</kbd> |

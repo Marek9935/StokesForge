@@ -421,6 +421,7 @@ status-paste-fields-dropped =
        *[other] { $count } champs d'en-tête ne tenaient pas dans la feuille et n'ont pas été collés
     }
 status-formula-comma-rewritten = Lu comme la plage de { $from } à { $to } et réécrit { $rewritten }. Pour le nombre { $decimal }, l'écrire avec un point
+status-graph-copy-refused-selection = Graphique non copié : un de ses éléments est sélectionné. Appuyez sur Échap pour désélectionner, puis copiez de nouveau
 status-graph-copied = Graphique copié en { $formats }
 status-graph-copied-partly = Graphique copié en { $formats } ; { $missing } n'a pas pu être préparé
 status-graph-copied-data = Graphique copié en { $formats } et en objet LibreOffice qui porte ses données
@@ -2706,6 +2707,7 @@ help-zoom = Zoomer
 help-layout-snap = Activer ou désactiver l'aimantation (mode mise en page)
 help-layout-nudge = Décaler les graphiques sélectionnés ou, sur une grille régulière, déplacer le graphique sélectionné d'une cellule (mode mise en page)
 help-layout-nudge-ten = Décaler de dix pas (mode mise en page)
+help-deselect = Désélectionner
 help-layout-leave = Quitter le mode mise en page
 help-rename = Renommer
 help-delete-selection = Supprimer la sélection
