@@ -68,7 +68,6 @@ const MENU_FUNCTIONS: &[&str] = &[
     "theme_menu_entries",
     "view_menu",
     "object_manager_settings_contents",
-    "window_menu",
     "help_menu",
     // The context menus with their own entries.
     "add_column_entry",

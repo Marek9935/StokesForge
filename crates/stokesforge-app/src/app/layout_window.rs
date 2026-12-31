@@ -12,7 +12,7 @@
 //!   entered through [`StokesForgeApp::toggle_layout_mode`], the tab that was
 //!   maximised before. Each frame [`StokesForgeApp::reconcile_layout_modes`]
 //!   leaves the mode of a graph whose window is no longer the maximised one:
-//!   the Restore button, the Window menu, a close, a delete and a project load
+//!   the Restore button, a close, a delete and a project load
 //!   all end the mode this way, with no maximise left behind.
 //! - **Detached graph.** The OS window maximises and restores itself
 //!   ([`follow_mode_maximize`]), unless it was maximised at entry; closing or

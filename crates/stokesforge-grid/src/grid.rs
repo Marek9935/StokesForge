@@ -300,8 +300,8 @@ pub fn toggle_header_row_menu(ui: &mut egui::Ui, state: &AppState, book: NodeId)
     let ctx = ui.ctx().clone();
     let mut rows = header_rows(&ctx, state, Some(book));
     let before = rows;
-    ui.checkbox(&mut rows.metadata, tr!("menu-window-show-metadata-row"))
-        .on_hover_text(tr!("menu-window-show-metadata-row", "hint"));
+    ui.checkbox(&mut rows.metadata, tr!("menu-workbook-show-metadata-row"))
+        .on_hover_text(tr!("menu-workbook-show-metadata-row", "hint"));
     ui.checkbox(&mut rows.results, tr!("menu-workbook-show-results-row"))
         .on_hover_text(tr!("menu-workbook-show-results-row", "hint"));
     ui.checkbox(&mut rows.x_prime, tr!("menu-workbook-show-x-prime-row"))

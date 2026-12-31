@@ -32,7 +32,6 @@ The title bar of the application window shows the name of the project. A dot aft
 | **Analysis** | Baselines, fits, peaks and other calculations (see [Analysis](analysis.md)) |
 | **Extensions** | The extensions, **Open File…** and the Python environments (see [Extensions](extensions.md)) |
 | **View** | Display settings of the Object Manager |
-| **Window** | **Maximize Window**, **Detach Project Manager** |
 | **Help** | **Keyboard Shortcuts…**, **About StokesForge** |
 
 A menu entry that cannot be used now is greyed out. Hover over it to read the reason.
@@ -196,9 +195,9 @@ The main window reopens at the size it had when you closed it, maximized or not.
 
 ### Maximize and restore
 
-Click <img class="icon" src="../images/icons/corners-out.neutral.svg" alt=""> **Maximize the window** in a window's title bar, or choose **Window ▸ Maximize Window**, to make the active window fill the workspace. The panels stay visible.
+Click <img class="icon" src="../images/icons/corners-out.neutral.svg" alt=""> **Maximize the window** in a window's title bar to make the active window fill the workspace. The panels stay visible.
 
-To go back, choose **Window ▸ Restore “…”** (it shows the name of the window).
+To go back, click **Restore “…”** at the top of the window (it shows the name of the window).
 
 ## Panels
 
@@ -217,8 +216,6 @@ Click <img class="icon" src="../images/icons/arrow-square-out.neutral.svg" alt="
 The detached window can be moved and resized like any other window of your system. It has one button, <img class="icon" src="../images/icons/arrow-square-in.neutral.svg" alt=""> **Reattach to the main window**. Closing the window also reattaches the panel.
 
 StokesForge remembers your panels for the next launch: which ones are collapsed, which ones are detached, and the size and position of the detached windows. A detached panel comes back in its window only if your computer has the same number of screens as when you closed StokesForge. Otherwise it comes back attached to the main window, so that a window is never left on a screen that is gone. On Wayland, an application cannot choose where a window opens: the detached window comes back with its size and your system places it.
-
-You can detach the Project Manager from the menu too: **Window ▸ Detach Project Manager**, then **Window ▸ Reattach Project Manager**.
 
 A detached panel stays up to date with the project and works as before, except while a dialog is open in the main window: it then refuses the gestures that change something and a band at the bottom of the panel says why. Selecting, opening a window and **Reattach** stay available. The Object Manager follows the graph in the foreground, also when that graph is itself detached.
 

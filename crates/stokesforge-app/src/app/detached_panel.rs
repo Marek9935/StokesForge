@@ -139,12 +139,6 @@ impl StokesForgeApp {
         self.pm_detached = true;
     }
 
-    /// Switches out of detached mode: the fixed panel reappears at the next
-    /// render, always on the left since it is fixed in position.
-    pub(super) fn reattach_project_manager(&mut self) {
-        self.set_panel_detached(PanelKind::Project, false);
-    }
-
     /// Detaches the console. The Python job never migrates: it stays in the state
     /// the window paints from.
     pub(super) fn detach_script_console(&mut self) {

@@ -251,8 +251,7 @@ The content windows offer in their header icons to
 maximize, detach and close, with tooltips. The workbook and the
 graph use the same commands. Maximizing fills the
 `CentralPanel`; the Project Manager and the console stay accessible.
-Restoring gives the window back its floating layout. The Window menu
-also allows maximizing or restoring the active window.
+Restoring gives the window back its floating layout.
 
 ### L-shaped tree connectors (#112)
 
@@ -330,7 +329,7 @@ Detach opens a real system window without native decoration, with the
 same custom frame and a single Reattach button. Its title allows dragging,
 its edges resizing. A close request from the compositor
 is canceled and then handled as a reattachment; it does not hide the
-panel. The Window menu also keeps Detach / Reattach Project Manager.
+panel.
 
 The separate windows use `show_viewport_deferred`: their rendering is
 independent of that of the main window. Since L3 of #475 each panel window
