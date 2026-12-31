@@ -209,8 +209,6 @@ pub enum HistoryLabel {
     },
     /// Adding a graph.
     AddGraph,
-    /// Adding a matrix.
-    AddMatrix,
     /// Adding a note.
     AddNote,
     /// Adding a Script Settings object (#548).
@@ -522,7 +520,6 @@ impl fmt::Display for HistoryLabel {
                 None => f.write_str("Duplicate Sheet"),
             },
             HistoryLabel::AddGraph => f.write_str("Add Graph"),
-            HistoryLabel::AddMatrix => f.write_str("Add Matrix"),
             HistoryLabel::AddNote => f.write_str("Add Note"),
             HistoryLabel::AddScriptSettings => f.write_str("Add Script Settings"),
             HistoryLabel::RemoveNode { name: Some(name) } => write!(f, "Delete “{name}”"),

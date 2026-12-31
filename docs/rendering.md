@@ -156,6 +156,19 @@ system font → Noto Sans Math (fallback). Tests: `formula.rs`
 (`an_areas_font_is_set_in_the_source_with_its_math`), `geometry.rs`
 (`the_font_size_of_a_text_box_changes_its_size`), `stokesforge-render-svg/tests/typst.rs`.
 
+Bold and italic of a whole area (#756): the legend and the colour bar hold no
+markup, so `TextFont::bold` / `italic` say it (titles keep `#strong` / `#emph`
+in their text). `formula::with_face` adds the flags to the style family and
+`formula::source` puts `#set text(weight: "bold")` / `#set text(style: "italic")`
+before the text, so both backends measure and draw the same faces; a family
+without the face falls back as for a title. The legend entries, the bar's title,
+break labels and tick labels follow (a styled bar's ticks are literal Typst, like
+a bar with a set font); unset, the styles are those of before. The bar follows
+the legend flag by flag (`ColorBarSpec::shown_font`), `Some(false)` overriding.
+The `epaint` fallback of a text that does not compile stays regular. Tests:
+`color_bar.rs` and `legend_box.rs` of `stokesforge-render-svg`,
+`a_bold_legend_is_wider_on_screen`.
+
 ### Text variables and the legend text (#501, #499)
 
 Legend text (#499): the text of each entry is `core::series_label(series, tree,
@@ -723,6 +736,17 @@ per-axis size): with no graph font they are the
 `epaint` text of before (so an untouched graph keeps its pixels), with one they
 are literal Typst text in that family like the colour-bar numbers.
 
+**Style of the tick numbers (#756).** `tick_style(graph, &axis.tick_font(), …)`:
+an axis with its own family, bold or italic writes literal Typst
+(`with_face`), otherwise the styles are those above. The label bands grow by
+`face_room`: the excess of a fixed sample (`TICK_SAMPLE`) in the styled font
+over the graph font, both measured by Typst (width beside Y, height along X),
+never by the data; it goes to the bands the numbers are written in (overlay:
+top and right; mirror: from its source). The numbers take
+`tick_label_color`, else the colour of the line (`AxisColors::numbers`). A
+mirror, the derived top included, writes with the style of its source. Tests:
+`render-svg/tests/tick_font.rs`, `agreement.rs`.
+
 **Invariant 4 holds**: the size that measures is the size that draws
 (`edge_reserves`, tick count, `text_band`, `Grow`, the drawing all read the same
 `GraphText`). The axis areas grow with the resolved sizes (`CellPlan::grow_*`,
@@ -864,7 +888,11 @@ longer match the curves.
 **Target of an axis (#385, #746).** Outside the frame, an axis is picked over its
 tick marks and its numbers, as deep as they were really drawn
 (`AxisArea::reach`, measured by the pipeline), plus `AXIS_OUTER_MARGIN_POINTS`
-(4). The rest of the band reserved for it picks nothing: it is the background of
+(4). The numbers are their own component, `PlotComponent::TickLabels`: a point
+deeper than `AxisArea::labels_from` (the end of the tick marks, between half
+the gap and the gap before the numbers; 0 when none is written); nearer the
+frame it is `PlotComponent::Axis`, and `PlotComponent::axis` reads both, which
+is what every axis gesture does today. The rest of the band reserved for it picks nothing: it is the background of
 the figure, except the axis title, picked on its own text (`TextTarget`). Inside
 the frame, a strip along the edge picks the axis too,
 `AXIS_LINE_TOLERANCE_POINTS` (2) wide. Both tolerances are **screen points**: the

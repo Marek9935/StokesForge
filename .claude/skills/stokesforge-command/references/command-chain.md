@@ -5,7 +5,7 @@ Read while walking the chain of `stokesforge-command`. Each point is a conventio
 ## What a command is
 
 - **A value, not a stateful object.** It holds no `Project`, no `Tree`, no `Arc`: that is what lets it cross a thread channel as is. Everything needed to undo is computed **at apply time** by `History`, never carried by the command. Source: `docs/commands-and-history.md` § A command is a value.
-- **One creation command per node kind** (`AddFolder`, `AddWorkbook`, `AddWorksheet`, `AddGraph`, `AddMatrix`, `AddNote`); `RemoveNode` stays generic.
+- **One creation command per node kind** (`AddFolder`, `AddWorkbook`, `AddWorksheet`, `AddGraph`, `AddNote`); `RemoveNode` stays generic.
 - **Content edits replace their target as a block** (`SetWindowMeta`, `SetNoteText`, `SetColumnMeta`, `SetPlotSpec`, like `SetCells`). `EditPlotSpec` reuses the `SetPlotSpec` delta and adds only a closed `PlotEditKind` for graph gestures.
 - **`expected_version`** is the optimistic condition on cell writes: `None` checks nothing (the UI), `Some(v)` requires `Column::version == v` when applying.
 - **Every column data write draws a new version** through `Project` primitives (`next_column_version`, `insert_node` for any node addition), never the `Column` directly: targeted formula recalculation (invariant 11) compares versions. A command that can target a formula column gets a named case in `stokesforge-session/tests/recalc_targeted.rs` (`docs/tests.md` § Targeted recalculation (#193) — and what to test when relying on it).

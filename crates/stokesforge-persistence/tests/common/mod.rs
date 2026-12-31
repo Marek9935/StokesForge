@@ -3,12 +3,96 @@
 #![allow(dead_code)]
 
 use stokesforge_core::{
-    Column, ColumnMeta, ColumnRole, ColumnType, MixedCell, Project, ValueBlock, WindowMeta,
+    Column, ColumnMeta, ColumnRole, ColumnType, MixedCell, NodeId, NodeKind, Project, ValueBlock,
+    WindowMeta,
 };
 use stokesforge_plot::{
     AxisScale, AxisSpec, LegendPosition, LegendSpec, LineSpec, LineStyle, OverlaySpec, PanelSpec,
-    PlotSpec, PlotType, SeriesSpec, SymbolShape, SymbolSpec,
+    PlotSpec, PlotType, RawVariant, SeriesSpec, SymbolShape, SymbolSpec,
 };
+
+/// Content of a matrix node as the versions that had a matrix object wrote it
+/// (#785): the map `{hidden: false, label: "", comment: ""}` in MessagePack.
+pub const OLD_MATRIX: [u8; 25] = *b"\x83\xa6hidden\xc2\xa5label\xa0\xa7comment\xa0";
+
+/// A node of the removed matrix kind, the only way it exists today: the
+/// unknown kind that reading an old file gives.
+pub fn old_matrix_kind(payload: &[u8]) -> NodeKind {
+    NodeKind::Unknown(RawVariant {
+        name: "Matrix".to_string(),
+        payload: payload.to_vec(),
+    })
+}
+
+/// The node records of the `.stf` bytes `file`, as `(body, matrix ids)`.
+fn body_and_matrices(file: &[u8]) -> (rmpv::Value, Vec<u64>) {
+    let body: rmpv::Value = rmp_serde::from_slice(&file[8..]).expect("body");
+    let matrices = records(&body)
+        .iter()
+        .filter(|record| {
+            field(record, "kind")
+                .as_map()
+                .is_some_and(|kind| kind[0].0.as_str() == Some("Matrix"))
+        })
+        .map(|record| field(record, "id").as_u64().expect("id"))
+        .collect();
+    (body, matrices)
+}
+
+/// The value of `key` in the MessagePack map `map`.
+pub fn field<'a>(map: &'a rmpv::Value, key: &str) -> &'a rmpv::Value {
+    &map.as_map()
+        .expect("map")
+        .iter()
+        .find(|(k, _)| k.as_str() == Some(key))
+        .unwrap_or_else(|| panic!("no {key}"))
+        .1
+}
+
+fn field_mut<'a>(map: &'a mut rmpv::Value, key: &str) -> Option<&'a mut rmpv::Value> {
+    let rmpv::Value::Map(entries) = map else {
+        return None;
+    };
+    entries
+        .iter_mut()
+        .find(|(k, _)| k.as_str() == Some(key))
+        .map(|(_, value)| value)
+}
+
+/// The node records of a decoded body.
+pub fn records(body: &rmpv::Value) -> &[rmpv::Value] {
+    field(body, "nodes").as_array().expect("nodes")
+}
+
+/// `file` without its matrix nodes and their entries in their folders, nothing
+/// else changed; with how many there were.
+pub fn without_the_matrix(file: &[u8]) -> (Vec<u8>, usize) {
+    let (mut body, matrices) = body_and_matrices(file);
+    let gone = |id: &rmpv::Value| id.as_u64().is_some_and(|id| matrices.contains(&id));
+    let Some(rmpv::Value::Array(nodes)) = field_mut(&mut body, "nodes") else {
+        panic!("nodes")
+    };
+    nodes.retain(|record| !gone(field(record, "id")));
+    for record in nodes {
+        let folder = field_mut(record, "kind").and_then(|kind| field_mut(kind, "Folder"));
+        if let Some(rmpv::Value::Array(children)) =
+            folder.and_then(|folder| field_mut(folder, "children"))
+        {
+            children.retain(|child| !gone(child));
+        }
+    }
+    let mut bytes = file[..8].to_vec();
+    bytes.extend(rmp_serde::to_vec_named(&body).expect("encoded"));
+    (bytes, matrices.len())
+}
+
+/// Adds such a node at the end of `parent`.
+pub fn add_old_matrix(project: &mut Project, parent: NodeId, name: &str, payload: &[u8]) -> NodeId {
+    let index = project.tree().children(parent).expect("container").len();
+    project
+        .insert_node(parent, index, name, old_matrix_kind(payload))
+        .expect("old matrix inserted")
+}
 
 /// Builds the fixture project described by criterion 1: nested folders,
 /// workbooks, sheets, columns of all types with edge cases, non-trivial
@@ -171,9 +255,12 @@ pub fn fixture_project() -> Project {
         )
         .expect("valid window metadata");
 
-    project
-        .add_matrix(root, Some("MBook1"))
-        .expect("matrix created");
+    // The witness files were written with a matrix here (#785), which reading
+    // drops: its identifier stays taken, every later node keeps its own.
+    let matrix = project
+        .add_note(root, Some("MBook1"), "")
+        .expect("placeholder created");
+    project.remove(matrix).expect("placeholder removed");
 
     project
         // lang: fr
@@ -250,6 +337,7 @@ pub fn non_trivial_spec(
                 size: Some(18.0),
                 width: Some(0.4),
                 align: stokesforge_plot::TextAlign::Right,
+                ..Default::default()
             },
             tick_color: "#fefefe".to_string(),
             // #176: mirror axis, without tick labels.
@@ -269,6 +357,10 @@ pub fn non_trivial_spec(
             tick_mark_color: "#cc3300".to_string(),
             // #545: tick numbers set by hand.
             tick_label_size: Some(9.5),
+            tick_label_family: String::new(),
+            tick_label_bold: false,
+            tick_label_italic: false,
+            tick_label_color: String::new(),
             reference_lines: Vec::new(),
             // #676: a factor, so the witness pins the additive key.
             tick_label_factor: 100.0,

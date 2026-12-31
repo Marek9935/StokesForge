@@ -481,6 +481,18 @@ pub struct AxisSpec {
     /// the graph text scale does not multiply it. `None` = Auto, the built-in
     /// size times the scale. Resolved through [`crate::GraphText::size`].
     pub tick_label_size: Option<f64>,
+    /// Font family of the tick numbers of this axis (#756), empty = the
+    /// graph's font. With [`AxisSpec::tick_label_size`], bold and italic, it
+    /// is read and written as one [`crate::TextFont`]
+    /// ([`AxisSpec::tick_font`]).
+    pub tick_label_family: String,
+    /// Bold tick numbers (#756).
+    pub tick_label_bold: bool,
+    /// Italic tick numbers (#756).
+    pub tick_label_italic: bool,
+    /// Color of the tick numbers alone (`#RRGGBB`, #756); the line and the tick
+    /// marks keep [`AxisSpec::tick_color`]. Empty = that color.
+    pub tick_label_color: String,
     /// Reference lines of this axis (#665): lines at data values, drawn across
     /// the plot area under the curves without the grid. Empty by default;
     /// only an active axis draws them (never a mirror axis); a theme never
@@ -533,6 +545,27 @@ impl AxisSpec {
         } else {
             1.0
         }
+    }
+
+    /// The font of the tick numbers (#756): family, size, bold and italic;
+    /// a box width and an alignment do not apply to them.
+    pub fn tick_font(&self) -> crate::TextFont {
+        crate::TextFont {
+            family: self.tick_label_family.clone(),
+            size: self.tick_label_size,
+            bold: self.tick_label_bold.then_some(true),
+            italic: self.tick_label_italic.then_some(true),
+            ..crate::TextFont::default()
+        }
+    }
+
+    /// Writes the font of the tick numbers; the width and alignment of `font`
+    /// are ignored.
+    pub fn set_tick_font(&mut self, font: &crate::TextFont) {
+        self.tick_label_family.clone_from(&font.family);
+        self.tick_label_size = font.size;
+        self.tick_label_bold = font.is_bold();
+        self.tick_label_italic = font.is_italic();
     }
 
     /// Hidden axis — the default value of the top axis of a panel.
@@ -626,6 +659,10 @@ impl Default for AxisSpec {
             tick_width: None,
             tick_mark_color: String::new(),
             tick_label_size: None,
+            tick_label_family: String::new(),
+            tick_label_bold: false,
+            tick_label_italic: false,
+            tick_label_color: String::new(),
             reference_lines: Vec::new(),
             tick_label_factor: 1.0,
             tick_label_digits: DEFAULT_TICK_LABEL_DIGITS,

@@ -34,7 +34,6 @@ fn rank(label: &HistoryLabel) -> usize {
         HistoryLabel::AddEmptyWorkbook => 11,
         HistoryLabel::AddWorksheet => 12,
         HistoryLabel::AddGraph => 13,
-        HistoryLabel::AddMatrix => 14,
         HistoryLabel::AddNote => 15,
         HistoryLabel::RemoveNode { .. } => 16,
         HistoryLabel::SetWindowMeta { .. } => 17,
@@ -58,12 +57,12 @@ fn rank(label: &HistoryLabel) -> usize {
         HistoryLabel::SetSheetRawMark { .. } => 34,
         HistoryLabel::AddScriptSettings => 36,
         HistoryLabel::SetScriptSettingsText { .. } => 37,
-        HistoryLabel::Extension { .. } => 38,
-        HistoryLabel::SetTransposeFollow { .. } => 39,
+        HistoryLabel::Extension { .. } => 14,
+        HistoryLabel::SetTransposeFollow { .. } => 38,
     }
 }
 
-const VARIANTS: usize = 40;
+const VARIANTS: usize = 39;
 
 /// Each variant, in **each** of its forms (known target or not, 0, 1 and
 /// several rows, each kind of group).
@@ -114,7 +113,6 @@ fn all_labels() -> Vec<HistoryLabel> {
             name: name("Sheet2"),
         },
         HistoryLabel::AddGraph,
-        HistoryLabel::AddMatrix,
         HistoryLabel::AddNote,
         HistoryLabel::RemoveNode { name: None },
         HistoryLabel::RemoveNode {

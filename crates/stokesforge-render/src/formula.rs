@@ -187,6 +187,7 @@ pub fn literal_style_font(
 /// Splits the font from the rest of a style family name
 /// (`stokesforge-typst|Fira Sans` → `("stokesforge-typst", Some("Fira Sans"))`).
 fn split_font(name: &str) -> (&str, Option<&str>) {
+    let name = split_face(name).0;
     let name = name
         .split_once(LAYOUT_SEPARATOR)
         .map_or(name, |(head, _)| head);
@@ -236,7 +237,7 @@ pub fn layout_of<S: plotters_backend::BackendTextStyle>(style: &S) -> Option<(f6
     let plotters_backend::FontFamily::Name(name) = style.family() else {
         return None;
     };
-    let mut parts = name.split(LAYOUT_SEPARATOR).skip(1);
+    let mut parts = split_face(name).0.split(LAYOUT_SEPARATOR).skip(1);
     let width: f64 = parts.next()?.parse().ok()?;
     let align = match parts.next()? {
         "l" => TextAlign::Left,
@@ -244,6 +245,64 @@ pub fn layout_of<S: plotters_backend::BackendTextStyle>(style: &S) -> Option<(f6
         _ => TextAlign::Center,
     };
     (width.is_finite() && width > 0.0).then_some((width, align))
+}
+
+/// The face separator, last part of a style family name: `…\u{1e}<b|i|bi>`.
+/// A control character, which no font name contains (#756).
+const FACE_SEPARATOR: char = '\u{1e}';
+
+/// Splits the face flags from the rest of a style family name.
+fn split_face(name: &str) -> (&str, (bool, bool)) {
+    match name.split_once(FACE_SEPARATOR) {
+        Some((head, face)) => (head, (face.contains('b'), face.contains('i'))),
+        None => (name, (false, false)),
+    }
+}
+
+/// The (bold, italic) carried by the family of `style` ([`with_face`]).
+pub(crate) fn face_of<S: plotters_backend::BackendTextStyle>(style: &S) -> (bool, bool) {
+    match style.family() {
+        plotters_backend::FontFamily::Name(name) => split_face(name).1,
+        _ => (false, false),
+    }
+}
+
+/// `style` (a rich or literal one) in bold and / or italic on the whole area
+/// (#756). The flags travel in the family, like the font, so [`source`] puts
+/// them in the markup: both backends measure and draw the same text, and the
+/// compiled-formula cache tells the faces apart. Neither flag: `style` itself.
+pub(crate) fn with_face(
+    style: plotters::style::TextStyle<'static>,
+    (bold, italic): (bool, bool),
+) -> plotters::style::TextStyle<'static> {
+    use plotters::style::IntoFont;
+    if !bold && !italic {
+        return style;
+    }
+    let plotters::style::FontFamily::Name(name) = style.font.get_family() else {
+        return style;
+    };
+    let family = family_with_face(name.to_owned(), (bold, italic));
+    plotters::style::TextStyle {
+        font: (interned(family), style.font.get_size()).into_font(),
+        color: style.color,
+        pos: style.pos,
+    }
+}
+
+/// Adds the face flags to a style family name; neither flag: the name as is.
+pub(crate) fn family_with_face(family: String, (bold, italic): (bool, bool)) -> String {
+    let mut out = split_face(&family).0.to_owned();
+    if bold || italic {
+        out.push(FACE_SEPARATOR);
+    }
+    if bold {
+        out.push('b');
+    }
+    if italic {
+        out.push('i');
+    }
+    out
 }
 
 /// [`rich_style_font`] in a box of fixed width (#244).
@@ -402,6 +461,16 @@ pub fn source<'a, S: plotters_backend::BackendTextStyle>(
             quoted(math_family_for(font)),
         )
     });
+    // Bold and italic of the whole area (#756), after the font for the same
+    // scope. A `#strong` or `#emph` typed inside still applies on top.
+    let (bold, italic) = face_of(style);
+    let mut preamble = preamble;
+    if bold {
+        preamble.push_str("#set text(weight: \"bold\")\n");
+    }
+    if italic {
+        preamble.push_str("#set text(style: \"italic\")\n");
+    }
     // A box of fixed width: the text wraps and aligns in it (#244). The whole
     // box is the page, so the anchor stays its center.
     let boxed = |body: String| match layout {

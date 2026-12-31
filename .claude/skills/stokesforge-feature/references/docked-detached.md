@@ -1,6 +1,6 @@
 # Sheet: docked / detached views
 
-Read before touching a UI surface (workbook, graph, note, matrix, fixed panel, global shortcut, field added to `AppState`).
+Read before touching a UI surface (workbook, graph, note, fixed panel, global shortcut, field added to `AppState`).
 
 ## Where the rule lives
 

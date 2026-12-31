@@ -10,7 +10,7 @@
 //!
 //! # Node creation: one command per kind, not a generic `AddNode`
 //!
-//! Each node kind (folder, workbook, empty workbook, worksheet, graph, matrix,
+//! Each node kind (folder, workbook, empty workbook, worksheet, graph,
 //! note) has its own variant rather than a single
 //! `AddNode { kind: NodeKindSpec, .. }`. This is the same logic as `Rename`
 //! or `SetColumnType`, already fine-grained: the style of this module is "one
@@ -265,13 +265,6 @@ pub enum Command {
         /// The theme the graph follows, as the file must hold it.
         theme: Box<GraphTheme>,
     },
-    /// Adds a matrix. `name: None` → first free "MBookN".
-    AddMatrix {
-        /// Host folder.
-        parent: NodeId,
-        /// Requested name, or automatic name.
-        name: Option<String>,
-    },
     /// Adds a note carrying `text`. `name: None` → first free "NoteN".
     AddNote {
         /// Host folder.
@@ -293,7 +286,7 @@ pub enum Command {
         text: String,
     },
     /// Removes any node and all its descendants — folder, workbook,
-    /// worksheet, column, graph, matrix or note. `Project::remove` is already
+    /// worksheet, column, graph or note. `Project::remove` is already
     /// generic on `NodeId`: this command therefore does not need one variant
     /// per kind, unlike the creation commands (see the head doc of this
     /// module). What becomes of a window open on the removed node is a UI
@@ -303,7 +296,7 @@ pub enum Command {
         id: NodeId,
     },
 
-    /// Replaces the metadata of a window (workbook, graph, matrix, note) as a
+    /// Replaces the metadata of a window (workbook, graph, note) as a
     /// whole.
     SetWindowMeta {
         /// Target window.
@@ -514,7 +507,6 @@ impl Command {
                 HistoryLabel::Macro(crate::MacroKind::PasteObjects)
             }
             Command::AddGraph { .. } | Command::AddGraphThemed { .. } => HistoryLabel::AddGraph,
-            Command::AddMatrix { .. } => HistoryLabel::AddMatrix,
             Command::AddNote { .. } => HistoryLabel::AddNote,
             Command::AddScriptSettings { .. } => HistoryLabel::AddScriptSettings,
             Command::RemoveNode { id } => HistoryLabel::RemoveNode { name: name(*id) },
@@ -579,9 +571,9 @@ impl Command {
     /// distinction that made the cost of a data command diverge with the size
     /// of the project (D3, `guide-de-correction-robustesse.md`).
     ///
-    /// The eight node creation/removal commands (`AddFolder`,
+    /// The seven node creation/removal commands (`AddFolder`,
     /// `AddWorkbook`, `AddEmptyWorkbook`, `AddWorksheet`, `AddGraph`,
-    /// `AddMatrix`, `AddNote`, `RemoveNode`) join `AddColumn` and
+    /// `AddNote`, `RemoveNode`) join `AddColumn` and
     /// `DeleteColumn` here, for the same reason as they do: they change the
     /// shape of the tree. `SetWindowMeta`, `SetNoteText`, `SetColumnMeta` and
     /// `SetPlotSpec` are **not** here: they replace the content of a node
@@ -609,7 +601,6 @@ impl Command {
                 | Command::InsertCopies { .. }
                 | Command::AddGraph { .. }
                 | Command::AddGraphThemed { .. }
-                | Command::AddMatrix { .. }
                 | Command::AddNote { .. }
                 | Command::AddScriptSettings { .. }
                 | Command::RemoveNode { .. }

@@ -1,5 +1,5 @@
 //! StokesForge data model: the project tree (`Folder → Workbook →
-//! Worksheet → Column`, with `Graph`/`Matrix`/`Note` as sheets) and nothing
+//! Worksheet → Column`, with `Graph`/`Note` as sheets) and nothing
 //! else — see `docs/archive/rustrewrite/roadmap.md` phase 1.
 //!
 //! Non-negotiable rule, checked by `tests/no_ui_dependency.rs`: this crate

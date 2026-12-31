@@ -3949,7 +3949,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 310),
+    ("widgets/", 312),
     ("shared-pieces/", 50),
     ("graph-properties/", 19),
     ("analysis-forms/", 11),
@@ -4977,6 +4977,12 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "color_icon_button",
         DoorKind::Entry,
         "icon and colour swatch of a toolbar: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id",
+    ),
+    (
+        "widgets/",
+        "mixed_color_icon_button",
+        DoorKind::Entry,
+        "the swatch of `color_icon_button` for differing colours (#756): the same picker state under keys private to the kit",
     ),
     (
         "widgets/",

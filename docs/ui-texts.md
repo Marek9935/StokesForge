@@ -56,10 +56,9 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Folder | Dossier | Container of objects in the project | Répertoire | O |
 | Workbook | Classeur | Data window that contains sheets | Book, Cahier, Tableur | O |
 | Sheet | Feuille | Grid of columns of a workbook | Worksheet, Onglet, Table, Feuille de calcul | O (Q4) |
-| Matrix | Matrice | Data window in a regular grid | Tableau | O |
 | Graph | Graphique | Window that plots series | Graphe, Chart, Figure, Plot | O (Q1, Q2) |
 | Note | Note | Free text window | Mémo | G |
-| Window | Fenêtre | Open workbook, graph, matrix or note | Onglet, Vue | O |
+| Window | Fenêtre | Open workbook, graph or note | Onglet, Vue | O |
 | Detach / Reattach | Détacher / Réattacher | Take a window out of the main frame / put it back in | Flotter, Désancrer, Dock | G |
 | Restore | Restaurer | Reopen a closed or minimized window | Rétablir | G |
 | Status bar | Barre d'état | Bottom line: last message | Barre de statut | G |

@@ -182,7 +182,7 @@ impl LoadReport {
     }
 }
 
-/// Position and size of a UI window (workbook, graph, matrix,
+/// Position and size of a UI window (workbook, graph,
 /// note), in logical points — same unit as the rest of egui.
 ///
 /// # Why this type lives here and not in `stokesforge-session`
@@ -656,8 +656,15 @@ fn build_project(body: FileBody, path: &Path) -> PersistenceResult<Project> {
 fn build_project_reported(body: FileBody, path: &Path) -> PersistenceResult<(Project, LoadReport)> {
     check_node_id(body.root, path)?;
     check_node_id(body.next_id_hint, path)?;
-    let mut nodes = Vec::with_capacity(body.nodes.len());
-    for record in body.nodes {
+    let mut records = body.nodes;
+    // The identifier of a dropped node is not given again (invariant 7),
+    // whatever the hint of the file says.
+    let next_id_hint = match drop_retired_nodes(&mut records, path)? {
+        Some(highest) => body.next_id_hint.max(highest + 1),
+        None => body.next_id_hint,
+    };
+    let mut nodes = Vec::with_capacity(records.len());
+    for record in records {
         let NodeRecord {
             id,
             name,
@@ -725,12 +732,58 @@ fn build_project_reported(body: FileBody, path: &Path) -> PersistenceResult<(Pro
     let linked = transposes::records_to_transposes(body.transposes, &tree, MAX_NODE_ID);
     let tree = tree.with_calculations(kept).with_transposes(linked);
     Ok((
-        Project::from_tree(Arc::new(tree), body.next_id_hint),
+        Project::from_tree(Arc::new(tree), next_id_hint),
         LoadReport {
             discarded_calculations,
             discarded_corrections,
         },
     ))
+}
+
+/// The name under which the retired matrix object (#785) reaches the
+/// unknown-kind fallback.
+const RETIRED_MATRIX: &str = "Matrix";
+
+fn is_retired(record: &NodeRecord) -> bool {
+    matches!(&record.kind, schema::KindRecord::Unknown(raw) if raw.name == RETIRED_MATRIX)
+}
+
+/// Drops the matrix nodes a file of an earlier version holds, silently, and
+/// returns the highest identifier dropped. The object never had any content
+/// and no longer exists (user decision, form 785-1): the node and its entry in
+/// its parent go, so the next save writes nothing of it, and the view tables
+/// keyed on it fall with the keys that name no node. Every other unknown kind
+/// stays (`docs/persistence.md`, "Retired kind: the matrix").
+fn drop_retired_nodes(
+    records: &mut Vec<NodeRecord>,
+    path: &Path,
+) -> PersistenceResult<Option<u64>> {
+    use schema::KindRecord;
+    // An identifier held by two records is a damaged file: neither is
+    // dropped, so that `Tree::from_nodes` refuses the duplicate.
+    let mut holders = std::collections::HashMap::<u64, usize>::new();
+    for record in records.iter() {
+        *holders.entry(record.id).or_default() += 1;
+    }
+    let retired: std::collections::HashSet<u64> = records
+        .iter()
+        .filter(|r| is_retired(r) && holders[&r.id] == 1)
+        .map(|r| r.id)
+        .collect();
+    let highest = retired.iter().copied().max();
+    let Some(highest) = highest else {
+        return Ok(None);
+    };
+    check_node_id(highest, path)?;
+    records.retain(|r| !retired.contains(&r.id));
+    for record in records {
+        // A matrix was a window: only a folder could list it. It had no
+        // children of its own.
+        if let KindRecord::Folder { children } = &mut record.kind {
+            children.retain(|child| !retired.contains(child));
+        }
+    }
+    Ok(Some(highest))
 }
 
 /// Refuses a node identifier (or `next_id_hint`) beyond

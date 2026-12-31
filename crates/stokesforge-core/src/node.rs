@@ -3,7 +3,7 @@
 //! A `Node` is immutable seen from outside the crate: it lives behind an
 //! `Arc` in `Tree`, and only `Project` mutates it, going through `Tree` and
 //! `Arc::make_mut`. The child lists live *inside* the node's kind, which
-//! guarantees at compile time that a column, a graph, a matrix or
+//! guarantees at compile time that a column, a graph or
 //! a note has none.
 
 use stokesforge_plot::{PlotSpec, RawVariant};
@@ -25,7 +25,7 @@ pub struct RawSheetMark {
     pub modified_base: String,
 }
 
-/// Metadata common to windows (workbook, graph, matrix, note).
+/// Metadata common to windows (workbook, graph, note).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WindowMeta {
     /// Label shown in the window banner (empty = show the name).
@@ -47,7 +47,7 @@ pub struct WindowMeta {
 pub enum NodeKind {
     /// Storage folder: contains folders and windows.
     Folder {
-        /// Ordered children (folders, workbooks, graphs, matrices, notes).
+        /// Ordered children (folders, workbooks, graphs, notes).
         children: Vec<NodeId>,
     },
     /// Workbook: a stack of ordered sheets.
@@ -84,11 +84,6 @@ pub enum NodeKind {
         /// (series, axis, legend) stays out of scope.
         spec: PlotSpec,
     },
-    /// Matrix (content added in a later slice).
-    Matrix {
-        /// Window metadata.
-        meta: WindowMeta,
-    },
     /// Note: a free-text window.
     Note {
         /// Window metadata.
@@ -115,12 +110,12 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
-    /// True for `Workbook`, `Graph`, `Matrix`, `Note` — the nodes addressable
+    /// True for `Workbook`, `Graph`, `Note` — the nodes addressable
     /// by `[Name]`, whose name is unique in their parent folder (#105).
     ///
     /// Also true for `Unknown`: in the on-disk schema (`schema.rs`),
     /// a node kind is a flat child of `Folder` just like
-    /// `Workbook`/`Graph`/`Matrix`/`Note` — never `Worksheet`/`Column` —
+    /// `Workbook`/`Graph`/`Note` — never `Worksheet`/`Column` —
     /// so a future kind necessarily behaves like a window, not
     /// like a folder or a sheet, from the point of view of containment
     /// (`accepts_child`) and addressing (`Project::path_of`).
@@ -129,7 +124,6 @@ impl NodeKind {
             self,
             NodeKind::Workbook { .. }
                 | NodeKind::Graph { .. }
-                | NodeKind::Matrix { .. }
                 | NodeKind::Note { .. }
                 | NodeKind::ScriptSettings { .. }
                 | NodeKind::Unknown(_)
@@ -152,7 +146,7 @@ impl NodeKind {
     }
 
     /// Ordered children. Empty for the leaves of the tree: `Column`, `Graph`,
-    /// `Matrix`, `Note`.
+    /// `Note`.
     pub fn children(&self) -> &[NodeId] {
         match self {
             NodeKind::Folder { children } => children,
@@ -160,7 +154,6 @@ impl NodeKind {
             NodeKind::Worksheet { columns, .. } => columns,
             NodeKind::Column(_)
             | NodeKind::Graph { .. }
-            | NodeKind::Matrix { .. }
             | NodeKind::Note { .. }
             | NodeKind::ScriptSettings { .. }
             | NodeKind::Unknown(_) => &[],
@@ -175,7 +168,6 @@ impl NodeKind {
             NodeKind::Worksheet { .. } => "worksheet",
             NodeKind::Column(_) => "column",
             NodeKind::Graph { .. } => "graph",
-            NodeKind::Matrix { .. } => "matrix",
             NodeKind::Note { .. } => "note",
             NodeKind::ScriptSettings { .. } => "script settings",
             // Degraded display rather than a panic or a missing rendering
@@ -187,7 +179,7 @@ impl NodeKind {
     }
 
     /// True if a node of this kind can contain `child`:
-    /// `Folder ⊃ {Folder, Workbook, Graph, Matrix, Note}`; `Workbook ⊃ {Worksheet}`;
+    /// `Folder ⊃ {Folder, Workbook, Graph, Note}`; `Workbook ⊃ {Worksheet}`;
     /// `Worksheet ⊃ {Column}`; nothing else.
     ///
     /// **Plus [`NodeKind::Unknown`], which the three containers accept.**
@@ -216,7 +208,6 @@ impl NodeKind {
             NodeKind::Worksheet { .. } => child.is_column(),
             NodeKind::Column(_)
             | NodeKind::Graph { .. }
-            | NodeKind::Matrix { .. }
             | NodeKind::Note { .. }
             | NodeKind::ScriptSettings { .. }
             | NodeKind::Unknown(_) => false,
@@ -238,7 +229,6 @@ impl NodeKind {
             NodeKind::Worksheet { .. } => "a worksheet",
             NodeKind::Column(_) => "a column",
             NodeKind::Graph { .. } => "a graph",
-            NodeKind::Matrix { .. } => "a matrix",
             NodeKind::Note { .. } => "a note",
             NodeKind::ScriptSettings { .. } => "a script settings object",
             NodeKind::Unknown(_) => "an unrecognized kind",
@@ -250,13 +240,12 @@ impl NodeKind {
     pub(crate) fn allowed_children(&self) -> Option<&'static str> {
         match self {
             NodeKind::Folder { .. } => {
-                Some("folders, workbooks, graphs, matrices, notes and script settings")
+                Some("folders, workbooks, graphs, notes and script settings")
             }
             NodeKind::Workbook { .. } => Some("worksheets"),
             NodeKind::Worksheet { .. } => Some("columns"),
             NodeKind::Column(_)
             | NodeKind::Graph { .. }
-            | NodeKind::Matrix { .. }
             | NodeKind::Note { .. }
             | NodeKind::ScriptSettings { .. }
             | NodeKind::Unknown(_) => None,
@@ -271,7 +260,6 @@ impl NodeKind {
             NodeKind::Worksheet { columns, .. } => Some(columns),
             NodeKind::Column(_)
             | NodeKind::Graph { .. }
-            | NodeKind::Matrix { .. }
             | NodeKind::Note { .. }
             | NodeKind::ScriptSettings { .. }
             | NodeKind::Unknown(_) => None,
@@ -288,7 +276,6 @@ impl NodeKind {
         match self {
             NodeKind::Workbook { meta, .. }
             | NodeKind::Graph { meta, .. }
-            | NodeKind::Matrix { meta }
             | NodeKind::Note { meta, .. }
             | NodeKind::ScriptSettings { meta, .. } => Some(meta),
             NodeKind::Folder { .. }
@@ -307,7 +294,6 @@ impl NodeKind {
             | NodeKind::Workbook { .. }
             | NodeKind::Worksheet { .. }
             | NodeKind::Column(_)
-            | NodeKind::Matrix { .. }
             | NodeKind::Note { .. }
             | NodeKind::ScriptSettings { .. }
             | NodeKind::Unknown(_) => None,
@@ -506,12 +492,6 @@ mod tests {
         }
     }
 
-    fn matrix() -> NodeKind {
-        NodeKind::Matrix {
-            meta: WindowMeta::default(),
-        }
-    }
-
     fn note() -> NodeKind {
         NodeKind::Note {
             meta: WindowMeta::default(),
@@ -520,10 +500,9 @@ mod tests {
     }
 
     #[test]
-    fn windows_are_workbook_graph_matrix_note() {
+    fn windows_are_workbook_graph_note() {
         assert!(workbook().is_window());
         assert!(graph().is_window());
-        assert!(matrix().is_window());
         assert!(note().is_window());
         assert!(!folder().is_window());
         assert!(!worksheet().is_window());
@@ -541,7 +520,7 @@ mod tests {
 
     #[test]
     fn leaf_kinds_have_no_children() {
-        for kind in [column(), graph(), matrix(), note()] {
+        for kind in [column(), graph(), note()] {
             assert!(
                 kind.children().is_empty(),
                 "{} without children",
@@ -583,7 +562,6 @@ mod tests {
         assert!(folder().accepts_child(&folder()));
         assert!(folder().accepts_child(&workbook()));
         assert!(folder().accepts_child(&graph()));
-        assert!(folder().accepts_child(&matrix()));
         assert!(folder().accepts_child(&note()));
         assert!(!folder().accepts_child(&worksheet()));
         assert!(!folder().accepts_child(&column()));
@@ -595,7 +573,7 @@ mod tests {
         assert!(worksheet().accepts_child(&column()));
         assert!(!worksheet().accepts_child(&worksheet()));
 
-        for leaf in [column(), graph(), matrix(), note()] {
+        for leaf in [column(), graph(), note()] {
             assert!(!leaf.accepts_child(&column()));
             assert!(!leaf.accepts_child(&folder()));
         }
@@ -614,7 +592,7 @@ mod tests {
         assert!(workbook().accepts_child(&unknown));
         assert!(worksheet().accepts_child(&unknown));
 
-        for leaf in [column(), graph(), matrix(), note(), unknown.clone()] {
+        for leaf in [column(), graph(), note(), unknown.clone()] {
             assert!(
                 !leaf.accepts_child(&unknown),
                 "a leaf of the tree accepts no child, unknown included"
@@ -629,7 +607,6 @@ mod tests {
         assert_eq!(worksheet().type_name(), "worksheet");
         assert_eq!(column().type_name(), "column");
         assert_eq!(graph().type_name(), "graph");
-        assert_eq!(matrix().type_name(), "matrix");
         assert_eq!(note().type_name(), "note");
     }
 

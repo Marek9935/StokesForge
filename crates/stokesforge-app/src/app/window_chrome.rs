@@ -830,7 +830,7 @@ pub(super) fn window_header(
     let mut header = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     // B5 (`retours-2026-09-23-bugs.md`): the collapse icon
     // was reserved to `Tab::Graph`, with no documented justification — an
-    // extension never made rather than a choice. `Matrix`/`Note` stay
+    // extension never made rather than a choice. `Note` stays
     // excluded for lack of a reason to add them.
     let collapse_width = if matches!(tab, Some(Tab::Graph(_) | Tab::Book(_))) {
         COLLAPSE_WIDTH
@@ -1430,9 +1430,9 @@ pub(super) mod tests {
     // B5 (`retours-2026-09-23-bugs.md`): the icon "Hide the
     // content of…" was reserved to `Tab::Graph` for no documented reason —
     // checks that it is indeed painted for `Tab::Book`, and still absent
-    // for `Tab::Matrix`/`Tab::Note`, which do not have this control.
+    // for `Tab::Note`, which does not have this control.
     #[test]
-    fn the_collapse_icon_is_painted_for_workbooks_but_not_matrices() {
+    fn the_collapse_icon_is_painted_for_workbooks_but_not_notes() {
         // An icon in the left corner (the cross is on the right).
         let collapse_arrow = |tab: Tab| {
             header_icons(Some(tab), HeaderPlacement::Floating)
@@ -1450,10 +1450,6 @@ pub(super) mod tests {
             "a graph must keep the collapse icon"
         );
         assert!(
-            !collapse_arrow(Tab::Matrix(node)),
-            "a matrix does not have this control"
-        );
-        assert!(
             !collapse_arrow(Tab::Note(node)),
             "a note does not have this control"
         );
@@ -1469,13 +1465,13 @@ pub(super) mod tests {
             HeaderPlacement::Floating,
             Some(Tab::Graph(id)),
         ));
-        let matrix = header_actions_width(shows_detach_and_maximize(
+        let note = header_actions_width(shows_detach_and_maximize(
             HeaderPlacement::Floating,
-            Some(Tab::Matrix(id)),
+            Some(Tab::Note(id)),
         ));
         assert_eq!(cross, 28.0);
         assert_eq!(three, 80.0);
-        assert_eq!(matrix, cross);
+        assert_eq!(note, cross);
         assert!(shows_detach_and_maximize(HeaderPlacement::Detached, None));
     }
 
@@ -1490,7 +1486,6 @@ pub(super) mod tests {
         for (tab, placement) in [
             (Some(Tab::Graph(id)), HeaderPlacement::Floating),
             (Some(Tab::Book(id)), HeaderPlacement::Floating),
-            (Some(Tab::Matrix(id)), HeaderPlacement::Floating),
             (Some(Tab::Note(id)), HeaderPlacement::Floating),
             (Some(Tab::Book(id)), HeaderPlacement::Detached),
             (Some(Tab::Graph(id)), HeaderPlacement::Detached),

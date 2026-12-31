@@ -66,7 +66,6 @@ fn rank(command: &Command) -> usize {
         Command::AddEmptyWorkbook { .. } => 12,
         Command::AddWorksheet { .. } => 13,
         Command::AddGraph { .. } => 14,
-        Command::AddMatrix { .. } => 15,
         Command::AddNote { .. } => 16,
         Command::RemoveNode { .. } => 17,
         Command::SetWindowMeta { .. } => 18,
@@ -91,13 +90,13 @@ fn rank(command: &Command) -> usize {
         Command::SetSheetRawMark { .. } => 36,
         Command::AddScriptSettings { .. } => 38,
         Command::SetScriptSettingsText { .. } => 39,
-        Command::AddGraphThemed { .. } => 40,
-        Command::TransposeRowsByNumber { .. } => 41,
-        Command::SetTransposeFollow { .. } => 42,
+        Command::AddGraphThemed { .. } => 15,
+        Command::TransposeRowsByNumber { .. } => 40,
+        Command::SetTransposeFollow { .. } => 41,
     }
 }
 
-const VARIANTS: usize = 43;
+const VARIANTS: usize = 42;
 
 fn named(name: &str) -> Option<String> {
     Some(name.to_string())
@@ -280,13 +279,6 @@ fn samples(w: &World) -> Vec<(Command, HistoryLabel)> {
                 )),
             },
             HistoryLabel::AddGraph,
-        ),
-        (
-            Command::AddMatrix {
-                parent: root,
-                name: None,
-            },
-            HistoryLabel::AddMatrix,
         ),
         (
             Command::AddNote {

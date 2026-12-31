@@ -107,7 +107,7 @@ Its buttons format the text of a graph. They are greyed out until a text is sele
 | Icon | Button | What it does |
 |---|---|---|
 | | **Font** | Sets the font of the whole text box. Type part of a name to find a font, or open the list with its arrow |
-| | **Size** | Sets the size, in points, of the selected text (a list) |
+| <img class="icon" src="../images/icons/text-aa.neutral.svg" alt=""> | **Size** | Sets the size, in points, of the selected text (a list) |
 | <img class="icon" src="../images/icons/text-a-underline-modify.neutral.svg" alt=""> | **Text color** | Sets the color of the text |
 | <img class="icon" src="../images/icons/text-align-left.neutral.svg" alt=""> | **Left** | Aligns the text to the left of its box |
 | <img class="icon" src="../images/icons/text-align-center.neutral.svg" alt=""> | **Center** | Centers the text in its box |
@@ -118,16 +118,17 @@ Its buttons format the text of a graph. They are greyed out until a text is sele
 | <img class="icon" src="../images/icons/text-superscript.neutral.svg" alt=""> | **Superscript** | Raises the selected text |
 | <img class="icon" src="../images/icons/function.neutral.svg" alt=""> | **Math** | Writes the selected text as math |
 
+With several texts, free texts, shapes or curves selected, a setting on which they differ shows an empty box, and no alignment button is lit. Leaving such a box changes nothing; a value you type or pick applies to all of them. On a selected legend or color bar, **Bold** and **Italic** apply to the whole legend or bar (to make one legend entry bold, double-click it and select its text). **Bold** and **Italic** are unpressed until all the selected texts have the style: the first click puts it on all of them, the next one removes it from all. The line color and the line width apply to every selected curve.
+
 ### Project Manager
 
-The **Project Manager** shows the folders and windows of your project: workbooks, graphs, matrices and notes. Each kind has its own icon, which you meet again in other lists:
+The **Project Manager** shows the folders and windows of your project: workbooks, graphs and notes. Each kind has its own icon, which you meet again in other lists:
 
 | Icon | Kind |
 |---|---|
 | <img class="icon" src="../images/icons/folder-simple.folder.svg" alt=""> | Folder |
 | <img class="icon" src="../images/icons/table.workbook.svg" alt=""> | Workbook |
 | <img class="icon" src="../images/icons/chart-line.graph.svg" alt=""> | Graph |
-| <img class="icon" src="../images/icons/grid-nine.matrix.svg" alt=""> | Matrix |
 | <img class="icon" src="../images/icons/note.note.svg" alt=""> | Note |
 
 <img src="../images/interface-project-manager.png" alt="The Project Manager on the demo project: workbooks, graphs and folders. Closed windows are dimmed." width="260">
@@ -228,7 +229,7 @@ Click <img class="icon" src="../images/icons/arrow-square-out.neutral.svg" alt="
 
 The detached window has the same content as before. While a dialog (Graph Properties, Import, About...) is open in the main window, a gesture that changes something in a detached window is refused, and an orange band at the bottom of that window says which dialog to close first. A dialog opened from a detached window also opens in the main window, and the band says so. A value you typed in a cell stays open with its text until then. The band also shows, for 5 seconds, the warnings (orange) and errors (red) of a gesture made in that window; plain information stays in the main status bar. Use its <img class="icon" src="../images/icons/arrow-square-in.neutral.svg" alt=""> **Reattach to the main window** icon to put it back. If you close it, the window is closed like any other and you reopen it from the Project Manager.
 
-You can detach several windows at the same time. A note and a matrix always stay in the main window: their title bar has no detach icon.
+You can detach several windows at the same time. A note always stays in the main window: its title bar has no detach icon.
 
 What follows a detached window:
 

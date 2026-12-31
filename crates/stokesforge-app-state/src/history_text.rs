@@ -94,7 +94,6 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
             tr!("history-duplicate-worksheet-named", name = name.as_str())
         }
         HistoryLabel::AddGraph => tr!("history-add-graph"),
-        HistoryLabel::AddMatrix => tr!("history-add-matrix"),
         HistoryLabel::AddNote => tr!("history-add-note"),
         HistoryLabel::AddScriptSettings => tr!("history-add-script-settings"),
         HistoryLabel::RemoveNode { name: None } => tr!("history-remove-node"),

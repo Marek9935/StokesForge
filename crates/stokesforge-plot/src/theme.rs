@@ -101,6 +101,7 @@ impl PlotSpec {
         for panel in self.panels.iter_mut() {
             for side in SIDES {
                 panel.axis_mut(side).tick_color.clear();
+                panel.axis_mut(side).tick_label_color.clear();
             }
         }
     }
@@ -128,6 +129,7 @@ impl PlotSpec {
                 let axis = panel.axis_mut(side);
                 Self::clear_font(&mut axis.title_font);
                 axis.tick_label_size = None;
+                axis.tick_label_family.clear();
             }
             for annotation in &mut panel.annotations {
                 annotation.font.clear();
@@ -166,7 +168,11 @@ impl PlotSpec {
                             .iter()
                             .map(|&side| {
                                 let axis = panel.axis(side);
-                                own(&axis.title_font) + usize::from(axis.tick_label_size.is_some())
+                                own(&axis.title_font)
+                                    + usize::from(
+                                        axis.tick_label_size.is_some()
+                                            || !axis.tick_label_family.is_empty(),
+                                    )
                             })
                             .sum::<usize>()
                         + panel
@@ -208,7 +214,10 @@ impl PlotSpec {
             .map(|panel| {
                 SIDES
                     .iter()
-                    .filter(|&&side| !panel.axis(side).tick_color.is_empty())
+                    .filter(|&&side| {
+                        let axis = panel.axis(side);
+                        !axis.tick_color.is_empty() || !axis.tick_label_color.is_empty()
+                    })
                     .count()
             })
             .sum()
@@ -368,6 +377,9 @@ mod tests {
         first.title_font.family = "Libertinus Sans".into();
         first.left.title_font.size = Some(22.0);
         first.bottom.tick_label_size = Some(9.0);
+        first.top.tick_label_family = "Libertinus Mono".into();
+        first.right.tick_label_bold = true;
+        first.right.tick_label_color = "#ff00ff".into();
         first.legend.font.family = "Libertinus Serif".into();
         first.annotations[0].font = "Libertinus Mono".into();
         first.annotations[0].size = 40.0;
@@ -378,12 +390,17 @@ mod tests {
     #[test]
     fn resetting_the_parts_puts_hand_set_fonts_and_sizes_back_to_auto() {
         let mut spec = spec_with_own_fonts_and_sizes();
-        assert_eq!(spec.parts_with_own_font_or_size(), 6);
+        assert_eq!(spec.parts_with_own_font_or_size(), 7);
         spec.reset_parts_to_graph();
         assert_eq!(spec.parts_with_own_font_or_size(), 0);
         let first = &spec.panels.as_slice()[0];
         assert_eq!(first.left.title_font.size, None);
         assert_eq!(first.bottom.tick_label_size, None);
+        // #756: the tick numbers' family and colour go; bold stays, as the
+        // bold of a title (markup) and of the legend does.
+        assert_eq!(first.top.tick_label_family, "");
+        assert_eq!(first.right.tick_label_color, "");
+        assert!(first.right.tick_label_bold);
         assert_eq!(first.legend.font.family, "");
         assert!(first.annotations[0].follows_graph_size);
         assert_eq!(first.annotations[0].font, "");
@@ -409,7 +426,7 @@ mod tests {
             },
             ..Default::default()
         });
-        assert_eq!(spec.parts_with_own_font_or_size(), 7);
+        assert_eq!(spec.parts_with_own_font_or_size(), 8);
         spec.reset_parts_to_graph();
         assert_eq!(spec.parts_with_own_font_or_size(), 0);
         let bar = spec.panels.as_slice()[0].color_bar.as_ref().unwrap();

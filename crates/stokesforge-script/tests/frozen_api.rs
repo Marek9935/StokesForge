@@ -133,7 +133,7 @@ struct Bench {
     _actor: Session,
 }
 
-/// `[Book1]Sheet1`: `A` = 1, 2, 3 and `B` = 4, 5, 6; a folder, a matrix and a
+/// `[Book1]Sheet1`: `A` = 1, 2, 3 and `B` = 4, 5, 6; a folder and a
 /// note at the root (the kinds that `pyst` cannot create).
 fn bench() -> Bench {
     let mut project = Project::new("Surface").unwrap();
@@ -147,7 +147,6 @@ fn bench() -> Bench {
         .add_column(sheet, None, Some("B"), Column::from_f64(&[4.0, 5.0, 6.0]))
         .unwrap();
     project.add_folder(root, "Folder").unwrap();
-    project.add_matrix(root, Some("Mat")).unwrap();
     project.add_note(root, Some("Note1"), "text").unwrap();
     project
         .add_script_settings(root, Some("Settings1"), "a = 1\n")
