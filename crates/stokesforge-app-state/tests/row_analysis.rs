@@ -849,3 +849,22 @@ fn a_new_project_drops_the_follow_rows_offer() {
     assert!(transposed(&s).is_none() && s.state.tree().children(s.sheet).is_err());
     assert!(s.state.follow_rows_offer().is_none());
 }
+
+/// (#784) "Follow row numbers instead" on an existing sheet says that the whole
+/// sheet switches. Witness: the hint of a new sheet.
+#[test]
+fn the_offer_says_that_an_existing_sheet_switches_as_a_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup_doubled_x(dir.path());
+    open_rows(&mut s, &[2]);
+    let fresh = s.state.follow_rows_hint();
+    assert!(!fresh.contains("as a whole"), "{fresh}");
+    s.state.dispatch(Action::ConfirmFollowRows(false));
+    open_rows(&mut s, &[1]);
+    s.state.dispatch(Action::ApplyAnalysis);
+    let sheet = transposed(&s).unwrap();
+    open_rows(&mut s, &[2]);
+    let hint = s.state.follow_rows_hint();
+    assert!(hint.contains("as a whole"), "{hint}");
+    assert!(hint.contains(&name(&s, sheet)), "{hint}");
+}

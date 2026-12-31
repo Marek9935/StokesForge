@@ -2847,6 +2847,11 @@ transpose-follow-value = X value
 transpose-follow-row = Row number
 transpose-follow-rows = Follow row numbers instead
     .hint = Each column reads the same row number of the source, whatever its X value
+    .hint-existing =
+        { $count ->
+            [one] { $sheet } switches as a whole: all its columns are then read by row number, which can replace the numbers they keep
+           *[other] { $sheet } switch as a whole: all their columns are then read by row number, which can replace the numbers they keep
+        }
 transpose-refused-title = Rows Not Transposed
 transpose-relink-title = Relink transposed sheet
 transpose-relink-confirm = Values edited in the linked columns of { $sheet } will be erased. Undo brings them back

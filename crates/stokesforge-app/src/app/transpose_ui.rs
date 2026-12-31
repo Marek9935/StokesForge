@@ -289,7 +289,7 @@ pub(super) fn follow_rows_window(ctx: &egui::Context, state: &AppState, actions:
         &tr!("transpose-refused-title"),
         PlainSize::Default,
         &tr!("transpose-follow-rows"),
-        &tr!("transpose-follow-rows", "hint"),
+        &state.follow_rows_hint(),
         |ui| {
             ui.label(message);
         },

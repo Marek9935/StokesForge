@@ -254,6 +254,35 @@ impl AppState {
             .map(|offer| offer.message.as_str())
     }
 
+    /// What "Follow row numbers instead" does: a transposed sheet that exists
+    /// switches as a whole (#784).
+    pub fn follow_rows_hint(&self) -> String {
+        let rows = match self.pending_follow_rows.as_ref().map(|offer| &offer.retry) {
+            Some(FollowRowsRetry::Analysis { rows, .. }) => rows.as_slice(),
+            Some(FollowRowsRetry::Extension(request)) => request.rows.as_slice(),
+            None => &[],
+        };
+        let tree = &self.snapshot.tree;
+        let switched: Vec<String> = rows_by_sheet(rows)
+            .into_iter()
+            .filter(|(source, rows)| transpose_value_refusal(tree, *source, rows).is_some())
+            .filter_map(|(source, _)| {
+                let (sheet, _) = tree.transposed_from(source)?;
+                Some(tree.node(sheet)?.name().to_string())
+            })
+            .collect();
+        if switched.is_empty() {
+            tr!("transpose-follow-rows", "hint")
+        } else {
+            tr!(
+                "transpose-follow-rows",
+                "hint-existing",
+                count = switched.len(),
+                sheet = switched.join(", ")
+            )
+        }
+    }
+
     /// Drops the offer of a project that was replaced: it names its sheets.
     pub(super) fn drop_follow_rows_offer(&mut self) {
         let Some(offer) = self.pending_follow_rows.take() else {

@@ -2846,6 +2846,11 @@ transpose-follow-value = Valeur de X
 transpose-follow-row = Numéro de ligne
 transpose-follow-rows = Suivre les numéros de ligne à la place
     .hint = Chaque colonne lit le même numéro de ligne de la source, quelle que soit sa valeur de X
+    .hint-existing =
+        { $count ->
+            [one] { $sheet } change en entier : toutes ses colonnes sont alors lues par numéro de ligne, ce qui peut remplacer les nombres conservés
+           *[other] { $sheet } changent en entier : toutes leurs colonnes sont alors lues par numéro de ligne, ce qui peut remplacer les nombres conservés
+        }
 transpose-refused-title = Lignes non transposées
 transpose-relink-title = Relier de nouveau la feuille transposée
 transpose-relink-confirm = Les valeurs modifiées dans les colonnes liées de { $sheet } seront effacées. Annuler les rétablit
