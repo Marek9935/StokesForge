@@ -337,6 +337,7 @@ pub fn non_trivial_spec(
                 size: Some(18.0),
                 width: Some(0.4),
                 align: stokesforge_plot::TextAlign::Right,
+                ..Default::default()
             },
             tick_color: "#fefefe".to_string(),
             // #176: mirror axis, without tick labels.
@@ -356,6 +357,10 @@ pub fn non_trivial_spec(
             tick_mark_color: "#cc3300".to_string(),
             // #545: tick numbers set by hand.
             tick_label_size: Some(9.5),
+            tick_label_family: String::new(),
+            tick_label_bold: false,
+            tick_label_italic: false,
+            tick_label_color: String::new(),
             reference_lines: Vec::new(),
             // #676: a factor, so the witness pins the additive key.
             tick_label_factor: 100.0,

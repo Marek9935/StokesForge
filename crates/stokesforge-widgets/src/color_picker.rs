@@ -471,16 +471,23 @@ pub fn color_button(
     let current = parse_hex(value);
     let (cell, response) = ui.allocate_exact_size(BUTTON_SWATCH, Sense::click());
     let rect = Rect::from_center_size(cell.center(), Vec2::splat(SWATCH_SIDE));
-    let response = response.on_hover_text(match current {
-        Some([_, _, _, 0]) => tr!("color-none"),
-        Some(rgba) => to_hex(rgba),
-        None => auto_label.map_or_else(|| tr!("common-auto"), str::to_string),
-    });
+    let mixed = value == MIXED;
+    let response = match current {
+        Some([_, _, _, 0]) => response.on_hover_text(tr!("color-none")),
+        Some(rgba) => response.on_hover_text(to_hex(rgba)),
+        // Differing colours: no value to tell.
+        None if mixed => response,
+        None => {
+            response.on_hover_text(auto_label.map_or_else(|| tr!("common-auto"), str::to_string))
+        }
+    };
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let stroke = ui.visuals().widgets.inactive.fg_stroke;
         match current {
             Some(rgba) => paint_swatch(painter, rect, rgba),
+            // Differing colours (#756): the frame alone.
+            None if mixed => {}
             // Undefined color = automatic: a light square crossed by a red
             // stroke (#89).
             None => {
@@ -568,6 +575,27 @@ pub fn color_icon_button(
         color_button(ui, id_salt, value, usage, auto_label, env)
     })
     .inner
+}
+
+/// The value standing for « several different colours » inside the swatch:
+/// no colour can spell it, so any choice made in the picker replaces it.
+const MIXED: &str = "\u{0}mixed";
+
+/// [`color_icon_button`] for several targets whose colours differ (#756): the
+/// swatch is empty. Returns the colour only when one was
+/// chosen in the picker (`Some("")` is automatic); opening and closing it
+/// changes nothing.
+pub fn mixed_color_icon_button(
+    ui: &mut egui::Ui,
+    icon: (crate::icons::Icon, &str),
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    usage: ColorUsage,
+    auto_label: Option<&str>,
+    env: &mut PickerEnv,
+) -> Option<String> {
+    let mut value = MIXED.to_owned();
+    color_icon_button(ui, icon, id_salt, &mut value, usage, auto_label, env);
+    (value != MIXED).then_some(value)
 }
 
 /// Whether the picker `popup_id` is open.
@@ -881,8 +909,16 @@ fn picker_contents(
     // -- Hexadecimal: applied only when readable, on commit ----------------
     let hex_id = popup_id.with("hex");
     let [r1, g1, b1] = new_rgb.unwrap_or(rgb);
-    let mut hex_text: String =
-        Slot::<HexKey>::get(ui.ctx(), hex_id).unwrap_or_else(|| to_hex([r1, g1, b1, alpha]));
+    // An automatic colour and differing colours (#756) have no code to show:
+    // the field starts empty, so leaving it without typing reads nothing.
+    let unchosen = current.is_none() && new_rgb.is_none() && alpha == a0;
+    let mut hex_text: String = Slot::<HexKey>::get(ui.ctx(), hex_id).unwrap_or_else(|| {
+        if unchosen {
+            String::new()
+        } else {
+            to_hex([r1, g1, b1, alpha])
+        }
+    });
     let hex_response = ui
         .horizontal(|ui| {
             ui.label(tr!("color-hex"));
@@ -1164,6 +1200,196 @@ fn value_bar(ui: &mut egui::Ui, h: f32, s: f32, v: &mut f32) -> PickerGesture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #756: a mixed swatch opened and closed without a choice reports
+    /// nothing; choosing Auto reports the empty colour. Witness: the value
+    /// reported on the commit of a closing picker.
+    #[test]
+    fn a_mixed_swatch_reports_only_a_chosen_color() {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        let frame = |events: Vec<egui::Event>| {
+            let mut chosen = None;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(600.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let mut env = PickerEnv {
+                    project: Default::default(),
+                    user: Default::default(),
+                    requests: Vec::new(),
+                };
+                chosen = mixed_color_icon_button(
+                    ui,
+                    (crate::icons::Icon::TextColor, "Color"),
+                    "mixed",
+                    ColorUsage::Text,
+                    Some("Automatic"),
+                    &mut env,
+                );
+            });
+            output.textures_delta.clear();
+            (output, chosen)
+        };
+        let click = |pos: egui::Pos2| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let mut all = Vec::new();
+            for event in [egui::Event::PointerMoved(pos), button(true), button(false)] {
+                all.push(frame(vec![event]).1);
+            }
+            all.push(frame(Vec::new()).1);
+            all
+        };
+        let (output, _) = frame(Vec::new());
+        let swatch = output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Rect(rect) if (rect.rect.width() - SWATCH_SIDE).abs() < 0.01 => {
+                    Some(rect.rect.center())
+                }
+                _ => None,
+            })
+            .expect("the swatch");
+        let inside: Vec<_> = output
+            .shapes
+            .iter()
+            .filter(|painted| match &painted.shape {
+                egui::Shape::Rect(rect) => {
+                    rect.rect.center().distance(swatch) < 1.0 && rect.fill != Color32::TRANSPARENT
+                }
+                egui::Shape::LineSegment { points, .. } => points
+                    .iter()
+                    .all(|p| p.distance(swatch) < SWATCH_SIDE / 2.0),
+                _ => false,
+            })
+            .collect();
+        assert!(inside.is_empty(), "the swatch is empty: {inside:?}");
+        assert!(click(swatch).iter().all(Option::is_none), "opening");
+        let closing = click(egui::pos2(590.0, 690.0));
+        assert!(closing.iter().all(Option::is_none), "closing: {closing:?}");
+
+        click(swatch);
+        let (output, _) = frame(Vec::new());
+        let auto = output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "Automatic" => {
+                    Some(text.pos + text.galley.rect.center().to_vec2())
+                }
+                _ => None,
+            })
+            .expect("the automatic entry");
+        assert!(click(auto).contains(&Some(String::new())));
+    }
+
+    /// #756: with differing colours, or an automatic one, the hex field is
+    /// empty, and going in and out of it without typing reports nothing; a
+    /// typed code is reported. Witness: the field prefilled with the grey of
+    /// the colour area.
+    #[test]
+    fn leaving_the_hex_field_of_a_swatch_without_a_colour_reports_nothing() {
+        for start in [MIXED, ""] {
+            hex_field_reports_nothing_until_typed(start);
+        }
+    }
+
+    fn hex_field_reports_nothing_until_typed(start: &str) {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        let popup_id = std::cell::Cell::new(egui::Id::NULL);
+        let frame = |events: Vec<egui::Event>, open: bool| {
+            let mut chosen = None;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(600.0, 900.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                // The id `color_button` builds inside the icon row.
+                ui.horizontal(|ui| {
+                    popup_id.set(ui.make_persistent_id(("stokesforge_color_popup", "probe")));
+                });
+                let mut env = PickerEnv {
+                    project: Default::default(),
+                    user: Default::default(),
+                    requests: Vec::new(),
+                };
+                if open {
+                    Slot::<CustomKey>::set(ui.ctx(), custom_id(popup_id.get()), true);
+                }
+                let mut value = start.to_owned();
+                picker_contents(
+                    ui,
+                    popup_id.get(),
+                    &mut value,
+                    ColorUsage::Text,
+                    Some("Automatic"),
+                    &mut env,
+                );
+                chosen = (value != start).then_some(value);
+            });
+            output.textures_delta.clear();
+            (output, chosen)
+        };
+        frame(Vec::new(), true);
+        let (output, _) = frame(Vec::new(), false);
+        let label = output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Text(text) if text.galley.job.text == tr!("color-hex") => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .expect("the hex label");
+        let field = egui::pos2(label.right() + 30.0, label.center().y);
+        let click = [true, false].map(|pressed| egui::Event::PointerButton {
+            pos: field,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let enter_field = || {
+            frame(vec![egui::Event::PointerMoved(field)], false);
+            for event in click.clone() {
+                assert_eq!(frame(vec![event], false).1, None);
+            }
+            assert!(ctx.memory(|m| m.focused()).is_some(), "in the field");
+        };
+        enter_field();
+        for events in [vec![key(egui::Key::Tab)], Vec::new(), Vec::new()] {
+            assert_eq!(frame(events, false).1, None, "leaving");
+        }
+        enter_field();
+        frame(vec![egui::Event::Text("#ff0000".into())], false);
+        assert_eq!(
+            frame(vec![key(egui::Key::Enter)], false).1.as_deref(),
+            Some("#ff0000")
+        );
+    }
 
     #[test]
     fn hexadecimal_reads_and_writes_with_opacity() {

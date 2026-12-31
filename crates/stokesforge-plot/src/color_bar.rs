@@ -199,8 +199,8 @@ pub struct ColorBarSpec {
     /// Typst title of the bar (empty = none).
     pub title: String,
     /// The bar's **own** font (#614). Each field left empty follows the
-    /// legend's, see [`Self::shown_font`]. Only the family and the size are
-    /// read; the width and the alignment stay the legend's.
+    /// legend's, see [`Self::shown_font`]. Only the family, the size, bold and
+    /// italic are read; the width and the alignment stay the legend's.
     pub font: TextFont,
     /// Length of the strip in points (a bar inside the frame); `None` =
     /// automatic (a share of the frame). Outside the frame the length keeps
@@ -265,6 +265,10 @@ impl ColorBarSpec {
             size: self.font.size.or(legend.size),
             width: legend.width,
             align: legend.align,
+            // Only `Some(true)` comes out: an override to regular must not
+            // make the font look set (it would move the ticks to Typst).
+            bold: self.font.bold.or(legend.bold).filter(|bold| *bold),
+            italic: self.font.italic.or(legend.italic).filter(|italic| *italic),
         }
     }
 

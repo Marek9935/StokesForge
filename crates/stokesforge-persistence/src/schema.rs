@@ -1028,6 +1028,11 @@ pub(crate) struct TextFontRecord {
     pub(crate) width: Option<f64>,
     #[serde(default)]
     pub(crate) align: TextAlignRecord,
+    /// Bold and italic of the whole area (#756): written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bold: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) italic: Option<bool>,
 }
 
 impl TextFontRecord {
@@ -1399,6 +1404,16 @@ pub(crate) struct AxisSpecRecord {
     /// Size of the tick numbers (#545); absent = Auto. Additive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tick_label_size: Option<f64>,
+    /// Font family, bold, italic and color of the tick numbers (#756). Each
+    /// additive and written only when set.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) tick_label_family: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) tick_label_bold: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) tick_label_italic: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) tick_label_color: String,
     /// Reference lines (#665); absent = none. Additive.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) reference_lines: Vec<ReferenceLineRecord>,
@@ -1482,6 +1497,10 @@ impl Default for AxisSpecRecord {
             tick_width: None,
             tick_mark_color: String::new(),
             tick_label_size: None,
+            tick_label_family: String::new(),
+            tick_label_bold: false,
+            tick_label_italic: false,
+            tick_label_color: String::new(),
             reference_lines: Vec::new(),
         }
     }

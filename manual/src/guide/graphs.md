@@ -403,6 +403,8 @@ A top mirror axis can also show a **second unit computed from the bottom axis**,
 
 The **Legend** page has **Show legend** and **Position**: **Top left**, **Top right**, **Bottom left** or **Bottom right**.
 
+**Bold** and **Italic** of the **Text format** toolbar, with the legend selected, apply to the whole legend. To make one entry bold or italic, double-click it and select its text.
+
 Choosing a **Position** puts the legend back in that corner, even if you had dragged it: a dragged legend shows **Dragged** in the list.
 
 <img src="../images/graphs-properties-legend.png" alt="The Graph Properties window on its Legend page: Show legend, Position, Text from, then the Text, Frame and Layout sections." width="640">
@@ -447,7 +449,7 @@ The **Color bar** page has:
 - **Position** (block **Look**): the four corners of the plot area, **Below the frame** or **Right of the frame**. Outside the frame the figure grows to make room; the plot area keeps its size. **Orientation** (**Horizontal** or **Vertical**) is greyed out for those two places, which force it. Drag the bar to move it anywhere on the figure; **Position** then reads **Dragged**, and choosing any place in the list, even **Below the frame**, brings the bar back there. A bar inside the plot area keeps its size when moved and is not stretched: click it, then pull one of the small squares around it, as for a rectangle drawn on the graph, to make it longer, shorter, thicker or thinner. The texts of the bar keep their font size and are placed again around the strip. Below or right of the frame the length follows the frame and only the thickness can be pulled. Choosing another **Position** keeps the size; a drag of the bar is undone in one step.
 - **Ticks**: **Ends and breaks** (the default) or **Automatic**.
 - **Title**: Typst text written under the bar.
-- **Font** and **Font size (pt)** (block **Look**): the font of the bar's texts (title, tick numbers and break labels). Left on **Auto**, each follows the legend's font; with no size set on the legend either, the tick numbers and break labels have the size of the axis tick numbers and the title the size of the axis titles. The same two fields are on the **Text format** toolbar while the bar is selected.
+- **Font** and **Font size (pt)** (block **Look**): the font of the bar's texts (title, tick numbers and break labels). Left on **Auto**, each follows the legend's font; with no size set on the legend either, the tick numbers and break labels have the size of the axis tick numbers and the title the size of the axis titles. The same two fields are on the **Text format** toolbar while the bar is selected, as are **Bold** and **Italic**: the bar follows the legend's until you set them on the bar itself.
 
 A value outside the range of a segment takes the color of the nearer end. Double-click the bar to open its **Color bar** page. In a script, `pyst.color_bar(…)` does the same, with `length=` and `thickness=` for the size of the strip; the order of its `groups` list does not matter, the bar follows the graph.
 
@@ -595,6 +597,8 @@ The tick labels are numbers and never go through this.
 ### Format toolbar
 
 The **Text format** toolbar has a row of its own and is always shown; its buttons are greyed out until a graph is in front. It edits the text you have selected on the graph or are editing.
+
+The numbers of an axis are selected too: click on them (a click on the line or the tick marks selects the axis), and <kbd>Ctrl</kbd>+click adds them to titles and legends, so that one size or **Bold** applies to all. The toolbar sets their font, size, **Bold**, **Italic** and color; the line and tick marks keep theirs. <kbd>Del</kbd> hides the numbers (**Ctrl+Z** or **Show tick labels** brings them back), <kbd>Ctrl</kbd>+drag on them still moves that scale, and a double-click still opens the axis settings.
 
 - It has **Bold**, **Italic**, **Subscript**, **Superscript** and **Math** buttons.
 - Fira Sans and Noto Sans have both a bold and an italic face. Libertinus Sans has no bold italic face: bold and italic together show italic at regular weight, and the status bar says so in orange ("Libertinus Sans has no bold italic face: shown in italic."). The same message appears for an installed font that lacks the face you asked for, and when you pick a font (in **Font**, in the font of the whole graph in Graph Properties, or through a theme) under text that is already bold and italic and the new font lacks that face.

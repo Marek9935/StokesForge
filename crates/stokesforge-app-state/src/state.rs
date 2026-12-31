@@ -8523,6 +8523,14 @@ impl AppState {
                         panel,
                         None,
                     ),
+                    T::Text(TextTarget::TickLabels { panel, side }) => (
+                        PlotSettingsTab::Axes,
+                        Some(PlotAxis::from_side(cell_sides::place_of(
+                            &spec, panel, side,
+                        ))),
+                        panel,
+                        None,
+                    ),
                     T::Axis(axis) => (
                         PlotSettingsTab::Axes,
                         Some(PlotAxis::from_side(cell_sides::place_of(

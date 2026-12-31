@@ -422,7 +422,8 @@ fn take_look(axis: &mut AxisSpec, base: &AxisSpec) {
     axis.tick_length = base.tick_length;
     axis.minor_tick_length = base.minor_tick_length;
     axis.tick_width = base.tick_width;
-    axis.tick_label_size = base.tick_label_size;
+    axis.set_tick_font(&base.tick_font());
+    axis.tick_label_color = base.tick_label_color.clone();
 }
 
 /// Adds an overlay with `axes` on the ordinary layer `base` and returns its
@@ -3359,6 +3360,10 @@ mod y_side_tests {
         base_left.auto_range = false;
         (base_left.range_min, base_left.range_max) = (Some(1.0), Some(2.0));
         base_left.tick_color = "#ff0000".into();
+        base_left.tick_label_family = "Libertinus Serif".into();
+        base_left.tick_label_bold = true;
+        base_left.tick_label_italic = true;
+        base_left.tick_label_color = "#0000ff".into();
         base_left.title_font = TextFont {
             size: Some(21.0),
             ..TextFont::default()
@@ -3373,6 +3378,8 @@ mod y_side_tests {
         assert_eq!(spec.panels[1].series[0], original.panels[0].series[1]);
         let right = &spec.panels[1].left;
         assert_eq!(right.tick_color, "#ff0000");
+        assert_eq!(right.tick_font(), original.panels[0].left.tick_font());
+        assert_eq!(right.tick_label_color, "#0000ff");
         assert_eq!(right.title_font, original.panels[0].left.title_font);
         assert!(!right.minor_ticks);
         assert!(right.label.is_empty() && right.auto_range && right.reference_lines.is_empty());

@@ -1017,6 +1017,7 @@ plot-target-color-bar = Color Bar
 
 plot-color-auto-contrast = Auto (contrasts with background)
 plot-color-auto-graph = Auto (graph color)
+plot-color-auto-axis = Auto (axis color)
 plot-color-auto-white = Auto (white)
 plot-color-same-as-line = Same as line
 
@@ -1034,6 +1035,8 @@ plot-axes-title-size = Axis title size
     .hint = Size of the axis title, in points. Auto follows the Text scale
 plot-axes-tick-label-size = Tick label size
     .hint = Size of the numbers of this axis, in points. Auto follows the Text scale
+plot-axes-tick-label-color = Tick label color
+    .hint = Color of the numbers of this axis; the axis line and tick marks keep the axis color
 plot-general-background = Background
     .hint = On a dark background, Auto colors turn white
 plot-general-text-color = Text color
@@ -1186,7 +1189,7 @@ plot-axes-tick-both = Both sides
 plot-axes-show-mirror = Show mirror axis
     .hint = Same scale as the opposite axis. Only the top one can have a title, with a unit
 plot-axes-color = Axis color
-    .hint = Axis line, ticks and numbers; gridlines use it, faded
+    .hint = Axis line, ticks and numbers (unless set in Labels); gridlines use it, faded
 
 # Series tab
 
