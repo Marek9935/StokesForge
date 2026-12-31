@@ -4596,6 +4596,8 @@ pub struct AppState {
     /// to overwrite edited values (#253).
     pending_transpose_relink: Option<NodeId>,
     pending_follow_rows: Option<transpose::FollowRowsOffer>,
+    /// See [`transpose::TransposeXMemo`].
+    transpose_x_memo: std::cell::RefCell<Option<transpose::TransposeXMemo>>,
     /// The export (or copy) of a graph that shows out-of-date series,
     /// waiting for the user's answer (#198).
     pending_stale_export: Option<Action>,
@@ -4869,6 +4871,7 @@ impl AppState {
             analysis_rows_macro: false,
             pending_transpose_relink: None,
             pending_follow_rows: None,
+            transpose_x_memo: std::cell::RefCell::new(None),
             pending_stale_export: None,
             column_use: None,
             pending_full_copy: None,

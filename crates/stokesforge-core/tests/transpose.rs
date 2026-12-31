@@ -1469,3 +1469,59 @@ fn a_column_the_user_changed_is_not_relabelled() {
     assert_eq!(name(&project, cols[2]), "450 nm");
     assert_eq!(x_prime(&project, cols[2]), Some(7.0));
 }
+
+/// (#784) Switching a stale sheet to the X value takes the value its data were
+/// read at, not the one its row holds now. Witness: the value of the row.
+#[test]
+fn a_stale_sheet_switches_to_the_value_of_the_data_it_holds() {
+    let (mut project, sheet, _) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows_by_number(sheet, &[1]).unwrap();
+    project.set_transpose_auto(t, false).unwrap();
+    let column = children(&project, t)[1];
+    insert_on_top(&mut project, sheet);
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    project.recalculate_transpose(t).unwrap();
+    assert_eq!(name(&project, column), "450 nm");
+    assert_eq!(values(&project, column), vec![1.0, 11.0]);
+}
+
+/// (#784) A column named after its row number takes the value's name and x'
+/// when the sheet switches to the X value; a renamed one keeps its name.
+/// Witness: "Row 2" left without x'.
+#[test]
+fn switching_to_the_value_names_the_row_number_columns() {
+    let (mut project, sheet, x) = with_x("nm", &[f64::NAN, f64::NAN]);
+    let t = project.transpose_rows_by_number(sheet, &[0, 1]).unwrap();
+    let cols = children(&project, t);
+    project.rename(cols[1], "Peak").unwrap();
+    rewrite(&mut project, x, &[400.0, 450.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(name(&project, cols[2]), "Row 2");
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    assert_eq!(name(&project, cols[1]), "Peak");
+    assert_eq!(name(&project, cols[2]), "450 nm");
+    assert_eq!(long_name(&project, cols[2]), "450 nm of Sheet1");
+    assert_eq!(x_prime(&project, cols[2]), Some(450.0));
+}
+
+/// (#784) Without any X value to follow, the choice is refused and nothing
+/// changes. Witness: the mode accepted.
+#[test]
+fn a_sheet_without_any_x_value_cannot_follow_one() {
+    let mut f = fixture();
+    let t = f.project.transpose_rows(f.sheet, &[1]).unwrap();
+    let before = f.project.tree().clone();
+    let expected = CoreError::TransposeNoXValue {
+        source_sheet: "Sheet1".into(),
+    };
+    let link = f.project.tree().transpose_link(t).unwrap();
+    assert_eq!(
+        link.value_follow_refusal(f.project.tree()),
+        Some(expected.clone())
+    );
+    assert_eq!(
+        f.project.set_transpose_follow(t, FollowMode::XValue),
+        Err(expected)
+    );
+    assert_eq!(f.project.tree(), &before);
+}

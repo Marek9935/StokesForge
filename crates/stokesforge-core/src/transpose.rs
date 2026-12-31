@@ -222,6 +222,35 @@ impl TransposeLink {
         followed.find_map(|r| grids.row_of(tree, r).err())
     }
 
+    /// Why this sheet cannot follow X values at all (#784): none of its
+    /// columns holds one or has one on its row (no X column, only text, empty
+    /// or date-time cells). `None` if at least one could.
+    pub fn value_follow_refusal(&self, tree: &Tree) -> Option<CoreError> {
+        if self.rows.iter().any(|r| r.value.is_some()) {
+            return None;
+        }
+        let mut live = self
+            .rows
+            .iter()
+            .filter_map(|r| Some((r, tree.node(r.column)?.as_column()?)))
+            .peekable();
+        let usable = if live.peek().is_none() {
+            !read_x_inputs(tree, self.source).is_empty()
+        } else {
+            let grids = XGrids::new(tree, &read_inputs(tree, self.source));
+            // Grids that disagree have values: the choice says why it refuses.
+            live.any(|(r, column)| {
+                held_value(column.meta()).is_some() || !matches!(grids.row_x(tree, r.row), Ok(None))
+            })
+        };
+        (!usable).then(|| CoreError::TransposeNoXValue {
+            source_sheet: tree
+                .node(self.source)
+                .map(|n| n.name().to_string())
+                .unwrap_or_default(),
+        })
+    }
+
     /// The link read no x' at all (#493): its x' column holds the rank
     /// 1, 2, 3... of the Y columns, not x' values of the source.
     pub fn is_index_mode(&self) -> bool {
@@ -636,6 +665,24 @@ fn carries_value_label(name: &str, long_name: &str, value: f64) -> bool {
     }
 }
 
+/// The X value the data of a column were read at, when its x' is the one the
+/// link wrote: the long name states it (#784).
+fn held_value(meta: &ColumnMeta) -> Option<f64> {
+    let value = meta.x_prime?;
+    let rest = meta.long_name.strip_prefix(&format_exact(value))?;
+    (rest.starts_with(' ') && rest.contains(" of ")).then_some(value)
+}
+
+/// Whether `name` and `long_name` are still those of a column named after its
+/// row number: "Row 2" or "Row 2 2", "Row 2 of Sheet1".
+fn carries_row_label(name: &str, long_name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("Row ") else {
+        return false;
+    };
+    let number = rest.split(' ').next().unwrap_or_default();
+    number.parse::<usize>().is_ok() && long_name.starts_with(&format!("Row {number} of "))
+}
+
 /// The refusal a transposition of `rows` of `source` would meet because of the
 /// X values (#784): grids that disagree, or a value present twice. `None` when
 /// the sheet follows, or would follow, the row number. The interface offers
@@ -980,10 +1027,22 @@ impl Project {
     }
 
     /// Chooses what the "row" columns of the transposed sheet `sheet` follow
-    /// (#784). To the X value: each column takes the value of the row it reads,
-    /// refused like a transposition if one is ambiguous. Atomic. The values are
-    /// not touched here: the session pass follows right after the command.
+    /// (#784). To the X value: each column takes the value its data were read
+    /// at (its x'), else that of its row; a column named after its row number
+    /// takes the name and x' of that value. Refused like a transposition if a
+    /// value is ambiguous, and if no column has one
+    /// ([`TransposeLink::value_follow_refusal`]). Atomic. The values are not
+    /// touched here: the session pass follows right after the command.
     pub fn set_transpose_follow(&mut self, sheet: NodeId, follow: FollowMode) -> CoreResult<()> {
+        let before = self.tree().clone();
+        let result = self.set_transpose_follow_inner(sheet, follow);
+        if result.is_err() {
+            self.replace_tree(before);
+        }
+        result
+    }
+
+    fn set_transpose_follow_inner(&mut self, sheet: NodeId, follow: FollowMode) -> CoreResult<()> {
         let mut link =
             self.tree().transpose_link(sheet).cloned().ok_or_else(|| {
                 CoreError::Structure(format!("{sheet} is not a transposed sheet"))
@@ -992,12 +1051,37 @@ impl Project {
             FollowMode::RowNumber => follow_row_numbers(&mut link),
             FollowMode::XValue if link.follow == FollowMode::XValue => {}
             FollowMode::XValue => {
+                if let Some(refusal) = link.value_follow_refusal(self.tree()) {
+                    return Err(refusal);
+                }
                 let grids = XGrids::new(self.tree(), &read_inputs(self.tree(), link.source));
+                let mut unnamed = Vec::new();
                 for entry in &mut link.rows {
-                    if self.tree().node(entry.column).is_some() {
-                        entry.value = grids.clicked(self.tree(), entry.row)?.map(f64::to_bits);
+                    let Some(node) = self.tree().node(entry.column) else {
+                        continue;
+                    };
+                    let Some(meta) = node.as_column().map(Column::meta) else {
+                        continue;
+                    };
+                    // A stale sheet holds the data of an earlier read: its
+                    // x', not what its row holds now.
+                    let value = match held_value(meta) {
+                        Some(held) => {
+                            entry.row = grids.find(self.tree(), held)?;
+                            Some(held)
+                        }
+                        None => grids.clicked(self.tree(), entry.row)?,
+                    };
+                    entry.value = value.map(f64::to_bits);
+                    if value.is_some()
+                        && meta.x_prime.is_none()
+                        && carries_row_label(node.name(), &meta.long_name)
+                    {
+                        unnamed.push((entry.column, meta.clone(), entry.row));
                     }
                 }
+                let source_name = self.tree().get(link.source)?.name().to_string();
+                self.rename_row_columns(sheet, &source_name, &grids, unnamed)?;
                 if link.x_inputs.is_none() {
                     link.x_inputs = tracked_x_inputs(self.tree(), link.source);
                 }
@@ -1222,6 +1306,18 @@ impl Project {
             }
             moved.push((entry.column, meta.clone(), row));
         }
+        self.rename_row_columns(sheet, source_name, grids, moved)
+    }
+
+    /// Gives each column the name, long name and x' of the row it now reads.
+    /// Returns whether there was one.
+    fn rename_row_columns(
+        &mut self,
+        sheet: NodeId,
+        source_name: &str,
+        grids: &XGrids,
+        moved: Vec<(NodeId, ColumnMeta, usize)>,
+    ) -> CoreResult<bool> {
         // All old names are freed first: a column often takes the value its
         // neighbour had, and must not be numbered "(2)" for it.
         for (column, ..) in &moved {

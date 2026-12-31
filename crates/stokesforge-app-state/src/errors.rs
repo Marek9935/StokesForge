@@ -115,6 +115,10 @@ pub mod model {
                 letter = letter.as_str(),
                 name = name.as_str()
             ),
+            CoreError::TransposeNoXValue { source_sheet } => tr!(
+                "error-model-transpose-no-x-value",
+                source = source_sheet.as_str()
+            ),
             CoreError::TransposeValueDuplicated {
                 value,
                 letter,
@@ -212,6 +216,9 @@ pub mod model {
                     letter: "B".into(),
                     name: "S0".into(),
                 },
+                CoreError::TransposeNoXValue {
+                    source_sheet: "Sheet1".into(),
+                },
                 CoreError::TransposeValueDuplicated {
                     value: "450".into(),
                     letter: "A".into(),
@@ -227,7 +234,7 @@ pub mod model {
                     other_value: "451".into(),
                 })),
             ];
-            let mut seen = [false; 19];
+            let mut seen = [false; 20];
             for sample in &samples {
                 let index = match sample {
                     CoreError::InvalidName(_) => 0,
@@ -249,6 +256,7 @@ pub mod model {
                     CoreError::TransposeNoXColumn { .. } => 16,
                     CoreError::TransposeValueDuplicated { .. } => 17,
                     CoreError::TransposeXDisagrees(_) => 18,
+                    CoreError::TransposeNoXValue { .. } => 19,
                 };
                 seen[index] = true;
             }

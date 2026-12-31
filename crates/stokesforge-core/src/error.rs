@@ -151,6 +151,12 @@ pub enum CoreError {
         /// Name of the Y column.
         name: String,
     },
+    /// No column of a transposed sheet has an X value to follow (#784).
+    #[error("cannot transpose: no X value to follow in {source_sheet}")]
+    TransposeNoXValue {
+        /// Name of the source sheet.
+        source_sheet: String,
+    },
     /// An X value to follow is on several rows of an X column (#784).
     #[error("cannot transpose: {value} is on several rows of column {letter} ({name})")]
     TransposeValueDuplicated {

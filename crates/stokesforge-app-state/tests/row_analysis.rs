@@ -830,6 +830,9 @@ fn relink_with_a_missing_value_is_refused_before_the_confirmation() {
         status.is_error() && status.text.contains("460"),
         "{status:?}"
     );
+    // What the banner reads follows the snapshot (witness: a memo never dropped).
+    set(&mut s, vec![450.0, 460.0]);
+    assert_eq!(s.state.transpose_info(sheet).unwrap().missing, None);
 }
 
 /// (#784) An offer left waiting does not survive its project. Witness: the

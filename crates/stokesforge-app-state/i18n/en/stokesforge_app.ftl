@@ -1873,6 +1873,7 @@ error-model-calculated-column-read-only = This column is produced by a calculati
 error-model-transpose-no-x-prime = Column { $letter } ({ $name }) has no x' value. Set one to transpose a row
 error-model-transpose-value-not-found = { $value } is not found in column { $letter } ({ $name })
 error-model-transpose-no-x-column = Column { $letter } ({ $name }) has no X column to find { $value } in
+error-model-transpose-no-x-value = { $source } gives no X value to follow: a Y column has no X column, or these rows hold no number in it
 error-model-transpose-value-duplicated = { $value } is on several rows of column { $letter } ({ $name })
 error-model-transpose-x-disagrees = On row { $row }, column { $letter } ({ $name }) holds { $value } and column { $other_letter } ({ $other_name }) holds { $other_value }
 error-model-transpose-source-reads-it = Column { $letter } of { $source } calculates from { $sheet }. Remove that formula to follow

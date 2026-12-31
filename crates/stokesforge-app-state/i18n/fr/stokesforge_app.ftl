@@ -1872,6 +1872,7 @@ error-model-calculated-column-read-only = Cette colonne est produite par un calc
 error-model-transpose-no-x-prime = La colonne { $letter } ({ $name }) n'a pas de x'. Lui en donner un pour transposer une ligne
 error-model-transpose-value-not-found = { $value } est introuvable dans la colonne { $letter } ({ $name })
 error-model-transpose-no-x-column = La colonne { $letter } ({ $name }) n'a pas de colonne X où trouver { $value }
+error-model-transpose-no-x-value = { $source } ne donne aucune valeur de X à suivre : une colonne Y n'a pas de colonne X, ou ces lignes n'y contiennent pas de nombre
 error-model-transpose-value-duplicated = { $value } est sur plusieurs lignes de la colonne { $letter } ({ $name })
 error-model-transpose-x-disagrees = À la ligne { $row }, la colonne { $letter } ({ $name }) contient { $value } et la colonne { $other_letter } ({ $other_name }) contient { $other_value }
 error-model-transpose-source-reads-it = La colonne { $letter } de { $source } calcule depuis { $sheet }. Retirer cette formule pour suivre

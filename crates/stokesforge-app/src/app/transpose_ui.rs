@@ -206,7 +206,7 @@ pub(super) fn transpose_banner(
             actions.push(Action::SetTransposeAuto { sheet, auto });
         }
         if !follow_below {
-            follow_choice(ui, sheet, info.follow, &follow_label, actions);
+            follow_choice(ui, sheet, &info, &follow_label, actions);
         }
         if let Some(text) = state_text {
             ui.scope(|ui| {
@@ -226,7 +226,7 @@ pub(super) fn transpose_banner(
     if follow_below {
         ui.allocate_ui_with_layout(row, layout, |ui| {
             ui.add_space(theme::SPACE_ITEM);
-            follow_choice(ui, sheet, info.follow, &tr!("transpose-follow"), actions);
+            follow_choice(ui, sheet, &info, &tr!("transpose-follow"), actions);
         });
     }
     if let Some(galley) = second_line {
@@ -247,11 +247,12 @@ pub(super) fn transpose_banner(
 /// Width of the "Follows" list.
 const FOLLOW_COMBO_WIDTH: f32 = 110.0;
 
-/// "Follows: X value / Row number" (#784).
+/// "Follows: X value / Row number" (#784). Without any X value to follow,
+/// "X value" is greyed with its reason and the list shows "Row number".
 fn follow_choice(
     ui: &mut egui::Ui,
     sheet: NodeId,
-    current: FollowMode,
+    info: &TransposeInfo,
     label: &str,
     actions: &mut Vec<Action>,
 ) {
@@ -261,13 +262,28 @@ fn follow_choice(
     };
     ui.label(label)
         .on_hover_text(tr!("transpose-follow", "hint"));
+    let current = if info.value_blocked.is_some() {
+        FollowMode::RowNumber
+    } else {
+        info.follow
+    };
     let mut follow = current;
     egui::ComboBox::from_id_salt(("transpose_follow", sheet))
         .width(FOLLOW_COMBO_WIDTH)
         .selected_text(name(follow))
         .show_ui(ui, |ui| {
             for mode in [FollowMode::XValue, FollowMode::RowNumber] {
-                ui.selectable_value(&mut follow, mode, name(mode));
+                let reason = match mode {
+                    FollowMode::XValue => info.value_blocked.as_deref(),
+                    FollowMode::RowNumber => None,
+                };
+                let choice = egui::Button::selectable(follow == mode, name(mode));
+                let response = ui
+                    .add_enabled(reason.is_none(), choice)
+                    .on_disabled_hover_text(reason.unwrap_or_default());
+                if response.clicked() {
+                    follow = mode;
+                }
             }
         })
         .response
@@ -810,5 +826,51 @@ mod tests {
         );
         galley_of(&output, &tr!("transpose-follow"));
         galley_of(&output, &tr!("transpose-follow-value"));
+    }
+
+    /// (#784) A Y column has no X column: the list shows "Row number" and
+    /// "X value" cannot be chosen. Witness: the list showing the link's mode,
+    /// the choice enabled.
+    #[test]
+    fn without_any_x_value_the_list_shows_row_number_and_greys_x_value() {
+        let mut project = Project::new("T").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let source = project.tree().children(book).unwrap()[0];
+        let mut x = Column::from_f64(&[400.0, 450.0]);
+        x.set_meta(ColumnMeta {
+            role: stokesforge_core::ColumnRole::X,
+            ..ColumnMeta::default()
+        });
+        for (name, column) in [
+            ("S0", Column::from_f64(&[1.0, 2.0])),
+            ("Wavelength", x),
+            ("S1", Column::from_f64(&[3.0, 4.0])),
+        ] {
+            project
+                .add_column(source, None, Some(name), column)
+                .unwrap();
+        }
+        let sheet = project.transpose_rows(source, &[1]).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "t.stf".into()).unwrap();
+        let info = state.transpose_info(sheet).unwrap();
+        assert_eq!(info.follow, FollowMode::XValue);
+        assert!(info.value_blocked.is_some());
+        let ctx = context();
+        let mut actions = Vec::new();
+        let banner = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
+            transpose_banner(ui, &state, sheet, actions);
+        };
+        let shapes = image(&ctx, Vec::new(), |ui| banner(ui, &mut actions));
+        let list = text_exact(&texts(&shapes), &tr!("transpose-follow-row")).center;
+        click(&ctx, list, egui::PointerButton::Primary, |ui| {
+            banner(ui, &mut actions)
+        });
+        let shapes = image(&ctx, Vec::new(), |ui| banner(ui, &mut actions));
+        let choice = text_exact(&texts(&shapes), &tr!("transpose-follow-value")).center;
+        click(&ctx, choice, egui::PointerButton::Primary, |ui| {
+            banner(ui, &mut actions)
+        });
+        assert!(actions.is_empty(), "{actions:?}");
     }
 }

@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use stokesforge_commands::{Command, HistoryLabel, MacroKind};
 use stokesforge_core::{
     spreadsheet_name, transpose_value_refusal, ColumnRole, CoreError, FollowMode, NodeId,
-    SeriesRef, Tree,
+    SeriesRef, TransposeLink, Tree,
 };
 
 use super::{history_text, AppState};
@@ -88,6 +88,23 @@ pub struct TransposeInfo {
     /// Why a followed X value cannot be read any more, whether the box is
     /// checked or not (#784). The sheet is then out of date.
     pub missing: Option<String>,
+    /// Why the sheet cannot follow X values at all (#784): the choice is
+    /// greyed. `None` if it can.
+    pub value_blocked: Option<String>,
+}
+
+/// What the X columns say of the transposed sheets (#784), for one snapshot:
+/// the banner asks several times per frame and each answer indexes them.
+pub(super) struct TransposeXMemo {
+    revision: stokesforge_session::Revision,
+    epoch: u64,
+    sheets: HashMap<NodeId, TransposeXFacts>,
+}
+
+#[derive(Clone)]
+struct TransposeXFacts {
+    missing: Option<CoreError>,
+    value_blocked: Option<CoreError>,
 }
 
 /// The rows of each source sheet, one `TransposeRows` each, in the order the
@@ -191,6 +208,7 @@ impl AppState {
                     })
             })
             .flatten();
+        let facts = self.transpose_x_facts(sheet, link, state.stale);
         Some(TransposeInfo {
             source: link.source,
             source_name: tree.node(link.source)?.name().to_string(),
@@ -200,12 +218,42 @@ impl AppState {
             auto_blocked,
             stuck,
             follow: link.follow,
-            missing: state
-                .stale
-                .then(|| link.missing_value(tree))
-                .flatten()
+            missing: facts
+                .missing
+                .map(|error| errors::model::error_message(&error)),
+            value_blocked: facts
+                .value_blocked
                 .map(|error| errors::model::error_message(&error)),
         })
+    }
+
+    fn transpose_x_facts(
+        &self,
+        sheet: NodeId,
+        link: &TransposeLink,
+        stale: bool,
+    ) -> TransposeXFacts {
+        let (revision, epoch) = (self.snapshot.revision, self.snapshot.epoch);
+        let mut memo = self.transpose_x_memo.borrow_mut();
+        if !memo
+            .as_ref()
+            .is_some_and(|memo| memo.revision == revision && memo.epoch == epoch)
+        {
+            *memo = None;
+        }
+        let memo = memo.get_or_insert_with(|| TransposeXMemo {
+            revision,
+            epoch,
+            sheets: HashMap::new(),
+        });
+        let tree = &self.snapshot.tree;
+        memo.sheets
+            .entry(sheet)
+            .or_insert_with(|| TransposeXFacts {
+                missing: stale.then(|| link.missing_value(tree)).flatten(),
+                value_blocked: link.value_follow_refusal(tree),
+            })
+            .clone()
     }
 
     /// The sheet whose update is waiting for confirmation to overwrite edited

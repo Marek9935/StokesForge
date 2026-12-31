@@ -91,6 +91,7 @@ impl HostError {
             | CoreError::TransposeNotNumeric { .. }
             | CoreError::TransposeValueNotFound { .. }
             | CoreError::TransposeNoXColumn { .. }
+            | CoreError::TransposeNoXValue { .. }
             | CoreError::TransposeValueDuplicated { .. }
             | CoreError::TransposeXDisagrees { .. } => HostError::InvalidValue(error.to_string()),
             // #463, #484: a formula or a calculation that would read the checked
