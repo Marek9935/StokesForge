@@ -211,14 +211,14 @@ fn b11_the_loader_rejects_what_the_mutation_api_rejects() {
 /// (`Book1`, `Graph1`…) is skipped, never refused as a duplicate.
 #[test]
 fn the_automatic_name_generator_skips_a_sibling_folder_of_the_same_name() {
-    for prefix in ["Book", "MBook", "Note", "Graph"] {
+    for prefix in ["Book", "Settings", "Note", "Graph"] {
         let mut project = Project::new("P").unwrap();
         let root = project.root();
         let folder_name = format!("{prefix}1");
         let folder = project.add_folder(root, &folder_name).unwrap();
         let id = match prefix {
             "Book" => project.add_workbook(root, None),
-            "MBook" => project.add_matrix(root, None),
+            "Settings" => project.add_script_settings(root, None, ""),
             "Note" => project.add_note(root, None, ""),
             _ => project.add_graph(root, None, Default::default()),
         }
@@ -238,14 +238,14 @@ fn the_automatic_name_generator_skips_a_sibling_folder_of_the_same_name() {
 /// #437: a folder of another parent does not shift the generated number.
 #[test]
 fn a_folder_of_another_parent_does_not_shift_the_generated_number() {
-    for prefix in ["Book", "MBook", "Note", "Graph"] {
+    for prefix in ["Book", "Settings", "Note", "Graph"] {
         let mut project = Project::new("P").unwrap();
         let root = project.root();
         let other = project.add_folder(root, "Other").unwrap();
         project.add_folder(other, &format!("{prefix}1")).unwrap();
         let id = match prefix {
             "Book" => project.add_workbook(root, None),
-            "MBook" => project.add_matrix(root, None),
+            "Settings" => project.add_script_settings(root, None, ""),
             "Note" => project.add_note(root, None, ""),
             _ => project.add_graph(root, None, Default::default()),
         }

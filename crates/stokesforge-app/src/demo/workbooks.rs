@@ -1,6 +1,6 @@
 //! The demo workbooks: `Book1` (the example script's: its letters and values
 //! do not change) and the `Workbooks` folder (the column types, the
-//! measurements that feed the graphs, a matrix, a note).
+//! measurements that feed the graphs, a note).
 //!
 //! Everything is built on a fresh `Project`, **before** `Session::spawn`
 //! (invariant 1: this is not a mutation of a session's model). Formula columns
@@ -400,7 +400,7 @@ StokesForge demo project.\n\
 Book1 / Graph1: the example script's workbook (Sheet1!A, a missing value, \
 columns of different lengths, a kinetics sheet to drag rows from).\n\
 Workbooks: Types (one example of each column type, formulas), Measurements \
-(the graphs' data), a matrix, this note.\n\
+(the graphs' data), this note.\n\
 Analysis: one workbook per computation family (baseline, correction, integral, \
 fits, peaks, reconvolution, deconvolution); Integrate, FitPolynomial and \
 FitGaussian already have their calculation, visible in the Results pane.\n\
@@ -409,7 +409,7 @@ Graphs: Panels, Axes, PlotTypes, Annotations, Groups, Rows.\n\
 Everything is built by the code (no file); the noise has a fixed seed, so it \
 is the same at every launch.";
 
-/// The `Workbooks` folder: `Types`, `Measurements`, a matrix and the note.
+/// The `Workbooks` folder: `Types`, `Measurements` and the note.
 pub(super) fn folder(project: &mut Project) -> anyhow::Result<Measures> {
     let root = project.root();
     let folder = project
@@ -417,9 +417,6 @@ pub(super) fn folder(project: &mut Project) -> anyhow::Result<Measures> {
         .context("Workbooks folder")?;
     types(project, folder)?;
     let measures = measures(project, folder)?;
-    project
-        .add_matrix(folder, Some("Matrix"))
-        .context("demo matrix")?;
     project
         .add_note(folder, Some("ReadMe"), NOTE)
         .context("demo note")?;

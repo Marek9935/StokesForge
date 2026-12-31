@@ -707,6 +707,10 @@ impl Project {
                     for input in &mut link.inputs {
                         input.column = renumber(input.column);
                     }
+                    for read in link.x_inputs.iter_mut().flatten() {
+                        read.y = renumber(read.y);
+                        read.x = renumber(read.x);
+                    }
                     Arc::make_mut(&mut self.tree)
                         .transposes_mut()
                         .insert(new_sheet, Arc::new(link));
@@ -748,7 +752,7 @@ impl Project {
     /// workbook of its first series ("Book1 plot", "Book1 plot 2"…, see
     /// [`Project::next_graph_name`]), or first free "GraphN" without series.
     ///
-    /// Unlike `add_workbook`/`add_matrix`/`add_note`, the content
+    /// Unlike `add_workbook`/`add_note`, the content
     /// is a required parameter — same choice as [`Project::add_column`]
     /// for the same reason: a graph without a spec describes nothing more
     /// than an empty window, better to make it explicit at the call than
@@ -775,20 +779,6 @@ impl Project {
             NodeKind::Graph {
                 meta: WindowMeta::default(),
                 spec,
-            },
-        )
-    }
-
-    /// Adds a matrix. `name: None` → first free "MBookN".
-    pub fn add_matrix(&mut self, parent: NodeId, name: Option<&str>) -> CoreResult<NodeId> {
-        let name = self.window_name(parent, name, "MBook");
-        let index = self.tree.children(parent)?.len();
-        self.insert_node(
-            parent,
-            index,
-            &name,
-            NodeKind::Matrix {
-                meta: WindowMeta::default(),
             },
         )
     }

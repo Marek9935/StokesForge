@@ -7,7 +7,8 @@
 //!
 //! - **read back**: the file reads back and gives the expected project, with
 //!   its view tables and a clean report;
-//! - **drift**: saving the project gives exactly the bytes of the file. A
+//! - **drift**: saving the project gives exactly the bytes of the file, less the
+//!   retired matrix node it holds (#785). A
 //!   change to the written format therefore goes through a decision: the
 //!   version number goes up (the old witness freezes in its `vN/` folder), or
 //!   the change is additive and the witness is regenerated.
@@ -41,6 +42,36 @@ fn witnesses_dir() -> PathBuf {
 
 fn v1_file() -> PathBuf {
     witnesses_dir().join("v1/project.stf")
+}
+
+/// Format 2 (#784): only a file with a column that follows an X value.
+fn v2_file() -> PathBuf {
+    witnesses_dir().join("v2/project.stf")
+}
+
+/// [`witness_project`] and a transposed sheet that follows an X value: what
+/// makes a file of format 2.
+fn witness_v2_project() -> (Project, ViewTables) {
+    let (mut project, views) = witness_project();
+    let root = project.root();
+    let book = project
+        .add_workbook(root, Some("Cinétique"))
+        .expect("workbook");
+    let source = project.tree().children(book).expect("sheet")[0];
+    let x = add_column(&mut project, source, "Onde", &[400.0, 450.0]);
+    project
+        .set_column_meta(
+            x,
+            ColumnMeta {
+                role: ColumnRole::X,
+                unit: "nm".into(),
+                ..Default::default()
+            },
+        )
+        .expect("role set");
+    add_column(&mut project, source, "A", &[0.25, 0.5]);
+    project.transpose_rows(source, &[1]).expect("transposed");
+    (project, views)
 }
 
 fn add_column(project: &mut Project, sheet: NodeId, name: &str, values: &[f64]) -> NodeId {
@@ -589,7 +620,10 @@ fn witness_project() -> (Project, ViewTables) {
 }
 
 fn witness_project_bytes() -> Vec<u8> {
-    let (project, views) = witness_project();
+    bytes_of(witness_project())
+}
+
+fn bytes_of((project, views): (Project, ViewTables)) -> Vec<u8> {
     let dir = tempfile::tempdir().expect("temporary directory");
     let path = dir.path().join("project.stf");
     save_with_geometries(&project, &views, &path).expect("save");
@@ -598,7 +632,10 @@ fn witness_project_bytes() -> Vec<u8> {
 
 /// `path` reads back clean as [`witness_project`].
 fn assert_reads_as_the_witness_project(path: &std::path::Path) {
-    let (mut expected, expected_views) = witness_project();
+    assert_reads_as(path, witness_project());
+}
+
+fn assert_reads_as(path: &std::path::Path, (mut expected, expected_views): (Project, ViewTables)) {
     // The axis unit of the fixture reads back folded into its title (#506); the
     // file itself keeps writing it (the next test).
     let root = expected.root();
@@ -623,6 +660,17 @@ fn assert_reads_as_the_witness_project(path: &std::path::Path) {
     assert_eq!(read_back.next_id_hint(), expected.next_id_hint());
     assert_eq!(views.window_geometries, expected_views.window_geometries);
     assert_eq!(views.column_widths, expected_views.column_widths);
+}
+
+#[test]
+fn the_v2_witness_reads_back_and_is_what_is_written() {
+    assert_reads_as(&v2_file(), witness_v2_project());
+    let file = std::fs::read(v2_file()).expect("witness present");
+    assert_eq!(file[4..8], 2u32.to_le_bytes());
+    assert!(
+        bytes_of(witness_v2_project()) == file,
+        "format 2 drifted, see docs/persistence.md, « Version rule »"
+    );
 }
 
 #[test]
@@ -893,8 +941,13 @@ fn a_file_written_before_the_graph_text_settings_reads_back_unchanged() {
 #[test]
 fn the_written_format_does_not_drift_without_a_version_change() {
     let file = std::fs::read(v1_file()).expect("witness present");
+    let (expected, removed) = common::without_the_matrix(&file);
+    // The one difference with the file: the matrix of the witness (#785), its
+    // record and its entry in the root. A regeneration of the witness drops
+    // them: this step then goes.
+    assert_eq!(removed, 1);
     assert!(
-        witness_project_bytes() == file,
+        witness_project_bytes() == expected,
         "the written format changed: if intended, bump the version number \
          (removal, rename, change of meaning) or regenerate the witness \
          (addition), see docs/persistence.md, « Version rule »"
@@ -1445,9 +1498,13 @@ fn regenerate() {
         std::env::var_os("STOKESFORGE_REGENERATE_WITNESSES").is_some(),
         "set STOKESFORGE_REGENERATE_WITNESSES=1"
     );
-    let path = v1_file();
-    std::fs::create_dir_all(path.parent().expect("folder")).expect("creation");
-    std::fs::write(&path, witness_project_bytes()).expect("write");
+    for (path, bytes) in [
+        (v1_file(), witness_project_bytes()),
+        (v2_file(), bytes_of(witness_v2_project())),
+    ] {
+        std::fs::create_dir_all(path.parent().expect("folder")).expect("creation");
+        std::fs::write(&path, bytes).expect("write");
+    }
 }
 
 /// The V1 witness as it was before the linear combination (#644): the

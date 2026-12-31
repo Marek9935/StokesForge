@@ -759,7 +759,13 @@ pub(super) fn annotation_editor_ui(
                         Some(&tr!("plot-color-auto-graph")),
                         &mut env,
                     );
-                    ui.label(tr!("plot-text-size"));
+                    crate::toolbar::size_icon(ui, |response| {
+                        response.on_hover_text(format!(
+                            "{}\n{}",
+                            tr!("format-size"),
+                            tr!("format-size", "hint")
+                        ));
+                    });
                     // Same as the format bar: "Auto (N)" with the size really
                     // drawn (#545) while the text follows the graph.
                     let mut size = (!editor.draft.follows_graph_size).then_some(editor.draft.size);

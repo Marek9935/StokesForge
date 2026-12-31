@@ -5,10 +5,10 @@
 //! (`state/transpose.rs`); here, only painting and gestures.
 
 use eframe::egui;
-use stokesforge_core::NodeId;
+use stokesforge_core::{FollowMode, NodeId};
 
 use super::dialogs::{modal_confirm, ConfirmOutcome, PlainSize};
-use stokesforge_app_state::state::{Action, AppState};
+use stokesforge_app_state::state::{Action, AppState, TransposeInfo};
 use stokesforge_app_state::tr;
 use stokesforge_widgets::tab_strip::TAB_STRIP_HEIGHT;
 use stokesforge_widgets::theme;
@@ -27,8 +27,12 @@ fn reason_galley(
     sheet: NodeId,
     width: f32,
 ) -> Option<std::sync::Arc<egui::Galley>> {
-    let reason = state.transpose_info(sheet)?.stuck?;
-    let color = theme::stale_color(ui.visuals().dark_mode);
+    let info = state.transpose_info(sheet)?;
+    // A followed X value that is gone is red (#784), before any other reason.
+    let (reason, color) = match info.missing {
+        Some(missing) => (missing, ui.visuals().error_fg_color),
+        None => (info.stuck?, theme::stale_color(ui.visuals().dark_mode)),
+    };
     let font = egui::TextStyle::Body.resolve(ui.style());
     let wrap = (width - 2.0 * theme::SPACE_ITEM).max(24.0);
     Some(ui.painter().layout(
@@ -39,13 +43,56 @@ fn reason_galley(
     ))
 }
 
-/// Height the banner needs in a panel `width` wide: one row, plus the second
-/// line while the sheet cannot catch up. The caller reserves it.
+/// Height the banner needs in a panel `width` wide: one row, a second one when
+/// the "Follows" list does not fit (#784), plus the line while the sheet cannot
+/// catch up. The caller reserves it.
 pub(super) fn banner_height(ui: &egui::Ui, state: &AppState, sheet: NodeId, width: f32) -> f32 {
+    let below = state
+        .transpose_info(sheet)
+        .is_some_and(|info| follow_goes_below(ui, &info, width));
+    let rows = if below {
+        2.0 * BANNER_HEIGHT
+    } else {
+        BANNER_HEIGHT
+    };
     match reason_galley(ui, state, sheet, width) {
-        Some(galley) => BANNER_HEIGHT + galley.size().y + 2.0 * REASON_PAD,
-        None => BANNER_HEIGHT,
+        Some(galley) => rows + galley.size().y + 2.0 * REASON_PAD,
+        None => rows,
     }
+}
+
+fn follow_width(ui: &egui::Ui, label: &str) -> f32 {
+    text_width(ui, label) + FOLLOW_COMBO_WIDTH + 2.0 * ui.spacing().item_spacing.x
+}
+
+/// Whether the "Follows" list takes its own row: the first one would push the
+/// button out of the panel. Everything counted here is never cut.
+fn follow_goes_below(ui: &egui::Ui, info: &TransposeInfo, width: f32) -> bool {
+    let spacing = ui.spacing().item_spacing.x;
+    let text = |label: String| text_width(ui, &label) + spacing;
+    let mut needed = follow_width(ui, &tr!("transpose-follow"))
+        + ui.spacing().icon_width
+        + ui.spacing().icon_spacing
+        + text(tr!("transpose-auto"))
+        // The least the origin keeps.
+        + 24.0
+        + 3.0 * spacing
+        + 16.0;
+    if info.stale {
+        needed += text(tr!("transpose-state-stale"));
+    }
+    if info.modified {
+        needed += text(tr!("transpose-state-modified"));
+    }
+    if info.stale || info.modified {
+        let label = if info.modified {
+            tr!("transpose-relink")
+        } else {
+            tr!("transpose-recalculate")
+        };
+        needed += text(label) + 2.0 * ui.spacing().button_padding.x;
+    }
+    needed > width
 }
 
 /// The banner of `sheet` if it is a linked transposed sheet: where it comes
@@ -65,6 +112,7 @@ pub(super) fn transpose_banner(
     ui.spacing_mut().item_spacing.y = 0.0;
     let width = ui.available_width();
     let second_line = reason_galley(ui, state, sheet, width);
+    let follow_below = follow_goes_below(ui, &info, width);
     let row = egui::vec2(width, BANNER_HEIGHT);
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     ui.allocate_ui_with_layout(row, layout, |ui| {
@@ -105,12 +153,25 @@ pub(super) fn transpose_banner(
             + ui.spacing().icon_spacing
             + text_width(ui, &auto_label)
             + spacing;
-        let state_text = (info.stuck.is_none() && info.stale).then(|| tr!("transpose-state-stale"));
+        // The second line starts with "Out of date" itself.
+        let state_text =
+            (second_line.is_none() && info.stale).then(|| tr!("transpose-state-stale"));
+        let follow_label = tr!("transpose-follow");
+        let follow_width = if follow_below {
+            0.0
+        } else {
+            follow_width(ui, &follow_label)
+        };
         // The origin keeps at least this much for the states.
         let state_floor = if state_text.is_some() { 24.0 } else { 0.0 } + 3.0 * spacing + 16.0;
         ui.scope(|ui| {
             ui.set_max_width(
-                (ui.available_width() - button_width - modified_width - box_width - state_floor)
+                (ui.available_width()
+                    - button_width
+                    - modified_width
+                    - box_width
+                    - follow_width
+                    - state_floor)
                     .max(24.0),
             );
             ui.add(
@@ -144,6 +205,9 @@ pub(super) fn transpose_banner(
         if response.changed() {
             actions.push(Action::SetTransposeAuto { sheet, auto });
         }
+        if !follow_below {
+            follow_choice(ui, sheet, &info, &follow_label, actions);
+        }
         if let Some(text) = state_text {
             ui.scope(|ui| {
                 ui.set_max_width((ui.available_width() - button_width - modified_width).max(0.0));
@@ -159,13 +223,100 @@ pub(super) fn transpose_banner(
             }
         }
     });
+    if follow_below {
+        ui.allocate_ui_with_layout(row, layout, |ui| {
+            ui.add_space(theme::SPACE_ITEM);
+            follow_choice(ui, sheet, &info, &tr!("transpose-follow"), actions);
+        });
+    }
     if let Some(galley) = second_line {
         ui.add_space(REASON_PAD);
-        let (rect, _) =
+        let (rect, response) =
             ui.allocate_exact_size(egui::vec2(width, galley.size().y), egui::Sense::hover());
-        let color = theme::stale_color(ui.visuals().dark_mode);
-        ui.painter()
-            .galley(rect.min + egui::vec2(theme::SPACE_ITEM, 0.0), galley, color);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, galley.text())
+        });
+        ui.painter().galley(
+            rect.min + egui::vec2(theme::SPACE_ITEM, 0.0),
+            galley,
+            egui::Color32::PLACEHOLDER,
+        );
+    }
+}
+
+/// Width of the "Follows" list.
+const FOLLOW_COMBO_WIDTH: f32 = 110.0;
+
+/// "Follows: X value / Row number" (#784). Without any X value to follow,
+/// "X value" is greyed with its reason and the list shows "Row number".
+fn follow_choice(
+    ui: &mut egui::Ui,
+    sheet: NodeId,
+    info: &TransposeInfo,
+    label: &str,
+    actions: &mut Vec<Action>,
+) {
+    let name = |mode| match mode {
+        FollowMode::XValue => tr!("transpose-follow-value"),
+        FollowMode::RowNumber => tr!("transpose-follow-row"),
+    };
+    ui.label(label)
+        .on_hover_text(tr!("transpose-follow", "hint"));
+    let current = if info.value_blocked.is_some() {
+        FollowMode::RowNumber
+    } else {
+        info.follow
+    };
+    let mut follow = current;
+    egui::ComboBox::from_id_salt(("transpose_follow", sheet))
+        .width(FOLLOW_COMBO_WIDTH)
+        .selected_text(name(follow))
+        .show_ui(ui, |ui| {
+            for mode in [FollowMode::XValue, FollowMode::RowNumber] {
+                let reason = match mode {
+                    FollowMode::XValue => info.value_blocked.as_deref(),
+                    FollowMode::RowNumber => None,
+                };
+                let choice = egui::Button::selectable(follow == mode, name(mode));
+                let response = ui
+                    .add_enabled(reason.is_none(), choice)
+                    .on_disabled_hover_text(reason.unwrap_or_default());
+                if response.clicked() {
+                    follow = mode;
+                }
+            }
+        })
+        .response
+        .on_hover_text(tr!("transpose-follow", "hint"));
+    if follow != current {
+        actions.push(Action::SetTransposeFollow { sheet, follow });
+    }
+}
+
+/// A transposition refused by its X values (#784): follow row numbers, or
+/// nothing.
+pub(super) fn follow_rows_window(ctx: &egui::Context, state: &AppState, actions: &mut Vec<Action>) {
+    let Some(message) = state.follow_rows_offer() else {
+        return;
+    };
+    let outcome = modal_confirm(
+        ctx,
+        egui::Id::new("stokesforge_follow_rows"),
+        &tr!("transpose-refused-title"),
+        PlainSize::Default,
+        &tr!("transpose-follow-rows"),
+        state.follow_rows_hint(),
+        |ui| {
+            ui.label(message);
+            if let Some(switch) = state.follow_rows_switch() {
+                ui.label(switch);
+            }
+        },
+    );
+    match outcome {
+        ConfirmOutcome::Confirm => actions.push(Action::ConfirmFollowRows(true)),
+        ConfirmOutcome::Cancel => actions.push(Action::ConfirmFollowRows(false)),
+        ConfirmOutcome::Open => {}
     }
 }
 
@@ -355,6 +506,47 @@ mod tests {
                 .any(|t| t.text == tr!("transpose-relink-title"));
         }
         assert!(shown, "the confirmation opens");
+    }
+
+    /// (#784) The dialog body says that an existing sheet switches as a whole.
+    /// Witness: the sentence on the button hover only.
+    #[test]
+    fn the_follow_rows_dialog_says_in_its_body_that_the_sheet_switches() {
+        let mut project = Project::new("T").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let source = project.tree().children(book).unwrap()[0];
+        let mut x = Column::from_f64(&[450.0, 460.0, 450.0]);
+        x.set_meta(ColumnMeta {
+            role: stokesforge_core::ColumnRole::X,
+            ..ColumnMeta::default()
+        });
+        project.add_column(source, None, Some("X"), x).unwrap();
+        let mut y = Column::from_f64(&[1.0, 2.0, 3.0]);
+        y.set_meta(ColumnMeta {
+            x_prime: Some(0.0),
+            ..ColumnMeta::default()
+        });
+        project.add_column(source, None, Some("S"), y).unwrap();
+        project.transpose_rows(source, &[1]).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "t.stf".into()).unwrap();
+        state.dispatch(Action::OpenRowAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Fit(
+                stokesforge_analysis::model::Model::Linear,
+            ),
+            rows: vec![(source, 0)],
+        });
+        let switch = state.follow_rows_switch().expect("a switch").to_string();
+        let ctx = context();
+        let mut actions = Vec::new();
+        let mut shown = false;
+        for _ in 0..3 {
+            let shapes = image(&ctx, Vec::new(), |ui| {
+                follow_rows_window(ui.ctx(), &state, &mut actions);
+            });
+            shown |= texts(&shapes).iter().any(|t| t.text == switch);
+        }
+        assert!(shown, "{switch}");
     }
 
     // -- #463: Recalculate automatically --------------------------------------
@@ -629,5 +821,100 @@ mod tests {
                 "room reserved for all lines"
             );
         }
+    }
+
+    /// (#784) A followed X value that is gone: the second line names it in
+    /// red, and the banner keeps the list of what the sheet follows. Witness:
+    /// the line in the colour of the other reasons.
+    #[test]
+    fn a_missing_x_value_is_named_in_red() {
+        let mut project = Project::new("T").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let source = project.tree().children(book).unwrap()[0];
+        let mut x = Column::from_f64(&[400.0, 450.0]);
+        x.set_meta(ColumnMeta {
+            role: stokesforge_core::ColumnRole::X,
+            ..ColumnMeta::default()
+        });
+        let x = project
+            .add_column(source, None, Some("Wavelength"), x)
+            .unwrap();
+        project
+            .add_column(source, None, Some("S"), Column::from_f64(&[1.0, 2.0]))
+            .unwrap();
+        let sheet = project.transpose_rows(source, &[1]).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "t.stf".into()).unwrap();
+        session
+            .handle()
+            .execute(stokesforge_commands::Command::SetCells {
+                column: x,
+                start: 1,
+                values: ValueBlock::Float(vec![451.0]),
+                expected_version: None,
+            })
+            .unwrap();
+        state.refresh();
+        let missing = state.transpose_info(sheet).unwrap().missing.expect("gone");
+        let ctx = context();
+        let mut actions = Vec::new();
+        let output = frame_of(&ctx, egui::vec2(700.0, 120.0), Vec::new(), |ui| {
+            transpose_banner(ui, &state, sheet, &mut actions);
+        });
+        let sentence = tr!("transpose-state-stuck", reason = missing.as_str());
+        let (pos, galley) = galley_of(&output, &sentence);
+        assert!(pos.y >= BANNER_HEIGHT, "second line");
+        assert_eq!(
+            galley.job.sections[0].format.color,
+            ctx.global_style().visuals.error_fg_color
+        );
+        galley_of(&output, &tr!("transpose-follow"));
+        galley_of(&output, &tr!("transpose-follow-value"));
+    }
+
+    /// (#784) A Y column has no X column: the list shows "Row number" and
+    /// "X value" cannot be chosen. Witness: the list showing the link's mode,
+    /// the choice enabled.
+    #[test]
+    fn without_any_x_value_the_list_shows_row_number_and_greys_x_value() {
+        let mut project = Project::new("T").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let source = project.tree().children(book).unwrap()[0];
+        let mut x = Column::from_f64(&[400.0, 450.0]);
+        x.set_meta(ColumnMeta {
+            role: stokesforge_core::ColumnRole::X,
+            ..ColumnMeta::default()
+        });
+        for (name, column) in [
+            ("S0", Column::from_f64(&[1.0, 2.0])),
+            ("Wavelength", x),
+            ("S1", Column::from_f64(&[3.0, 4.0])),
+        ] {
+            project
+                .add_column(source, None, Some(name), column)
+                .unwrap();
+        }
+        let sheet = project.transpose_rows(source, &[1]).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "t.stf".into()).unwrap();
+        let info = state.transpose_info(sheet).unwrap();
+        assert_eq!(info.follow, FollowMode::XValue);
+        assert!(info.value_blocked.is_some());
+        let ctx = context();
+        let mut actions = Vec::new();
+        let banner = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
+            transpose_banner(ui, &state, sheet, actions);
+        };
+        let shapes = image(&ctx, Vec::new(), |ui| banner(ui, &mut actions));
+        let list = text_exact(&texts(&shapes), &tr!("transpose-follow-row")).center;
+        click(&ctx, list, egui::PointerButton::Primary, |ui| {
+            banner(ui, &mut actions)
+        });
+        let shapes = image(&ctx, Vec::new(), |ui| banner(ui, &mut actions));
+        let choice = text_exact(&texts(&shapes), &tr!("transpose-follow-value")).center;
+        click(&ctx, choice, egui::PointerButton::Primary, |ui| {
+            banner(ui, &mut actions)
+        });
+        assert!(actions.is_empty(), "{actions:?}");
     }
 }

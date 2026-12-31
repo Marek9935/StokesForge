@@ -1,6 +1,6 @@
 //! Window contents shared between the floating window and the detached
 //! window (pitfall 6 of #115): [`tab_contents`] dispatches on the kind of
-//! tab; [`note_contents`] and [`matrix_contents`] depend only on
+//! tab; [`note_contents`] depends only on
 //! `(ui, state, actions)`, never on a field of `StokesForgeApp` — the
 //! `show_viewport_deferred` closure is `'static + Send + Sync`.
 //!
@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use eframe::egui;
-use stokesforge_core::{NodeId, Tree};
+use stokesforge_core::NodeId;
 use stokesforge_render_egui::GraphView;
 
 use stokesforge_app_state::state::{Action, AppState};
@@ -39,27 +39,9 @@ pub(super) fn tab_contents(
     match tab {
         Tab::Book(id) => book_contents(ui, state, actions, id, front),
         Tab::Graph(id) => graph_drop_target(ui, state, actions, graph_views, id, front),
-        Tab::Matrix(id) => matrix_contents(ui, state.tree(), id),
         Tab::Note(id) => note_contents(ui, state, actions, id),
         Tab::ScriptSettings(id) => settings_contents(ui, state, id),
     }
-}
-
-/// Contents of a [`Tab::Matrix`] — **documented placeholder**. Matrix
-/// editing is explicitly out of scope for this task
-/// (`docs/application/managers.md`): the window opens and takes focus
-/// exactly like the three other kinds, but shows only a message instead of
-/// an editor. `stokesforge-core::NodeKind::Matrix` has no content today
-/// (just window metadata) — so there is literally nothing else to show
-/// until this kind has values.
-///
-/// One implementation for the floating window and the detached window: it
-/// reads only the tree, which both have at hand (`state.tree()` on one
-/// side, the viewport snapshot on the other).
-pub(super) fn matrix_contents(ui: &mut egui::Ui, _tree: &Tree, _matrix: NodeId) {
-    ui.centered_and_justified(|ui| {
-        ui.weak(tr!("matrix-unavailable"));
-    });
 }
 
 /// Contents of a [`Tab::Note`]: a multi-line editor, on the same deferred
@@ -205,20 +187,19 @@ mod tests {
 
     use super::super::project_manager::tests::find_text_center;
 
-    /// A note "Log" with the text "Début" and a matrix.
-    fn project() -> (Session, AppState, NodeId, NodeId) {
+    /// A note "Log" with the text "Début".
+    fn project() -> (Session, AppState, NodeId) {
         project_with("Début")
     }
 
     /// The same project, with a note holding `text`.
-    fn project_with(text: &str) -> (Session, AppState, NodeId, NodeId) {
+    fn project_with(text: &str) -> (Session, AppState, NodeId) {
         let mut project = Project::new("Contents").unwrap();
         let root = project.root();
         let note = project.add_note(root, Some("Log"), text).unwrap();
-        let matrix = project.add_matrix(root, Some("Map")).unwrap();
         let session = Session::spawn(project, None).unwrap();
         let state = AppState::new(session.handle(), String::new()).unwrap();
-        (session, state, note, matrix)
+        (session, state, note)
     }
 
     /// A frame of `tab` on an 800 × 800 screen.
@@ -262,11 +243,11 @@ mod tests {
     }
 
     /// `tab_contents` dispatches on the kind of tab: a note shows its name
-    /// and its text, a matrix its placeholder message, and a vanished note
+    /// and its text, and a vanished note
     /// says so instead of panicking.
     #[test]
     fn each_tab_paints_its_contents_and_a_vanished_note_says_so() {
-        let (_session, mut state, note, matrix) = project();
+        let (_session, mut state, note) = project();
         let context = egui::Context::default();
         let mut actions = Vec::new();
         let output = paint(
@@ -277,17 +258,6 @@ mod tests {
             Vec::new(),
         );
         assert!(painted(&output, "Log") && painted(&output, "Début"));
-        assert!(!painted(&output, &tr!("matrix-unavailable")));
-
-        let output = paint(
-            &context,
-            &mut state,
-            &mut actions,
-            Tab::Matrix(matrix),
-            Vec::new(),
-        );
-        assert!(painted(&output, &tr!("matrix-unavailable")));
-        assert!(!painted(&output, "Log"));
 
         let gone = NodeId::from_raw(9999);
         let output = paint(
@@ -315,7 +285,7 @@ mod tests {
     /// anything — like a cell.
     #[test]
     fn the_note_writes_the_model_only_on_focus_loss_and_escape_abandons() {
-        let (_session, state, note, _) = project();
+        let (_session, state, note) = project();
         let state = RefCell::new(state);
         let actions = RefCell::new(Vec::new());
         let context = egui::Context::default();
@@ -405,7 +375,7 @@ mod tests {
 
     impl Bench {
         fn new(text: &str, size: egui::Vec2) -> Self {
-            let (session, state, note, _) = project_with(text);
+            let (session, state, note) = project_with(text);
             let bench = Self {
                 context: stokesforge_ui_testkit::context(),
                 state: RefCell::new(state),

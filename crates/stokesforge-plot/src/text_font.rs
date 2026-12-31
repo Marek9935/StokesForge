@@ -20,6 +20,14 @@ pub struct TextFont {
     pub width: Option<f64>,
     /// Alignment in the box; no effect without a width.
     pub align: crate::TextAlign,
+    /// Bold on the whole area (#756), for the texts that hold it as a field
+    /// (legend, colour bar); a title writes it in its markup. `None` = not set:
+    /// regular, except on the colour bar, which then follows the legend
+    /// ([`crate::ColorBarSpec::shown_font`]); only there does `Some(false)`
+    /// say something.
+    pub bold: Option<bool>,
+    /// Italic on the whole area (#756), same rules as [`Self::bold`].
+    pub italic: Option<bool>,
 }
 
 /// The graph-wide text settings of a [`crate::PlotSpec`] (#545): a font family
@@ -113,12 +121,24 @@ impl TextFont {
         graph.family(&self.family)
     }
 
+    /// Whether the area is drawn bold.
+    pub fn is_bold(&self) -> bool {
+        self.bold == Some(true)
+    }
+
+    /// Whether the area is drawn italic.
+    pub fn is_italic(&self) -> bool {
+        self.italic == Some(true)
+    }
+
     /// True if nothing is set.
     pub fn is_default(&self) -> bool {
         self.family.trim().is_empty()
             && self.size.is_none()
             && self.width.is_none()
             && self.align == crate::TextAlign::Center
+            && self.bold.is_none()
+            && self.italic.is_none()
     }
 
     /// The plotted size: the setting clamped to [`Self::SIZE_RANGE`],

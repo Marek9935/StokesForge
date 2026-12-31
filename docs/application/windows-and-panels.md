@@ -17,7 +17,7 @@ over the full width), Project Manager (`Panel::left`,
 `fixed_panels_are_placed_in_the_order_of_ui` (`app.rs`) holds this order
 through the panel rectangles. The four other
 kinds of content window — `Tab::Book` (workbook), `Tab::Graph`,
-`Tab::Matrix`, `Tab::Note`, `Tab::ScriptSettings` (#548), each carrying a `NodeId` — open by default
+`Tab::Note`, `Tab::ScriptSettings` (#548), each carrying a `NodeId` — open by default
 as floating windows inside the `CentralPanel`, one per
 `StokesForgeApp::floating_tabs` (stack order: `app/window_stack.rs`). Each is a bare `egui::Area`
 (`show_floating_window`), not an `egui::Window`: the application alone owns
@@ -67,7 +67,10 @@ cannot place a window). Missing or invalid: 1100×700.
 One tab per **open** window, whatever its kind: `StokesForgeApp::
 open_tab` is the only place that decides "open" vs "focus" (clicking
 the same Project Manager entry a second time never duplicates its
-tab, it is brought to the front). One `Tab::Graph` tab per open
+tab, it is brought to the front). A detached tab gets no second view in the
+main window (#797): its OS window is restored and asked to come forward
+(`raise_detached_windows`; native Wayland only shows the attention request).
+One `Tab::Graph` tab per open
 graph keeps its own `stokesforge_render_egui::GraphView` (hence its own
 shape cache — `StokesForgeApp::graph_views` is a table indexed by
 `NodeId`). Outside Page Layout Mode its content has no strip under the figure (#666): the
@@ -97,7 +100,7 @@ separate OS window (`StokesForgeApp::detach_tab`/`reattach_tab`, for multi-scree
 The File menu offers creating a new workbook (Add Workbook, in the selected folder, #425), a note (Add Note, same folder, opened at once, #664), a folder
 at the root (Add Folder, #326) and importing files. The position and
 size of the content windows are saved in the project (see
-"Window geometry and state"). The matrix editor remains a placeholder.
+"Window geometry and state").
 
 
 ### Overflow of content windows
@@ -171,7 +174,7 @@ comes from `theme.rs` (`accent`, `tab_rule_color`, `tab_hover_mark_color`,
 or from the `Visuals` it sets (`error_fg_color`, `warn_fg_color`,
 `selection`): no `Color32::from_…` and no named tint outside `theme.rs` and
 `color_picker.rs` (`no_hardcoded_color_outside_the_theme`). Notes
-and matrices stay bounded to the common rectangle. In a
+stay bounded to the common rectangle. In a
 graph (`graph_view_contents`,
 `crates/stokesforge-app/src/app/graph_window.rs`), the figure keeps the ratio of
 figure (`GraphView::figure_layout`: the frames plus the axis and title bands, #394; 480×360 for a new graph) but is scaled
@@ -371,7 +374,7 @@ windows remains to be checked manually.
 mechanism above to `Tab::Book` (`show_detached_books`, serves itself, L2 of #475)
 and `Tab::Graph` (`show_detached_graphs`, serves itself, L1; see below)
 (`Tab::is_detachable`, #473;
-`detach_tab` ignores a note and a matrix, which stay floating):
+`detach_tab` ignores a note, which stays floating):
 the detach icon opens an OS window; that window offers a
 reattach icon. Closing a detached content window closes only its
 view, without reattaching it or deleting the project data. It stays
@@ -387,7 +390,7 @@ headers in floating and detached windows; a narrow window
 scrolls horizontally.
 
 **One shared state, no copy (#475, L1 and L2).** `tab_contents`
-(`app/contents.rs`, with `note_contents` and `matrix_contents`, used by the
+(`app/contents.rs`, with `note_contents`, used by the
 floating windows only; shared by the floating windows and the maximization area)
 takes `&mut AppState`. A detached window gets it by locking the whole
 application from its viewport closure, so the dock and a detached window literally
@@ -399,8 +402,8 @@ its `sync_detached_*` / `adopt_detached_*` / `return_selection_*` plumbing, the
 `DetachedTab*` structures and the `detached-workbook-unavailable` text are gone
 (guard `no_detached_window_has_a_fork_of_the_state`). The pure-read free
 functions over a `&Tree` (`cell_text_in`, `visible_columns_in`, ...) stay for the
-panels' pure reads. A note and a matrix never detach
-(#473), so `note_contents` and `matrix_contents` have a floating caller only.
+panels' pure reads. A note never detaches
+(#473), so `note_contents` has a floating caller only.
 
 **The detached workbook serves itself (#475, L2).** Like the graph, its closure
 locks the application, paints (`paint_detached_book`) and applies its actions at

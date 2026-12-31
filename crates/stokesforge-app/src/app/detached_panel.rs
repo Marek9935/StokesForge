@@ -1096,4 +1096,66 @@ mod tests {
         );
         bench.finish();
     }
+
+    /// #797: a double-click on a window that is already detached brings its OS
+    /// window forward and opens no second view in the main window, workbook and
+    /// graph alike. Witness: `open_tab` ignoring the detached windows.
+    #[test]
+    fn a_double_click_on_a_detached_window_raises_it_without_a_docked_copy() {
+        for book in [true, false] {
+            // One bench each: a second double-click in the same context would
+            // count as a longer series of clicks.
+            let mut bench = started(true);
+            let pm = bench.id_of(Window::ProjectManager);
+            let tab = if book {
+                Tab::Book(bench.book())
+            } else {
+                bench.tab
+            };
+            let (Tab::Book(node) | Tab::Graph(node)) = tab else {
+                unreachable!()
+            };
+            let name = bench
+                .app
+                .state
+                .tree()
+                .node(node)
+                .unwrap()
+                .name()
+                .to_string();
+            let row = row_of(&mut bench, &name);
+            let button = |pressed| {
+                Pass::child().events(vec![egui::Event::PointerButton {
+                    pos: row,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }])
+            };
+            let mut raised = false;
+            for _ in 0..2 {
+                bench.child_in(
+                    pm,
+                    Pass::child().events(vec![egui::Event::PointerMoved(row)]),
+                );
+                for pressed in [true, false] {
+                    let output = bench.child_in(pm, button(pressed));
+                    raised |= output
+                        .viewport_output
+                        .get(&egui::ViewportId::from_hash_of(tab))
+                        .is_some_and(|viewport| {
+                            viewport.commands.contains(&egui::ViewportCommand::Focus)
+                        });
+                }
+            }
+            assert!(
+                !bench.app.floating_tabs.contains(&tab),
+                "{tab:?} must not be docked too"
+            );
+            assert!(bench.app.is_tab_detached(tab), "{tab:?} stays detached");
+            assert!(raised, "{tab:?}: its window is asked to come forward");
+            assert_eq!(bench.app.active_detached, Some(tab), "the menus target it");
+            bench.finish();
+        }
+    }
 }

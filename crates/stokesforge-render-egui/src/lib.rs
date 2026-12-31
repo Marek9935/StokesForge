@@ -878,6 +878,16 @@ static NEXT_VIEW_ID: AtomicU64 = AtomicU64::new(0);
 /// and never touches what is displayed: those entries are held by the shapes.
 pub const FORMULA_CACHE_LIMIT: usize = 256;
 
+/// The side of the graph description a side of the renderer stands for.
+fn plot_side(side: AxisSide) -> stokesforge_plot::AxisSide {
+    match side {
+        AxisSide::Bottom => stokesforge_plot::AxisSide::Bottom,
+        AxisSide::Left => stokesforge_plot::AxisSide::Left,
+        AxisSide::Right => stokesforge_plot::AxisSide::Right,
+        AxisSide::Top => stokesforge_plot::AxisSide::Top,
+    }
+}
+
 impl GraphView {
     /// A new view, with nothing in the cache and no zoom.
     ///
@@ -1685,6 +1695,83 @@ impl GraphView {
             }
             _ => None,
         }
+    }
+
+    /// The tick numbers under the egui pixel `pos` (#756), named by the axis
+    /// that draws them: a mirror's numbers are its source's. Not part of
+    /// [`Self::text_target_at`]: they are selected by a click but never
+    /// dragged, edited in place nor right-clicked as a text.
+    pub fn tick_labels_at(&self, pos: Pos2, spec: &PlotSpec) -> Option<TextTarget> {
+        let PlotComponent::TickLabels { panel, side } = self.component_at(pos)? else {
+            return None;
+        };
+        let index = self.last.as_ref()?.panels.get(panel)?.index;
+        let source = spec.panels.get(index)?.tick_label_source(plot_side(side));
+        Some(TextTarget::TickLabels {
+            panel: index,
+            side: source,
+        })
+    }
+
+    /// The tick numbers under `pos` when no curve is drawn there (a curve
+    /// glued to the edge is what is clicked, #529).
+    fn tick_labels_clicked(&self, pos: Pos2, spec: &PlotSpec) -> Option<TextTarget> {
+        self.tick_labels_at(pos, spec)
+            .filter(|_| self.series_at(pos, spec).is_none())
+    }
+
+    /// Outlines the numbers of `target`, on every side that writes them (#756):
+    /// the box of each, as [`Self::text_screen_box`] would give it.
+    fn tick_label_screen_boxes(
+        &self,
+        target: TextTarget,
+        spec: &PlotSpec,
+    ) -> Vec<(Pos2, egui::Vec2)> {
+        let TextTarget::TickLabels { panel, side } = target else {
+            return Vec::new();
+        };
+        let (Some(layer), Some(drawn)) = (
+            spec.panels.get(panel),
+            self.last
+                .as_ref()
+                .and_then(|last| last.panels.iter().find(|drawn| drawn.index == panel)),
+        ) else {
+            return Vec::new();
+        };
+        stokesforge_render::hit::tick_label_boxes(drawn)
+            .into_iter()
+            .filter(|(drawn_side, _)| layer.tick_label_source(plot_side(*drawn_side)) == side)
+            .filter_map(|(_, [left, top, right, bottom])| {
+                self.figure_box_to_screen(
+                    ((left + right) / 2.0, (top + bottom) / 2.0),
+                    ((right - left).round() as u32, (bottom - top).round() as u32),
+                )
+            })
+            .collect()
+    }
+
+    /// Whether anything of the figure is selected (#791): objects, titles,
+    /// legends and colour bars, other layers of a free placement, or a node of
+    /// the Object Manager tree.
+    pub fn has_selection(&self, spec: &PlotSpec) -> bool {
+        self.selected_object().is_some()
+            || !self.extra_series.is_empty()
+            || !self.extra_objects.is_empty()
+            || !self.extra_layers(spec).is_empty()
+            || self.tree_node.is_some()
+    }
+
+    /// Deselects everything [`Self::has_selection`] counts, anchors included.
+    /// The tool, the active layer and the framing stay.
+    pub fn clear_selection(&mut self) {
+        self.clear_object_lead();
+        self.extra_series.clear();
+        self.extra_objects.clear();
+        self.extra_layers.clear();
+        self.series_anchor = None;
+        self.object_anchor = None;
+        self.set_before_click = None;
+        self.tree_node = None;
     }
 
     /// Deselects the free text (after its deletion, for example).
@@ -2624,10 +2711,7 @@ impl GraphView {
     /// The axis (line and ticks) under the egui pixel `pos`, by the index of
     /// the panel in [`DrawnPlot::panels`] and the side **of the spec**.
     fn axis_at(&self, pos: Pos2) -> Option<(usize, AxisSide)> {
-        match self.component_at(pos)? {
-            PlotComponent::Axis { panel, side } => Some((panel, side)),
-            _ => None,
-        }
+        self.component_at(pos)?.axis()
     }
 
     /// Applies a gesture to a single scale: that of axis `side` of panel
@@ -2748,13 +2832,10 @@ impl GraphView {
             return None;
         }
         let (panel, side) = self.axis_at(response.interact_pointer_pos()?)?;
-        let side = match side {
-            AxisSide::Bottom => stokesforge_plot::AxisSide::Bottom,
-            AxisSide::Left => stokesforge_plot::AxisSide::Left,
-            AxisSide::Right => stokesforge_plot::AxisSide::Right,
-            AxisSide::Top => stokesforge_plot::AxisSide::Top,
-        };
-        Some((self.last.as_ref()?.panels.get(panel)?.index, side))
+        Some((
+            self.last.as_ref()?.panels.get(panel)?.index,
+            plot_side(side),
+        ))
     }
 
     /// The gestures of the figure outside the Page Layout Mode.
@@ -2820,6 +2901,7 @@ impl GraphView {
                     .map(ObjectRef::Annotation)
                     .or_else(|| self.shape_at(pos).map(ObjectRef::Shape))
                     .or_else(|| self.text_target_at(pos).map(ObjectRef::Text))
+                    .or_else(|| self.tick_labels_clicked(pos, spec).map(ObjectRef::Text))
             });
             if command && self.tool == GraphTool::Pointer {
                 if let Some(hit) = object_hit {
@@ -2855,7 +2937,10 @@ impl GraphView {
             // Issue #77: a title or the legend is selected on click, when
             // neither a free text nor an object is targeted.
             self.selected_text = match (self.selected_annotation, self.selected_shape) {
-                (None, None) => pointer.and_then(|pos| self.text_target_at(pos)),
+                (None, None) => pointer.and_then(|pos| {
+                    self.text_target_at(pos)
+                        .or_else(|| self.tick_labels_clicked(pos, spec))
+                }),
                 _ => None,
             };
             if self.tool == GraphTool::Pointer
@@ -2899,6 +2984,10 @@ impl GraphView {
                 {
                     self.selected_text = Some(target);
                 }
+            }
+            // Tick numbers open their axis below; a set they are in is kept.
+            if let Some(target) = pointer.and_then(|pos| self.tick_labels_clicked(pos, spec)) {
+                self.restore_object_set_before_click(ObjectRef::Text(target), context, spec);
             }
             match (pointer.and_then(|pos| self.annotation_at(pos)), component) {
                 (Some(target), _) => {
@@ -2960,7 +3049,7 @@ impl GraphView {
                             self.selected_series = Some(series);
                         }
                         self.events.push(GraphEvent::OpenSeriesProperties(series));
-                    } else if let Some(PlotComponent::Axis { panel, side }) = component {
+                    } else if let Some((panel, side)) = component.and_then(PlotComponent::axis) {
                         self.events
                             .push(GraphEvent::OpenAxisProperties { panel, side });
                     } else {
@@ -3430,6 +3519,14 @@ impl GraphView {
                 _ => None,
             }));
         for target in linked {
+            for (center, size) in self.tick_label_screen_boxes(target, spec) {
+                painter.rect_stroke(
+                    Rect::from_center_size(center, size).expand(3.0),
+                    0.0,
+                    Stroke::new(1.0, Color32::from_rgb(90, 150, 255)),
+                    StrokeKind::Outside,
+                );
+            }
             let Some((center, size, rotation)) = self.text_screen_box(target) else {
                 continue;
             };

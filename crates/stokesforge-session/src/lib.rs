@@ -80,7 +80,7 @@
 //!
 //! # Window geometry
 //!
-//! Position and size of the UI windows (a workbook, a graph, a matrix, a note
+//! Position and size of the UI windows (a workbook, a graph, a note
 //! — any node that carries a `WindowMeta`) are **not** a field of the model:
 //! neither an addition to `WindowMeta`
 //! (`crates/stokesforge-core/src/node.rs`), nor anything persistent in

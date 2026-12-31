@@ -34,7 +34,6 @@ fn rank(label: &HistoryLabel) -> usize {
         HistoryLabel::AddEmptyWorkbook => 11,
         HistoryLabel::AddWorksheet => 12,
         HistoryLabel::AddGraph => 13,
-        HistoryLabel::AddMatrix => 14,
         HistoryLabel::AddNote => 15,
         HistoryLabel::RemoveNode { .. } => 16,
         HistoryLabel::SetWindowMeta { .. } => 17,
@@ -58,7 +57,8 @@ fn rank(label: &HistoryLabel) -> usize {
         HistoryLabel::SetSheetRawMark { .. } => 34,
         HistoryLabel::AddScriptSettings => 36,
         HistoryLabel::SetScriptSettingsText { .. } => 37,
-        HistoryLabel::Extension { .. } => 38,
+        HistoryLabel::Extension { .. } => 14,
+        HistoryLabel::SetTransposeFollow { .. } => 38,
     }
 }
 
@@ -80,6 +80,8 @@ fn all_labels() -> Vec<HistoryLabel> {
         HistoryLabel::RecalculateTranspose,
         HistoryLabel::SetTransposeAuto { auto: true },
         HistoryLabel::SetTransposeAuto { auto: false },
+        HistoryLabel::SetTransposeFollow { by_value: true },
+        HistoryLabel::SetTransposeFollow { by_value: false },
         HistoryLabel::DeleteColumn { column: None },
         HistoryLabel::DeleteColumn {
             column: Some(ColumnRef(1)),
@@ -111,7 +113,6 @@ fn all_labels() -> Vec<HistoryLabel> {
             name: name("Sheet2"),
         },
         HistoryLabel::AddGraph,
-        HistoryLabel::AddMatrix,
         HistoryLabel::AddNote,
         HistoryLabel::RemoveNode { name: None },
         HistoryLabel::RemoveNode {

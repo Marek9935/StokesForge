@@ -94,7 +94,6 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
             tr!("history-duplicate-worksheet-named", name = name.as_str())
         }
         HistoryLabel::AddGraph => tr!("history-add-graph"),
-        HistoryLabel::AddMatrix => tr!("history-add-matrix"),
         HistoryLabel::AddNote => tr!("history-add-note"),
         HistoryLabel::AddScriptSettings => tr!("history-add-script-settings"),
         HistoryLabel::RemoveNode { name: None } => tr!("history-remove-node"),
@@ -134,6 +133,10 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
         HistoryLabel::RecalculateTranspose => tr!("history-recalculate-transpose"),
         HistoryLabel::SetTransposeAuto { auto: true } => tr!("history-transpose-auto-on"),
         HistoryLabel::SetTransposeAuto { auto: false } => tr!("history-transpose-auto-off"),
+        HistoryLabel::SetTransposeFollow { by_value: true } => {
+            tr!("history-transpose-follow-value")
+        }
+        HistoryLabel::SetTransposeFollow { by_value: false } => tr!("history-transpose-follow-row"),
         HistoryLabel::EditPlotSpec(kind) => match kind {
             PlotEditKind::Visibility => tr!("history-plot-visibility"),
             PlotEditKind::RenameSeries => tr!("history-plot-rename-series"),

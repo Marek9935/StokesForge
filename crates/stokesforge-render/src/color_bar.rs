@@ -348,19 +348,26 @@ pub fn label_styles(
     graph: stokesforge_plot::GraphText<'_>,
     ink: (u8, u8, u8, u8),
 ) -> (TextStyle<'static>, TextStyle<'static>) {
-    let small = crate::formula::rich_style_layout(
-        label_size(font, graph),
-        ink,
-        font.resolved_family(graph),
-        None,
-    );
-    let tick = if font.is_default() {
-        crate::pipeline::tick_style(graph, None, ink)
-    } else {
-        crate::formula::literal_style_font(
+    let face = (font.is_bold(), font.is_italic());
+    let small = crate::formula::with_face(
+        crate::formula::rich_style_layout(
             label_size(font, graph),
             ink,
             font.resolved_family(graph),
+            None,
+        ),
+        face,
+    );
+    let tick = if font.is_default() {
+        crate::pipeline::tick_style(graph, &stokesforge_plot::TextFont::default(), ink)
+    } else {
+        crate::formula::with_face(
+            crate::formula::literal_style_font(
+                label_size(font, graph),
+                ink,
+                font.resolved_family(graph),
+            ),
+            face,
         )
     };
     (small, tick)

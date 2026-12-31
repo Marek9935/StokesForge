@@ -2543,3 +2543,54 @@ fn the_two_backends_agree_on_the_grid_of_an_overlaid_layer() {
     let (b, _) = agree(tree, &grid, SIZE, "grid of the overlaid layer");
     assert!(b.len() > a.len(), "the grid adds strokes");
 }
+
+/// #756: on screen (through Typst, as the application draws it) a bold legend
+/// has a wider box than a regular one. Witness: the face measured or drawn
+/// without its flag leaves the row as wide.
+#[test]
+fn a_bold_legend_is_wider_on_screen() {
+    let width = |bold: bool| {
+        let mut fixture = minimal();
+        let panel = fixture.spec.panels.get_mut(0).expect("panel");
+        panel.legend.font.bold = bold.then_some(true);
+        let drawn = drawn_with_typst(fixture.project.tree(), &fixture.spec, (600, 400));
+        drawn.panels[0].legend_rows[0].width
+    };
+    let (plain, bold) = (width(false), width(true));
+    assert!(bold > plain, "bold {bold}, regular {plain}");
+}
+
+/// #756 (invariant 5): styled tick numbers (family, bold, italic, colour) are
+/// laid out the same on screen and in the SVG, and on screen (through Typst)
+/// a bold Fira Sans size-40 Y axis takes a wider band. Witness: a backend measuring them
+/// unstyled, or the band not following.
+#[test]
+fn the_two_backends_agree_on_styled_tick_numbers() {
+    let fixture = minimal();
+    let tree = fixture.project.tree();
+    let mut styled = fixture.spec.clone();
+    let panel = styled.panels.get_mut(0).expect("panel");
+    for axis in [&mut panel.bottom, &mut panel.left] {
+        axis.tick_label_family = "Fira Sans".into();
+        axis.tick_label_bold = true;
+        axis.tick_label_italic = true;
+        axis.tick_label_color = "#0000ff".into();
+    }
+    agree(tree, &styled, SIZE, "styled numbers");
+    let band = |bold: bool| {
+        let mut spec = fixture.spec.clone();
+        let left = &mut spec.panels.get_mut(0).expect("panel").left;
+        left.tick_label_size = Some(40.0);
+        // Noto Sans digits keep their width in bold; Fira Sans ones grow.
+        if bold {
+            left.tick_label_family = "Fira Sans".into();
+        }
+        left.tick_label_bold = bold;
+        drawn_with_typst(tree, &spec, (600, 400)).panels[0]
+            .axis_areas
+            .left
+            .size
+    };
+    let (plain, bold) = (band(false), band(true));
+    assert!(bold > plain, "bold {bold}, regular {plain}");
+}

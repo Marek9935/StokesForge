@@ -68,8 +68,7 @@
 //!   `script_console.rs` (`script_panel`), `object_manager_ui.rs`
 //!   (`object_manager_panel`, `run_object_manager_request`);
 //! - content windows: `tab.rs` (the four kinds, [`Tab::Book`], [`Tab::Graph`],
-//!   [`Tab::Matrix`], [`Tab::Note`]), `contents.rs` (`tab_contents`, the note,
-//!   and `matrix_contents`, documented placeholder), `workbook.rs`, `grid.rs`,
+//!   [`Tab::Note`]), `contents.rs` (`tab_contents`, the note), `workbook.rs`, `grid.rs`,
 //!   `graph_window.rs`, `graph_text_edit.rs`, `file_drop.rs`; placement,
 //!   stack, maximization and frame: `window_placement.rs`, `window_stack.rs`,
 //!   `window_chrome.rs`; detaching into OS windows: `window_detach.rs`;
@@ -199,6 +198,8 @@ mod rename_theme_window;
 mod results_pane;
 mod save_theme_window;
 mod script_console;
+#[cfg(test)]
+mod selection_keys_tests;
 mod server;
 mod server_stats;
 mod settings_contents;
@@ -263,7 +264,7 @@ use stokesforge_widgets::keys::{
     SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_UNDO,
 };
 use tab::{active_tab_kind, tab_for_window, tab_node, Tab};
-use transpose_ui::transpose_relink_window;
+use transpose_ui::{follow_rows_window, transpose_relink_window};
 use window_detach::snapshot_stamp;
 use window_stack::window_nodes;
 
@@ -373,6 +374,9 @@ pub struct StokesForgeApp {
     /// [`StokesForgeApp::open_tab`] when the reopened tab was already an
     /// existing floating window (see the top doc of `window_stack.rs`).
     focus_next: Option<Tab>,
+    /// Detached tabs whose OS window [`StokesForgeApp::open_tab`] was asked to
+    /// show (#797), served by [`StokesForgeApp::raise_detached_windows`].
+    raise_detached: Vec<Tab>,
     /// A graph view (and its shape cache, phase R4) per **open** graph — that
     /// is, one that has had a tab at least once, the entry survives the
     /// closing of the tab. One cache per view is the rule
@@ -432,7 +436,7 @@ pub struct StokesForgeApp {
     /// What the detached panels showed the last time any window looked (a root
     /// pass or a panel's own pass): a change wakes them.
     panels_seen: Option<detached_panel::PanelsView>,
-    /// Content tabs (`Book`/`Graph`/`Matrix`/`Note`) currently
+    /// Content tabs (`Book`/`Graph`/`Note`) currently
     /// detached into a separate OS window — see the top doc of
     /// `window_detach.rs`, § Generic detaching of content tabs. One entry per detached tab; absent from
     /// `floating_tabs` while it is (same invariant as `pm_detached`
@@ -593,6 +597,7 @@ impl StokesForgeApp {
             cascade_rank: restored.cascade_rank,
             next_cascade: restored.next_cascade,
             focus_next: None,
+            raise_detached: Vec::new(),
             graph_views: HashMap::new(),
             theme_drawings: None,
             collapsed_tabs: restored.collapsed_tabs,
@@ -676,7 +681,7 @@ impl StokesForgeApp {
         match tab {
             Tab::Graph(graph) => self.detached_graphs.contains_key(&graph),
             Tab::Book(book) => self.detached_books.contains_key(&book),
-            Tab::Matrix(_) | Tab::Note(_) | Tab::ScriptSettings(_) => false,
+            Tab::Note(_) | Tab::ScriptSettings(_) => false,
         }
     }
 
@@ -711,7 +716,7 @@ impl StokesForgeApp {
         let removed = match tab {
             Tab::Graph(graph) => self.release_graph_window(graph).is_some(),
             Tab::Book(book) => self.release_book_window(book).is_some(),
-            Tab::Matrix(_) | Tab::Note(_) | Tab::ScriptSettings(_) => false,
+            Tab::Note(_) | Tab::ScriptSettings(_) => false,
         };
         if removed {
             ctx.send_viewport_cmd_to(
@@ -1757,6 +1762,7 @@ impl StokesForgeApp {
         calculation_delete_window(ctx, &self.state, actions);
         analysis_replace_window(ctx, &self.state, actions);
         transpose_relink_window(ctx, &self.state, actions);
+        follow_rows_window(ctx, &self.state, actions);
         stale_export_window(ctx, &self.state, actions);
         column_use_window(ctx, &self.state, actions);
         full_copy_window(ctx, &self.state, actions);
@@ -1798,6 +1804,24 @@ impl StokesForgeApp {
             self.close_detached_tab(*tab);
         }
         self.close_floating_tabs(close_requests);
+        self.raise_detached_windows(ctx);
+    }
+
+    /// Brings forward the detached windows a gesture asked to open (#797).
+    /// Native Wayland ignores `Focus` without an activation token: the
+    /// attention request is what the system shows there.
+    fn raise_detached_windows(&mut self, ctx: &egui::Context) {
+        for tab in std::mem::take(&mut self.raise_detached) {
+            let viewport = egui::ViewportId::from_hash_of(tab);
+            for command in [
+                // A minimised window ignores `Focus`: restore it first (#579).
+                egui::ViewportCommand::Minimized(false),
+                egui::ViewportCommand::Focus,
+                egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational),
+            ] {
+                ctx.send_viewport_cmd_to(viewport, command);
+            }
+        }
     }
 
     /// The open tabs, floating or detached (#327).
@@ -1913,6 +1937,8 @@ impl StokesForgeApp {
         window_band::publish_dialog(ctx, self.state.open_dialog());
         pick_mode::publish(ctx, &self.state);
         self.wake_pick_flash(ctx);
+        // An action may have asked to open a detached tab.
+        self.raise_detached_windows(ctx);
     }
 
     /// A dialog that just opened always belongs to the main window (#472). When

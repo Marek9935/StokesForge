@@ -86,8 +86,8 @@ is ignored on reading. The `//!` of the module says why the panel is an
   `StokesForgeApp::tools_context`, `app/format.rs`). Graph: the Pointer / Zoom / Text tools
   (`GraphTool` of the view, button pressed for the active tool), reset the
   zoom, properties. Workbook: add sheet, add column, plot the
-  selection (curve, scatter, bars; disabled without a selected column). Matrix,
-  note, no window: the graph tools stay there, **disabled**, with
+  selection (curve, scatter, bars; disabled without a selected column). Note
+  or no window: the graph tools stay there, **disabled**, with
   the tooltip `toolbar-tools.disabled` (the bar does not change shape).
   After a separator, it carries the **format of the selected object** (#64,
   merged into it by #93; `object_format_contents`), disabled without a selected

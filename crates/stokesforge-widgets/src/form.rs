@@ -34,6 +34,7 @@ use crate::theme;
 use stokesforge_ui_memory::{Key, Slot};
 
 use crate::hover_help::help_beside;
+use crate::menu_sections::keep_above;
 
 /// A form being painted: see [`form`].
 pub struct Form<'a> {
@@ -425,6 +426,58 @@ impl<T> ChoiceOption<T> {
     }
 }
 
+/// The application's drop-down list: egui's `ComboBox`, its list kept above
+/// the window it belongs to. What [`choice_by`] drops from four options, and
+/// what a list with sections or a field of its own is made of.
+pub fn drop_list(
+    ui: &mut egui::Ui,
+    combo: egui::ComboBox,
+    contents: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
+    let window = ui.layer_id();
+    let mut shown = None;
+    let response = combo
+        .show_ui(ui, |ui| {
+            keep_above(ui.ctx(), window, ui.layer_id());
+            contents(ui);
+            shown = Some((ui.layer_id(), ui.min_rect().height()));
+        })
+        .response;
+    if let Some((list, height)) = shown {
+        let key = response.id;
+        let before = Slot::<ListHeightKey>::get(ui.ctx(), key);
+        if before.is_some_and(|before| height > before + 0.5) {
+            measure_again(ui.ctx(), list);
+        }
+        Slot::<ListHeightKey>::set(ui.ctx(), key, height);
+    }
+    response
+}
+
+/// Memory key of the height a drop-down list had at the last frame it was open.
+struct ListHeightKey;
+impl Key for ListHeightKey {
+    type Value = f32;
+}
+
+/// Gives the open list `layer` room again. egui sizes a list when it opens: one
+/// whose content grows afterwards (a name field) would stay at its old height
+/// and scroll. The area of a sizing pass leaves the default height, which the
+/// next frame of the list shrinks to its content. The width stays: the list
+/// takes all of the one it is given.
+fn measure_again(ctx: &egui::Context, layer: egui::LayerId) {
+    let Some(area) = ctx.memory(|memory| memory.area_rect(layer.id)) else {
+        return;
+    };
+    egui::Area::new(layer.id)
+        .order(layer.order)
+        .sizing_pass(true)
+        .interactable(false)
+        .show(ctx, |ui| {
+            ui.allocate_space(egui::vec2(area.width(), ui.spacing().default_area_size.y));
+        });
+}
+
 /// An exclusive choice among fixed options, painted per [`choice_layout`]:
 /// radios (2–3 options) or dropdown list (4 and more). `same` says whether a
 /// value is the current option (equality, or same variant when the option
@@ -466,7 +519,7 @@ pub fn choice_by<T: Clone>(
             if selected + ui.spacing().icon_width + 2.0 * ui.spacing().button_padding.x > room {
                 combo = combo.width(room).truncate();
             }
-            combo.show_ui(ui, |ui| {
+            drop_list(ui, combo, |ui| {
                 for (index, option) in options.iter().enumerate() {
                     let mut entry = ui
                         .add_enabled(

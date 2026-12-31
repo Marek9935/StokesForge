@@ -74,6 +74,7 @@ impl Pick {
 pub struct TargetPage<'a> {
     key: u64,
     pick: Option<&'a Pick>,
+    multiple: bool,
 }
 
 fn hashed(key: impl Hash) -> u64 {
@@ -88,6 +89,7 @@ impl<'a> TargetPage<'a> {
         Self {
             key: hashed(key),
             pick: Some(pick),
+            multiple: false,
         }
     }
 
@@ -97,7 +99,20 @@ impl<'a> TargetPage<'a> {
         Self {
             key: hashed(key),
             pick: None,
+            multiple: false,
         }
+    }
+
+    /// Marks the page's fields as standing for several targets whose values
+    /// differ (#756): their value is absent (the caller gives the hint of a
+    /// number field), so neither a wheel notch nor an arrow key steps from
+    /// it, and the font field is empty.
+    pub fn multiple(self, multiple: bool) -> Self {
+        Self { multiple, ..self }
+    }
+
+    pub(crate) fn is_multiple(&self) -> bool {
+        self.multiple
     }
 
     /// The identifier of a draft field placed under `id_salt` on this page:

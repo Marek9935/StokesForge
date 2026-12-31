@@ -343,6 +343,12 @@ pub struct AxisArea {
     /// Depth, from the inner edge of the area, of what is drawn there: the
     /// tick marks and the numbers, title excluded (#746). At most `size`.
     pub reach: u32,
+    /// Depth past which a point of `reach` is on the tick numbers rather than
+    /// on the line or the tick marks (#756); 0 when no number is written.
+    pub labels_from: u32,
+    /// How far the end numbers go past the plot area along the axis (#756):
+    /// left and right of a horizontal one, above and below a vertical one.
+    pub overhang: (u32, u32),
     /// Distance, in pixels, between the plot area and the inner edge of the
     /// area: 0 in general, a multiple of `size` for the axis of a
     /// superimposed layer stacked behind the axes of older layers (#168).
@@ -1031,11 +1037,7 @@ fn edge_reserves<DB: DrawingBackend>(
     let mut reserves = vec![(0_u32, 0_u32); layout.columns];
     for (index, panel) in spec.panels.iter().enumerate() {
         // The numbers of this layer's X axis, at the size of that axis (#545).
-        let style = tick_style(
-            spec.graph_text(),
-            panel.bottom.tick_label_size,
-            (0, 0, 0, 255),
-        );
+        let style = tick_style(spec.graph_text(), &panel.bottom.tick_font(), (0, 0, 0, 255));
         let width_of = |text: &str| -> f64 {
             probe
                 .estimate_text_size(text, &style)
@@ -1116,7 +1118,7 @@ fn edge_reserves<DB: DrawingBackend>(
             continue;
         };
         let top = &panel.top;
-        let top_style = tick_style(spec.graph_text(), top.tick_label_size, (0, 0, 0, 255));
+        let top_style = tick_style(spec.graph_text(), &top.tick_font(), (0, 0, 0, 255));
         let top_width = |text: &str| -> f64 {
             probe
                 .estimate_text_size(text, &top_style)
@@ -1194,6 +1196,7 @@ fn cell_plans<DB: DrawingBackend>(
                 )?,
                 spec.graph_text(),
                 ScientificWidths::of(panel, spec.graph_text(), probe),
+                FaceRooms::of(panel, spec.graph_text(), probe),
             );
         } else {
             ranks.push((0, 0));
@@ -2628,6 +2631,7 @@ pub fn place_beside<DB: DrawingBackend>(
         (0, 0),
         spec.graph_text(),
         ScientificWidths::default(),
+        FaceRooms::default(),
     );
     let new = plan.gutters(0);
     let (new_left, new_top) = (f64::from(new.left), f64::from(new.top));
@@ -2866,9 +2870,12 @@ pub(crate) fn draw_centered_text<DB: DrawingBackend>(
         FontFamily::Name(name) => crate::formula::font_of_family(name),
         _ => None,
     };
-    let family = crate::formula::family_with_layout(
-        crate::formula::rotated_family_font(rotation, font),
-        crate::formula::layout_of(style),
+    let family = crate::formula::family_with_face(
+        crate::formula::family_with_layout(
+            crate::formula::rotated_family_font(rotation, font),
+            crate::formula::layout_of(style),
+        ),
+        crate::formula::face_of(style),
     );
     let turned = TextStyle {
         font: (family.as_str(), style.font.get_size()).into_font(),
@@ -3118,6 +3125,7 @@ impl CellPlan {
             (0, 0),
             graph,
             ScientificWidths::default(),
+            FaceRooms::default(),
         );
         (plan.left_area(), plan.bottom_area())
     }
@@ -3128,6 +3136,7 @@ impl CellPlan {
         (bar_bottom, bar_right): (u32, u32),
         graph: GraphText<'_>,
         widths: ScientificWidths,
+        faces: FaceRooms,
     ) {
         self.shrink = BandShrink::of(graph);
         let shrink = self.shrink;
@@ -3149,16 +3158,36 @@ impl CellPlan {
                 Y_LABEL_AREA - Y_TICKS_DEPTH,
             )
         };
-        self.grow_bottom = self.grow_bottom.max(x_axis(&spec.bottom));
-        self.grow_left = self.grow_left.max(y_axis(&spec.left));
+        // The room of a styled tick font goes to the bands the numbers are
+        // written in: an overlaid layer writes its X axis at the top and its
+        // Y axis on the right, a mirror repeats its source (#756).
+        let writes = |side| spec.writes_tick_numbers(side);
+        let overlaid = spec.overlay.is_some();
+        let room = |written: bool, pixels: u32| if written { pixels } else { 0 };
+        let (x, y) = (
+            writes(stokesforge_plot::AxisSide::Bottom),
+            writes(stokesforge_plot::AxisSide::Left),
+        );
+        let below = room(!overlaid && x, faces.x);
+        let beside = room(!overlaid && y, faces.y);
+        let top = writes(stokesforge_plot::AxisSide::Top);
+        let right = writes(stokesforge_plot::AxisSide::Right);
+        let above = room(if overlaid { x } else { top }, faces.x);
+        let across = room(if overlaid { y } else { right }, faces.y);
+        let wider = |mut grow: Grow, room: u32| {
+            grow.ticks += room;
+            grow
+        };
+        self.grow_bottom = self.grow_bottom.max(wider(x_axis(&spec.bottom), below));
+        self.grow_left = self.grow_left.max(wider(y_axis(&spec.left), beside));
         self.grow_top = self
             .grow_top
             .max(x_axis(&spec.top))
-            .max(x_axis(&spec.bottom));
+            .max(wider(x_axis(&spec.bottom), above));
         self.grow_right = self
             .grow_right
             .max(y_axis(&spec.right))
-            .max(y_axis(&spec.left));
+            .max(wider(y_axis(&spec.left), across));
         // The bands of the bars of the cell stack, in the order of the layers
         // (a layer draws its bar after the bands of the previous ones).
         self.bar_bottom += bar_bottom;
@@ -3215,6 +3244,26 @@ impl CellPlan {
 /// frame side and 5 on the title side (#689, the fixed band holds the labels
 /// with it).
 const LABEL_GAP: u32 = 10;
+
+/// The [`face_room`] of the two axes of a layer that carry numbers.
+#[derive(Debug, Clone, Copy, Default)]
+struct FaceRooms {
+    x: u32,
+    y: u32,
+}
+
+impl FaceRooms {
+    fn of<DB: DrawingBackend>(
+        panel: &PanelSpec,
+        graph: GraphText<'_>,
+        probe: &DrawingArea<DB, Shift>,
+    ) -> Self {
+        Self {
+            x: face_room(&panel.bottom, graph, false, probe),
+            y: face_room(&panel.left, graph, true, probe),
+        }
+    }
+}
 
 /// The width of the Scientific tick labels of the left axis
 /// of a layer (template label plus [`LABEL_GAP`]), from [`scientific_width`];
@@ -3274,7 +3323,7 @@ fn scientific_width<DB: DrawingBackend>(
         "-8".to_owned()
     };
     let template = format!("{mantissa}×10⁻⁸⁸");
-    let style = tick_style(graph, axis.tick_label_size, (0, 0, 0, 255));
+    let style = tick_style(graph, &axis.tick_font(), (0, 0, 0, 255));
     let width = probe
         .estimate_text_size(&template, &style)
         .map_or(0, |size| size.0);
@@ -3326,14 +3375,23 @@ fn need(width: u32, title: u32) -> u32 {
     }
 }
 
-/// Depth reached outside the frame by each axis of a layer, title excluded:
-/// the source of [`AxisArea::reach`].
+/// Depth reached outside the frame by each axis of a layer, title excluded,
+/// and where its numbers start: the source of [`AxisArea::reach`] and
+/// [`AxisArea::labels_from`].
 #[derive(Debug, Clone, Copy, Default)]
 struct Reaches {
-    bottom: u32,
-    left: u32,
-    right: u32,
-    top: u32,
+    bottom: Reach,
+    left: Reach,
+    right: Reach,
+    top: Reach,
+}
+
+/// One axis of [`Reaches`].
+#[derive(Debug, Clone, Copy, Default)]
+struct Reach {
+    depth: u32,
+    labels_from: u32,
+    overhang: (u32, u32),
 }
 
 /// Depth from the axis line to the far edge of its `numbers`, `gap` pixels away
@@ -3803,7 +3861,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
         .plotting_area()
         .dim_in_pixel();
     // Each axis counts its ticks with the numbers at its own size (#545).
-    let style_of = |axis: &AxisSpec| tick_style(graph, axis.tick_label_size, opaque(ink));
+    let style_of = |axis: &AxisSpec| tick_style(graph, &axis.tick_font(), opaque(ink));
     let count_of = |scale: AxisTransform,
                     range: (f64, f64),
                     horizontal: bool,
@@ -4274,7 +4332,8 @@ fn draw_panel<'a, DB: DrawingBackend>(
         let split = mirror_top
             && mirror_right
             && (top_colors.ticks != right_colors.ticks
-                || spec.bottom.tick_label_size != spec.left.tick_label_size);
+                || top_colors.numbers != right_colors.numbers
+                || spec.bottom.tick_font() != spec.left.tick_font());
         let colors = if mirror_top {
             &top_colors
         } else {
@@ -4679,22 +4738,74 @@ fn draw_panel<'a, DB: DrawingBackend>(
         };
         let gap = 2 * tick_length(frame.1).unsigned_abs();
         let marks = |axis: &AxisSpec| marks_reach(axis, graph.base, frame.1);
+        // The numbers start `gap` away from the line; the marks end before.
+        let from = |numbers: &[String], marks: u32| -> u32 {
+            if numbers.iter().all(String::is_empty) {
+                0
+            } else {
+                marks.clamp(gap / 2, gap).max(1)
+            }
+        };
+        // The numbers are centred on their ticks: the end ones go past the
+        // plot area by up to half their size.
+        let overhang = |values: &[f64],
+                        numbers: &[String],
+                        style: &TextStyle<'static>,
+                        beside: bool|
+         -> Result<(u32, u32), DrawingAreaErrorKind<DB::ErrorType>> {
+            let (start, length) = if beside {
+                (origin.1, size.1)
+            } else {
+                (origin.0, size.0)
+            };
+            let end = start + length as i32;
+            let (mut before, mut after) = (0, 0);
+            for (&value, number) in values.iter().zip(numbers) {
+                if number.is_empty() {
+                    continue;
+                }
+                let (width, height) = area.estimate_text_size(number, style)?;
+                let plotting = chart.plotting_area();
+                let (at, extent) = if beside {
+                    (plotting.map_coordinate(&(x_range.0, value)).1, height)
+                } else {
+                    (plotting.map_coordinate(&(value, y_range.0)).0, width)
+                };
+                let half = extent.div_ceil(2) as i32;
+                before = before.max(start - (at - half));
+                after = after.max(at + half - end);
+            }
+            Ok((before.unsigned_abs(), after.unsigned_abs()))
+        };
+        let side = |values: &[f64],
+                    format: &dyn Fn(&f64) -> String,
+                    style: &TextStyle<'static>,
+                    beside: bool,
+                    marks: u32|
+         -> Result<Reach, DrawingAreaErrorKind<DB::ErrorType>> {
+            let numbers = numbers(values, format);
+            Ok(Reach {
+                depth: depth(&numbers, style, beside, gap)?.max(marks),
+                labels_from: from(&numbers, marks),
+                overhang: overhang(values, &numbers, style, beside)?,
+            })
+        };
         match overlay {
             Some(_) => Reaches {
-                top: depth(
-                    &numbers(&x_values, &*labels_bottom),
+                top: side(
+                    &x_values,
+                    &*labels_bottom,
                     &style(&spec.bottom),
                     false,
-                    gap,
-                )?
-                .max(marks(&spec.bottom)),
-                right: depth(
-                    &numbers(&y_values, &*labels_left),
+                    marks(&spec.bottom),
+                )?,
+                right: side(
+                    &y_values,
+                    &*labels_left,
                     &style(&spec.left),
                     true,
-                    gap,
-                )?
-                .max(marks(&spec.left)),
+                    marks(&spec.left),
+                )?,
                 ..Reaches::default()
             },
             None => {
@@ -4702,31 +4813,35 @@ fn draw_panel<'a, DB: DrawingBackend>(
                     Some(ticks) => ticks.majors(),
                     None => x_values.clone(),
                 };
-                let right_numbers = numbers(&y_values, &*labels_right);
                 Reaches {
-                    bottom: depth(
-                        &numbers(&x_values, &*labels_bottom),
+                    bottom: side(
+                        &x_values,
+                        &*labels_bottom,
                         &style(&spec.bottom),
                         false,
-                        gap,
-                    )?
-                    .max(marks(&spec.bottom)),
-                    left: depth(
-                        &numbers(&y_values, &*labels_left),
+                        marks(&spec.bottom),
+                    )?,
+                    left: side(
+                        &y_values,
+                        &*labels_left,
                         &style(&spec.left),
                         true,
-                        gap,
-                    )?
-                    .max(marks(&spec.left)),
-                    right: depth(&right_numbers, &style(&spec.left), true, gap)?
-                        .max(marks(&spec.right)),
-                    top: depth(
-                        &numbers(&top_values, &*labels_top),
+                        marks(&spec.left),
+                    )?,
+                    right: side(
+                        &y_values,
+                        &*labels_right,
+                        &style(&spec.left),
+                        true,
+                        marks(&spec.right),
+                    )?,
+                    top: side(
+                        &top_values,
+                        &*labels_top,
                         &style(&spec.bottom),
                         false,
-                        gap,
-                    )?
-                    .max(marks(&spec.top)),
+                        marks(&spec.top),
+                    )?,
                 }
             }
         }
@@ -4759,22 +4874,30 @@ fn draw_panel<'a, DB: DrawingBackend>(
         axis_areas: AxisAreas {
             bottom: AxisArea {
                 size: x_area,
-                reach: reaches.bottom.min(x_area),
+                reach: reaches.bottom.depth.min(x_area),
+                labels_from: reaches.bottom.labels_from,
+                overhang: reaches.bottom.overhang,
                 offset: 0,
             },
             left: AxisArea {
                 size: y_area,
-                reach: reaches.left.min(y_area),
+                reach: reaches.left.depth.min(y_area),
+                labels_from: reaches.left.labels_from,
+                overhang: reaches.left.overhang,
                 offset: 0,
             },
             right: AxisArea {
                 size: right_area,
-                reach: reaches.right.min(right_area),
+                reach: reaches.right.depth.min(right_area),
+                labels_from: reaches.right.labels_from,
+                overhang: reaches.right.overhang,
                 offset: if overlay.is_some() { right_offset } else { 0 },
             },
             top: AxisArea {
                 size: top_area,
-                reach: reaches.top.min(top_area),
+                reach: reaches.top.depth.min(top_area),
+                labels_from: reaches.top.labels_from,
+                overhang: reaches.top.overhang,
                 offset: if overlay.is_some() { top_offset } else { 0 },
             },
         },
@@ -5015,12 +5138,15 @@ fn draw_panel<'a, DB: DrawingBackend>(
                 legend_ink,
                 canvas.dim_in_pixel().0,
             ),
-            literal: literal_style_font(
-                spec.legend
-                    .font
-                    .resolved_size(graph, graph.base_size(TextRole::Label)),
-                legend_ink,
-                spec.legend.font.resolved_family(graph),
+            literal: crate::formula::with_face(
+                literal_style_font(
+                    spec.legend
+                        .font
+                        .resolved_size(graph, graph.base_size(TextRole::Label)),
+                    legend_ink,
+                    spec.legend.font.resolved_family(graph),
+                ),
+                (spec.legend.font.is_bold(), spec.legend.font.is_italic()),
             ),
         },
         colors: legend::LegendColors {
@@ -5706,23 +5832,58 @@ pub(crate) fn text_style(size: f64, color: (u8, u8, u8, u8)) -> TextStyle<'stati
     (FONT_FAMILY, size).into_font().color(&rgba(color))
 }
 
-/// The style of the **ticks** under the graph settings (#545): `size` when set
-/// by hand on the axis (absolute), else the Auto size of the tick numbers times
-/// the graph scale, in the graph font. Without a
-/// graph font this is [`text_style`] (laid out by `epaint`, never by Typst, so
-/// an untouched graph keeps its pixels); with one, the numbers are laid out
-/// like a colour-bar tick, as literal text in that family
-/// ([`crate::formula::literal_style_font`]).
+/// The style of the **ticks** under the graph settings (#545): the size of
+/// `font` when set by hand on the axis (absolute), else the Auto size of the
+/// tick numbers times the graph scale, in the family of `font`, else in the
+/// graph font (#756). Without a family nor a face this is [`text_style`] (laid
+/// out by `epaint`, never by Typst, so an untouched graph keeps its pixels);
+/// with one, the numbers are laid out like a colour-bar tick, as literal text
+/// ([`crate::formula::literal_style_font`]), in bold and italic as asked.
 pub(crate) fn tick_style(
     graph: GraphText<'_>,
-    size: Option<f64>,
+    font: &stokesforge_plot::TextFont,
     color: (u8, u8, u8, u8),
 ) -> TextStyle<'static> {
-    let size = graph.size(size, graph.base_size(TextRole::Label));
-    match graph.family {
-        None => text_style(size, color),
-        family => crate::formula::literal_style_font(size, color, family),
+    let size = graph.size(font.size, graph.base_size(TextRole::Label));
+    let face = (font.is_bold(), font.is_italic());
+    match font.resolved_family(graph) {
+        None if face == (false, false) => text_style(size, color),
+        family => crate::formula::with_face(
+            crate::formula::literal_style_font(size, color, family),
+            face,
+        ),
     }
+}
+
+/// The text a tick font is compared on ([`face_room`]): a wide number.
+const TICK_SAMPLE: &str = "-8888.8";
+
+/// Room the numbers of `axis` need beyond what their size asks (#756), because
+/// of their own family, bold or italic: the growth of a fixed sample, its
+/// width beside a vertical axis, its height along a horizontal one, both
+/// measured by Typst. Zero without any of the three, so that the bands of an
+/// unstyled graph do not move. It never follows the data. Which bands get it
+/// is [`CellPlan::add`]'s: the numbers may be written by a mirror alone.
+fn face_room<DB: DrawingBackend>(
+    axis: &AxisSpec,
+    graph: GraphText<'_>,
+    beside: bool,
+    probe: &DrawingArea<DB, Shift>,
+) -> u32 {
+    let font = axis.tick_font();
+    let own = !font.family.trim().is_empty() || font.is_bold() || font.is_italic();
+    if !own {
+        return 0;
+    }
+    let size = graph.size(font.size, graph.base_size(TextRole::Label));
+    let plain = crate::formula::literal_style_font(size, (0, 0, 0, 255), graph.family);
+    let styled = tick_style(graph, &font, (0, 0, 0, 255));
+    let extent = |style: &TextStyle<'static>| {
+        probe
+            .estimate_text_size(TICK_SAMPLE, style)
+            .map_or(0, |(width, height)| if beside { width } else { height })
+    };
+    extent(&styled).saturating_sub(extent(&plain))
 }
 
 /// Extra room a text asks above today's, in pixels: `base` grown by the ratio
@@ -5760,11 +5921,14 @@ fn font_style(
             font.align,
         )
     });
-    crate::formula::rich_style_layout(
-        font.resolved_size(graph, default_size),
-        color,
-        font.resolved_family(graph),
-        layout,
+    crate::formula::with_face(
+        crate::formula::rich_style_layout(
+            font.resolved_size(graph, default_size),
+            color,
+            font.resolved_family(graph),
+            layout,
+        ),
+        (font.is_bold(), font.is_italic()),
     )
 }
 
@@ -6155,6 +6319,8 @@ fn draw_marks<DB: DrawingBackend>(
 /// automatic ink (#550, see [`GraphInks`]).
 struct AxisColors {
     ticks: (u8, u8, u8, u8),
+    /// The colour of the tick numbers (#756).
+    numbers: (u8, u8, u8, u8),
     /// The style of the tick numbers under the graph settings (#545).
     tick_style: TextStyle<'static>,
     /// The style of the axis title: color, font and size of its area.
@@ -6171,9 +6337,12 @@ impl AxisColors {
     ) -> Self {
         let title = graph_inks.text(&axis.title_color, ink);
         let ticks = graph_inks.axes(&axis.tick_color, ink);
+        // The numbers' own colour (#756), else that of the line.
+        let numbers = parse_hex(&axis.tick_label_color).unwrap_or(ticks);
         Self {
             ticks,
-            tick_style: tick_style(graph, axis.tick_label_size, ticks),
+            numbers,
+            tick_style: tick_style(graph, &axis.tick_font(), numbers),
             title_style: font_style(
                 &axis.title_font,
                 graph.base_size(TextRole::AxisTitle),

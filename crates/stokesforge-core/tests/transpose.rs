@@ -2,8 +2,8 @@
 //! states (stale, modified), refresh and life of the link.
 
 use stokesforge_core::{
-    Column, ColumnMeta, ColumnRole, ColumnType, CoreError, MixedCell, NodeId, Project, ValueBlock,
-    TRANSPOSE_MARK,
+    transpose_value_refusal, Column, ColumnMeta, ColumnRole, ColumnType, CoreError, FollowMode,
+    MixedCell, NodeId, Project, ValueBlock, XDisagreement, TRANSPOSE_MARK,
 };
 
 struct Fixture {
@@ -1029,4 +1029,521 @@ fn a_renamed_long_name_of_the_x_column_survives_a_mode_switch() {
     }
     f.project.recalculate_transpose(sheet).unwrap();
     assert_eq!(long_name(&f.project, x), "Wavelength");
+}
+
+/// Two X grids `X1, S0, X2, S1`: 450 is on row 1 of X1 and on row 2 of X2.
+struct Grids {
+    project: Project,
+    sheet: NodeId,
+    x1: NodeId,
+    x2: NodeId,
+}
+
+fn grids() -> Grids {
+    let mut project = Project::new("P").unwrap();
+    let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    let mut add = |name: &str, role, x_prime, unit: &str, data: &[f64]| {
+        let mut column = Column::from_f64(data);
+        column.set_meta(ColumnMeta {
+            role,
+            x_prime,
+            unit: unit.into(),
+            ..ColumnMeta::default()
+        });
+        project.add_column(sheet, None, Some(name), column).unwrap()
+    };
+    let x1 = add("X1", ColumnRole::X, None, "nm", &[400.0, 450.0, 500.0]);
+    add("S0", ColumnRole::Y, Some(0.0), "", &[1.0, 2.0, 3.0]);
+    let x2 = add("X2", ColumnRole::X, None, "nm", &[350.0, 400.0, 450.0]);
+    add("S1", ColumnRole::Y, Some(10.0), "", &[4.0, 5.0, 6.0]);
+    Grids {
+        project,
+        sheet,
+        x1,
+        x2,
+    }
+}
+
+fn set_cell(p: &mut Project, column: NodeId, row: usize, value: f64) {
+    p.set_values(column, row, ValueBlock::Float(vec![value]))
+        .unwrap();
+}
+
+/// (#784, invariant 11) The X columns are read, so an edit of one of them
+/// alone makes the sheet stale. Witness: `state` without the X inputs.
+#[test]
+fn an_edit_of_an_x_column_alone_makes_the_sheet_stale() {
+    for which in [0, 1] {
+        let mut g = grids();
+        let t = g.project.transpose_rows_by_number(g.sheet, &[1]).unwrap();
+        assert_eq!(state(&g.project, t), (false, false));
+        let x = if which == 0 { g.x1 } else { g.x2 };
+        set_cell(&mut g.project, x, 0, 401.0);
+        assert_eq!(state(&g.project, t), (true, false));
+        g.project.recalculate_transpose(t).unwrap();
+        assert_eq!(state(&g.project, t), (false, false));
+    }
+}
+
+/// (#784) The followed sheet depends on the X columns it reads, so a loop that
+/// goes through the X of a second sheet is seen. Witness: the X columns left
+/// out of the dependencies.
+#[test]
+fn a_loop_through_the_x_column_of_another_sheet_is_refused() {
+    let mut g = grids();
+    let t = g.project.transpose_rows_by_number(g.sheet, &[1]).unwrap();
+    let book = g.project.tree().parent(g.sheet).unwrap().unwrap();
+    let other = g.project.add_worksheet(book, Some("Other")).unwrap();
+    let mut x = Column::from_f64(&[1.0, 2.0]);
+    x.set_meta(ColumnMeta {
+        role: ColumnRole::X,
+        ..ColumnMeta::default()
+    });
+    let x = g.project.add_column(other, None, Some("X"), x).unwrap();
+    y_column(&mut g.project, other, "Y");
+    let text = format!("max('{}'!B)", name(&g.project, t));
+    store_kept(&mut g.project, x, &text, ColumnRole::X, None);
+    let t2 = g.project.transpose_rows(other, &[0]).unwrap();
+    let back = y_column(&mut g.project, g.sheet, "Back");
+    let text = format!("max('{}'!B)", name(&g.project, t2));
+    formula(&mut g.project, back, &text);
+    assert!(g
+        .project
+        .tree()
+        .columns_reading_followed_sheet()
+        .contains_key(&back));
+}
+
+/// A sheet `X (unit), S0, S1` with x' on the two Y columns.
+fn with_x(unit: &str, x: &[f64]) -> (Project, NodeId, NodeId) {
+    let mut project = Project::new("P").unwrap();
+    let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    let mut column = Column::from_f64(x);
+    column.set_meta(ColumnMeta {
+        role: ColumnRole::X,
+        unit: unit.into(),
+        ..ColumnMeta::default()
+    });
+    let x_id = project
+        .add_column(sheet, None, Some("Wavelength"), column)
+        .unwrap();
+    for i in 0..2 {
+        let data: Vec<f64> = (0..x.len()).map(|r| (10 * i + r) as f64).collect();
+        let mut column = Column::from_f64(&data);
+        column.set_meta(ColumnMeta {
+            x_prime: Some(10.0 * i as f64),
+            ..ColumnMeta::default()
+        });
+        project
+            .add_column(sheet, None, Some(&format!("S{i}")), column)
+            .unwrap();
+    }
+    (project, sheet, x_id)
+}
+
+fn x_prime(p: &Project, column: NodeId) -> Option<f64> {
+    p.tree()
+        .node(column)
+        .unwrap()
+        .as_column()
+        .unwrap()
+        .meta()
+        .x_prime
+}
+
+/// (#784) The column of a row keeps the X value: name, long name and x'.
+/// Witness: the x' not written.
+#[test]
+fn the_row_column_keeps_the_x_value_in_its_name_and_x_prime() {
+    let (mut project, sheet, _) = with_x("nm", &[400.0, 450.5, 450.5]);
+    let t = project.transpose_rows_by_number(sheet, &[1, 2]).unwrap();
+    let cols = children(&project, t);
+    assert_eq!(name(&project, cols[1]), "450.5 nm");
+    assert_eq!(long_name(&project, cols[1]), "450.5 nm");
+    assert_eq!(x_prime(&project, cols[1]), Some(450.5));
+    // The same value a second time.
+    assert_eq!(name(&project, cols[2]), "450.5 nm (2)");
+    assert_eq!(long_name(&project, cols[2]), "450.5 nm");
+    assert_eq!(values(&project, cols[0]), vec![0.0, 10.0]);
+}
+
+/// (#784) No unit: the number alone. A unit a name cannot hold stays in the
+/// long name only.
+#[test]
+fn the_name_of_a_value_column_without_a_usable_unit_is_the_number() {
+    for (unit, long) in [("", "450"), ("1/cm", "450 1/cm")] {
+        let (mut project, sheet, _) = with_x(unit, &[450.0]);
+        let t = project.transpose_rows(sheet, &[0]).unwrap();
+        let column = children(&project, t)[1];
+        assert_eq!(name(&project, column), "450", "{unit}");
+        assert_eq!(long_name(&project, column), long);
+    }
+}
+
+/// (#784) No usable X on the row: the column is named after the row number.
+#[test]
+fn a_row_without_a_usable_x_keeps_its_row_number() {
+    let (mut nan, sheet, _) = with_x("nm", &[400.0, f64::NAN]);
+    let t = nan.transpose_rows(sheet, &[1]).unwrap();
+    let column = children(&nan, t)[1];
+    assert_eq!(name(&nan, column), "Row 2");
+    assert_eq!(x_prime(&nan, column), None);
+
+    let (mut text, sheet, x) = with_x("nm", &[400.0, 450.0]);
+    text.restore_column(
+        x,
+        ColumnType::Mixed,
+        stokesforge_core::ColumnValues::Mixed(std::sync::Arc::new(vec![
+            MixedCell::Number(400.0),
+            MixedCell::Text("dark".into()),
+        ])),
+    )
+    .unwrap();
+    let t = text.transpose_rows(sheet, &[1]).unwrap();
+    assert_eq!(name(&text, children(&text, t)[1]), "Row 2");
+
+    let mut bare = fixture();
+    let t = bare.project.transpose_rows(bare.sheet, &[1]).unwrap();
+    assert_eq!(name(&bare.project, children(&bare.project, t)[1]), "Row 2");
+}
+
+/// (#784) A column the user renamed is never renamed back.
+#[test]
+fn a_renamed_value_column_keeps_its_name() {
+    let (mut project, sheet, _) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows(sheet, &[1]).unwrap();
+    let column = children(&project, t)[1];
+    project.rename(column, "Peak").unwrap();
+    project.recalculate_transpose(t).unwrap();
+    assert_eq!(name(&project, column), "Peak");
+}
+
+/// Writes `values` in `column` from the first row.
+fn rewrite(p: &mut Project, column: NodeId, values: &[f64]) {
+    p.set_values(column, 0, ValueBlock::Float(values.to_vec()))
+        .unwrap();
+}
+
+/// A row inserted at the top of the whole sheet of [`with_x`].
+fn insert_on_top(p: &mut Project, sheet: NodeId) {
+    for (column, data) in [
+        &[350.0, 400.0, 450.0][..],
+        &[99.0, 0.0, 1.0],
+        &[99.0, 10.0, 11.0],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = children(p, sheet)[column];
+        rewrite(p, id, data);
+    }
+}
+
+fn follow_of(p: &Project, sheet: NodeId) -> FollowMode {
+    p.tree().transpose_link(sheet).unwrap().follow
+}
+
+/// (#784) A new sheet with an X follows the value: a row inserted above changes
+/// nothing of what is read, and asking for it again reuses the column.
+/// Witness: the rows read by number.
+#[test]
+fn a_followed_value_is_found_again_after_a_row_is_inserted_above() {
+    let (mut project, sheet, _) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows(sheet, &[1]).unwrap();
+    assert_eq!(follow_of(&project, t), FollowMode::XValue);
+    let column = children(&project, t)[1];
+    insert_on_top(&mut project, sheet);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(values(&project, column), vec![1.0, 11.0]);
+    assert_eq!(state(&project, t), (false, false));
+    project.transpose_rows(sheet, &[2]).unwrap();
+    assert_eq!(children(&project, t).len(), 2);
+    let link = project.tree().transpose_link(t).unwrap();
+    assert_eq!(link.row_columns(project.tree(), &[2]), vec![Some(column)]);
+}
+
+/// (#784) The row number mode reads the same row whatever its X, and can be
+/// left again. Witness: the mode ignored.
+#[test]
+fn the_row_number_mode_reads_the_row_and_switches_back_to_the_value() {
+    let (mut project, sheet, _) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows_by_number(sheet, &[1]).unwrap();
+    assert_eq!(follow_of(&project, t), FollowMode::RowNumber);
+    let column = children(&project, t)[1];
+    insert_on_top(&mut project, sheet);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(values(&project, column), vec![0.0, 10.0]);
+    // Back to the value: that of the row it reads now.
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    let x = children(&project, sheet)[0];
+    rewrite(&mut project, x, &[400.0, 350.0, 450.0]);
+    let ys = children(&project, sheet);
+    rewrite(&mut project, ys[1], &[0.0, 99.0, 1.0]);
+    rewrite(&mut project, ys[2], &[10.0, 99.0, 11.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(values(&project, column), vec![0.0, 10.0]);
+}
+
+/// (#784) A value present twice refuses the transposition and the switch to
+/// the value, never the row number mode. Witness: the first occurrence taken.
+#[test]
+fn a_value_present_twice_is_refused_by_value_only() {
+    let (mut project, sheet, _) = with_x("nm", &[450.0, 460.0, 450.0]);
+    let expected = CoreError::TransposeValueDuplicated {
+        value: "450 nm".into(),
+        letter: "A".into(),
+        name: "Wavelength".into(),
+    };
+    assert_eq!(
+        transpose_value_refusal(project.tree(), sheet, &[2]),
+        Some(expected.clone())
+    );
+    let before = project.tree().clone();
+    assert_eq!(project.transpose_rows(sheet, &[2]), Err(expected.clone()));
+    assert_eq!(project.tree(), &before, "atomic");
+    let t = project.transpose_rows_by_number(sheet, &[2]).unwrap();
+    assert_eq!(
+        project.set_transpose_follow(t, FollowMode::XValue),
+        Err(expected)
+    );
+    assert_eq!(follow_of(&project, t), FollowMode::RowNumber);
+    assert_eq!(transpose_value_refusal(project.tree(), sheet, &[0]), None);
+}
+
+/// A sheet `X1, S0, X2, S1`: two grids.
+fn two_grids(x1: &[f64], x2: &[f64]) -> (Project, NodeId) {
+    let mut project = Project::new("P").unwrap();
+    let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    for (i, x) in [x1, x2].iter().enumerate() {
+        let mut column = Column::from_f64(x);
+        column.set_meta(ColumnMeta {
+            role: ColumnRole::X,
+            ..ColumnMeta::default()
+        });
+        project
+            .add_column(sheet, None, Some(&format!("X{i}")), column)
+            .unwrap();
+        let data: Vec<f64> = (0..x.len()).map(|r| (10 * i + r) as f64).collect();
+        project
+            .add_column(sheet, None, Some(&format!("S{i}")), Column::from_f64(&data))
+            .unwrap();
+    }
+    (project, sheet)
+}
+
+/// (#784) Grids that disagree on the clicked row refuse the transposition; in
+/// row number mode the column is "Row N". Witness: the leftmost X taken.
+#[test]
+fn grids_that_disagree_are_refused_by_value() {
+    let (mut project, sheet) = two_grids(&[400.0, 450.0], &[450.0, 500.0]);
+    let expected = CoreError::TransposeXDisagrees(Box::new(XDisagreement {
+        row: 2,
+        letter: "A".into(),
+        name: "X0".into(),
+        value: "450".into(),
+        other_letter: "C".into(),
+        other_name: "X1".into(),
+        other_value: "500".into(),
+    }));
+    assert_eq!(project.transpose_rows(sheet, &[1]), Err(expected));
+    let t = project.transpose_rows_by_number(sheet, &[1]).unwrap();
+    assert_eq!(name(&project, children(&project, t)[1]), "Row 2");
+}
+
+/// (#784) One grid moves alone after the transposition: the value is no longer
+/// on one row, and the sheet keeps its numbers. Witness: each Y read on the
+/// row of the first X.
+#[test]
+fn a_grid_that_moves_alone_keeps_the_numbers() {
+    let (mut project, sheet) = two_grids(&[400.0, 450.0], &[400.0, 450.0]);
+    let t = project.transpose_rows(sheet, &[1]).unwrap();
+    let column = children(&project, t)[1];
+    let x2 = children(&project, sheet)[2];
+    rewrite(&mut project, x2, &[450.0, 500.0]);
+    assert!(matches!(
+        project.follow_transpose(t),
+        Err(CoreError::TransposeXDisagrees { .. })
+    ));
+    assert_eq!(values(&project, column), vec![1.0, 11.0]);
+    assert_eq!(state(&project, t), (true, false));
+}
+
+/// (#784) A value that is gone, or became ambiguous: the whole sheet keeps its
+/// numbers and the refusal names the value and the X column. Witness: a fall
+/// back to the row number.
+#[test]
+fn a_value_that_is_gone_keeps_every_number_of_the_sheet() {
+    let (mut project, sheet, x) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows(sheet, &[0, 1]).unwrap();
+    let cols = children(&project, t);
+    let ys = children(&project, sheet);
+    rewrite(&mut project, ys[1], &[100.0, 101.0]);
+    rewrite(&mut project, x, &[400.0, 451.0]);
+    let expected = CoreError::TransposeValueNotFound {
+        value: "450 nm".into(),
+        letter: "A".into(),
+        name: "Wavelength".into(),
+    };
+    assert_eq!(project.follow_transpose(t), Err(expected.clone()));
+    assert_eq!(project.recalculate_transpose(t), Err(expected.clone()));
+    let link = project.tree().transpose_link(t).unwrap();
+    assert_eq!(link.missing_value(project.tree()), Some(expected));
+    assert_eq!(
+        values(&project, cols[1]),
+        vec![0.0, 10.0],
+        "the found one too"
+    );
+    assert_eq!(state(&project, t), (true, false));
+    // Another row may still be asked for; the others stay.
+    project.transpose_rows(sheet, &[1]).unwrap();
+    assert_eq!(values(&project, cols[1]), vec![0.0, 10.0]);
+    assert_eq!(name(&project, children(&project, t)[3]), "451 nm");
+
+    rewrite(&mut project, x, &[450.0, 450.0]);
+    let link = project.tree().transpose_link(t).unwrap();
+    assert!(matches!(
+        link.missing_value(project.tree()),
+        Some(CoreError::TransposeValueNotFound { .. })
+            | Some(CoreError::TransposeValueDuplicated { .. })
+    ));
+}
+
+/// (#784) A source without an X keeps following the row number, and its link
+/// remembers no X column. Witness: the value mode by default.
+#[test]
+fn a_source_without_x_follows_the_row_number() {
+    let mut f = fixture();
+    let t = f.project.transpose_rows(f.sheet, &[1]).unwrap();
+    let link = f.project.tree().transpose_link(t).unwrap();
+    assert_eq!(link.follow, FollowMode::RowNumber);
+    assert_eq!(link.x_inputs, None);
+}
+
+/// (#784) By row number, a column whose row now holds another X takes its name
+/// and x': "450 nm" never shows what was measured elsewhere. A neighbour that
+/// frees a value does not make it "(2)". Witness: the labels written once.
+#[test]
+fn a_followed_row_number_relabels_its_value_column() {
+    let (mut project, sheet, x) = with_x("nm", &[400.0, 450.0, 500.0]);
+    let t = project.transpose_rows_by_number(sheet, &[0, 1]).unwrap();
+    let cols = children(&project, t);
+    rewrite(&mut project, x, &[450.0, 500.0, 550.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(name(&project, cols[1]), "450 nm");
+    assert_eq!(long_name(&project, cols[1]), "450 nm");
+    assert_eq!(x_prime(&project, cols[1]), Some(450.0));
+    assert_eq!(name(&project, cols[2]), "500 nm");
+    // Without a value any more: the row number.
+    rewrite(&mut project, x, &[f64::NAN, 500.0, 550.0]);
+    project.recalculate_transpose(t).unwrap();
+    assert_eq!(name(&project, cols[1]), "Row 1");
+    assert_eq!(long_name(&project, cols[1]), "Row 1 of Sheet1");
+    assert_eq!(x_prime(&project, cols[1]), None);
+}
+
+/// (#784) Renamed, or with an x' typed by hand: left alone by the relabelling.
+/// Witness: every value column relabelled.
+#[test]
+fn a_column_the_user_changed_is_not_relabelled() {
+    let (mut project, sheet, x) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows_by_number(sheet, &[0, 1]).unwrap();
+    let cols = children(&project, t);
+    project.rename(cols[1], "Peak").unwrap();
+    let mut meta = project
+        .tree()
+        .node(cols[2])
+        .unwrap()
+        .as_column()
+        .unwrap()
+        .meta()
+        .clone();
+    meta.x_prime = Some(7.0);
+    project.set_column_meta(cols[2], meta).unwrap();
+    rewrite(&mut project, x, &[410.0, 460.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(name(&project, cols[1]), "Peak");
+    assert_eq!(x_prime(&project, cols[1]), Some(400.0));
+    assert_eq!(name(&project, cols[2]), "450 nm");
+    assert_eq!(x_prime(&project, cols[2]), Some(7.0));
+}
+
+/// (#784) Switching a stale sheet to the X value takes the value its data were
+/// read at, not the one its row holds now. Witness: the value of the row.
+#[test]
+fn a_stale_sheet_switches_to_the_value_of_the_data_it_holds() {
+    let (mut project, sheet, _) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows_by_number(sheet, &[1]).unwrap();
+    project.set_transpose_auto(t, false).unwrap();
+    let column = children(&project, t)[1];
+    insert_on_top(&mut project, sheet);
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    project.recalculate_transpose(t).unwrap();
+    assert_eq!(name(&project, column), "450 nm");
+    assert_eq!(values(&project, column), vec![1.0, 11.0]);
+}
+
+/// (#784) Up to date, a renamed column takes the value of the row its data
+/// follow, not the one left in its x' and long name. Witness: the held x'.
+#[test]
+fn an_up_to_date_sheet_switches_to_the_value_of_the_row_it_reads() {
+    let (mut project, sheet, x) = with_x("nm", &[400.0, 450.0]);
+    let t = project.transpose_rows_by_number(sheet, &[1]).unwrap();
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    project
+        .set_transpose_follow(t, FollowMode::RowNumber)
+        .unwrap();
+    let column = children(&project, t)[1];
+    project.rename(column, "Peak").unwrap();
+    rewrite(&mut project, x, &[400.0, 460.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(x_prime(&project, column), Some(450.0));
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    insert_on_top(&mut project, sheet);
+    rewrite(&mut project, x, &[450.0, 400.0, 460.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(values(&project, column), vec![1.0, 11.0]);
+}
+
+/// (#784) A column named after its row number takes the value's name and x'
+/// when the sheet switches to the X value; a renamed one keeps its name.
+/// Witness: "Row 2" left without x'.
+#[test]
+fn switching_to_the_value_names_the_row_number_columns() {
+    let (mut project, sheet, x) = with_x("nm", &[f64::NAN, f64::NAN]);
+    let t = project.transpose_rows_by_number(sheet, &[0, 1]).unwrap();
+    let cols = children(&project, t);
+    project.rename(cols[1], "Peak").unwrap();
+    rewrite(&mut project, x, &[400.0, 450.0]);
+    project.follow_transpose(t).unwrap();
+    assert_eq!(name(&project, cols[2]), "Row 2");
+    project.set_transpose_follow(t, FollowMode::XValue).unwrap();
+    assert_eq!(name(&project, cols[1]), "Peak");
+    assert_eq!(name(&project, cols[2]), "450 nm");
+    assert_eq!(long_name(&project, cols[2]), "450 nm");
+    assert_eq!(x_prime(&project, cols[2]), Some(450.0));
+}
+
+/// (#784) Without any X value to follow, the choice is refused and nothing
+/// changes. Witness: the mode accepted.
+#[test]
+fn a_sheet_without_any_x_value_cannot_follow_one() {
+    let mut f = fixture();
+    let t = f.project.transpose_rows(f.sheet, &[1]).unwrap();
+    let before = f.project.tree().clone();
+    let expected = CoreError::TransposeNoXValue {
+        source_sheet: "Sheet1".into(),
+    };
+    let link = f.project.tree().transpose_link(t).unwrap();
+    assert_eq!(
+        link.value_follow_refusal(f.project.tree()),
+        Some(expected.clone())
+    );
+    assert_eq!(
+        f.project.set_transpose_follow(t, FollowMode::XValue),
+        Err(expected)
+    );
+    assert_eq!(f.project.tree(), &before);
 }

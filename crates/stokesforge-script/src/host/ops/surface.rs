@@ -51,7 +51,7 @@ use crate::{graph_size, settings, sheet_edit};
 /// minor. `scripts/versions-aligned.sh` checks it against the frozen snapshot
 /// `tests/api-witnesses/v<version>.txt` (see docs/python-and-scripting.md). A
 /// test keeps `python/pyst/__init__.py` equal to this.
-pub const PYST_API_VERSION: &str = "0.22";
+pub const PYST_API_VERSION: &str = "0.23";
 
 /// The fields that `set_column_meta` accepts, in one place: the error
 /// message for an unknown field and the surface test (`tests/frozen_api.rs`,
@@ -161,7 +161,6 @@ fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Worksheet { .. } => "worksheet",
         NodeKind::Column(_) => "column",
         NodeKind::Graph { .. } => "graph",
-        NodeKind::Matrix { .. } => "matrix",
         NodeKind::Note { .. } => "note",
         NodeKind::ScriptSettings { .. } => "script_settings",
         NodeKind::Unknown(_) => "unknown",

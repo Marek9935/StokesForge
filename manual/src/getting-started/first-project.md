@@ -65,7 +65,7 @@ See [Give a line a role](../guide/import.md#give-a-line-a-role).
 
 ### 4. Choose the destination and import
 
-Open the **To:** menu at the bottom and choose **One Workbook per File**. Click **Import**.
+Open the **To:** list at the bottom and choose **One Workbook per File**. Click **Import**.
 
 A workbook opens with your data. The status bar tells you that one file was imported.
 

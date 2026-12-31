@@ -171,12 +171,7 @@ mod tests {
         let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut bench.state, &mut actions);
-        let button = |folder: &str| {
-            format!(
-                "{}\u{2003}\u{2002}",
-                tr!("import-footer-folder", value = folder)
-            )
-        };
+        let button = |folder: &str| tr!("import-footer-folder", value = folder);
         // Active Workbook: the button is greyed, a click opens nothing.
         let before = bench.state.import_state().unwrap().destination;
         bench.state.import_state_mut().unwrap().destination = ImportDestination::ActiveBook(root);
@@ -219,7 +214,7 @@ mod tests {
             tr!("dialog-cancel"),
             tr!("import-footer-to", value = tr!("import-destination-new")),
         ] {
-            // The footer menu buttons leave room for their caret icon.
+            // Trailing spaces are those of a button with a caret icon.
             assert!(
                 painted.iter().any(|t| t.text.trim_end() == wanted),
                 "not painted: {wanted:?}"
@@ -1033,5 +1028,257 @@ mod tests {
             y < cancel,
             "the last line ({y}) is above the footer ({cancel})"
         );
+    }
+
+    /// A click whose press and release reach egui in the same frame (a tap, or
+    /// a slow frame).
+    fn quick_click(
+        ctx: &egui::Context,
+        state: &mut stokesforge_app_state::state::AppState,
+        actions: &mut Vec<Action>,
+        pos: egui::Pos2,
+        button: egui::PointerButton,
+    ) {
+        paint(ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
+        let events = [true, false]
+            .map(|pressed| egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            })
+            .to_vec();
+        paint(ctx, state, actions, events);
+        settle(ctx, state, actions);
+    }
+
+    fn window_layer() -> egui::LayerId {
+        egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("stokesforge_import_wizard"),
+        )
+    }
+
+    /// #770: a list reopened by a click that also raises the Import window
+    /// stays above it. Witness: no `keep_above` in `drop_list`.
+    #[test]
+    fn a_reopened_list_of_the_import_window_stays_above_it() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        let painted = without_guide(&ctx, &mut bench.state, &mut actions);
+        let to = painted
+            .iter()
+            .find(|t| t.text.starts_with("To: "))
+            .expect("the To: list")
+            .center;
+        let entry = tr!("import-destination-new");
+        let left = egui::PointerButton::Primary;
+        for round in ["first opening", "reopened", "reopened again"] {
+            quick_click(&ctx, &mut bench.state, &mut actions, to, left);
+            let painted = paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+            let at = painted
+                .iter()
+                .find(|t| t.text == entry)
+                .unwrap_or_else(|| panic!("{round}: no list"))
+                .center;
+            let top = ctx.layer_id_at(at).expect("a layer under the list");
+            assert_ne!(top, window_layer(), "{round}: the list is behind");
+            quick_click(&ctx, &mut bench.state, &mut actions, to, left);
+        }
+    }
+
+    /// #770: with the guide up, the first Escape closes the list, the second
+    /// the guide. Witness: the guide taking Escape while a list is open.
+    #[test]
+    fn a_list_takes_escape_before_the_guide() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        assert!(bench.state.import_guide_open());
+        // Escape with a list open.
+        let to = painted
+            .iter()
+            .find(|t| t.text.starts_with("To: "))
+            .unwrap()
+            .center;
+        let left = egui::PointerButton::Primary;
+        quick_click(&ctx, &mut bench.state, &mut actions, to, left);
+        assert!(egui::Popup::is_any_open(&ctx), "the list is open");
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        settle(&ctx, &mut bench.state, &mut actions);
+        assert!(!egui::Popup::is_any_open(&ctx), "Escape closed the list");
+        assert!(bench.state.import_guide_open(), "the guide stays");
+        assert!(bench.state.import_state().is_some(), "and the window");
+    }
+
+    /// #770: « Add condition » drops a menu of the application: rows of the
+    /// menu's width, the rule keeps it open, an entry adds its condition and
+    /// closes it. Witness: a plain `egui::Popup::menu` in place of
+    /// `drop_down`.
+    #[test]
+    fn add_condition_is_a_drop_down_of_the_application() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        without_guide(&ctx, &mut bench.state, &mut actions);
+        bench.state.template_save_open();
+        settle(&ctx, &mut bench.state, &mut actions);
+        let conditions = |state: &stokesforge_app_state::state::AppState| {
+            state.template_save_draft().unwrap().conditions().len()
+        };
+        let before = conditions(&bench.state);
+        let button = format!("{}\u{2003}\u{2002}", tr!("import-condition-add"));
+        let (short, long) = (
+            tr!("import-condition-add-ext"),
+            tr!("import-condition-add-columns"),
+        );
+        click_text(&ctx, &mut bench.state, &mut actions, &button);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let at = |text: &str| {
+            painted
+                .iter()
+                .find(|t| t.text == text)
+                .unwrap_or_else(|| panic!("no {text}"))
+                .center
+        };
+        let (short_at, long_at) = (at(&short), at(&long));
+        let highlight = |state: &mut stokesforge_app_state::state::AppState,
+                         actions: &mut Vec<Action>,
+                         pos: egui::Pos2| {
+            paint(&ctx, state, actions, vec![egui::Event::PointerMoved(pos)]);
+            settle(&ctx, state, actions);
+            let fill = ctx.global_style().visuals.widgets.hovered.weak_bg_fill;
+            stokesforge_ui_testkit::image(&ctx, Vec::new(), |ui| {
+                super::import_window(ui.ctx(), state, actions)
+            })
+            .into_iter()
+            .find_map(|shape| match shape.shape {
+                egui::Shape::Rect(r) if r.fill == fill && r.rect.contains(pos) => Some(r.rect),
+                _ => None,
+            })
+            .expect("the row under the pointer is highlighted")
+        };
+        let short_row = highlight(&mut bench.state, &mut actions, short_at);
+        let long_row = highlight(&mut bench.state, &mut actions, long_at);
+        assert_eq!(short_row.x_range(), long_row.x_range(), "full width");
+        // The rule under the last entry of the section.
+        let rule = egui::pos2(short_row.center().x, short_row.bottom() + 3.5);
+        click_at(&ctx, &mut bench.state, &mut actions, rule);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        assert!(painted.iter().any(|t| t.text == short), "still open");
+        assert_eq!(conditions(&bench.state), before, "nothing added");
+        // The far end of a row is the row.
+        let end = egui::pos2(short_row.right() - 2.0, short_row.center().y);
+        click_at(&ctx, &mut bench.state, &mut actions, end);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        assert_eq!(conditions(&bench.state), before + 1, "added");
+        assert!(!painted.iter().any(|t| t.text == short), "closed");
+    }
+
+    /// #770: the action bar of a marked line is over the guide card, also after
+    /// a click on the card. Witness: the bar painted in the layer of the window.
+    #[test]
+    fn the_action_bar_is_over_the_guide() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let next = tr!("import-guide-next");
+        let at = |painted: &[stokesforge_ui_testkit::Text], text: &str| {
+            painted
+                .iter()
+                .find(|t| t.text == text)
+                .unwrap_or_else(|| panic!("no {text}: {painted:?}"))
+                .center
+        };
+        // A click on the card brings it forward.
+        click_text(&ctx, &mut bench.state, &mut actions, &next);
+        let painted_after = settle(&ctx, &mut bench.state, &mut actions);
+        let card = ctx
+            .layer_id_at(at(&painted_after, &next))
+            .expect("the guide");
+        assert_ne!(card, window_layer(), "the card is over the window");
+        let card_area = ctx.memory(|memory| memory.area_rect(card.id)).unwrap();
+        let cell = at(&painted, "800");
+        let line = egui::pos2(card_area.left() - 40.0, cell.y);
+        let secondary = egui::PointerButton::Secondary;
+        quick_click(&ctx, &mut bench.state, &mut actions, line, secondary);
+        let painted_bar = settle(&ctx, &mut bench.state, &mut actions);
+        let entry = tr!("import-role-data-end");
+        let button = at(&painted_bar, &entry);
+        let bar = ctx.layer_id_at(button).expect("the bar");
+        assert!(bar != card && bar != window_layer(), "{bar:?}");
+        let bar_area = ctx.memory(|memory| memory.area_rect(bar.id)).unwrap();
+        let shared = bar_area.intersect(card_area);
+        assert!(shared.is_positive(), "{bar_area:?} {card_area:?}");
+        assert_eq!(ctx.layer_id_at(shared.center()), Some(bar));
+    }
+
+    /// #770: « New Folder… » gives the open Folder list the room of its name
+    /// field, without closing it. Witness: no `measure_again` in `drop_list`.
+    #[test]
+    fn the_folder_list_grows_for_the_new_folder_name() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let mut bench = bench(SURE);
+        // Enough rows for the list to have its own size, as in the report.
+        let parent = bench.state.tree().root();
+        for _ in 0..2 {
+            bench.state.dispatch(Action::AddFolder { parent });
+        }
+        let ctx = stokesforge_ui_testkit::context();
+        let mut actions = Vec::new();
+        without_guide(&ctx, &mut bench.state, &mut actions);
+        let button = tr!("import-footer-folder", value = "Project");
+        click_text(&ctx, &mut bench.state, &mut actions, &button);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let row = painted
+            .iter()
+            .find(|t| t.text == tr!("import-folder-new"))
+            .expect("the list is open")
+            .center;
+        let list = ctx.layer_id_at(row).expect("the list").id;
+        let width = ctx.memory(|memory| memory.area_rect(list)).unwrap().width();
+        click_text(
+            &ctx,
+            &mut bench.state,
+            &mut actions,
+            &tr!("import-folder-new"),
+        );
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        let at = |text: String| {
+            painted
+                .iter()
+                .find(|t| t.text == text)
+                .unwrap_or_else(|| panic!("no {text}: {painted:?}"))
+                .center
+        };
+        let root = at("Project".to_owned());
+        let list = ctx.layer_id_at(root).expect("the list");
+        assert_ne!(list, window_layer(), "the list is open");
+        let field = at(tr!("import-folder-name-hint"));
+        let shown = ctx.memory(|memory| memory.area_rect(list.id)).unwrap();
+        assert!(
+            shown.contains(field),
+            "the field is cut: {shown:?} {field:?}"
+        );
+        assert!(shown.contains(root), "the top row left: {shown:?} {root:?}");
+        // No wider than the name field needs.
+        assert!(shown.width() < width + 150.0, "{width} then {shown:?}");
     }
 }

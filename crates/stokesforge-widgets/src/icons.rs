@@ -31,7 +31,6 @@ pub enum IconRole {
     Neutral,
     Workbook,
     Graph,
-    Matrix,
     Note,
     Folder,
     Danger,
@@ -60,7 +59,6 @@ pub enum Icon {
     Folder,
     Workbook,
     Graph,
-    Matrix,
     Note,
     Open,
     Save,
@@ -80,6 +78,8 @@ pub enum Icon {
     PlotBar,
     Bold,
     Italic,
+    /// The size of a text (#756).
+    TextSize,
     Subscript,
     Superscript,
     Formula,
@@ -193,7 +193,6 @@ const VARIANTS: &[(Icon, IconRole, Svg)] = &[
         svg!("table.workbook.svg"),
     ),
     (Icon::Graph, IconRole::Graph, svg!("chart-line.graph.svg")),
-    (Icon::Matrix, IconRole::Matrix, svg!("grid-nine.matrix.svg")),
     (Icon::Note, IconRole::Note, svg!("note.note.svg")),
     (
         Icon::Open,
@@ -307,6 +306,11 @@ const VARIANTS: &[(Icon, IconRole, Svg)] = &[
         Icon::Italic,
         IconRole::Neutral,
         svg!("text-italic.neutral.svg"),
+    ),
+    (
+        Icon::TextSize,
+        IconRole::Neutral,
+        svg!("text-aa.neutral.svg"),
     ),
     (
         Icon::Subscript,

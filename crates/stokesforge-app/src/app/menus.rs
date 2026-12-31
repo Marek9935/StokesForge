@@ -2881,7 +2881,7 @@ mod tests {
         let (session, mut app, graph) = bench();
         let tab = Some(Tab::Graph(graph));
         let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
-        // A selected series does not grey out the entry: Ctrl+C is then silent,
+        // A selected series does not grey out the entry: Ctrl+C is then refused,
         // the menu is not.
         app.with_graph_view(graph, |view| {
             view.select_series(Some(stokesforge_plot::SeriesRef::new(0, 0)), &spec)

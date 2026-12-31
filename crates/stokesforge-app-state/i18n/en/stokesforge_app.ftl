@@ -353,7 +353,6 @@ tabs-next-worksheets = Show next sheets
 
 window-kind-workbook = Workbook
 window-kind-graph = Graph
-window-kind-matrix = Matrix
 window-kind-note = Note
 window-deleted = { $kind } { $id } (deleted)
 
@@ -411,6 +410,7 @@ status-paste-fields-dropped =
        *[other] { $count } header fields did not fit and were not pasted
     }
 status-formula-comma-rewritten = Read as the range from { $from } to { $to } and rewritten { $rewritten }. For the number { $decimal }, write it with a point
+status-graph-copy-refused-selection = Graph not copied: something on it is selected. Press Esc to deselect, then copy again
 status-graph-copied = Graph copied as { $formats }
 status-graph-copied-partly = Graph copied as { $formats }; { $missing } could not be prepared
 status-graph-copied-data = Graph copied as { $formats } and as a LibreOffice object that carries its data
@@ -591,7 +591,6 @@ history-add-worksheet = Add Sheet
 history-duplicate-worksheet = Duplicate Sheet
 history-duplicate-worksheet-named = Duplicate Sheet “{ $name }”
 history-add-graph = Add Graph
-history-add-matrix = Add Matrix
 history-add-note = Add Note
 history-add-script-settings = Add Script Settings
 history-remove-node = Delete
@@ -636,6 +635,8 @@ history-transpose-rows = Transpose Rows
 history-recalculate-transpose = Recalculate Transposed Sheet
 history-transpose-auto-on = Check Recalculate Automatically
 history-transpose-auto-off = Uncheck Recalculate Automatically
+history-transpose-follow-value = Follow X Value
+history-transpose-follow-row = Follow Row Numbers
 
 ## Undo and Redo
 
@@ -1009,6 +1010,7 @@ plot-target-color-bar = Color Bar
 
 plot-color-auto-contrast = Auto (contrasts with background)
 plot-color-auto-graph = Auto (graph color)
+plot-color-auto-axis = Auto (axis color)
 plot-color-auto-white = Auto (white)
 plot-color-same-as-line = Same as line
 
@@ -1026,6 +1028,8 @@ plot-axes-title-size = Axis title size
     .hint = Size of the axis title, in points. Auto follows the Text scale
 plot-axes-tick-label-size = Tick label size
     .hint = Size of the numbers of this axis, in points. Auto follows the Text scale
+plot-axes-tick-label-color = Tick label color
+    .hint = Color of the numbers of this axis; the axis line and tick marks keep the axis color
 plot-general-background = Background
     .hint = On a dark background, Auto colors turn white
 plot-general-text-color = Text color
@@ -1178,7 +1182,7 @@ plot-axes-tick-both = Both sides
 plot-axes-show-mirror = Show mirror axis
     .hint = Same scale as the opposite axis. Only the top one can have a title, with a unit
 plot-axes-color = Axis color
-    .hint = Axis line, ticks and numbers; gridlines use it, faded
+    .hint = Axis line, ticks and numbers (unless set in Labels); gridlines use it, faded
 
 # Series tab
 
@@ -1600,7 +1604,6 @@ sheet-rename-empty = A sheet name cannot be empty; “{ $name }” kept
 sheet-rename-taken = A sheet named “{ $name }” already exists in this workbook; “{ $old }” kept
 sheet-delete-last = A workbook must keep at least one sheet
 sheet-delete-used = Sheet deleted; it was plotted by { $graphs }. Undo brings it back
-matrix-unavailable = Matrix editing is not available yet
 note-deleted = This note was deleted
 
 # Script console
@@ -1860,6 +1863,11 @@ analysis-kind-reconvolution = Reconvolution
 analysis-kind-direct-deconvolution = Direct Deconvolution
 error-model-calculated-column-read-only = This column is produced by a calculation. Detach it from the calculation to edit its values
 error-model-transpose-no-x-prime = Column { $letter } ({ $name }) has no x' value. Set one to transpose a row
+error-model-transpose-value-not-found = { $value } is not found in column { $letter } ({ $name })
+error-model-transpose-no-x-column = Column { $letter } ({ $name }) has no X column to find { $value } in
+error-model-transpose-no-x-value = { $source } gives no X value to follow: a Y column has no X column, or these rows hold no number in it
+error-model-transpose-value-duplicated = { $value } is on several rows of column { $letter } ({ $name })
+error-model-transpose-x-disagrees = On row { $row }, column { $letter } ({ $name }) holds { $value } and column { $other_letter } ({ $other_name }) holds { $other_value }
 error-model-transpose-source-reads-it = Column { $letter } of { $source } calculates from { $sheet }. Remove that formula to follow
 error-model-calculation-reads-following-sheet = { $sheet } follows { $source }, so { $source } cannot calculate from it. Uncheck Recalculate automatically on { $sheet } first
 error-model-transpose-not-numeric = Column { $letter } ({ $name }) contains text, so the row cannot be transposed
@@ -2700,6 +2708,7 @@ help-zoom = Zoom
 help-layout-snap = Turn Snap on or off (Page Layout Mode)
 help-layout-nudge = Nudge the selected graphs, or on a Regular Grid move the selected graph one cell (Page Layout Mode)
 help-layout-nudge-ten = Nudge ten steps (Page Layout Mode)
+help-deselect = Deselect
 help-layout-leave = Leave the Page Layout Mode
 help-rename = Rename
 help-delete-selection = Delete the selection
@@ -2825,6 +2834,18 @@ transpose-recalculate = Recalculate
 transpose-recalculate-hint = Rewrites the linked columns from { $source }
 transpose-relink = Relink
 transpose-relink-hint = Rewrites the linked columns from { $source } and erases the values edited in them
+transpose-follow = Follows:
+    .hint = What each column reads in the source: the same X value wherever it moves, or the same row number
+transpose-follow-value = X value
+transpose-follow-row = Row number
+transpose-follow-rows = Follow row numbers instead
+    .hint = Each column reads the same row number of the source, whatever its X value
+    .hint-existing =
+        { $count ->
+            [one] { $sheet } switches as a whole: all its columns are then read by row number, which can replace the numbers they keep
+           *[other] { $sheet } switch as a whole: all their columns are then read by row number, which can replace the numbers they keep
+        }
+transpose-refused-title = Rows Not Transposed
 transpose-relink-title = Relink transposed sheet
 transpose-relink-confirm = Values edited in the linked columns of { $sheet } will be erased. Undo brings them back
 transpose-auto = Recalculate automatically
@@ -3092,6 +3113,7 @@ import-files-add-files = Add Files…
 import-destination-new = New Workbook
 import-destination-each = One Workbook per File
 import-destination-active = Active Workbook
+import-format-title = File format
 import-format-delimiter = Delimiter
 import-format-decimal = Decimal separator
 import-format-thousands = Thousands separator

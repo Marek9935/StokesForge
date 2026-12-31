@@ -158,6 +158,7 @@ pub use origin_import::{
     OriginTick,
 };
 pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
+pub use transpose::TransposeInfo;
 
 /// What a graph sent to Word or PowerPoint (Copy Graph, the embedded object)
 /// asks of the export: the invisible hit rectangle behind a graph without a
@@ -977,6 +978,16 @@ pub enum Action {
     },
     /// Answer to this confirmation (`true`: overwrite and update).
     ConfirmTransposeRelink(bool),
+    /// Answer to "Follow row numbers instead" after a transposition refused by
+    /// its X values (#784).
+    ConfirmFollowRows(bool),
+    /// Chooses what the columns of a transposed sheet follow (#784).
+    SetTransposeFollow {
+        /// Transposed sheet.
+        sheet: NodeId,
+        /// The new mode.
+        follow: stokesforge_core::FollowMode,
+    },
     /// Checks or unchecks "Recalculate automatically" on a transposed sheet
     /// (#463). Checking can be refused: the status bar says why.
     SetTransposeAuto {
@@ -1789,6 +1800,9 @@ pub enum Action {
         /// Framed spec to copy.
         spec: Box<PlotSpec>,
     },
+    /// Ctrl+C or Ctrl+Shift+C on a graph with a selection (#791): nothing is
+    /// copied, and the status says to deselect first. No command, no history.
+    RefuseGraphCopy,
     /// "Copy All" of a table of computed values (#564): its tab-separated
     /// text and its HTML table, offered together to the system clipboard by the
     /// window ([`AppState::take_table_clipboard`]). No command, no history.
@@ -3623,8 +3637,6 @@ pub enum ActiveTabKind {
     Book(NodeId),
     /// A graph.
     Graph(NodeId),
-    /// A matrix.
-    Matrix(NodeId),
     /// A note.
     Note(NodeId),
     /// A Script Settings object (#548).
@@ -4239,8 +4251,6 @@ pub enum WindowKind {
     Book,
     /// Graph — `Tab::Graph`.
     Graph,
-    /// Matrix — `Tab::Matrix`.
-    Matrix,
     /// Note — `Tab::Note`.
     Note,
     /// Script Settings — `Tab::ScriptSettings` (#548).
@@ -4250,7 +4260,7 @@ pub enum WindowKind {
 /// A node as the Project Manager panel shows it: an expandable
 /// folder, or a clickable leaf window. Built by
 /// [`AppState::project_tree`], which **stops** at `Workbook`/`Graph`/
-/// `Matrix`/`Note` — never descending into the sheets of a workbook nor
+/// `Note` — never descending into the sheets of a workbook nor
 /// into the content of a graph, these kinds are leaves of that tree
 /// even if they are not leaves of `Tree` (`Workbook` has `Worksheet`
 /// children in the model, but none in this view).
@@ -4584,6 +4594,9 @@ pub struct AppState {
     /// Transposed sheet whose refresh waits for the confirmation
     /// to overwrite edited values (#253).
     pending_transpose_relink: Option<NodeId>,
+    pending_follow_rows: Option<transpose::FollowRowsOffer>,
+    /// See [`transpose::TransposeXMemo`].
+    transpose_x_memo: std::cell::RefCell<Option<transpose::TransposeXMemo>>,
     /// The export (or copy) of a graph that shows out-of-date series,
     /// waiting for the user's answer (#198).
     pending_stale_export: Option<Action>,
@@ -4856,6 +4869,8 @@ impl AppState {
             pending_analysis_replacement: false,
             analysis_rows_macro: false,
             pending_transpose_relink: None,
+            pending_follow_rows: None,
+            transpose_x_memo: std::cell::RefCell::new(None),
             pending_stale_export: None,
             column_use: None,
             pending_full_copy: None,
@@ -7383,7 +7398,7 @@ impl AppState {
 
     /// The project tree as the Project Manager panel shows it:
     /// expandable folders, clickable sheets (`Workbook`, `Graph`,
-    /// `Matrix`, `Note`) never expanded further — see the head doc
+    /// `Note`) never expanded further — see the head doc
     /// of [`ProjectTreeNode`]. Root excluded (it has no name to display
     /// as a panel node): its direct children are the root of
     /// the rendered tree.
@@ -7419,11 +7434,6 @@ impl AppState {
                         id: *id,
                         name,
                         kind: WindowKind::Graph,
-                    }),
-                    NodeKind::Matrix { .. } => Some(ProjectTreeNode::Window {
-                        id: *id,
-                        name,
-                        kind: WindowKind::Matrix,
                     }),
                     NodeKind::Note { .. } => Some(ProjectTreeNode::Window {
                         id: *id,
@@ -8061,6 +8071,10 @@ impl AppState {
             Action::OpenRowAnalysis { preset, rows } => self.open_row_analysis(&preset, &rows),
             Action::RecalculateTranspose { sheet } => self.recalculate_transpose(sheet),
             Action::ConfirmTransposeRelink(accept) => self.confirm_transpose_relink(accept),
+            Action::ConfirmFollowRows(accept) => self.confirm_follow_rows(accept),
+            Action::SetTransposeFollow { sheet, follow } => {
+                self.execute(Command::SetTransposeFollow { sheet, follow });
+            }
             Action::SetTransposeAuto { sheet, auto } => {
                 self.execute(Command::SetTransposeAuto { sheet, auto });
             }
@@ -8529,6 +8543,14 @@ impl AppState {
                         panel,
                         None,
                     ),
+                    T::Text(TextTarget::TickLabels { panel, side }) => (
+                        PlotSettingsTab::Axes,
+                        Some(PlotAxis::from_side(cell_sides::place_of(
+                            &spec, panel, side,
+                        ))),
+                        panel,
+                        None,
+                    ),
                     T::Axis(axis) => (
                         PlotSettingsTab::Axes,
                         Some(PlotAxis::from_side(cell_sides::place_of(
@@ -8659,6 +8681,7 @@ impl AppState {
             Action::ExportGraph { .. }
             | Action::CopyGraphFigure { .. }
             | Action::CopyGraphWithData { .. } => self.export_unless_stale(action),
+            Action::RefuseGraphCopy => self.warn(tr!("status-graph-copy-refused-selection")),
             Action::SetAnnotation {
                 graph,
                 target,
@@ -9085,6 +9108,8 @@ impl AppState {
             Ok(snapshot) => {
                 if self.snapshot.epoch != snapshot.epoch {
                     self.renaming_sheet = None;
+                    self.drop_follow_rows_offer();
+                    self.pending_transpose_relink = None;
                     self.pending_row_drop = None;
                     self.pending_calculation_delete = None;
                     self.pending_analysis_replacement = false;
@@ -12171,6 +12196,10 @@ impl AppState {
                 .is_some_and(|mark| mark.origin == origin && mark.text == text)
         {
             self.paste_cut_objects(parent, text);
+            return;
+        }
+        // Nothing left to paste: only retired objects (#785).
+        if copies.is_empty() {
             return;
         }
         // A cut already pasted pastes once: the same text again does nothing.

@@ -87,9 +87,13 @@ impl HostError {
             }
             // #253: a row transposes only if all the Y columns of its sheet
             // are numeric and carry an x' (or none does, #493: column numbers).
-            CoreError::TransposeNoXPrime { .. } | CoreError::TransposeNotNumeric { .. } => {
-                HostError::InvalidValue(error.to_string())
-            }
+            CoreError::TransposeNoXPrime { .. }
+            | CoreError::TransposeNotNumeric { .. }
+            | CoreError::TransposeValueNotFound { .. }
+            | CoreError::TransposeNoXColumn { .. }
+            | CoreError::TransposeNoXValue { .. }
+            | CoreError::TransposeValueDuplicated { .. }
+            | CoreError::TransposeXDisagrees { .. } => HostError::InvalidValue(error.to_string()),
             // #463, #484: a formula or a calculation that would read the checked
             // transposed sheet of its own source (a loop) is refused as a value.
             CoreError::TransposeSourceReadsIt { .. }

@@ -477,6 +477,8 @@ fn font_to_record(font: &stokesforge_plot::TextFont) -> TextFontRecord {
         size: font.size,
         width: font.width,
         align: font.align.into(),
+        bold: font.bold,
+        italic: font.italic,
     }
 }
 
@@ -486,6 +488,8 @@ fn record_to_font(record: TextFontRecord) -> stokesforge_plot::TextFont {
         size: record.size,
         width: record.width,
         align: record.align.into(),
+        bold: record.bold,
+        italic: record.italic,
     }
 }
 
@@ -523,6 +527,10 @@ impl From<&AxisSpec> for AxisSpecRecord {
             tick_width: value.tick_width,
             tick_mark_color: value.tick_mark_color.clone(),
             tick_label_size: value.tick_label_size,
+            tick_label_family: value.tick_label_family.clone(),
+            tick_label_bold: value.tick_label_bold,
+            tick_label_italic: value.tick_label_italic,
+            tick_label_color: value.tick_label_color.clone(),
             // A value that is not a number would not survive the JSON text.
             reference_lines: value
                 .reference_lines
@@ -594,6 +602,10 @@ impl From<AxisSpecRecord> for AxisSpec {
             tick_width: value.tick_width,
             tick_mark_color: value.tick_mark_color,
             tick_label_size: value.tick_label_size,
+            tick_label_family: value.tick_label_family,
+            tick_label_bold: value.tick_label_bold,
+            tick_label_italic: value.tick_label_italic,
+            tick_label_color: value.tick_label_color,
             reference_lines: value
                 .reference_lines
                 .into_iter()
@@ -1401,11 +1413,6 @@ pub(crate) fn kind_to_record(kind: &NodeKind) -> KindRecord {
             comment: meta.comment.clone(),
             spec: plot_spec_to_record(spec),
         },
-        NodeKind::Matrix { meta } => KindRecord::Matrix {
-            hidden: meta.hidden,
-            label: meta.label.clone(),
-            comment: meta.comment.clone(),
-        },
         NodeKind::Note { meta, text } => KindRecord::Note {
             hidden: meta.hidden,
             label: meta.label.clone(),
@@ -1560,17 +1567,6 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
                 hidden,
             },
             spec: record_to_plot_spec(right_axis::to_right_axis_layers(spec))?,
-        },
-        KindRecord::Matrix {
-            hidden,
-            label,
-            comment,
-        } => NodeKind::Matrix {
-            meta: WindowMeta {
-                label,
-                comment,
-                hidden,
-            },
         },
         KindRecord::Note {
             hidden,
@@ -1987,6 +1983,61 @@ mod tests {
     /// #499: a colour bar round-trips as written, an unknown choice of a
     /// newer version is kept, and a layer written before the bar reads none.
     /// Witness: a key dropped by one direction of the conversion.
+    /// #756: family, bold, italic and colour of the tick numbers round-trip;
+    /// unset, no key is written, so a file stays as before. Witness: a field
+    /// dropped by a conversion, or a `skip_serializing_if` removed.
+    #[test]
+    fn the_tick_number_style_round_trips_and_is_optional() {
+        let mut axis = AxisSpec::default();
+        let write = |axis: &AxisSpec| rmp_serde::to_vec_named(&AxisSpecRecord::from(axis)).unwrap();
+        let has = |bytes: &[u8], key: &str| bytes.windows(key.len()).any(|w| w == key.as_bytes());
+        let keys = [
+            "tick_label_family",
+            "tick_label_bold",
+            "tick_label_italic",
+            "tick_label_color",
+        ];
+        let plain = write(&axis);
+        assert!(keys.iter().all(|key| !has(&plain, key)));
+
+        axis.tick_label_family = "Libertinus Serif".into();
+        axis.tick_label_bold = true;
+        axis.tick_label_italic = true;
+        axis.tick_label_color = "#ff00ff".into();
+        let styled = write(&axis);
+        assert!(keys.iter().all(|key| has(&styled, key)));
+        let back: AxisSpec = rmp_serde::from_slice::<AxisSpecRecord>(&styled)
+            .unwrap()
+            .into();
+        assert_eq!(back, axis);
+    }
+
+    /// #756: bold and italic of the legend and the bar round-trip (an
+    /// override `Some(false)` included); unset, neither key is written, so a
+    /// file stays as before. Witness: a flag dropped by a conversion, or the
+    /// `skip_serializing_if` removed.
+    #[test]
+    fn legend_and_bar_bold_and_italic_round_trip_and_are_optional() {
+        let mut panel = PanelSpec {
+            color_bar: Some(ColorBarSpec::default()),
+            ..PanelSpec::at(0, 0)
+        };
+        let write =
+            |panel: &PanelSpec| rmp_serde::to_vec_named(&panel_spec_to_record(panel)).unwrap();
+        let has = |bytes: &[u8], key: &str| bytes.windows(key.len()).any(|w| w == key.as_bytes());
+        let plain = write(&panel);
+        assert!(!has(&plain, "bold") && !has(&plain, "italic"));
+
+        panel.legend.font.bold = Some(true);
+        panel.legend.font.italic = Some(true);
+        let bar = panel.color_bar.as_mut().unwrap();
+        bar.font.bold = Some(false);
+        bar.font.italic = Some(true);
+        let back = record_to_panel_spec(rmp_serde::from_slice(&write(&panel)).unwrap()).unwrap();
+        assert_eq!(back.legend.font, panel.legend.font);
+        assert_eq!(back.color_bar, panel.color_bar);
+    }
+
     #[test]
     fn a_color_bar_round_trips_and_keeps_unknown_choices() {
         let bar = ColorBarSpec {

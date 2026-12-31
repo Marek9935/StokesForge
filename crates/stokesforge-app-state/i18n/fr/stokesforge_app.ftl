@@ -355,7 +355,6 @@ tabs-next-worksheets = Afficher les feuilles suivantes
 
 window-kind-workbook = Classeur
 window-kind-graph = Graphique
-window-kind-matrix = Matrice
 window-kind-note = Note
 window-deleted = { $kind } { $id } (élément supprimé)
 
@@ -413,6 +412,7 @@ status-paste-fields-dropped =
        *[other] { $count } champs d'en-tête ne tenaient pas dans la feuille et n'ont pas été collés
     }
 status-formula-comma-rewritten = Lu comme la plage de { $from } à { $to } et réécrit { $rewritten }. Pour le nombre { $decimal }, l'écrire avec un point
+status-graph-copy-refused-selection = Graphique non copié : un de ses éléments est sélectionné. Appuyez sur Échap pour désélectionner, puis copiez de nouveau
 status-graph-copied = Graphique copié en { $formats }
 status-graph-copied-partly = Graphique copié en { $formats } ; { $missing } n'a pas pu être préparé
 status-graph-copied-data = Graphique copié en { $formats } et en objet LibreOffice qui porte ses données
@@ -591,7 +591,6 @@ history-add-worksheet = Ajouter une feuille
 history-duplicate-worksheet = Dupliquer la feuille
 history-duplicate-worksheet-named = Dupliquer la feuille « { $name } »
 history-add-graph = Ajouter un graphique
-history-add-matrix = Ajouter une matrice
 history-add-note = Ajouter une note
 history-add-script-settings = Ajouter des réglages de script
 history-remove-node = Supprimer
@@ -636,6 +635,8 @@ history-transpose-rows = Transposer les lignes
 history-recalculate-transpose = Recalculer la feuille transposée
 history-transpose-auto-on = Cocher Recalculer automatiquement
 history-transpose-auto-off = Décocher Recalculer automatiquement
+history-transpose-follow-value = Suivre la valeur de X
+history-transpose-follow-row = Suivre les numéros de ligne
 
 ## Annuler et rétablir
 
@@ -1008,6 +1009,7 @@ plot-target-color-bar = Barre de couleurs
 
 plot-color-auto-contrast = Auto (contraste avec le fond)
 plot-color-auto-graph = Auto (couleur du graphe)
+plot-color-auto-axis = Auto (couleur de l'axe)
 plot-color-auto-white = Auto (blanc)
 plot-color-same-as-line = Comme le trait
 
@@ -1025,6 +1027,8 @@ plot-axes-title-size = Taille du titre de l'axe
     .hint = Taille du titre de l'axe, en points. Auto suit l'échelle du texte
 plot-axes-tick-label-size = Taille des étiquettes de graduation
     .hint = Taille des nombres de cet axe, en points. Auto suit l'échelle du texte
+plot-axes-tick-label-color = Couleur des étiquettes de graduation
+    .hint = Couleur des nombres de cet axe ; le trait et les graduations gardent la couleur de l'axe
 plot-general-background = Fond
     .hint = Sur fond sombre, les couleurs Auto passent au blanc
 plot-general-text-color = Couleur du texte
@@ -1177,7 +1181,7 @@ plot-axes-tick-both = Des deux côtés
 plot-axes-show-mirror = Afficher l'axe miroir
     .hint = Même échelle que l'axe opposé. Seul celui du haut peut avoir un titre, avec une unité
 plot-axes-color = Couleur de l'axe
-    .hint = Trait, graduations et nombres de l'axe ; le quadrillage la reprend, estompée
+    .hint = Trait, graduations et nombres de l'axe (sauf réglage dans Étiquettes) ; le quadrillage la reprend, estompée
 
 # Onglet Séries
 
@@ -1599,7 +1603,6 @@ sheet-rename-empty = Le nom d'une feuille ne peut pas être vide ; « { $name 
 sheet-rename-taken = Une feuille nommée « { $name } » existe déjà dans ce classeur ; « { $old } » conservé
 sheet-delete-last = Un classeur garde au moins une feuille
 sheet-delete-used = Feuille supprimée ; elle était tracée par { $graphs }. Annuler la rétablit
-matrix-unavailable = L'édition des matrices n'est pas encore disponible
 note-deleted = Cette note a été supprimée
 
 # Console de script
@@ -1859,6 +1862,11 @@ analysis-kind-reconvolution = Reconvolution
 analysis-kind-direct-deconvolution = Déconvolution directe
 error-model-calculated-column-read-only = Cette colonne est produite par un calcul. La détacher du calcul pour modifier ses valeurs
 error-model-transpose-no-x-prime = La colonne { $letter } ({ $name }) n'a pas de x'. Lui en donner un pour transposer une ligne
+error-model-transpose-value-not-found = { $value } est introuvable dans la colonne { $letter } ({ $name })
+error-model-transpose-no-x-column = La colonne { $letter } ({ $name }) n'a pas de colonne X où trouver { $value }
+error-model-transpose-no-x-value = { $source } ne donne aucune valeur de X à suivre : une colonne Y n'a pas de colonne X, ou ces lignes n'y contiennent pas de nombre
+error-model-transpose-value-duplicated = { $value } est sur plusieurs lignes de la colonne { $letter } ({ $name })
+error-model-transpose-x-disagrees = À la ligne { $row }, la colonne { $letter } ({ $name }) contient { $value } et la colonne { $other_letter } ({ $other_name }) contient { $other_value }
 error-model-transpose-source-reads-it = La colonne { $letter } de { $source } calcule depuis { $sheet }. Retirer cette formule pour suivre
 error-model-calculation-reads-following-sheet = { $sheet } suit { $source } : { $source } ne peut donc rien calculer depuis elle. Décocher d'abord Recalculer automatiquement sur { $sheet }
 error-model-transpose-not-numeric = La colonne { $letter } ({ $name }) contient du texte, la ligne ne peut donc pas être transposée
@@ -2699,6 +2707,7 @@ help-zoom = Zoomer
 help-layout-snap = Activer ou désactiver l'aimantation (mode mise en page)
 help-layout-nudge = Décaler les graphiques sélectionnés ou, sur une grille régulière, déplacer le graphique sélectionné d'une cellule (mode mise en page)
 help-layout-nudge-ten = Décaler de dix pas (mode mise en page)
+help-deselect = Désélectionner
 help-layout-leave = Quitter le mode mise en page
 help-rename = Renommer
 help-delete-selection = Supprimer la sélection
@@ -2824,6 +2833,18 @@ transpose-recalculate = Recalculer
 transpose-recalculate-hint = Réécrit les colonnes liées depuis { $source }
 transpose-relink = Relier de nouveau
 transpose-relink-hint = Réécrit les colonnes liées depuis { $source } et efface les valeurs qui y ont été modifiées
+transpose-follow = Suit :
+    .hint = Ce que chaque colonne lit dans la source : la même valeur de X où qu'elle se déplace, ou le même numéro de ligne
+transpose-follow-value = Valeur de X
+transpose-follow-row = Numéro de ligne
+transpose-follow-rows = Suivre les numéros de ligne à la place
+    .hint = Chaque colonne lit le même numéro de ligne de la source, quelle que soit sa valeur de X
+    .hint-existing =
+        { $count ->
+            [one] { $sheet } change en entier : toutes ses colonnes sont alors lues par numéro de ligne, ce qui peut remplacer les nombres conservés
+           *[other] { $sheet } changent en entier : toutes leurs colonnes sont alors lues par numéro de ligne, ce qui peut remplacer les nombres conservés
+        }
+transpose-refused-title = Lignes non transposées
 transpose-relink-title = Relier de nouveau la feuille transposée
 transpose-relink-confirm = Les valeurs modifiées dans les colonnes liées de { $sheet } seront effacées. Annuler les rétablit
 transpose-auto = Recalculer automatiquement
@@ -3091,6 +3112,7 @@ import-files-add-files = Ajouter des fichiers…
 import-destination-new = Nouveau classeur
 import-destination-each = Un classeur par fichier
 import-destination-active = Classeur actif
+import-format-title = Format du fichier
 import-format-delimiter = Séparateur
 import-format-decimal = Séparateur décimal
 import-format-thousands = Séparateur de milliers

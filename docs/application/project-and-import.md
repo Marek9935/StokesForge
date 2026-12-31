@@ -238,7 +238,7 @@ rows on screen (a file can hold a thousand columns, no cap), and keeps the last
 clicked column of each sheet in egui memory for the Shift+click range.
 
 The same gesture is wired in the detached windows: on a workbook, the
-destination stays that workbook; on a graph, a note, a matrix or the
+destination stays that workbook; on a graph, a note or the
 Project Manager, a new workbook. Drops are isolated per viewport and their
 actions go back to the main session. A drop is refused as long as the graph
 properties are open, to keep their history macro independent of the import; if
@@ -295,7 +295,7 @@ left to check.
   existing workbook. `stokesforge-cli import` and `pyst.import_file` do not
   mark or rename sheets.
 - **The left panel** (`grid/panel.rs`, decisions in `state/import_check.rs`):
-  the format sentence (delimiter, decimal, encoding), the **To check** block, **What was found** (rows grouped Data /
+  the file format (four lists: delimiter, decimal, thousands, encoding), the **To check** block, **What was found** (rows grouped Data /
   Columns / Sheet, each with the source line, a long value cut with an ellipsis
   and its whole text on hover), and the **Advanced** fold, closed by default
   (date order, leading characters removed, blocks, missing values, comment

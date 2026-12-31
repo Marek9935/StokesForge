@@ -56,10 +56,9 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Folder | Dossier | Container of objects in the project | Répertoire | O |
 | Workbook | Classeur | Data window that contains sheets | Book, Cahier, Tableur | O |
 | Sheet | Feuille | Grid of columns of a workbook | Worksheet, Onglet, Table, Feuille de calcul | O (Q4) |
-| Matrix | Matrice | Data window in a regular grid | Tableau | O |
 | Graph | Graphique | Window that plots series | Graphe, Chart, Figure, Plot | O (Q1, Q2) |
 | Note | Note | Free text window | Mémo | G |
-| Window | Fenêtre | Open workbook, graph, matrix or note | Onglet, Vue | O |
+| Window | Fenêtre | Open workbook, graph or note | Onglet, Vue | O |
 | Detach / Reattach | Détacher / Réattacher | Take a window out of the main frame / put it back in | Flotter, Désancrer, Dock | G |
 | Restore | Restaurer | Reopen a closed or minimized window | Rétablir | G |
 | Status bar | Barre d'état | Bottom line: last message | Barre de statut | G |
@@ -353,7 +352,7 @@ Book*; a dimensionless quantity (absorbance) carries no unit. Axis title:
 | Results | Résultats | Pane under the grid: kept calculations and their values | Sorties | D |
 | Calculation | Calcul | A saved processing, with its output columns | Opération | D |
 | Out of date | Pas à jour | Calculation whose input has changed or disappeared | Périmé, Obsolète | D |
-| Transposed sheet | Feuille transposée | Sheet « Sheet1ᵀ » that carries the rows of a sheet as columns (x' then « Row N ») in order to analyze them; recomputable snapshot (#253); it follows row numbers, not their content (window « Transposed sheet affected », #773) | Feuille inversée, Pivot | — |
+| Transposed sheet | Feuille transposée | Sheet « Sheet1ᵀ » that carries the rows of a sheet as columns (x' then « Row N ») in order to analyze them; recomputable snapshot (#253); its banner list « Follows: » says what each column reads, « X value » or « Row number » (#784; window « Transposed sheet affected » for row numbers only, #773) | Feuille inversée, Pivot | — |
 | Relink | Relier de nouveau | Rewrite the linked columns of a transposed sheet whose values have been edited (#253) | Reset, Resynchroniser | — |
 | Recalculate | Recalculer | Redo a calculation on the current data | Rafraîchir | D |
 | Low R² warning | Avertir quand R² est faible | Checkbox of the calculation: dialog box when the R² of a fit is very low (#288) | Alerte | D |

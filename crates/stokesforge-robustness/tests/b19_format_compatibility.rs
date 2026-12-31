@@ -319,9 +319,9 @@ fn b19_a_higher_version_number_is_cleanly_rejected() {
             },
         }],
     };
-    let error = load(&write_file(&dir, "v2.stf", 2, &body)).expect_err("future version rejected");
+    let error = load(&write_file(&dir, "v3.stf", 3, &body)).expect_err("future version rejected");
     assert!(
-        matches!(error, PersistenceError::UnsupportedVersion { found: 2, .. }),
+        matches!(error, PersistenceError::UnsupportedVersion { found: 3, .. }),
         "{error:?}"
     );
 }

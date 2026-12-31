@@ -79,6 +79,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Export… | Exporter… |
 | Extensions | Extensions |
 | File | Fichier |
+| File format | Format du fichier |
 | Fit Layout to Page | Ajuster la disposition à la page |
 | Fit Page to Layout | Ajuster la page à la disposition |
 | Fitting | Ajustement |
@@ -189,6 +190,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Right | À droite |
 | Right Mirror Axis | Axe miroir de droite |
 | Right Y (Linked X) | Y à droite (X lié) |
+| Rows Not Transposed | Lignes non transposées |
 | Run Script | Exécuter le script |
 | Run Script File | Exécuter un fichier de script |
 | Run Script File… | Exécuter un fichier de script… |

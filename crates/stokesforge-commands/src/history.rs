@@ -1212,10 +1212,6 @@ impl History {
                 project.add_graph(parent, name.as_deref(), spec)?;
                 Ok(structural(before, project, label))
             }
-            Command::AddMatrix { parent, name } => {
-                project.add_matrix(parent, name.as_deref())?;
-                Ok(structural(before, project, label))
-            }
             Command::AddNote { parent, name, text } => {
                 project.add_note(parent, name.as_deref(), &text)?;
                 Ok(structural(before, project, label))
@@ -1255,6 +1251,14 @@ impl History {
             }
             Command::TransposeRows { source, rows } => {
                 project.transpose_rows(source, &rows)?;
+                Ok(structural(before, project, label))
+            }
+            Command::TransposeRowsByNumber { source, rows } => {
+                project.transpose_rows_by_number(source, &rows)?;
+                Ok(structural(before, project, label))
+            }
+            Command::SetTransposeFollow { sheet, follow } => {
+                project.set_transpose_follow(sheet, follow)?;
                 Ok(structural(before, project, label))
             }
             Command::RecalculateTranspose { sheet } => {
@@ -1607,7 +1611,6 @@ impl History {
             | Command::InsertCopies { .. }
             | Command::AddGraph { .. }
             | Command::AddGraphThemed { .. }
-            | Command::AddMatrix { .. }
             | Command::AddNote { .. }
             | Command::AddScriptSettings { .. }
             | Command::RemoveNode { .. }
@@ -1618,7 +1621,9 @@ impl History {
             | Command::RemoveCalculation { .. }
             | Command::TransposeRows { .. }
             | Command::RecalculateTranspose { .. }
-            | Command::SetTransposeAuto { .. } => {
+            | Command::SetTransposeAuto { .. }
+            | Command::TransposeRowsByNumber { .. }
+            | Command::SetTransposeFollow { .. } => {
                 unreachable!("apply_data called with a structural command")
             }
         }
@@ -2486,7 +2491,6 @@ fn prior_columns(tree: &Tree, command: &Command) -> PriorColumns {
         | Command::InsertCopies { .. }
         | Command::AddGraph { .. }
         | Command::AddGraphThemed { .. }
-        | Command::AddMatrix { .. }
         | Command::AddNote { .. }
         | Command::AddScriptSettings { .. }
         | Command::RemoveNode { .. }
@@ -2498,6 +2502,8 @@ fn prior_columns(tree: &Tree, command: &Command) -> PriorColumns {
         | Command::TransposeRows { .. }
         | Command::RecalculateTranspose { .. }
         | Command::SetTransposeAuto { .. }
+        | Command::TransposeRowsByNumber { .. }
+        | Command::SetTransposeFollow { .. }
         | Command::SetWindowMeta { .. }
         | Command::SetSheetRawMark { .. }
         | Command::SetNoteText { .. }

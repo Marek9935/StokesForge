@@ -608,7 +608,7 @@ mod tests {
             harness.state().state.import_folder(),
             Some(&ImportFolder::Existing(root))
         );
-        harness.get_by_label_contains("Folder: Project").click();
+        harness.get_by_value("Folder: Project").click();
         harness.run();
         harness.get_by_label("Folder1").click();
         harness.run();
@@ -617,7 +617,7 @@ mod tests {
             matches!(picked, Some(ImportFolder::Existing(id)) if id != root),
             "{picked:?}"
         );
-        harness.get_by_label_contains("Folder: Folder1");
+        harness.get_by_value("Folder: Folder1");
     }
 
     /// "New Folder…" with no name greys Import, with the reason; a name frees it.
@@ -626,7 +626,7 @@ mod tests {
         use stokesforge_app_state::state::ImportFolder;
         let (bench, _) = start(books());
         let mut harness = harness(bench);
-        harness.get_by_label_contains("Folder: Project").click();
+        harness.get_by_value("Folder: Project").click();
         harness.run();
         harness.get_by_label("New Folder…").click();
         harness.run();
@@ -658,7 +658,7 @@ mod tests {
         let (bench, _) = start(books());
         let mut harness = harness(bench);
         harness
-            .get_by_label_contains("To: One Workbook per Origin Workbook")
+            .get_by_value("To: One Workbook per Origin Workbook")
             .click();
         harness.run();
         assert!(harness
@@ -672,7 +672,9 @@ mod tests {
             harness.state().state.origin_import_layout(),
             Some(FilesLayout::SideBySide)
         );
-        harness.get_by_label_contains("To:").click();
+        harness
+            .get_by_value("To: One Workbook per Origin Workbook")
+            .click();
         harness.run();
         harness.get_by_label(&tr!("import-destination-new")).click();
         harness.run();
@@ -1011,8 +1013,8 @@ mod tests {
         );
         let folder = tr!("import-footer-folder", value = tr!("import-folder-root"));
         let (to, folder) = (
-            harness.get_by_label_contains(to.trim()).rect(),
-            harness.get_by_label_contains(folder.trim()).rect(),
+            harness.get_by_value(&to).rect(),
+            harness.get_by_value(&folder).rect(),
         );
         assert!(window.contains_rect(to) && window.contains_rect(folder));
         assert!(!to.intersects(folder), "{to:?} {folder:?}");

@@ -6,7 +6,7 @@
 //! ```text
 //! Demo
 //! ├── Book1 (Sheet1…4, Spectrum, Kinetics) and Graph1   — unchanged
-//! ├── Workbooks : Types, Measurements, Matrix, ReadMe   (workbooks.rs)
+//! ├── Workbooks : Types, Measurements, ReadMe   (workbooks.rs)
 //! ├── Analysis  : one workbook per computation family   (analysis.rs)
 //! └── Panels, Axes, PlotTypes, Annotations, Groups, Rows   (graphs.rs)
 //! ```

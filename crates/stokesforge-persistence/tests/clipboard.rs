@@ -62,12 +62,14 @@ fn missing_values_nan_and_metadata_survive_the_transport() {
 }
 
 #[test]
-fn a_note_and_a_matrix_are_copyable_without_commands_by_nature() {
+fn a_note_and_a_graph_are_copyable_without_commands_by_nature() {
     let mut project = Project::new("Test").unwrap();
     let root = project.root();
     let note = project.add_note(root, Some("Note1"), "λ = 500 nm").unwrap();
-    let matrix = project.add_matrix(root, Some("Matrix1")).unwrap();
-    let copies: Vec<_> = [note, matrix]
+    let graph = project
+        .add_graph(root, Some("Graph1"), Default::default())
+        .unwrap();
+    let copies: Vec<_> = [note, graph]
         .iter()
         .map(|id| NodeCopy::capture(project.tree(), *id).unwrap())
         .collect();
@@ -76,7 +78,7 @@ fn a_note_and_a_matrix_are_copyable_without_commands_by_nature() {
     assert!(
         matches!(project.tree().node(copy).unwrap().kind(), NodeKind::Note { text, .. } if text == "λ = 500 nm")
     );
-    assert!(project.insert_copy(root, &copies[1], "Matrix2").is_ok());
+    assert!(project.insert_copy(root, &copies[1], "Graph2").is_ok());
     for text in [
         "ordinary text",
         "StokesForge Objects\n0",

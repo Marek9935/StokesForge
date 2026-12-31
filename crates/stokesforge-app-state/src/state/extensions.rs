@@ -16,7 +16,10 @@ use stokesforge_extensions::host::Wake;
 use stokesforge_extensions::process::ProcessStarter;
 use stokesforge_session::SessionError;
 
-use super::transpose::{index_mode_sheets, row_columns, rows_by_sheet, x_prime_left_out};
+use super::transpose::{
+    index_mode_sheets, row_columns, rows_by_sheet, transpose_command, x_prime_left_out,
+    FollowRowsRetry,
+};
 use super::{history_text, series_legend_label, Action, AppState};
 use crate::extensions::{
     confirmation_key, list_folder, Availability, Ctx, DataPreview, Effects, ExtensionId,
@@ -177,16 +180,36 @@ impl AppState {
     /// Analysis uses, and gives it the new columns as its Data: from there the
     /// extension works on columns. A refusal leaves nothing behind.
     fn transpose_for_extension(&mut self, request: Transposition) {
-        match self.transpose_in_one_entry(&request.rows, request.graph) {
+        match self.value_refusal(&request.rows) {
+            // #784: asked first; the extension waits for the answer.
+            Some(refusal) => {
+                self.offer_follow_rows(refusal, FollowRowsRetry::Extension(request));
+            }
+            None => self.finish_extension_transposition(request, false),
+        }
+    }
+
+    pub(super) fn refuse_extension_transposition(
+        &mut self,
+        request: &Transposition,
+        reason: String,
+    ) {
+        self.extensions.refuse(request.id, reason.clone());
+        self.fail(reason);
+    }
+
+    pub(super) fn finish_extension_transposition(
+        &mut self,
+        request: Transposition,
+        follow_rows: bool,
+    ) {
+        match self.transpose_in_one_entry(&request.rows, request.graph, follow_rows) {
             Ok(columns) => {
                 let margins = self.object_manager_preferences.auto_margins();
                 let ctx = context(&self.snapshot, margins);
                 self.extensions.set_data(request.id, &columns, &ctx);
             }
-            Err(reason) => {
-                self.extensions.refuse(request.id, reason.clone());
-                self.fail(reason);
-            }
+            Err(reason) => self.refuse_extension_transposition(&request, reason),
         }
     }
 
@@ -197,6 +220,7 @@ impl AppState {
         &mut self,
         rows: &[(NodeId, usize)],
         graph: Option<NodeId>,
+        follow_rows: bool,
     ) -> Result<Vec<NodeId>, String> {
         let text = |error: SessionError| errors::session::error_message(&error);
         // A dialog of this application holds its own group open (an extension
@@ -219,7 +243,7 @@ impl AppState {
         self.handle
             .begin_macro(MacroKind::TransposeRows)
             .map_err(text)?;
-        let columns = self.transpose_and_replot(rows, graph);
+        let columns = self.transpose_and_replot(rows, graph, follow_rows);
         let closed = match &columns {
             Ok(_) => self.handle.end_macro(),
             Err(_) => self.handle.abort_macro(),
@@ -236,12 +260,12 @@ impl AppState {
         &mut self,
         rows: &[(NodeId, usize)],
         graph: Option<NodeId>,
+        follow_rows: bool,
     ) -> Result<Vec<NodeId>, String> {
         let text = |error: SessionError| errors::session::error_message(&error);
         for (source, rows) in rows_by_sheet(rows) {
-            self.handle
-                .execute(Command::TransposeRows { source, rows })
-                .map_err(text)?;
+            let command = transpose_command(&self.snapshot.tree, source, rows, follow_rows);
+            self.handle.execute(command).map_err(text)?;
         }
         let tree = self.handle.snapshot().map_err(text)?.tree;
         let made = row_columns(&tree, rows).ok_or_else(|| tr!("status-analysis-no-series"))?;
