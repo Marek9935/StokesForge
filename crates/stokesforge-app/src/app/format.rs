@@ -247,16 +247,6 @@ impl StokesForgeApp {
         ctx: &egui::Context,
         active_tab: Option<Tab>,
     ) -> crate::toolbar::TextFormatState {
-        self.read_text_format(ctx, active_tab, true)
-    }
-
-    /// [`Self::text_format_state`], of the lead alone unless `merge`.
-    fn read_text_format(
-        &self,
-        ctx: &egui::Context,
-        active_tab: Option<Tab>,
-        merge: bool,
-    ) -> crate::toolbar::TextFormatState {
         use crate::toolbar::TextFormatState;
         let Some(graph) = active_graph(active_tab_kind(active_tab)) else {
             return TextFormatState::default();
@@ -280,11 +270,13 @@ impl StokesForgeApp {
                     });
                 if let Some(annotation) = annotation {
                     let set = annotation_set(view);
-                    if merge && annotation_editor.is_none() && set.len() > 1 {
+                    if annotation_editor.is_none() && set.len() > 1 {
                         let members: Vec<_> = set
                             .iter()
                             .filter_map(|target| target.get(&spec))
-                            .map(|member| (annotation_style(ctx, &spec, member, None), true, true))
+                            .map(|member| {
+                                (annotation_style(ctx, &spec, member, None), true, true, true)
+                            })
                             .collect();
                         let source = egui::Id::new((graph, &set));
                         return Some(TextFormatState::merged(&members, source));
@@ -320,7 +312,7 @@ impl StokesForgeApp {
                     })
                     .unwrap_or_else(|| view.selected_text())?;
                 let set = linked_set(view);
-                if merge && editor.is_none() && set.len() > 1 {
+                if editor.is_none() && set.len() > 1 {
                     let members: Vec<_> = set
                         .iter()
                         .filter_map(|member| {
@@ -334,8 +326,10 @@ impl StokesForgeApp {
                             )?;
                             // The colour bar takes no colour of its own.
                             let colored = !matches!(member, TextTarget::ColorBar { .. });
-                            let has_text = text.is_some_and(|text| !text.is_empty());
-                            Some((style, has_text, colored))
+                            // An empty title is still aligned by the click.
+                            let aligns = text.is_some();
+                            let styles = text.is_some_and(|text| !text.is_empty());
+                            Some((style, aligns, styles, colored))
                         })
                         .collect();
                     let source = egui::Id::new((graph, &set));
@@ -549,7 +543,7 @@ impl StokesForgeApp {
         if title_editing.is_none() && !annotation_editing {
             let set = self.read_graph_view(graph, linked_set).unwrap_or_default();
             if set.len() > 1 {
-                return self.format_linked_set(ctx, format, active_tab, graph, &set, actions);
+                return self.format_linked_set(ctx, format, graph, &set, actions);
             }
         }
         if matches!(format, TextFormat::AutoSize) {
@@ -614,7 +608,9 @@ impl StokesForgeApp {
                     .and_then(|spec| target.text(&spec))
             {
                 let length = text.chars().count();
-                self.warn_if_face_missing(ctx, active_tab, &text, 0..length, format, true);
+                let family = self.text_format_state(ctx, active_tab).family;
+                let family = family.as_deref();
+                self.warn_if_face_missing(ctx, family, &text, 0..length, format, true);
                 actions.push(Action::SetTextContent {
                     graph,
                     target,
@@ -656,7 +652,6 @@ impl StokesForgeApp {
         &mut self,
         ctx: &egui::Context,
         format: &stokesforge_app_state::text_format::TextFormat,
-        active_tab: Option<Tab>,
         graph: NodeId,
         set: &[stokesforge_plot::TextTarget],
         actions: &mut Vec<Action>,
@@ -705,13 +700,17 @@ impl StokesForgeApp {
                 // Put on every text until all have it, then taken off
                 // every one (#756).
                 let applied = texts.iter().all(|(_, text)| is_applied(text, format));
-                if let Some((_, text)) = texts
+                // The first text taking the style whose family lacks it says so.
+                texts
                     .iter()
-                    .find(|(_, text)| is_applied(text, format) == applied)
-                {
-                    let length = text.chars().count();
-                    self.warn_if_face_missing(ctx, active_tab, text, 0..length, format, true);
-                }
+                    .filter(|(_, text)| is_applied(text, format) == applied)
+                    .any(|(target, text)| {
+                        let family = zone_style(ctx, &spec, *target, text, None)
+                            .and_then(|style| style.family);
+                        let length = text.chars().count();
+                        let family = family.as_deref();
+                        self.warn_if_face_missing(ctx, family, text, 0..length, format, true)
+                    });
                 texts
                     .into_iter()
                     .filter(|(_, text)| is_applied(text, format) == applied)
@@ -769,29 +768,27 @@ impl StokesForgeApp {
     }
 
     /// Says, in orange, that a click on Bold or Italic asks for a face the
-    /// family of the text does not have (#584, S-M4 / S-R18: done, but not as
-    /// asked). Decided at the click, on the text as it will be: `format`
+    /// `family` of the text does not have (#584, S-M4 / S-R18: done, but not as
+    /// asked). `true` when it said so. Decided at the click, on the text as it will be: `format`
     /// applied to `range` of `text`, then the style of the result at the
     /// selection it leaves. Nothing when the click removes the style, when the
     /// family is not known (a hand-typed `#text(font:)`) or has the face.
     fn warn_if_face_missing(
         &mut self,
         ctx: &egui::Context,
-        active_tab: Option<Tab>,
+        family: Option<&str>,
         text: &str,
         range: std::ops::Range<usize>,
         format: &stokesforge_app_state::text_format::TextFormat,
         deferred: bool,
-    ) {
+    ) -> bool {
         use stokesforge_app_state::face_gaps::note_for;
         use stokesforge_app_state::text_format::{apply, styles_at, styles_in, TextFormat};
         if !matches!(format, TextFormat::Bold | TextFormat::Italic) {
-            return;
+            return false;
         }
-        // Read before the text changes: the family of the zone being formatted,
-        // the lead's when several are.
-        let Some(family) = self.read_text_format(ctx, active_tab, false).family else {
-            return;
+        let Some(family) = family else {
+            return false;
         };
         // The click removes the style (the button shows pressed): nothing to
         // say. Read from the state, not from the length of the result: a split
@@ -801,7 +798,7 @@ impl StokesForgeApp {
             TextFormat::Bold => bold,
             _ => italic,
         } {
-            return;
+            return false;
         }
         let done = apply(text, range, format);
         let asked = |&(bold, italic): &(bool, bool)| match format {
@@ -811,9 +808,9 @@ impl StokesForgeApp {
         let note = styles_in(&done.text, done.selection)
             .into_iter()
             .filter(asked)
-            .find_map(|(bold, italic)| note_for(&family, bold, italic));
+            .find_map(|(bold, italic)| note_for(family, bold, italic));
         let Some(note) = note else {
-            return;
+            return false;
         };
         let text = note.message();
         if deferred {
@@ -824,6 +821,7 @@ impl StokesForgeApp {
         } else {
             self.state.warn(text);
         }
+        true
     }
 
     /// Says the orange message a click on B or I left for after its command
@@ -858,9 +856,9 @@ impl StokesForgeApp {
                     if let Some((text, field)) = self.editing_field(ctx, graph) {
                         let length = text.chars().count();
                         let selection = field_selection(ctx, field, length);
-                        self.warn_if_face_missing(
-                            ctx, active_tab, &text, selection, &format, false,
-                        );
+                        let family = self.text_format_state(ctx, active_tab).family;
+                        let family = family.as_deref();
+                        self.warn_if_face_missing(ctx, family, &text, selection, &format, false);
                     }
                 }
                 post_pending_format(ctx, format);
@@ -878,10 +876,11 @@ impl StokesForgeApp {
                 else {
                     return;
                 };
-                let texts: Vec<&str> = targets
+                let annotations: Vec<_> = targets
                     .iter()
-                    .filter_map(|target| Some(target.get(&spec)?.text.as_str()))
+                    .filter_map(|target| target.get(&spec))
                     .collect();
+                let texts: Vec<&str> = annotations.iter().map(|a| a.text.as_str()).collect();
                 // Bold and Italic are taken off only when every text has them
                 // (#756); the other toggles follow the lead (#705). A text
                 // already in the state asked for is left alone.
@@ -895,13 +894,22 @@ impl StokesForgeApp {
                     format,
                     TextFormat::Color(_) | TextFormat::Size(_) | TextFormat::AutoSize
                 ) {
-                    if let Some(text) = texts
+                    annotations
                         .iter()
-                        .find(|text| is_applied(text, &format) == applied)
-                    {
-                        let length = text.chars().count();
-                        self.warn_if_face_missing(ctx, active_tab, text, 0..length, &format, true);
-                    }
+                        .filter(|a| is_applied(&a.text, &format) == applied)
+                        .any(|a| {
+                            let family = annotation_style(ctx, &spec, a, None).family;
+                            let family = family.as_deref();
+                            let length = a.text.chars().count();
+                            self.warn_if_face_missing(
+                                ctx,
+                                family,
+                                &a.text,
+                                0..length,
+                                &format,
+                                true,
+                            )
+                        });
                 }
                 // Color and size of a free text are model fields; the other
                 // formats wrap the whole text. Every selected text is edited,
@@ -3233,6 +3241,117 @@ mod tests {
         let set_source = app.text_format_state(&ctx, tab).source;
         app.with_graph_view(graph, |view| view.select_text(Some(targets[0]), &spec));
         assert_ne!(app.text_format_state(&ctx, tab).source, set_source);
+        session.shutdown().unwrap();
+    }
+
+    /// Titles whose size, font and colour are all local `#text` markup have no
+    /// value to show: mixed, not equal. Witness: `None == None` read as common.
+    #[test]
+    fn titles_set_in_markup_read_as_mixed() {
+        let markup = "#text(size: 30pt, font: \"Fira Sans\", fill: red)[x]";
+        let (session, mut app, graph, ctx) = set_of_titles(markup);
+        let targets = [TextTarget::Title, TextTarget::PanelTitle { panel: 0 }];
+        app.state.dispatch(Action::SetTextContent {
+            graph,
+            target: targets[1],
+            text: markup.into(),
+        });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_render_egui::ObjectRef::Text(targets[0]),
+                &[stokesforge_render_egui::ObjectRef::Text(targets[1])],
+                None,
+                &spec,
+            )
+        });
+        let state = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
+        assert!(state.mixed_size && state.mixed_family && state.mixed_color);
+        session.shutdown().unwrap();
+    }
+
+    /// The click aligns an empty title too, so its alignment counts. Witness:
+    /// only the non-empty texts compared.
+    #[test]
+    fn an_empty_title_counts_in_the_alignment_of_a_set() {
+        let (session, mut app, graph, ctx) = set_of_titles("Title");
+        let empty = TextTarget::AxisTitle {
+            panel: 0,
+            side: AxisSide::Bottom,
+        };
+        app.state.dispatch(Action::SetTextFont {
+            graph,
+            target: empty,
+            font: TextFont {
+                align: stokesforge_plot::TextAlign::Right,
+                ..Default::default()
+            },
+        });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_render_egui::ObjectRef::Text(TextTarget::Title),
+                &[stokesforge_render_egui::ObjectRef::Text(empty)],
+                None,
+                &spec,
+            )
+        });
+        let state = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
+        assert_eq!(state.align, None);
+        session.shutdown().unwrap();
+    }
+
+    /// Bold italic on a set of titles, then of free texts, led by a family that
+    /// has the face: the other member's family is the one said. Witness: every
+    /// text checked with the lead's family.
+    #[test]
+    fn a_missing_face_is_checked_with_the_family_of_each_member() {
+        let (session, mut app, graph, ctx) = set_of_titles("#emph[x]");
+        let layer = TextTarget::PanelTitle { panel: 0 };
+        set_title_family(&mut app, graph, "Fira Sans");
+        app.state.dispatch(Action::SetTextContent {
+            graph,
+            target: layer,
+            text: "#emph[y]".into(),
+        });
+        app.state.dispatch(Action::SetTextFont {
+            graph,
+            target: layer,
+            font: TextFont {
+                family: "Libertinus Sans".into(),
+                ..Default::default()
+            },
+        });
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        dispatch_then_say(&mut app, &ctx, actions);
+        let said = face_warning(&app).expect("a warning");
+        assert!(said.contains("Libertinus Sans"), "{said}");
+        session.shutdown().unwrap();
+
+        let (session, mut app, graph, ctx) = setup();
+        let other = AnnotationRef { panel: 0, index: 1 };
+        for (target, family) in [(FREE_TEXT, "Fira Sans"), (other, "Libertinus Sans")] {
+            let mut annotation = AnnotationSpec::new("#emph[x]", 1.0, 1.0);
+            annotation.font = family.into();
+            app.state.dispatch(Action::SetAnnotation {
+                graph,
+                target,
+                annotation: Box::new(annotation),
+            });
+        }
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_render_egui::ObjectRef::Annotation(FREE_TEXT),
+                &[stokesforge_render_egui::ObjectRef::Annotation(other)],
+                None,
+                &spec,
+            )
+        });
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        dispatch_then_say(&mut app, &ctx, actions);
+        let said = face_warning(&app).expect("a warning");
+        assert!(said.contains("Libertinus Sans"), "{said}");
         session.shutdown().unwrap();
     }
 

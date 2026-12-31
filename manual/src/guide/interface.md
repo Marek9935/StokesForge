@@ -107,7 +107,7 @@ Its buttons format the text of a graph. They are greyed out until a text is sele
 | Icon | Button | What it does |
 |---|---|---|
 | | **Font** | Sets the font of the whole text box. Type part of a name to find a font, or open the list with its arrow |
-| | **Size** | Sets the size, in points, of the selected text (a list) |
+| <img class="icon" src="../images/icons/text-aa.neutral.svg" alt=""> | **Size** | Sets the size, in points, of the selected text (a list) |
 | <img class="icon" src="../images/icons/text-a-underline-modify.neutral.svg" alt=""> | **Text color** | Sets the color of the text |
 | <img class="icon" src="../images/icons/text-align-left.neutral.svg" alt=""> | **Left** | Aligns the text to the left of its box |
 | <img class="icon" src="../images/icons/text-align-center.neutral.svg" alt=""> | **Center** | Centers the text in its box |
@@ -117,6 +117,8 @@ Its buttons format the text of a graph. They are greyed out until a text is sele
 | <img class="icon" src="../images/icons/text-subscript.neutral.svg" alt=""> | **Subscript** | Lowers the selected text |
 | <img class="icon" src="../images/icons/text-superscript.neutral.svg" alt=""> | **Superscript** | Raises the selected text |
 | <img class="icon" src="../images/icons/function.neutral.svg" alt=""> | **Math** | Writes the selected text as math |
+
+With several texts, free texts, shapes or curves selected, a setting on which they differ shows an empty box, and no alignment button is lit. Leaving such a box changes nothing; a value you type or pick applies to all of them. **Bold** and **Italic** are unpressed until all the selected texts have the style: the first click puts it on all of them, the next one removes it from all. The line color and the line width apply to every selected curve.
 
 ### Project Manager
 

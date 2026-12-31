@@ -909,8 +909,16 @@ fn picker_contents(
     // -- Hexadecimal: applied only when readable, on commit ----------------
     let hex_id = popup_id.with("hex");
     let [r1, g1, b1] = new_rgb.unwrap_or(rgb);
-    let mut hex_text: String =
-        Slot::<HexKey>::get(ui.ctx(), hex_id).unwrap_or_else(|| to_hex([r1, g1, b1, alpha]));
+    // Differing colours have no code to show (#756): the field starts empty,
+    // so leaving it without typing reads nothing.
+    let unchosen = value == MIXED && new_rgb.is_none() && alpha == a0;
+    let mut hex_text: String = Slot::<HexKey>::get(ui.ctx(), hex_id).unwrap_or_else(|| {
+        if unchosen {
+            String::new()
+        } else {
+            to_hex([r1, g1, b1, alpha])
+        }
+    });
     let hex_response = ui
         .horizontal(|ui| {
             ui.label(tr!("color-hex"));
@@ -1284,6 +1292,96 @@ mod tests {
             })
             .expect("the automatic entry");
         assert!(click(auto).contains(&Some(String::new())));
+    }
+
+    /// #756: with differing colours the hex field is empty, and going in and
+    /// out of it without typing reports nothing; a typed code is reported.
+    /// Witness: the field prefilled with the grey of the colour area.
+    #[test]
+    fn leaving_the_hex_field_of_a_mixed_swatch_reports_nothing() {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        let popup_id = std::cell::Cell::new(egui::Id::NULL);
+        let frame = |events: Vec<egui::Event>, open: bool| {
+            let mut chosen = None;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(600.0, 900.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                // The id `color_button` builds inside the icon row.
+                ui.horizontal(|ui| {
+                    popup_id.set(ui.make_persistent_id(("stokesforge_color_popup", "probe")));
+                });
+                let mut env = PickerEnv {
+                    project: Default::default(),
+                    user: Default::default(),
+                    requests: Vec::new(),
+                };
+                if open {
+                    Slot::<CustomKey>::set(ui.ctx(), custom_id(popup_id.get()), true);
+                }
+                let mut value = MIXED.to_owned();
+                picker_contents(
+                    ui,
+                    popup_id.get(),
+                    &mut value,
+                    ColorUsage::Text,
+                    Some("Automatic"),
+                    &mut env,
+                );
+                chosen = (value != MIXED).then_some(value);
+            });
+            output.textures_delta.clear();
+            (output, chosen)
+        };
+        frame(Vec::new(), true);
+        let (output, _) = frame(Vec::new(), false);
+        let label = output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Text(text) if text.galley.job.text == tr!("color-hex") => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .expect("the hex label");
+        let field = egui::pos2(label.right() + 30.0, label.center().y);
+        let click = [true, false].map(|pressed| egui::Event::PointerButton {
+            pos: field,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let enter_field = || {
+            frame(vec![egui::Event::PointerMoved(field)], false);
+            for event in click.clone() {
+                assert_eq!(frame(vec![event], false).1, None);
+            }
+            assert!(ctx.memory(|m| m.focused()).is_some(), "in the field");
+        };
+        enter_field();
+        for events in [vec![key(egui::Key::Tab)], Vec::new(), Vec::new()] {
+            assert_eq!(frame(events, false).1, None, "leaving");
+        }
+        enter_field();
+        frame(vec![egui::Event::Text("#ff0000".into())], false);
+        assert_eq!(
+            frame(vec![key(egui::Key::Enter)], false).1.as_deref(),
+            Some("#ff0000")
+        );
     }
 
     #[test]

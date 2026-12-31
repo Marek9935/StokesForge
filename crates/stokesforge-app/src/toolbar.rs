@@ -384,11 +384,15 @@ pub struct TextFormatState {
 
 impl TextFormatState {
     /// The bar of a set (#756), from the state of each member, the lead first;
-    /// a member says whether it has a text of its own (it takes an alignment,
-    /// bold and italic) and whether it takes a colour. A setting is shown when
-    /// every member that takes it agrees, Auto and the same explicit value
-    /// counting as different.
-    pub(crate) fn merged(members: &[(TextFormatState, bool, bool)], source: egui::Id) -> Self {
+    /// a member says, in this order, whether it takes an alignment (it has a
+    /// text, even empty), bold and italic (a non-empty text) and a colour. A
+    /// setting is shown when every member that takes it has a value and they
+    /// agree, Auto and the same explicit value counting as different. A
+    /// member without one (local `#text` markup) makes it mixed.
+    pub(crate) fn merged(
+        members: &[(TextFormatState, bool, bool, bool)],
+        source: egui::Id,
+    ) -> Self {
         fn differ<'a, T: PartialEq>(mut values: impl Iterator<Item = T> + 'a) -> bool {
             let first = values.next();
             values.any(|value| Some(&value) != first.as_ref())
@@ -399,35 +403,43 @@ impl TextFormatState {
         let mut merged = lead.clone();
         merged.source = Some(source);
         let states = || members.iter().map(|(state, ..)| state);
-        let texts = || {
+        let aligned = || {
             members
                 .iter()
-                .filter(|(_, text, _)| *text)
+                .filter(|(_, align, ..)| *align)
+                .map(|(state, ..)| state)
+        };
+        let styled = || {
+            members
+                .iter()
+                .filter(|(_, _, style, _)| *style)
                 .map(|(state, ..)| state)
         };
         let colored = || {
             members
                 .iter()
-                .filter(|(_, _, color)| *color)
+                .filter(|(.., color)| *color)
                 .map(|(state, ..)| state)
         };
-        if differ(states().map(|s| (s.auto_family, &s.family))) {
+        if states().any(|s| s.family.is_none())
+            || differ(states().map(|s| (s.auto_family, &s.family)))
+        {
             (merged.family, merged.auto_family, merged.mixed_family) = (None, false, true);
         }
-        if differ(states().map(|s| (s.auto_size, s.size))) {
+        if states().any(|s| s.size.is_none()) || differ(states().map(|s| (s.auto_size, s.size))) {
             (merged.size, merged.auto_size, merged.mixed_size) = (None, false, true);
         }
         if let Some(first) = colored().next() {
             merged.color = first.color.clone();
-            if differ(colored().map(|s| &s.color)) {
+            if colored().any(|s| s.color.is_none()) || differ(colored().map(|s| &s.color)) {
                 (merged.color, merged.mixed_color) = (None, true);
             }
         }
-        if let Some(first) = texts().next() {
-            merged.align = first.align.filter(|_| !differ(texts().map(|s| s.align)));
+        if let Some(first) = aligned().next() {
+            merged.align = first.align.filter(|_| !differ(aligned().map(|s| s.align)));
         }
-        merged.bold = texts().next().is_some() && texts().all(|s| s.bold);
-        merged.italic = texts().next().is_some() && texts().all(|s| s.italic);
+        merged.bold = styled().next().is_some() && styled().all(|s| s.bold);
+        merged.italic = styled().next().is_some() && styled().all(|s| s.italic);
         merged
     }
 
@@ -1259,7 +1271,10 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
             user,
             requests: Vec::new(),
         };
+        let draft_id = egui::Id::new("stokesforge_text_color_picker_draft");
         if env.text_style.mixed_color {
+            // The draft of the target shown before must not come back with it.
+            stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
             let chosen = ui.add_enabled_ui(enabled, |ui| {
                 stokesforge_widgets::color_picker::mixed_color_icon_button(
                     ui,
@@ -1275,7 +1290,6 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
                 requests.push(ToolbarRequest::FormatText(TextFormat::Color(color)));
             }
         } else {
-            let draft_id = egui::Id::new("stokesforge_text_color_picker_draft");
             let mut color = env.text_style.color.clone().unwrap_or_default();
             if env.text_format == FormatTarget::Field {
                 if let Some((source, draft)) =
@@ -1789,6 +1803,25 @@ mod tests {
             },
             ..Default::default()
         }
+    }
+
+    /// #756: a set whose colours differ drops the colour draft of the edited
+    /// field. Witness: the mixed branch leaving the slot.
+    #[test]
+    fn a_mixed_colour_drops_the_draft_of_the_field() {
+        let ctx = stokesforge_ui_testkit::context();
+        egui_extras::install_image_loaders(&ctx);
+        let draft_id = egui::Id::new("stokesforge_text_color_picker_draft");
+        let draft = || stokesforge_ui_memory::Slot::<ColorDraftKey>::get(&ctx, draft_id);
+        let mut env = text_bar_env("a", 12.0);
+        env.text_format = FormatTarget::Field;
+        bar_frame(&ctx, ToolbarId::Text, &env, Vec::new());
+        assert!(draft().is_some(), "the edited field keeps a draft");
+        env.text_format = FormatTarget::Block;
+        env.text_style.color = None;
+        env.text_style.mixed_color = true;
+        bar_frame(&ctx, ToolbarId::Text, &env, Vec::new());
+        assert_eq!(draft(), None);
     }
 
     fn object_bar_env(rank: usize, width: f64) -> BarEnv {
