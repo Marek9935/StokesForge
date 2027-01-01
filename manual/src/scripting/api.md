@@ -271,6 +271,21 @@ Names follow the rules of the interface: at most 255 characters, no reserved cha
 
 `pyst.set_note(note, text)` replaces the whole text of a note. `note` is the handle of a note.
 
+## Working on a row
+
+A script works on columns. To work on a row (a curve drawn from a row, for example), transpose it first:
+
+```python
+sheet = pyst.resolve("[Book1]Sheet1")
+made = pyst.transpose_rows(sheet, [0, 3])  # the first and fourth rows
+x = pyst.column(made["x"])
+first, fourth = (pyst.column(c) for c in made["columns"])
+```
+
+`pyst.transpose_rows(worksheet, rows)` does what [analysing a row](../guide/analysis.md#analysing-rows) does before the calculation: the rows go into the linked sheet "Sheet1ᵀ", which is created, or completed if it already exists, and stays linked to its source. Only the columns of role Y are read. It returns the handles of the sheet (`sheet`), of its x' column (`x`) and of the column of each row asked for (`columns`, in your order). One Ctrl+Z undoes it with the rest of the script.
+
+A sheet without any x' value gives a warning: `x` then holds column numbers (1, 2, 3…). Values that cannot identify a row (an X value present twice) raise `InvalidValueError`: transpose once by hand, choose **Follow row numbers instead**, and the script completes that sheet.
+
 ### Script Settings
 
 `pyst.settings(target)` reads a Script Settings object as a dictionary, and `pyst.set_settings(target, values)` writes values into it. `target` is the handle of the object (for example `pyst.resolve("[Settings1]")`). The chapter [Script Settings](settings.md#in-a-script) gives the rules and an example.

@@ -702,6 +702,20 @@ pub fn transpose_value_refusal(tree: &Tree, source: NodeId, rows: &[usize]) -> O
     rows.iter().find_map(|row| grids.clicked(tree, *row).err())
 }
 
+/// The first column of `source` that a row curve draws and a transposition
+/// leaves out: it has an x' but not the role Y (#767). Returns its letter and
+/// its name. The application and the scripts refuse on it rather than lose the
+/// point without a word.
+pub fn x_prime_left_out(tree: &Tree, source: NodeId) -> Option<(String, String)> {
+    let columns = tree.children(source).ok()?;
+    columns.iter().enumerate().find_map(|(position, id)| {
+        let node = tree.node(*id)?;
+        let meta = node.as_column()?.meta();
+        (meta.role != ColumnRole::Y && meta.x_prime.is_some_and(f64::is_finite))
+            .then(|| (spreadsheet_name(position), node.name().to_string()))
+    })
+}
+
 /// "450 nm", or "450" without a unit: the shortest exact number.
 fn value_label(value: f64, unit: &str) -> String {
     let number = format_exact(value);

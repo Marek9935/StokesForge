@@ -23,8 +23,7 @@ use std::collections::HashMap;
 
 use stokesforge_commands::{Command, HistoryLabel, MacroKind};
 use stokesforge_core::{
-    spreadsheet_name, transpose_value_refusal, ColumnRole, CoreError, FollowMode, NodeId,
-    SeriesRef, TransposeLink, Tree,
+    transpose_value_refusal, CoreError, FollowMode, NodeId, SeriesRef, TransposeLink, Tree,
 };
 
 use super::{history_text, AppState};
@@ -137,19 +136,11 @@ pub(super) fn row_columns(tree: &Tree, rows: &[(NodeId, usize)]) -> Option<Vec<(
     rows.iter().map(|key| found.get(key).copied()).collect()
 }
 
-/// The first column of the source sheets that a row curve draws and the
-/// transposition leaves out: it has an x' but not the role Y (#767). Returns
-/// its letter and its name.
+/// [`stokesforge_core::x_prime_left_out`] over the source sheets of `rows`.
 pub(super) fn x_prime_left_out(tree: &Tree, rows: &[(NodeId, usize)]) -> Option<(String, String)> {
-    rows_by_sheet(rows).into_iter().find_map(|(sheet, _)| {
-        let columns = tree.children(sheet).ok()?;
-        columns.iter().enumerate().find_map(|(position, id)| {
-            let node = tree.node(*id)?;
-            let meta = node.as_column()?.meta();
-            (meta.role != ColumnRole::Y && meta.x_prime.is_some_and(f64::is_finite))
-                .then(|| (spreadsheet_name(position), node.name().to_string()))
-        })
-    })
+    rows_by_sheet(rows)
+        .into_iter()
+        .find_map(|(sheet, _)| stokesforge_core::x_prime_left_out(tree, sheet))
 }
 
 /// The names of the source sheets read without any x' (#493).

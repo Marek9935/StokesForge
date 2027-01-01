@@ -22,6 +22,7 @@
 //! | `set_column_meta` | `fields: [[key, kind, value]]` | `{}` |
 //! | `add_shape`, `remove_shape` | see the arms | `{index}` / `{}` |
 //! | `insert_rows`, `delete_rows`, `set_column_type`, `move`, `duplicate`, `set_note` | see the arms | `{}` or a handle |
+//! | `transpose_rows` | `rows` | `{sheet, x, columns}` (handles) |
 //! | `settings`, `set_settings` | none / `tree_len` (the tagged tree as JSON in the block) | `{json_len}` + the tagged tree / `{}` |
 //! | `graph_size` | `unit` | the dictionary, lengths in `unit` |
 
@@ -51,7 +52,7 @@ use crate::{graph_size, settings, sheet_edit};
 /// minor. `scripts/versions-aligned.sh` checks it against the frozen snapshot
 /// `tests/api-witnesses/v<version>.txt` (see docs/python-and-scripting.md). A
 /// test keeps `python/pyst/__init__.py` equal to this.
-pub const PYST_API_VERSION: &str = "0.23";
+pub const PYST_API_VERSION: &str = "0.24";
 
 /// The fields that `set_column_meta` accepts, in one place: the error
 /// message for an unknown field and the surface test (`tests/frozen_api.rs`,
@@ -92,6 +93,7 @@ pub(crate) const OPS: &[&str] = &[
     "move",
     "duplicate",
     "set_note",
+    "transpose_rows",
     "settings",
     "set_settings",
     "graph_size",
@@ -456,6 +458,39 @@ fn graph_size_op(context: &ScriptContext, args: &Value) -> Result<Answer, Refusa
     }))
 }
 
+/// `pyst.transpose_rows`: the handles of the linked sheet, its x' column and
+/// the columns of the rows.
+fn transpose_rows(context: &ScriptContext, args: &Value) -> Result<Answer, Refusal> {
+    let (id, epoch) = handle(args)?;
+    let rows = args
+        .get("rows")
+        .and_then(Value::as_array)
+        .ok_or_else(|| malformed("`rows`"))?;
+    check_value_count(rows.len())?;
+    let rows = rows
+        .iter()
+        .map(|row| {
+            row.as_u64()
+                .and_then(|row| usize::try_from(row).ok())
+                .ok_or_else(|| malformed("`rows`"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let made = sheet_edit::transpose_rows(context, id, epoch, rows)?;
+    Ok(Answer {
+        result: Some(json!({
+            "sheet": node_json(made.sheet, epoch),
+            "x": node_json(made.x, epoch),
+            "columns": made
+                .columns
+                .into_iter()
+                .map(|column| node_json(column, epoch))
+                .collect::<Vec<_>>(),
+        })),
+        warnings: made.warning.into_iter().collect(),
+        ..Answer::default()
+    })
+}
+
 /// Serves one operation of this lot.
 pub(crate) fn serve(
     context: &ScriptContext,
@@ -578,6 +613,7 @@ pub(crate) fn serve(
             let name = opt_str_arg(args, "name")?;
             created((sheet_edit::duplicate_node(context, id, epoch, name)?, epoch))
         }
+        "transpose_rows" => transpose_rows(context, args),
         "set_note" => {
             let (id, epoch) = handle(args)?;
             let text = str_arg(args, "text")?.to_owned();

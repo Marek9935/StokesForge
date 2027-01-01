@@ -22,4 +22,5 @@ mod script_files;
 mod set_graph;
 mod settings;
 mod themes;
+mod transpose_rows;
 mod workbook_editing;

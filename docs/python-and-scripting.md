@@ -253,6 +253,7 @@ describes its effects.
 | `move(handle, parent, index=None)` | moves under `parent` at `index` among the other children (default: last; same parent = reorder); the handle stays valid; unsuitable parent, cycle, name taken or index out of range: `InvalidValueError` |
 | `duplicate(handle, name=None)` | copies the object and its descendants into the same parent; handle of the copy; a sheet right after the original (`DuplicateWorksheet`), any other object at the end of the parent (`InsertCopy`); without `name`, "`<nom> copy N`" (first free N, English: the script is not translated); the root is refused; a lone formula column copied in its own sheet reads the same columns (`A+B` stays `A+B`, #433), a copy into another sheet reads `#REF` for its local references |
 | `set_note(note, text)` | replaces the whole text of a note |
+| `transpose_rows(worksheet, rows)` | `Command::TransposeRows` (#777): rows (0 = the first) of a sheet into its linked sheet "Sourceᵀ", created or completed; dict `{sheet, x, columns}` of handles, `columns` in the order of `rows`. It follows what the interface's sheet follows and stays linked; a script that needs to work on a row curve transposes it first. Refused (`InvalidValueError`, nothing written): not a worksheet, no row, a row past the last one, an x' on a column that is not Y (`stokesforge_core::x_prime_left_out`, shared with the interface), and every refusal of the command (text, partial x', ambiguous X values: no script door to "Follow row numbers", transpose by hand once). Warns when the sheet has no x' (`x` holds column numbers) |
 | `settings(target)` | reads a Script Settings object (#548) as a dict in file order: `str`, `int` (exact, beyond 2^53), `float`, `bool`, `datetime.date` / `datetime.datetime` / `datetime.time` by the kind written in the file, lists, nested dicts for tables, a list of dicts for `[[x]]`. `target` is a handle (no path string is accepted, like every call of the surface; use `resolve()`). A handle that is not a Script Settings object, or a stored text that is not exact TOML (the object is kept as typed, decision U2), raises `InvalidValueError` naming the object, the line and the parser's reason; never writes |
 | `set_settings(target, values)` | writes a dict (nested dicts for tables) into a Script Settings object (#548): a missing key is **created**, a wrong type for an existing key raises `InvalidValueError` naming the key and **nothing is written**, keys not named stay, comments and order stay, hints (choices, bounds) never refuse a script (the form shows the value in orange). One `SetScriptSettingsText` in the script's single group (one Ctrl+Z undoes the run); a write that changes nothing writes nothing (line endings aside: an object stored in CRLF is rewritten, in LF, only when a value changes, #571). A `[[x]]` list must have as many blocks as stored. There is no `create_settings` yet: the object is created in the interface (File ▸ New ▸ Add Script Settings) |
 
@@ -979,7 +980,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.23"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.24"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1070,6 +1071,7 @@ function set_settings(target, values)
 function settings(target)
 function set_values(handle, values, *, expected_version=None)
 function themes()
+function transpose_rows(worksheet, rows)
 function undo()
 function ungroup(graph, group, *, panel=(0, 0), axis='left')
 function values(handle)
@@ -1246,6 +1248,12 @@ group
 color
 visible
 y
+```
+
+```pyst-api returns transpose_rows
+sheet
+x
+columns
 ```
 
 ```pyst-api returns themes.item
