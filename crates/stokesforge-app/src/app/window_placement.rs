@@ -232,7 +232,7 @@ pub(super) fn bound_resize(
 }
 
 /// The title-bar drag of a floating window, the one body for the content
-/// windows and the extension windows (#621): on the press it keeps the point
+/// windows, the extension windows (#621) and the dialogs (#802): on the press it keeps the point
 /// held (in the context, under `grab_id`), then puts `position` where
 /// [`bound_drag`] says, from the pointer in workspace coordinates
 /// (`viewport_rect.min` is the screen origin of the workspace, `scroll` its
