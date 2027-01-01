@@ -16,8 +16,7 @@
 //! segments touch and only the outer corners are rounded. Tab reaches it once
 //! and Space or Enter toggles it. Greyed (`disabled` carries the reason shown
 //! on hover), it neither reacts nor outlines. Every colour comes from the
-//! `Visuals`; egui's selected button is not used, so the guard
-//! `no_selectable_button_outside_a_menu` stays as it is.
+//! `Visuals`; egui's selected button is not used.
 
 /// Width one label takes: its text and the padding of a button.
 fn part_width(ui: &egui::Ui, label: &str, font: &egui::FontId) -> f32 {

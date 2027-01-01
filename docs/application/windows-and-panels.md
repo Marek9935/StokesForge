@@ -138,12 +138,12 @@ properties are also a set of tabs (`tab_strip`, `Top`).
 |---|---|---|
 | set of tabs (sheets, pages, axes) | `tab_strip` / `tab_strip_with` + `TabStripSide` | flat, active in bold and accent, line on the content side |
 | list or tree entry (Project Manager, Object Manager, series list of the properties) | `list_row.rs`: `list_row`, or `composed_list_row` (+ `list_row_label` / `list_row_grip`) for a composed row | full-width row of `LIST_ROW_HEIGHT` (24 pt, the same for all, #170), pale accent background, accent rule on the left, bold |
-| exclusive choice in a menu, a drop-down list or the color picker (its "Square | Wheel" views are `tab_strip` tabs, not buttons) | egui's `selectable_label` / `selectable_value` | selected-button background |
+| exclusive choice in a menu, a drop-down list or the color picker (its "Square | Wheel" views are `tab_strip` tabs, not buttons) | `menu_sections::MenuEntry` (`.selected`) / `value_entry`; a menu marks its choice with `menu_choice` | selection background, no outline |
 | toolbar tool toggle | `Button::selected` (`toolbar::tool_button`) | pressed button |
 
-Guard `no_selectable_button_outside_a_menu` (`tests/guards.rs`): an
-egui selectable button outside a menu, a `show_ui` or a
-`*picker*`/`*popup*` function makes the tests fail.
+egui's selectable rows (`selectable_label`, `selectable_value`,
+`Button::selectable`) are refused everywhere by `clippy.toml` (#811): their
+text moves on hover and they draw an outline.
 
 Bold is **always** `theme::bold` (`wght` axis of Noto Sans Variable,
 weight 600): egui's `RichText::strong` makes nothing bold, it is forbidden

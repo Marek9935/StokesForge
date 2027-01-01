@@ -44,6 +44,7 @@
 //! The formatter of the displayed numbers is provisional (#222): decimals of
 //! the quantity, trailing zeros removed. The decimal comma arrives with #223.
 
+use crate::menu_sections::{rows_of_a_list, MenuEntry};
 use stokesforge_core::number_format::{format_exact, format_grid};
 
 use crate::field_state::{self, Bound, FieldIssue, Verdict};
@@ -623,9 +624,7 @@ fn opening_highlight(
         .map_or(0, |index| index + offset)
 }
 
-/// The contents of the list of values (the name contains "popup": it is an
-/// exclusive choice, `no_selectable_button_outside_a_menu`). Returns the
-/// clicked value.
+/// The contents of the list of values. Returns the clicked value.
 fn preset_popup_contents(
     ui: &mut egui::Ui,
     quantity: &Quantity,
@@ -639,22 +638,21 @@ fn preset_popup_contents(
         .max_height(180.0)
         .show(ui, |ui| {
             ui.set_min_width(FIELD_WIDTH);
+            rows_of_a_list(ui);
             // Each row spans the whole list, like egui's `ComboBox` (the font
             // list), not only its number (#553).
             ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
                 if offset == 1
                     && ui
-                        .selectable_label(highlighted == 0, tr!("common-auto"))
+                        .add(MenuEntry::new(tr!("common-auto")).selected(highlighted == 0))
                         .clicked()
                 {
                     picked = Some(None);
                 }
                 for (index, preset) in quantity.presets.iter().enumerate() {
                     let index = index + offset;
-                    let entry = ui.selectable_label(
-                        index == highlighted,
-                        format_value(*preset, quantity.decimals),
-                    );
+                    let label = format_value(*preset, quantity.decimals);
+                    let entry = ui.add(MenuEntry::new(label).selected(index == highlighted));
                     if entry.clicked() {
                         picked = Some(Some(*preset));
                     }

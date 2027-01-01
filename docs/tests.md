@@ -533,8 +533,8 @@ Each entry is the test path, then one clause per line; entries are sorted by pat
   no global import (`use …::*`) outside test code (`no_global_import_outside_tests`, decision 2 of #115, absolute since #117);
   no `ui.separator()` in a menu outside the section building block (`no_raw_separator_in_a_menu`, #155, absolute);
   no menu built by hand (`.context_menu(`, `.menu_button(`, `Popup::menu`, `MenuConfig::new`, `MenuButton::`, a `MenuBar::new()` without `.config(menu_config())`)
-  and no raw button as a menu entry outside `menu_sections.rs` (`menus_go_through_the_helper`, #764; one exemption, the template menu of the import window, #770);
-  egui selectable button only in a menu, a drop-down list or the color picker (`no_selectable_button_outside_a_menu`, #169);
+  and no raw button as a menu entry outside `menu_sections.rs` (`menus_go_through_the_helper`, #764);
+  one `list_row` and one `tab_strip_with` (`the_list_and_tab_building_blocks_are_unique`, #169; egui's selectable rows are refused by `clippy.toml`, #811);
   no color `Color32::from_…` or named tint outside `theme.rs` and `color_picker.rs` (`no_hardcoded_color_outside_the_theme`, #169);
   no `ui.separator()` just before a section title or a text level (`section_heading`, `table_header`) (`no_separator_before_a_section_title`, #169, #170);
   no `bold(…).small()` outside `theme.rs` (`no_small_bold_outside_the_theme`, witness `the_small_bold_guard_sees_a_bold_small`, #170);

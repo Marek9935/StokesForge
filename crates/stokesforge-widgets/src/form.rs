@@ -34,7 +34,7 @@ use crate::theme;
 use stokesforge_ui_memory::{Key, Slot};
 
 use crate::hover_help::help_beside;
-use crate::menu_sections::{keep_above, rows_of_a_list};
+use crate::menu_sections::{keep_above, rows_of_a_list, MenuEntry};
 
 /// A form being painted: see [`form`].
 pub struct Form<'a> {
@@ -526,7 +526,7 @@ pub fn choice_by<T: Clone>(
                     let mut entry = ui
                         .add_enabled(
                             option.disabled.is_none(),
-                            egui::Button::selectable(current == Some(index), option.label.as_str()),
+                            MenuEntry::new(option.label.as_str()).selected(current == Some(index)),
                         )
                         .on_disabled_hover_text(option.disabled.as_deref().unwrap_or_default());
                     if let Some(hint) = &option.hint {
@@ -624,7 +624,7 @@ const TOGGLE_TEXT_RADIUS: u8 = 6;
 /// nothing. It is an exclusive choice, but for the tool row of the analysis
 /// preview, where radios would weigh down a bar that changes with the analysis;
 /// everywhere else, [`choice`]. Painted by hand: egui's selected background
-/// is reserved for menus (`no_selectable_button_outside_a_menu`).
+/// is reserved for the current row of a list.
 pub fn toggle_texts<T: Clone + PartialEq>(
     ui: &mut egui::Ui,
     id_salt: impl Hash + std::fmt::Debug,
@@ -783,6 +783,59 @@ mod tests {
             &mut content,
         );
         assert!(value == 1 || value == 2, "picked {value}");
+    }
+
+    /// #811: hovering a row of a list moves no text and draws no outline,
+    /// for the current row as for another. Witness: rows whose highlight is
+    /// shrunk by `expansion`, or painted by egui's own selectable button.
+    #[test]
+    fn hovering_a_row_of_a_list_moves_no_text_and_draws_no_outline() {
+        let context = context();
+        theme::install(&context);
+        let options = [
+            ChoiceOption::new(0, "Alpha"),
+            ChoiceOption::new(1, "Bravo"),
+            ChoiceOption::new(2, "Charlie"),
+            ChoiceOption::new(3, "Delta"),
+        ];
+        let mut value = 0;
+        let mut content = |ui: &mut egui::Ui| {
+            choice(ui, "list", &mut value, &options);
+        };
+        // The last painted: the row, not the closed box above it.
+        let place = |shapes: &[egui::epaint::ClippedShape], label: &str| {
+            texts(shapes)
+                .iter()
+                .rfind(|t| t.text == label)
+                .unwrap()
+                .center
+        };
+        image(&context, Vec::new(), &mut content);
+        let closed = image(&context, Vec::new(), &mut content);
+        click(
+            &context,
+            place(&closed, "Alpha"),
+            egui::PointerButton::Primary,
+            &mut content,
+        );
+        image(&context, Vec::new(), &mut content);
+        let rest = image(&context, Vec::new(), &mut content);
+        for label in ["Alpha", "Bravo"] {
+            let at_rest = place(&rest, label);
+            let over = vec![egui::Event::PointerMoved(at_rest)];
+            image(&context, over, &mut content);
+            let hovered = image(&context, Vec::new(), &mut content);
+            assert_eq!(place(&hovered, label), at_rest, "{label} moved");
+            let outlined = hovered.iter().any(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) => {
+                    rect.stroke.width > 0.0
+                        && rect.stroke.color == theme::accent()
+                        && rect.rect.contains(at_rest)
+                }
+                _ => false,
+            });
+            assert!(!outlined, "{label} has an outline");
+        }
     }
 
     /// S-C1, S-C2: 2–3 options as radios, side by side as long as each label

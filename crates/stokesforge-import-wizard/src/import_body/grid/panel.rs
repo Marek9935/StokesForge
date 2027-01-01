@@ -198,7 +198,8 @@ fn thousands_short(thousands: Option<char>) -> String {
 /// An entry of a format list; returns true when it was clicked, the current
 /// one included.
 fn menu_entry(ui: &mut egui::Ui, selected: bool, text: String) -> bool {
-    ui.add(egui::Button::selectable(selected, text)).clicked()
+    ui.add(stokesforge_widgets::menu_sections::MenuEntry::new(text).selected(selected))
+        .clicked()
 }
 
 /// One setting of the format: its caption, then its list, which shows `short`;

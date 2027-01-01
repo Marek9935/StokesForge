@@ -536,12 +536,20 @@ fn condition_row(ui: &mut egui::Ui, index: usize, cond: &mut Condition) -> bool 
                 egui::ComboBox::from_id_salt(("stokesforge_cond_mode", index))
                     .selected_text(std::mem::take(&mut text)),
                 |ui| {
-                    changed |= ui
-                        .selectable_value(at_least, false, tr!("import-condition-equals"))
-                        .changed();
-                    changed |= ui
-                        .selectable_value(at_least, true, tr!("import-condition-atleast"))
-                        .changed();
+                    changed |= stokesforge_widgets::menu_sections::value_entry(
+                        ui,
+                        at_least,
+                        false,
+                        tr!("import-condition-equals"),
+                    )
+                    .changed();
+                    changed |= stokesforge_widgets::menu_sections::value_entry(
+                        ui,
+                        at_least,
+                        true,
+                        tr!("import-condition-atleast"),
+                    )
+                    .changed();
                 },
             );
             let before = *n;
@@ -576,12 +584,20 @@ fn condition_row(ui: &mut egui::Ui, index: usize, cond: &mut Condition) -> bool 
                     },
                 ),
                 |ui| {
-                    changed |= ui
-                        .selectable_value(contains, false, tr!("import-condition-equals"))
-                        .changed();
-                    changed |= ui
-                        .selectable_value(contains, true, tr!("import-condition-contains"))
-                        .changed();
+                    changed |= stokesforge_widgets::menu_sections::value_entry(
+                        ui,
+                        contains,
+                        false,
+                        tr!("import-condition-equals"),
+                    )
+                    .changed();
+                    changed |= stokesforge_widgets::menu_sections::value_entry(
+                        ui,
+                        contains,
+                        true,
+                        tr!("import-condition-contains"),
+                    )
+                    .changed();
                 },
             );
             changed |= stokesforge_widgets::text_in_view::add(

@@ -1315,11 +1315,26 @@ fn membership_editor(
                     None => tr!("curve-group-none"),
                 }),
                 |ui| {
-                    ui.selectable_value(&mut chosen, None, tr!("curve-group-none"));
+                    stokesforge_widgets::menu_sections::value_entry(
+                        ui,
+                        &mut chosen,
+                        None,
+                        tr!("curve-group-none"),
+                    );
                     for id in panel.group_ids() {
-                        ui.selectable_value(&mut chosen, Some(id), entry(id));
+                        stokesforge_widgets::menu_sections::value_entry(
+                            ui,
+                            &mut chosen,
+                            Some(id),
+                            entry(id),
+                        );
                     }
-                    if ui.selectable_label(false, tr!("curve-group-new")).clicked() {
+                    if ui
+                        .add(stokesforge_widgets::menu_sections::MenuEntry::new(tr!(
+                            "curve-group-new"
+                        )))
+                        .clicked()
+                    {
                         new_group = true;
                     }
                 },
@@ -1514,7 +1529,7 @@ fn gradient_popup_entry(
             if swatch.clicked() {
                 *choice = Some(value.clone());
             }
-            ui.selectable_value(choice, Some(value.clone()), label);
+            stokesforge_widgets::menu_sections::value_entry(ui, choice, Some(value.clone()), label);
         });
     });
     if row.response.clicked() {

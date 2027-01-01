@@ -52,7 +52,7 @@ An empty section disappears with its separators.
   submenu or a menu button, `drop_down` for the menu of a button with a caret
   (`caret_button`, which looks pressed and turns its caret over while its menu
   is open), `MenuEntry` for
-  an action entry, `menu_config` for
+  an action entry or a row of a list, `menu_config` for
   the menu bar (guard `menus_go_through_the_helper`, which refuses a menu built
   by hand but does not see a caret button opened by something else than
   `drop_down`); an entry that acts calls
@@ -217,9 +217,12 @@ join its layer and its group.
 The settings of these windows that show their value are **drop-down lists**
 (`form::drop_list`, the `ComboBox` of every list of the application), not
 menus.
-Their rows touch like those of a menu, so that a click between two rows picks
-one instead of closing the list (#809); `drop_list` is the only way to open a
-list (guard `drop_down_lists_go_through_drop_list`).
+Their rows work like those of a menu: they touch, so that a click between two
+rows picks one instead of closing the list (#809); they are `MenuEntry` rows,
+with the same highlight, no outline, and a text that stays still on hover
+(#811); the current value keeps the selection background. The lists of the
+number and font fields do the same. `drop_list` is the only way to open a
+`ComboBox` (guard `drop_down_lists_go_through_drop_list`).
 
 | List | Entries |
 |---|---|

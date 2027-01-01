@@ -14,10 +14,6 @@
 //!   test code (decision 2 of #115), no exemption;
 //! - `no_raw_separator_in_a_menu` (#155): a menu rule is placed only by the
 //!   sections building block (`menu_sections.rs`), no exemption;
-//! - `no_selectable_button_outside_a_menu` (#169): egui's selected button
-//!   background is reserved for the exclusive choices of a menu, a combo box or
-//!   the color picker; a list goes through `list_row`, a set of tabs through
-//!   `tab_strip`;
 //! - `no_hardcoded_color_outside_the_theme` (#169): an interface color comes
 //!   from `theme.rs` (or the `Visuals` it sets), never from a
 //!   `Color32::from_rgb` written in a surface;
@@ -831,62 +827,16 @@ fn the_menu_helper_guard_sees_a_menu_built_by_hand() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Selected button background: reserved for exclusive choices (#169)
-// ---------------------------------------------------------------------------
-
-/// The ranges where an egui selectable button is in its place: the menus
-/// ([`menu_zones`]), the content of a combo box (arguments of
-/// `.show_ui(` and of the kit's `drop_list(`) and the body of a popup window function (name that
-/// contains "popup" or "picker": the color picker).
-fn choice_zones(mask: &[char]) -> Vec<(usize, usize)> {
-    let mut zones = menu_zones(mask);
-    for (position, name) in functions(mask) {
-        let name = short_name(&name);
-        if name.contains("popup") || name.contains("picker") {
-            zones.extend(body(mask, position));
-        }
-    }
-    for i in 0..mask.len() {
-        for pattern in [".show_ui", "drop_list"] {
-            if !starts_with_at(mask, i, pattern) || mask.get(i + pattern.len()) != Some(&'(') {
-                continue;
-            }
-            let opening = i + pattern.len();
-            if let Some(end) = closing(mask, opening) {
-                zones.push((opening, end));
-            }
-        }
-    }
-    zones
-}
-
-/// The selectable buttons (`selectable_label(`, `selectable_value(`,
-/// `Button::selectable(`) placed outside a menu, a combo box or the color
-/// picker, `path:line`.
-fn selectable_buttons_outside_choice(sources: &[SourceFile]) -> Vec<String> {
-    let mut found = Vec::new();
-    for file in sources {
-        let source = file.production();
-        let zones = choice_zones(&source.mask);
-        for i in 0..source.mask.len() {
-            let matched = [
-                ".selectable_label(",
-                ".selectable_value(",
-                "Button::selectable(",
-            ]
-            .iter()
-            .any(|pattern| starts_with_at(&source.mask, i, pattern));
-            if matched && !zones.iter().any(|(start, end)| *start < i && i < *end) {
-                found.push(format!(
-                    "src/{}:{}",
-                    file.path,
-                    line_of(&source.original, i)
-                ));
-            }
-        }
-    }
-    found
+/// #169: one building block for a list row and one for a band of tabs. (The
+/// selectable rows of egui are refused by `clippy.toml`, #811.)
+#[test]
+fn the_list_and_tab_building_blocks_are_unique() {
+    let sources = sources::sources();
+    unique_function(&sources, "list_row");
+    assert!(unique_function(&sources, "list_row_sensed")
+        .body
+        .contains("allocate_exact_size"));
+    unique_function(&sources, "tab_strip_with");
 }
 
 /// #809: a drop-down list opens its rows through the kit's `drop_list`, which
@@ -911,63 +861,6 @@ fn drop_down_lists_go_through_drop_list() {
         matches!(found.as_slice(), [only] if only.contains("widgets/form.rs:")),
         "`ComboBox::show_ui` outside `drop_list` (`stokesforge_widgets::form`): {found:?}"
     );
-}
-
-/// Rule #169 (`docs/application/windows-and-panels.md`, § Tabs, lists and
-/// selection): the
-/// rounded green background of an egui selected button marks only an
-/// **exclusive choice** in a menu, a combo box or the color picker.
-/// A list or tree entry is a list row (`list_row`,
-/// `ListRowBackground`); a set of tabs, the `tab_strip` band. No
-/// exemption.
-#[test]
-fn no_selectable_button_outside_a_menu() {
-    let sources = sources::sources();
-    let offenders = selectable_buttons_outside_choice(&sources);
-    assert!(
-        offenders.is_empty(),
-        "selectable button outside a menu or a combo box: a list \
-         goes through `list_row` (`list_row.rs`), a set of tabs through `tab_strip`: \
-         {offenders:?}"
-    );
-    // The building blocks exist.
-    unique_function(&sources, "list_row");
-    assert!(unique_function(&sources, "list_row_sensed")
-        .body
-        .contains("allocate_exact_size"));
-    unique_function(&sources, "tab_strip_with");
-}
-
-/// The witness: a row of selectable buttons (hand-made tabs)
-/// and a list of `selectable_label` are seen; a choice in a combo box, a menu
-/// or the color picker passes.
-#[test]
-fn the_selectable_buttons_guard_sees_a_hand_written_row() {
-    for code in [
-        "fn page(ui: &mut Ui) { ui.horizontal(|ui| { for a in axes { ui.selectable_label(a == b, t); } }); }",
-        "fn list(ui: &mut Ui) { ui.selectable_value(&mut x, 1, t); }",
-        "fn row(ui: &mut Ui) { ui.add(egui::Button::selectable(s, t)); }",
-    ] {
-        assert_eq!(
-            selectable_buttons_outside_choice(&[file("app/p.rs", code)]).len(),
-            1,
-            "not seen: {code}"
-        );
-    }
-    for code in [
-        "fn f(ui: &mut Ui) { ComboBox::new(a, b).show_ui(ui, |ui| { ui.selectable_value(&mut x, 1, t); }); }",
-        "fn type_menu(ui: &mut Ui) { ui.selectable_label(a, t); }",
-        "fn f(ui: &mut Ui) { drop_list(ui, combo, |ui| { ui.selectable_label(a, t); }); }",
-        "fn f(r: Response) { r.context_menu(|ui| { ui.selectable_label(a, t); }); }",
-        "fn picker_contents(ui: &mut Ui) { ui.selectable_value(&mut s, A, t); }",
-        "fn f(ui: &mut Ui) { // ui.selectable_label(a, t)\n let _ = \".selectable_label(\"; }",
-        "fn f() {}\n#[cfg(test)]\nmod tests { fn g(ui: &mut Ui) { ui.selectable_label(a, t); } }",
-    ] {
-        assert!(
-            selectable_buttons_outside_choice(&[file("app/p.rs", code)]).is_empty(),
-            "false positive: {code}"
-        );
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3970,7 +3863,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 315),
+    ("widgets/", 317),
     ("shared-pieces/", 50),
     ("graph-properties/", 19),
     ("analysis-forms/", 11),

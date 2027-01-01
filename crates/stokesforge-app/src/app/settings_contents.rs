@@ -477,7 +477,10 @@ fn choice_field(
         |ui| {
             for choice in &choices {
                 if ui
-                    .add(egui::Button::selectable(*choice == shown, choice.as_str()))
+                    .add(
+                        stokesforge_widgets::menu_sections::MenuEntry::new(choice.as_str())
+                            .selected(*choice == shown),
+                    )
                     .clicked()
                     && *choice != shown
                 {

@@ -13,7 +13,7 @@ use stokesforge_app_state::tr;
 use stokesforge_import::FilesLayout;
 use stokesforge_ui_memory::{Key, Slot};
 
-use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::{MenuEntry, MenuSections};
 use stokesforge_widgets::theme;
 
 /// One choice of "Where": a destination of the new workbooks.
@@ -60,14 +60,14 @@ pub(super) fn to_menu<W: Copy>(
         for option in wheres {
             match &option.unavailable {
                 None => {
-                    let entry = egui::Button::selectable(option.selected, option.label.as_str());
+                    let entry = MenuEntry::new(option.label.as_str()).selected(option.selected);
                     if ui.add(entry).clicked() {
                         pick = Some(ToPick::Where(option.value));
                         ui.close();
                     }
                 }
                 Some(reason) => {
-                    let entry = egui::Button::selectable(false, option.label.as_str());
+                    let entry = MenuEntry::new(option.label.as_str());
                     ui.add_enabled(false, entry).on_disabled_hover_text(reason);
                 }
             }
@@ -91,7 +91,7 @@ pub(super) fn to_menu<W: Copy>(
         {
             let current = layouts.current == layout;
             if ui
-                .add(egui::Button::selectable(current, text.as_str()))
+                .add(MenuEntry::new(text.as_str()).selected(current))
                 .clicked()
             {
                 pick = Some(ToPick::Layout(layout));
@@ -161,7 +161,7 @@ pub(super) fn folder_menu(
                         .scope(|ui| {
                             ui.spacing_mut().button_padding.x +=
                                 theme::SPACE_SECTION * 2.0 * choice.depth as f32;
-                            ui.add(egui::Button::selectable(selected, name)).clicked()
+                            ui.add(MenuEntry::new(name).selected(selected)).clicked()
                         })
                         .inner;
                     if clicked {
@@ -176,7 +176,7 @@ pub(super) fn folder_menu(
             ImportFolder::New { parent, .. } => (true, *parent),
             ImportFolder::Existing(id) => (false, *id),
         };
-        let entry = egui::Button::selectable(new_selected, tr!("import-folder-new"));
+        let entry = MenuEntry::new(tr!("import-folder-new")).selected(new_selected);
         if ui.add(entry).clicked() && !new_selected {
             pick = Some(ImportFolder::New {
                 parent,

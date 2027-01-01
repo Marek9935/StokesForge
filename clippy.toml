@@ -16,6 +16,7 @@
 # The tag values a `Ui` hands to its children (`UiStackInfo::with_tag_value`,
 # `UiTags`) are fenced with no allow: nothing uses them (#725, card A2). The
 # public field `UiTags.0` is out of clippy's reach.
+# #811: egui's selectable rows move their text on hover and draw an outline.
 disallowed-methods = [
     { path = "egui::Context::data", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
     { path = "egui::Context::data_mut", reason = "egui memory goes through stokesforge-ui-memory (#702)" },
@@ -59,5 +60,8 @@ disallowed-methods = [
     { path = "egui::Response::dnd_release_payload", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
     { path = "egui::Ui::dnd_drag_source", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
     { path = "egui::Ui::dnd_drop_zone", reason = "egui drag and drop goes through stokesforge_ui_memory::DragPayload (#728)" },
+    { path = "egui::Ui::selectable_label", reason = "a row of a list or menu is a stokesforge_widgets::menu_sections::MenuEntry (#811)" },
+    { path = "egui::Ui::selectable_value", reason = "use stokesforge_widgets::menu_sections::value_entry (#811)" },
+    { path = "egui::Button::selectable", reason = "use stokesforge_widgets::menu_sections::MenuEntry::selected (#811)" },
     { path = "egui::Ui::small_button", reason = "use stokesforge_widgets::theme::small_button (#686)" },
 ]
