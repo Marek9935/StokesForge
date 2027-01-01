@@ -3862,7 +3862,7 @@ fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
 /// crate that grows **or shrinks** changes it, visibly in review: going over
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
-    ("", 136),
+    ("", 135),
     ("widgets/", 317),
     ("shared-pieces/", 50),
     ("graph-properties/", 19),

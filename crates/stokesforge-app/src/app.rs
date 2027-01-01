@@ -230,7 +230,6 @@ use std::time::{Duration, Instant};
 
 pub use server::{
     install_finish_exit, install_window_raiser, BenchState, FinishExit, PassHook, ServedApp,
-    WindowRaiser,
 };
 #[doc(hidden)]
 pub use server_stats::{bench_flush_stats, bench_write_in_flight};
