@@ -12,7 +12,7 @@
 //! runner by `host/ops/surface.rs` (#639).
 
 use stokesforge_commands::Command;
-use stokesforge_core::{same_name_ignoring_case, ColumnType, NodeCopy, NodeId};
+use stokesforge_core::{same_name_ignoring_case, x_prime_left_out, ColumnType, NodeCopy, NodeId};
 
 use crate::bridge::{self, HostError};
 use crate::context::ScriptContext;
@@ -211,6 +211,87 @@ pub(crate) fn duplicate_node(
         .copied()
         .find(|child| !before.contains(child))
         .ok_or_else(|| HostError::InvalidValue("the copy was not created".into()))
+}
+
+/// What `pyst.transpose_rows` returns.
+pub(crate) struct Transposed {
+    /// The linked sheet "Sourceᵀ".
+    pub(crate) sheet: NodeId,
+    /// Its x' column.
+    pub(crate) x: NodeId,
+    /// The column of each row asked for, in that order.
+    pub(crate) columns: Vec<NodeId>,
+    /// The x' column holds column numbers: a script must not read them as X.
+    pub(crate) warning: Option<String>,
+}
+
+/// Creates or completes the linked transposed sheet of `source` (see
+/// `pyst.transpose_rows`).
+pub(crate) fn transpose_rows(
+    context: &ScriptContext,
+    source: NodeId,
+    epoch: u64,
+    rows: Vec<usize>,
+) -> Result<Transposed, HostError> {
+    let snapshot = bridge::write_snapshot(context, source, epoch)?;
+    if !bridge::checked_node(&snapshot, source, epoch)?
+        .kind()
+        .is_worksheet()
+    {
+        return Err(HostError::InvalidValue(format!(
+            "{source} is not a worksheet"
+        )));
+    }
+    // The model reads a row past the end as missing values: for a script, that
+    // is a typo.
+    let count = sheet_columns(context, source, epoch)?
+        .into_iter()
+        .filter_map(|id| snapshot.tree.node(id)?.as_column().map(|c| c.len()))
+        .max()
+        .unwrap_or(0);
+    if let Some(row) = rows.iter().find(|row| **row >= count) {
+        return Err(HostError::InvalidValue(format!(
+            "row {row} is outside the worksheet, which has {count} rows"
+        )));
+    }
+    if let Some((letter, name)) = x_prime_left_out(&snapshot.tree, source) {
+        return Err(HostError::InvalidValue(format!(
+            "cannot transpose: column {letter} ({name}) has an x' value but not the role Y, \
+             so it would be left out"
+        )));
+    }
+    context
+        .session()
+        .execute(Command::TransposeRows {
+            source,
+            rows: rows.clone(),
+        })
+        .map_err(HostError::from_session)?;
+    let tree = context
+        .session()
+        .snapshot()
+        .map_err(HostError::from_session)?
+        .tree;
+    let missing = || HostError::InvalidValue("the transposed columns were not created".into());
+    let (sheet, link) = tree.transposed_from(source).ok_or_else(missing)?;
+    let columns = link
+        .row_columns(&tree, &rows)
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(missing)?;
+    let warning = link.is_index_mode().then(|| {
+        "the worksheet has no x' value: the x column of the transposed sheet holds column numbers"
+            .to_owned()
+    });
+    for column in sheet_columns(context, sheet, epoch)? {
+        bridge::retain_written_version(context, column, epoch)?;
+    }
+    Ok(Transposed {
+        sheet,
+        x: link.x_column,
+        columns,
+        warning,
+    })
 }
 
 /// Replaces a note's text (see `pyst.set_note`).

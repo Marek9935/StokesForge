@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Added
+
+- Python scripts can transpose rows into the linked sheet: `pyst.transpose_rows(sheet, rows)` returns the sheet, its x' column and the column of each row (#777). `pyst.__api_version__` is 0.24.
+
 ### Changed
 
 - **Import window**: left and right click on the preview open the same bar of roles, in clear groups and with a fixed layout; the right-click list of framed buttons is gone. The **File format** (Delimiter, Decimal, Thousands, Encoding) is four drop-down lists, two on a line, and **To:**, **Folder:** and **Template** are drop-down lists like the others. Rules separate the two halves and the header band, and **Unfold** sits above the line numbers (#770).

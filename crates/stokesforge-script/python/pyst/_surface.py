@@ -527,6 +527,30 @@ def duplicate(handle, name=None):
     return make_handle(call("duplicate", args)[0])
 
 
+def transpose_rows(worksheet, rows):
+    """Puts rows of a worksheet (0 = the first) into its linked transposed sheet
+    "<Name>ᵀ", as analysing a row does: the sheet is created, or completed
+    if it exists, and stays linked to its source. Only the columns of role Y are
+    read. Returns a dict of handles: ``sheet``, ``x`` (the x' column) and
+    ``columns`` (one per row asked for, in that order). Undoable with
+    ``pyst.undo()``.
+
+    Warns if the worksheet has no x' value: ``x`` then holds column numbers.
+
+    Raises ``InvalidValueError`` for a handle that is not a worksheet, no row, a
+    row past the last one, a column the transposition refuses (text, missing x',
+    an x' on a column that is not Y) or ambiguous X values;
+    ``BrokenReferenceError`` for a stale handle."""
+    args = handle_json(worksheet, "worksheet")
+    args["rows"] = [check_usize(row, "rows") for row in rows]
+    result = call("transpose_rows", args)[0]
+    return {
+        "sheet": make_handle(result["sheet"]),
+        "x": make_handle(result["x"]),
+        "columns": [make_handle(column) for column in result["columns"]],
+    }
+
+
 def set_note(note, text):
     """Replaces a note's text (``text`` is the whole text, line breaks included).
     Undoable with ``pyst.undo()``.

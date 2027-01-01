@@ -30,6 +30,8 @@ saving and figure export.
     pyst.move(handle, parent, index=None) -> None (index among the other children; default: last)
     pyst.duplicate(handle, name=None) -> Handle (the copy, in the same parent)
     pyst.set_note(note, text) -> None
+    pyst.transpose_rows(worksheet, rows) -> dict (sheet, x, columns: the linked transposed
+                  sheet of rows 0 = the first)
     pyst.series(graph, *, panel=(0, 0)) -> list[dict] (index, name, group, color, visible, y)
     pyst.series_groups(graph, *, panel=(0, 0)) -> list[dict] (id, name, members)
     pyst.group_series(graph, indices, *, name=None, panel=(0, 0)) -> int (group number)
@@ -117,13 +119,14 @@ from ._surface import (
     set_settings,
     set_values,
     settings,
+    transpose_rows,
     undo,
     values,
 )
 
 #: Version of the ``pyst`` API (``MAJOR.MINOR``, alpha while ``0.x``); a Rust
 #: test keeps it equal to ``PYST_API_VERSION``.
-__api_version__ = "0.23"
+__api_version__ = "0.24"
 
 from . import analysis  # noqa: E402,F401  (the submodule)
 
