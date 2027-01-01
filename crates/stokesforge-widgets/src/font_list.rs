@@ -46,6 +46,7 @@
 //! what it kept. Without an editor, the field keeps the focus, so that Delete
 //! or a letter never reaches the graph or the grid.
 
+use crate::menu_sections::{rows_of_a_list, MenuEntry};
 use stokesforge_app_state::font_search::{self, Direction, Row, Section};
 use stokesforge_app_state::tr;
 use stokesforge_render_egui::FamilyEntry;
@@ -530,8 +531,7 @@ fn scroll_offset(
     }
 }
 
-/// The contents of the list (the name contains "popup": it is an exclusive
-/// choice, `no_selectable_button_outside_a_menu`). Returns the clicked row.
+/// The contents of the list. Returns the clicked row.
 fn font_popup_contents(
     ui: &mut egui::Ui,
     rows: &[Row<'_>],
@@ -549,8 +549,9 @@ fn font_popup_contents(
         crate::empty_state::empty_state(ui, tr!("font-list-no-match", text = query.trim()));
         return None;
     }
-    // The height a `selectable_label` really takes, so that the rows the
-    // virtual list skips are as high as the ones it paints.
+    rows_of_a_list(ui);
+    // The height a row really takes, so that the rows the virtual list skips
+    // are as high as the ones it paints.
     let row_height =
         ui.spacing().interact_size.y.max(
             ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y,
@@ -585,7 +586,8 @@ fn font_popup_contents(
                         });
                     }
                     Row::Default(text) | Row::Family(text) => {
-                        if ui.selectable_label(marked == Some(index), text).clicked() {
+                        let entry = MenuEntry::new(text).selected(marked == Some(index));
+                        if ui.add(entry).clicked() {
                             clicked = Some(index);
                         }
                     }

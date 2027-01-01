@@ -51,6 +51,7 @@
 //! The conversions (hexadecimal, RGB ↔ HSL, RGB ↔ HSV) and the palettes are
 //! pure functions, tested without a window.
 
+use crate::menu_sections::{value_entry, MenuEntry};
 use egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 pub use stokesforge_plot::ColorUsage;
 use stokesforge_plot::{SavedColors, CURVE_PALETTES};
@@ -682,7 +683,8 @@ fn picker_contents(
                 .selected_text(curve_palette_name(curve_palette)),
             |ui| {
                 for index in 0..CURVE_PALETTES.len() {
-                    ui.selectable_value(&mut curve_palette, index, curve_palette_name(index));
+                    let name = curve_palette_name(index);
+                    value_entry(ui, &mut curve_palette, index, name);
                 }
             },
         );
@@ -710,7 +712,7 @@ fn picker_contents(
     ui.horizontal_wrapped(|ui| {
         if let Some(auto_label) = auto_label {
             if ui
-                .selectable_label(value.trim().is_empty(), auto_label)
+                .add(MenuEntry::new(auto_label).selected(value.trim().is_empty()))
                 .clicked()
             {
                 value.clear();
@@ -787,7 +789,7 @@ fn picker_contents(
                     .selected_text(target.label()),
                 |ui| {
                     for candidate in [SaveTarget::Project, SaveTarget::User] {
-                        ui.selectable_value(&mut target, candidate, candidate.label());
+                        value_entry(ui, &mut target, candidate, candidate.label());
                     }
                 },
             );

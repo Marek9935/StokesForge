@@ -57,25 +57,11 @@ fn style_of_a_menu(style: &mut egui::Style) {
     style.spacing.interact_size.y = MENU_ROW_HEIGHT;
 }
 
-/// The rows of a drop-down list ([`drop_list`](crate::form::drop_list)) work
-/// like those of a menu (#809): they touch, so that no click falls between two
-/// of them (egui's list closes on any click). What egui paints behind a row is
-/// drawn inside the click zone, [`HIGHLIGHT_HEIGHT`] tall, as before.
+/// A drop-down list works like a menu (#809, #811): the same style, rows that
+/// touch, so that no click falls between two of them (egui's list closes on any
+/// click). Its rows are [`MenuEntry`]s.
 pub(crate) fn rows_of_a_list(ui: &mut egui::Ui) {
-    let inset = (MENU_ROW_HEIGHT - HIGHLIGHT_HEIGHT) / 2.0;
-    let spacing = ui.spacing_mut();
-    spacing.item_spacing.y = 0.0;
-    spacing.interact_size.y = MENU_ROW_HEIGHT;
-    let widgets = &mut ui.visuals_mut().widgets;
-    for state in [
-        &mut widgets.noninteractive,
-        &mut widgets.inactive,
-        &mut widgets.hovered,
-        &mut widgets.active,
-        &mut widgets.open,
-    ] {
-        state.expansion -= inset;
-    }
+    style_of_a_menu(ui.style_mut());
 }
 
 /// The configuration of the menus of a menu bar or menu button; submenus
@@ -154,31 +140,78 @@ fn highlight(response: &egui::Response, visuals: &egui::style::WidgetVisuals) ->
     )
 }
 
-/// An action entry of a menu: an egui button whose highlight is painted apart
-/// from its click zone ([`highlight`]). egui paints a button's frame over the
-/// whole zone and has no setting for the height alone.
+/// A row of a menu or of a drop-down list: an egui button whose highlight is
+/// painted apart from its click zone ([`highlight`]). egui paints a button's
+/// frame over the whole zone and has no setting for the height alone. It has no
+/// outline in any state, so that its text never moves (#811): egui counts the
+/// outline and the `expansion` in the margins of a framed button only.
 #[must_use = "add the entry to a menu with `ui.add`"]
-pub struct MenuEntry<'a>(egui::Button<'a>);
+pub struct MenuEntry<'a> {
+    button: egui::Button<'a>,
+    current: bool,
+}
 
 impl<'a> MenuEntry<'a> {
     pub fn new(label: impl egui::IntoAtoms<'a>) -> Self {
-        Self(egui::Button::new(label))
+        Self {
+            button: egui::Button::new(label),
+            current: false,
+        }
+    }
+
+    /// The row of the current value of a drop-down list, marked by the
+    /// selection background.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.button = self.button.selected(selected);
+        self.current = selected;
+        self
     }
 
     /// The shortcut, in grey on the right.
-    pub fn shortcut_text(self, text: impl egui::IntoAtoms<'a>) -> Self {
-        Self(self.0.shortcut_text(text))
+    pub fn shortcut_text(mut self, text: impl egui::IntoAtoms<'a>) -> Self {
+        self.button = self.button.shortcut_text(text);
+        self
     }
 }
 
 impl egui::Widget for MenuEntry<'_> {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         let behind = ui.painter().add(egui::Shape::Noop);
-        let response = ui.add(self.0.fill(egui::Color32::TRANSPARENT));
-        let shape = highlight(&response, ui.style().interact(&response));
-        ui.painter().set(behind, shape);
+        let before = ui.visuals().widgets.clone();
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            state.bg_stroke = egui::Stroke::NONE;
+            state.expansion = 0.0;
+        }
+        let response = ui.add(self.button.fill(egui::Color32::TRANSPARENT));
+        let mut visuals = *ui.style().interact(&response);
+        ui.visuals_mut().widgets = before;
+        if self.current {
+            visuals.weak_bg_fill = ui.visuals().selection.bg_fill;
+        }
+        ui.painter().set(behind, highlight(&response, &visuals));
         response
     }
+}
+
+/// `ui.selectable_value` as a row of a drop-down list.
+pub fn value_entry<'a, T: PartialEq>(
+    ui: &mut egui::Ui,
+    current: &mut T,
+    value: T,
+    label: impl egui::IntoAtoms<'a>,
+) -> egui::Response {
+    let mut response = ui.add(MenuEntry::new(label).selected(*current == value));
+    if response.clicked() && *current != value {
+        *current = value;
+        response.mark_changed();
+    }
+    response
 }
 
 /// `ui.menu_button` for the menus: in a menu, the entry of a submenu,

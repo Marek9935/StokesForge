@@ -22,7 +22,7 @@ use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::form::drop_list;
 use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
-use stokesforge_widgets::menu_sections::{caret_button, keep_above, MenuSections};
+use stokesforge_widgets::menu_sections::{caret_button, keep_above, MenuEntry, MenuSections};
 use stokesforge_widgets::tab_strip::{
     tab_strip, tab_strip_on_rule, TabStripSide, TAB_STRIP_HEIGHT,
 };
@@ -752,7 +752,7 @@ fn destination_menu(ui: &mut egui::Ui, state: &mut AppState) {
             (ImportMode::AddRows, tr!("import-mode-add-rows")),
         ] {
             let current = import.recipe.import_mode == mode;
-            if ui.add(egui::Button::selectable(current, text)).clicked() {
+            if ui.add(MenuEntry::new(text).selected(current)).clicked() {
                 import.recipe.import_mode = mode;
                 ui.close();
             }
@@ -776,14 +776,14 @@ fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportR
     let in_use = state.template_in_use();
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
-        let auto = egui::Button::selectable(in_use.is_none(), tr!("common-auto"));
+        let auto = MenuEntry::new(tr!("common-auto")).selected(in_use.is_none());
         if ui.add(auto).clicked() {
             requests.checks.push(CheckCmd::UseAuto);
             ui.close();
         }
         for row in &rows {
             let text = row.name.to_string();
-            let entry = ui.add(egui::Button::selectable(row.in_use, text));
+            let entry = ui.add(MenuEntry::new(text).selected(row.in_use));
             let r = entry.on_hover_ui(|ui| {
                 ui.set_max_width(320.0);
                 for rule in &row.rules {
@@ -799,12 +799,12 @@ fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportR
         }
     });
     sections.section(ui, true, |ui| {
-        let save = egui::Button::selectable(false, tr!("import-template-menu-save"));
+        let save = MenuEntry::new(tr!("import-template-menu-save"));
         if ui.add(save).clicked() {
             requests.checks.push(CheckCmd::SaveOpen);
             ui.close();
         }
-        let manage = egui::Button::selectable(false, tr!("import-template-menu-manage"));
+        let manage = MenuEntry::new(tr!("import-template-menu-manage"));
         if ui.add(manage).clicked() {
             requests.checks.push(CheckCmd::ManageOpen);
             ui.close();

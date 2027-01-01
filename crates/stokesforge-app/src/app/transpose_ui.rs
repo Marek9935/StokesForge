@@ -279,7 +279,8 @@ fn follow_choice(
                     FollowMode::XValue => info.value_blocked.as_deref(),
                     FollowMode::RowNumber => None,
                 };
-                let choice = egui::Button::selectable(follow == mode, name(mode));
+                let choice = stokesforge_widgets::menu_sections::MenuEntry::new(name(mode))
+                    .selected(follow == mode);
                 let response = ui
                     .add_enabled(reason.is_none(), choice)
                     .on_disabled_hover_text(reason.unwrap_or_default());

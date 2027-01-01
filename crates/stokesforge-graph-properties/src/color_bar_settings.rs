@@ -511,7 +511,10 @@ fn value_section(
                     egui::ComboBox::from_id_salt("color_bar_row_column").selected_text(selected),
                     |ui| {
                         for (id, name) in row_columns {
-                            picked |= ui.selectable_value(chosen, *id, name).clicked();
+                            let row = stokesforge_widgets::menu_sections::value_entry(
+                                ui, chosen, *id, name,
+                            );
+                            picked |= row.clicked();
                         }
                     },
                 );

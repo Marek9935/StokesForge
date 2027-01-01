@@ -85,7 +85,10 @@ pub(super) fn save_theme_window(
                         .selected_text(tr!("themes-save-existing")),
                     |ui| {
                         for name in &names {
-                            if ui.selectable_label(false, name).clicked() {
+                            if ui
+                                .add(stokesforge_widgets::menu_sections::MenuEntry::new(name))
+                                .clicked()
+                            {
                                 window.name = name.clone();
                             }
                         }

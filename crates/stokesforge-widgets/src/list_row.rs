@@ -23,8 +23,9 @@
 //!   background with no accent strip.
 //!
 //! A set of **tabs** is not a list: it goes through `tab_strip`. An
-//! **exclusive choice** in a dropdown list or a menu keeps egui's
-//! `selectable_label` (guard `no_selectable_button_outside_a_menu`).
+//! **choice** in a drop-down list is a
+//! [`MenuEntry`](crate::menu_sections::MenuEntry), in a menu a
+//! [`menu_choice`](crate::menu_sections::menu_choice).
 
 use crate::icons::ICON_SIZE;
 use crate::theme;

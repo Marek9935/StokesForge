@@ -462,7 +462,13 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
             |ui| {
                 for (y, label) in &candidates {
                     let current = form.aux.as_ref().is_some_and(|a| a.y == *y);
-                    if ui.selectable_label(current, label).clicked() {
+                    if ui
+                        .add(
+                            stokesforge_widgets::menu_sections::MenuEntry::new(label)
+                                .selected(current),
+                        )
+                        .clicked()
+                    {
                         picked = Some(aux_for(tree, *y));
                     }
                 }
@@ -548,7 +554,13 @@ fn references_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, 
                 |ui| {
                     for (y, label) in candidates.iter().filter(|(y, _)| !others.contains(y)) {
                         let current = form.references[row].as_ref().is_some_and(|a| a.y == *y);
-                        if ui.selectable_label(current, label).clicked() {
+                        if ui
+                            .add(
+                                stokesforge_widgets::menu_sections::MenuEntry::new(label)
+                                    .selected(current),
+                            )
+                            .clicked()
+                        {
                             picked.push((row, aux_for(tree, *y)));
                         }
                     }
@@ -1504,7 +1516,12 @@ fn graph_target(
                 egui::ComboBox::from_id_salt(id.with("target-graph")).selected_text(shown),
                 |ui| {
                     for (graph, name) in graphs {
-                        ui.selectable_value(&mut form.graph, Some(*graph), name);
+                        stokesforge_widgets::menu_sections::value_entry(
+                            ui,
+                            &mut form.graph,
+                            Some(*graph),
+                            name,
+                        );
                     }
                 },
             );
