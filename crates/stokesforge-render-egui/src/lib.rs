@@ -2141,6 +2141,16 @@ impl GraphView {
             .map(|(index, _)| index)
     }
 
+    /// The frame and ranges of every layer of the **last** drawn figure, with
+    /// the zoom of the view: what "Move with Data" (#775) converts with.
+    pub fn layer_transforms(&self) -> Vec<(usize, PanelTransform)> {
+        self.last
+            .iter()
+            .flat_map(|last| &last.panels)
+            .filter_map(|panel| Some((panel.index, PanelTransform::of(panel)?)))
+            .collect()
+    }
+
     fn panel_screen(&self, panel: usize) -> Option<(PanelTransform, Rect, f32)> {
         let drawn = self
             .last
@@ -3292,23 +3302,20 @@ impl GraphView {
             return true;
         }
         let center = drag.start_center + (current - drag.press);
-        let moved = self
-            .last
-            .as_ref()
-            .and_then(|last| {
-                last.panels
-                    .iter()
-                    .find(|panel| panel.index == drag.target.panel)
-            })
-            .and_then(PanelTransform::of)
-            .and_then(|transform| transform.pixel_to_data(center.x as f64, center.y as f64));
-        if let Some((x, y)) = moved {
-            let annotation = AnnotationSpec {
-                x,
-                y,
-                ..drag.original.clone()
-            };
-            self.set_annotation_preview(Some((drag.target, annotation)));
+        if let Some(transform) = self.member_transform(drag.target.panel) {
+            let corner = drag.original.frame_corner;
+            let moved = transform.pixel_to_object(corner, center.x as f64, center.y as f64);
+            if let Some((x, y)) = moved {
+                let annotation = shape_tools::refixed_annotation(
+                    &transform,
+                    AnnotationSpec {
+                        x,
+                        y,
+                        ..drag.original.clone()
+                    },
+                );
+                self.set_annotation_preview(Some((drag.target, annotation)));
+            }
         }
         true
     }

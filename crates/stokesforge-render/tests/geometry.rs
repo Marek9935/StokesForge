@@ -14,9 +14,12 @@ use plotters_backend::{
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{AxisSpec, OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
+use stokesforge_plot::{
+    AnnotationSpec, AxisScale, AxisSpec, LegendPosition, OverlaySpec, PanelSpec, Panels, PlotSpec,
+    SeriesSpec, ShapeKind, ShapeSpec,
+};
 use stokesforge_render::text::{estimate, TextMeasurer};
-use stokesforge_render::{pipeline, DrawnPlot};
+use stokesforge_render::{pipeline, DrawnPlot, PanelTransform, PlotComponent};
 
 /// A backend that discards everything — except the measurement, which stays
 /// the project's.
@@ -2921,4 +2924,265 @@ fn a_curve_left_out_of_the_legend_has_no_line_there() {
         PlotSpec::empty("Test").with_panels(Panels::new(vec![base, top]))
     });
     assert_eq!(drawn.panels[0].legend_entries, 1);
+}
+
+// --- Free texts and shapes fixed to the plot frame (#775) ----------------
+
+/// A layer with its ranges written, a curve, a free text and a shape.
+fn objects_spec(ids: &[NodeId], x: (f64, f64), y: (f64, f64)) -> PlotSpec {
+    let mut panel = PanelSpec::at(0, 0);
+    panel.series = vec![SeriesSpec::new_xy(ids[0], ids[1])];
+    for (axis, (low, high)) in [(&mut panel.bottom, x), (&mut panel.left, y)] {
+        axis.auto_range = false;
+        axis.range_min = Some(low);
+        axis.range_max = Some(high);
+    }
+    PlotSpec::empty("Test").with_panels(Panels::new(vec![panel]))
+}
+
+fn objects_columns() -> [(&'static str, Vec<f64>); 2] {
+    [("X", vec![1.0, 2.0, 3.0]), ("Y", vec![1.0, 2.0, 3.0])]
+}
+
+/// The drawn points of the first shape and the centre of the first text,
+/// counted from the plot area.
+fn object_places(drawn: &DrawnPlot) -> [(f64, f64); 3] {
+    let panel = &drawn.panels[0];
+    let from = |(x, y): (f64, f64)| {
+        (
+            x - f64::from(panel.pixel_origin.0),
+            y - f64::from(panel.pixel_origin.1),
+        )
+    };
+    let shape = panel.shapes[0];
+    [
+        from(shape.p1),
+        from(shape.p2),
+        from(panel.annotations[0].center),
+    ]
+}
+
+/// A fixed text and a fixed shape keep their distance to their corner whatever
+/// the ranges (zoom, typed range) and the frame size. Witness: `frame_corner`
+/// ignored by the pipeline (the coordinates read as data).
+#[test]
+fn a_fixed_object_stays_at_its_corner_through_ranges_and_frame_size() {
+    let draw = |x: (f64, f64), y: (f64, f64), frame: (f64, f64)| {
+        geometry(&objects_columns(), |ids| {
+            let mut spec = objects_spec(ids, x, y);
+            spec.frame_widths = vec![frame.0];
+            spec.frame_heights = vec![frame.1];
+            let panel = spec.panels.get_mut(0).unwrap();
+            let mut shape = ShapeSpec::new(ShapeKind::Line, 30.0, 20.0, 70.0, 40.0);
+            shape.frame_corner = Some(LegendPosition::BottomRight);
+            panel.shapes = vec![shape];
+            let mut text = AnnotationSpec::new("note", 50.0, 60.0);
+            text.frame_corner = Some(LegendPosition::BottomRight);
+            panel.annotations = vec![text];
+            spec
+        })
+    };
+    let from_corner = |drawn: &DrawnPlot| {
+        let (w, h) = drawn.panels[0].pixel_size;
+        object_places(drawn).map(|(x, y)| (f64::from(w) - x, f64::from(h) - y))
+    };
+    let expected = [(30.0, 20.0), (70.0, 40.0), (50.0, 60.0)];
+    for (x, y, frame) in [
+        ((0.0, 10.0), (0.0, 10.0), (300.0, 200.0)),
+        ((2.0, 3.0), (-5.0, 500.0), (300.0, 200.0)),
+        ((0.0, 10.0), (0.0, 10.0), (420.0, 310.0)),
+    ] {
+        assert_eq!(from_corner(&draw(x, y, frame)), expected, "{x:?} {frame:?}");
+    }
+}
+
+/// Ticking "Move with Data" off and on again leaves a text and a shape at the
+/// same pixels, on linear, logarithmic and reversed axes. Witnesses: the drawn
+/// pixel replaced by the exact one in `drawn_pixel`; the corner arithmetic
+/// mirrored.
+#[test]
+fn toggling_move_with_data_moves_nothing_on_screen() {
+    for (scale, inverted) in [
+        (AxisScale::Linear, false),
+        (AxisScale::Log, false),
+        (AxisScale::Linear, true),
+        (AxisScale::Log, true),
+    ] {
+        let data = |ids: &[NodeId]| {
+            let mut spec = objects_spec(ids, (1.0, 100.0), (1.0, 100.0));
+            let panel = spec.panels.get_mut(0).unwrap();
+            for axis in [&mut panel.bottom, &mut panel.left] {
+                axis.scale = scale;
+                axis.inverted = inverted;
+            }
+            panel.shapes = vec![ShapeSpec::new(ShapeKind::Arrow, 1.7, 53.0, 7.3, 2.9)];
+            panel.annotations = vec![AnnotationSpec::new("note", 31.7, 4.1)];
+            spec
+        };
+        let before = geometry(&objects_columns(), data);
+        let transform = PanelTransform::of(&before.panels[0]).unwrap();
+        let converted = |ids: &[NodeId], move_with_data: bool| {
+            // Off first; `true` converts the fixed result back.
+            let mut spec = data(ids);
+            let panel = spec.panels.get_mut(0).unwrap();
+            let shape = &panel.shapes[0];
+            let points = [(shape.x1, shape.y1), (shape.x2, shape.y2)];
+            let (mut corner, mut points) = transform
+                .with_move_with_data(None, points, false)
+                .expect("to the frame");
+            let text = [(panel.annotations[0].x, panel.annotations[0].y); 2];
+            let (mut text_corner, mut text) = transform
+                .with_move_with_data(None, text, false)
+                .expect("to the frame");
+            if move_with_data {
+                (corner, points) = transform
+                    .with_move_with_data(corner, points, true)
+                    .expect("to the data");
+                (text_corner, text) = transform
+                    .with_move_with_data(text_corner, text, true)
+                    .expect("to the data");
+            }
+            assert_eq!(corner.is_none(), move_with_data);
+            let shape = &mut panel.shapes[0];
+            shape.frame_corner = corner;
+            [(shape.x1, shape.y1), (shape.x2, shape.y2)] = points;
+            let note = &mut panel.annotations[0];
+            note.frame_corner = text_corner;
+            (note.x, note.y) = text[0];
+            spec
+        };
+        let expected = object_places(&before);
+        for move_with_data in [false, true] {
+            let drawn = geometry(&objects_columns(), |ids| converted(ids, move_with_data));
+            assert_eq!(
+                object_places(&drawn),
+                expected,
+                "{scale:?} inverted {inverted} back {move_with_data}"
+            );
+        }
+    }
+}
+
+/// A fixed value that no data stands for is refused, and a value a logarithmic
+/// axis cannot show too.
+#[test]
+fn an_object_with_no_place_in_the_other_system_is_refused() {
+    let transform = PanelTransform::new(
+        (0.0, 0.0),
+        (100.0, 100.0),
+        (1.0, 10.0),
+        (1.0, 10.0),
+        AxisScale::Log,
+        AxisScale::Log,
+    )
+    .unwrap();
+    assert_eq!(
+        transform.with_move_with_data(None, [(-1.0, 2.0); 2], false),
+        None
+    );
+}
+
+/// The shape of a plot's ordinary layer is painted over the curves of its axis
+/// layer and under the legend, and is picked in that order. Witness: objects
+/// painted in their own layer's turn; the legend not picked first.
+#[test]
+fn objects_are_painted_over_every_curve_of_their_plot_and_under_its_legend() {
+    let red = "#ff0000";
+    let blue = "#0000ff";
+    let columns = objects_columns();
+    let build = |ids: &[NodeId]| {
+        let mut spec = objects_spec(ids, (0.0, 4.0), (0.0, 4.0));
+        let base = spec.panels.get_mut(0).unwrap();
+        base.series.clear();
+        let mut shape = ShapeSpec::new(ShapeKind::Line, 0.0, 0.0, 4.0, 4.0);
+        shape.line_color = red.to_owned();
+        base.shapes = vec![shape];
+        let mut text = AnnotationSpec::new("covered", 10.0, 10.0);
+        text.frame_corner = Some(LegendPosition::TopRight);
+        base.annotations = vec![text];
+        let mut layer = PanelSpec::overlay_on(base, OverlaySpec::new(false, true));
+        let mut series = SeriesSpec::new_xy(ids[0], ids[1]);
+        series.line.color = blue.to_owned();
+        series.name = "a long curve name".to_owned();
+        layer.series = vec![series];
+        layer.left = spec.panels[0].left.clone();
+        layer.bottom = spec.panels[0].bottom.clone();
+        let mut panels = vec![spec.panels[0].clone(), layer];
+        panels[0].legend.position = LegendPosition::TopRight;
+        spec.with_panels(Panels::new(std::mem::take(&mut panels)))
+    };
+    let (drawn, strokes) = geometry_with_strokes(&columns, build);
+    let at = |color: (u8, u8, u8)| {
+        strokes
+            .iter()
+            .rposition(|s| (s.color.0, s.color.1, s.color.2) == color)
+            .expect("drawn")
+    };
+    // The legend sample is the last blue path: the curve itself is the first.
+    let curve = strokes
+        .iter()
+        .position(|s| (s.color.0, s.color.1, s.color.2) == (0, 0, 255))
+        .expect("curve");
+    let shape = at((255, 0, 0));
+    assert!(curve < shape, "curve {curve} then shape {shape}");
+    assert!(at((0, 0, 255)) > shape, "then the legend sample");
+    // The text lies under the legend box: the legend is picked.
+    let (x, y) = drawn.panels[0].annotations[0].center;
+    assert!(
+        matches!(
+            stokesforge_render::component_at(&drawn, x, y),
+            Some(PlotComponent::LegendEntry { .. } | PlotComponent::Text(_))
+        ),
+        "{:?}",
+        stokesforge_render::component_at(&drawn, x, y)
+    );
+}
+
+/// A lone layer draws as before: its texts over its legend, and picked first.
+/// Witness: `legend_above_objects` set for a legend painted in its turn.
+#[test]
+fn a_lone_layer_keeps_its_texts_over_its_legend() {
+    let drawn = geometry(&objects_columns(), |ids| {
+        let mut spec = objects_spec(ids, (0.0, 4.0), (0.0, 4.0));
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.legend.position = LegendPosition::TopRight;
+        let mut text = AnnotationSpec::new("on top", 10.0, 10.0);
+        text.frame_corner = Some(LegendPosition::TopRight);
+        panel.annotations = vec![text];
+        spec
+    });
+    assert!(!drawn.panels[0].legend_above_objects);
+    let (x, y) = drawn.panels[0].annotations[0].center;
+    assert!(matches!(
+        stokesforge_render::component_at(&drawn, x, y),
+        Some(PlotComponent::Annotation { .. })
+    ));
+}
+
+/// A fixed shape outside the plot area is drawn there in full and picked; one
+/// that moves with the data is clipped by the frame and picked inside only.
+/// Witness: fixed shapes clipped like the others.
+#[test]
+fn a_fixed_shape_may_lie_outside_the_plot_area() {
+    let (drawn, strokes) = geometry_with_strokes(&objects_columns(), |ids| {
+        let mut spec = objects_spec(ids, (0.0, 4.0), (0.0, 4.0));
+        let panel = spec.panels.get_mut(0).unwrap();
+        let mut shape = ShapeSpec::new(ShapeKind::Line, -30.0, 10.0, -30.0, 50.0);
+        shape.frame_corner = Some(LegendPosition::TopLeft);
+        shape.line_color = "#ff0000".to_owned();
+        panel.shapes = vec![shape];
+        spec
+    });
+    let (x, y) = drawn.panels[0].shapes[0].p1;
+    assert!(x < f64::from(drawn.panels[0].pixel_origin.0));
+    assert!(
+        strokes
+            .iter()
+            .any(|s| (s.color.0, s.color.1, s.color.2) == (255, 0, 0)),
+        "the fixed shape is painted outside the plot area"
+    );
+    assert_eq!(
+        stokesforge_render::component_at(&drawn, x, y + 20.0),
+        Some(PlotComponent::Shape { panel: 0, index: 0 })
+    );
 }

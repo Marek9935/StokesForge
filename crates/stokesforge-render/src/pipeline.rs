@@ -250,6 +250,10 @@ pub struct DrawnPanel {
     /// visible framing is listed: it is drawn clipped, but can be picked by
     /// its visible part.
     pub shapes: Vec<crate::shapes::DrawnShape>,
+    /// The legend of this layer was painted over the texts and shapes of its
+    /// plot (several layers, or a whole figure, #775): it is picked before
+    /// them.
+    pub legend_above_objects: bool,
     /// Visible geometry of the series, after decimation and clipping (#83).
     pub series_geometry: Vec<crate::series_selection::DrawnSeries>,
     /// The titles and the legend of this panel (issue #53): panel title, axis
@@ -751,6 +755,19 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
     // those layers.
     let mut waiting: std::collections::HashMap<usize, (usize, PendingLegend<'_>)> =
         std::collections::HashMap::new();
+    // The texts and shapes of a plot with several layers wait for the curves
+    // of its last one (#775), keyed by that layer.
+    let last_of_plot: std::collections::HashMap<usize, usize> = overlays_of
+        .iter()
+        .filter_map(|(&base, layers)| layers.last().map(|&last| (base, layers, last)))
+        .flat_map(|(base, layers, last)| {
+            std::iter::once(base)
+                .chain(layers.iter().copied())
+                .map(move |layer| (layer, last))
+        })
+        .collect();
+    let mut objects_waiting: std::collections::HashMap<usize, Vec<PendingObjects<'_, DB>>> =
+        std::collections::HashMap::new();
     // « List curves of: Whole figure » (#775): every plot hands its lines to
     // one legend, painted after the last panel.
     let figure_legend = plot.spec.figure_legend();
@@ -818,7 +835,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
             }
             behind.push(rect);
         }
-        let (mut panel_drawn, projection, frame, legend) = draw_panel(
+        let (mut panel_drawn, projection, frame, legend, objects) = draw_panel(
             cell,
             &canvas,
             panel,
@@ -860,6 +877,12 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
                 waiting.insert(last, (index, legend));
             }
             _ => {}
+        }
+        let last = last_of_plot.get(&index).copied().unwrap_or(index);
+        objects_waiting.entry(last).or_default().push(objects);
+        if let Some(layers) = objects_waiting.remove(&index) {
+            let graph = plot.spec.graph_text();
+            paint_objects(&canvas, &mut drawn, layers, graph, &graph_inks)?;
         }
         // The legend of an ordinary layer lists the curves of the layers over
         // it (#172): it is painted after all of them, so none crosses it.
@@ -3617,6 +3640,71 @@ impl PendingLegend<'_> {
     }
 }
 
+/// A shape of a layer, projected and not painted yet.
+struct PendingShape<'a, DB: DrawingBackend> {
+    /// The plot area for an object that moves with the data (clipped there),
+    /// the figure for a fixed one.
+    area: DrawingArea<DB, Shift>,
+    bounds: Option<PixelBounds>,
+    spec: &'a stokesforge_plot::ShapeSpec,
+    drawn: crate::shapes::DrawnShape,
+}
+
+/// The shapes and free texts of a layer, painted at once or, when its plot has
+/// other layers, after the curves of all of them (#775).
+struct PendingObjects<'a, DB: DrawingBackend> {
+    /// Index of the layer in [`PlotSpec::panels`].
+    layer: usize,
+    ink: (u8, u8, u8),
+    shapes: Vec<PendingShape<'a, DB>>,
+    /// Rank, text and pixel of its centre.
+    texts: Vec<(
+        usize,
+        &'a stokesforge_plot::AnnotationSpec,
+        plotters_backend::BackendCoord,
+    )>,
+}
+
+/// Paints the objects of the layers of one plot, every shape before every text,
+/// layers in order, and publishes them in `drawn`.
+fn paint_objects<DB: DrawingBackend>(
+    canvas: &DrawingArea<DB, Shift>,
+    drawn: &mut DrawnPlot,
+    layers: Vec<PendingObjects<'_, DB>>,
+    graph: GraphText<'_>,
+    graph_inks: &GraphInks,
+) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
+    for layer in &layers {
+        let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == layer.layer) else {
+            continue;
+        };
+        for shape in &layer.shapes {
+            crate::shapes::draw_shape(
+                &shape.area,
+                shape.spec,
+                shape.drawn.p1,
+                shape.drawn.p2,
+                shape.bounds,
+                layer.ink,
+            )?;
+            panel.shapes.push(shape.drawn);
+        }
+    }
+    for layer in &layers {
+        let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == layer.layer) else {
+            continue;
+        };
+        for &(index, annotation, pixel) in &layer.texts {
+            if let Some(text) = draw_annotation(
+                canvas, annotation, index, pixel, layer.ink, graph, graph_inks,
+            )? {
+                panel.annotations.push(text);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Paints the legend of panel `holder` and lists its box among its texts.
 fn paint_pending<DB: DrawingBackend>(
     canvas: &DrawingArea<DB, Shift>,
@@ -3626,6 +3714,7 @@ fn paint_pending<DB: DrawingBackend>(
     legend: PendingLegend<'_>,
 ) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
     if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == holder) {
+        panel.legend_above_objects = true;
         let at = legend.at;
         if let Some(text) = legend.paint(canvas, figure_texts, panel)? {
             panel.texts.insert(at.min(panel.texts.len()), text);
@@ -3687,6 +3776,7 @@ type DrawnCell<'a, DB> = (
     Projection,
     BaseFrame<DB>,
     Option<PendingLegend<'a>>,
+    PendingObjects<'a, DB>,
 );
 
 /// Draws a panel in its cell.
@@ -4987,6 +5077,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
         },
         annotations: Vec::new(),
         shapes: Vec::new(),
+        legend_above_objects: false,
         series_geometry: Vec::new(),
         texts: Vec::new(),
         legend_rows: Vec::new(),
@@ -5364,28 +5455,60 @@ fn draw_panel<'a, DB: DrawingBackend>(
 
     // 6 bis — the graphic objects (issue #76), from bottom to top, under the
     // free texts. Projected without a test of membership in the framing: a
-    // rectangle that overflows the zoom is clipped, not omitted.
+    // rectangle that overflows the zoom is clipped, not omitted. A fixed one
+    // (#775) counts from the plot area and is never clipped by it. Painted by
+    // [`draw_on`], at once or after the curves of the whole plot.
+    let pixel_of = |corner: Option<stokesforge_plot::LegendPosition>, x: f64, y: f64| {
+        if let Some(corner) = corner {
+            if !(x.is_finite() && y.is_finite()) {
+                return None;
+            }
+            let (x, y) = crate::interact::corner_to_pixel(
+                corner,
+                (f64::from(origin.0), f64::from(origin.1)),
+                (f64::from(size.0), f64::from(size.1)),
+                (x, y),
+            );
+            return Some((x.round() as i32, y.round() as i32));
+        }
+        let point = ranges.forward(x, y)?;
+        Some(chart.plotting_area().map_coordinate(&point))
+    };
+    let mut objects = PendingObjects {
+        layer: index,
+        ink,
+        shapes: Vec::new(),
+        texts: Vec::new(),
+    };
     for (index, shape) in spec.shapes.iter().enumerate() {
         if !shape.visible || !shape.is_finite() {
             continue;
         }
-        let pixel_of = |x: f64, y: f64| {
-            let point = ranges.forward(x, y)?;
-            Some(chart.plotting_area().map_coordinate(&point))
-        };
-        let (Some(a), Some(b)) = (pixel_of(shape.x1, shape.y1), pixel_of(shape.x2, shape.y2))
-        else {
+        let corner = shape.frame_corner;
+        let (Some(a), Some(b)) = (
+            pixel_of(corner, shape.x1, shape.y1),
+            pixel_of(corner, shape.x2, shape.y2),
+        ) else {
             continue;
         };
-        let (p1, p2) = ((a.0 as f64, a.1 as f64), (b.0 as f64, b.1 as f64));
-        crate::shapes::draw_shape(&screen, shape, p1, p2, bounds, ink)?;
-        drawn.shapes.push(crate::shapes::DrawnShape {
-            index,
-            kind: shape.kind,
-            p1,
-            p2,
-            filled: shape.kind.is_closed() && parse_hex(&shape.fill_color).is_some(),
-            width: shape.effective_width(),
+        let fixed = corner.is_some();
+        objects.shapes.push(PendingShape {
+            area: if fixed {
+                canvas.clone()
+            } else {
+                screen.clone()
+            },
+            bounds: bounds.filter(|_| !fixed),
+            spec: shape,
+            drawn: crate::shapes::DrawnShape {
+                index,
+                kind: shape.kind,
+                p1: (a.0 as f64, a.1 as f64),
+                p2: (b.0 as f64, b.1 as f64),
+                filled: shape.kind.is_closed() && parse_hex(&shape.fill_color).is_some(),
+                width: shape.effective_width(),
+                fixed,
+            },
         });
     }
 
@@ -5396,14 +5519,8 @@ fn draw_panel<'a, DB: DrawingBackend>(
         if !annotation.visible {
             continue;
         }
-        let Some(point) = ranges.forward(annotation.x, annotation.y) else {
-            continue;
-        };
-        let pixel = chart.plotting_area().map_coordinate(&point);
-        if let Some(drawn_annotation) =
-            draw_annotation(canvas, annotation, index, pixel, ink, graph, &graph_inks)?
-        {
-            drawn.annotations.push(drawn_annotation);
+        if let Some(pixel) = pixel_of(annotation.frame_corner, annotation.x, annotation.y) {
+            objects.texts.push((index, annotation, pixel));
         }
     }
 
@@ -5422,7 +5539,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
         x_side,
         y_side,
     };
-    Ok((drawn, projection, frame, pending))
+    Ok((drawn, projection, frame, pending, objects))
 }
 
 /// The framings of a panel, in the transformed space, with their scale —

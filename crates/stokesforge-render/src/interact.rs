@@ -38,7 +38,7 @@ use stokesforge_core::resolve::resolve_panel;
 use stokesforge_core::Tree;
 #[cfg(test)]
 use stokesforge_plot::AxisScale;
-use stokesforge_plot::{AxisSpec, AxisTransform, PlotSpec};
+use stokesforge_plot::{AxisSpec, AxisTransform, LegendPosition, PlotSpec};
 
 /// The pixel ↔ data mapping of an already drawn panel.
 ///
@@ -68,6 +68,59 @@ pub enum Gesture {
         /// Opposite corner.
         b: (f64, f64),
     },
+}
+
+/// The `frame_corner` and the two points of a free text or a shape (#775).
+pub type PlacedPoints = (Option<LegendPosition>, [(f64, f64); 2]);
+
+/// The pixel of a point counted from `corner` of the plot area at `origin` of
+/// size `size`, positive inward, one point per pixel of the figure like the
+/// offset of a dragged legend ([`crate::legend::LegendPlace::Offset`]).
+pub fn corner_to_pixel(
+    corner: LegendPosition,
+    origin: (f64, f64),
+    size: (f64, f64),
+    (x, y): (f64, f64),
+) -> (f64, f64) {
+    use LegendPosition::{BottomLeft, BottomRight, TopLeft, TopRight};
+    let px = match corner {
+        TopLeft | BottomLeft => origin.0 + x,
+        TopRight | BottomRight => origin.0 + size.0 - x,
+    };
+    let py = match corner {
+        TopLeft | TopRight => origin.1 + y,
+        BottomLeft | BottomRight => origin.1 + size.1 - y,
+    };
+    (px, py)
+}
+
+/// Inverse of [`corner_to_pixel`].
+pub fn pixel_to_corner(
+    corner: LegendPosition,
+    origin: (f64, f64),
+    size: (f64, f64),
+    (px, py): (f64, f64),
+) -> (f64, f64) {
+    use LegendPosition::{BottomLeft, BottomRight, TopLeft, TopRight};
+    let x = match corner {
+        TopLeft | BottomLeft => px - origin.0,
+        TopRight | BottomRight => origin.0 + size.0 - px,
+    };
+    let y = match corner {
+        TopLeft | TopRight => py - origin.1,
+        BottomLeft | BottomRight => origin.1 + size.1 - py,
+    };
+    (x, y)
+}
+
+/// The corner of the plot area nearest to a pixel: the rule of a dragged
+/// legend ([`crate::legend::offset_for_box`]).
+fn nearest_corner(origin: (f64, f64), size: (f64, f64), at: (f64, f64)) -> LegendPosition {
+    crate::legend::offset_for_box(at, (0.0, 0.0), origin, size).corner
+}
+
+fn middle(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
 }
 
 /// Built from a [`DrawnPanel`]; rebuilt identically as long as nothing has
@@ -139,6 +192,124 @@ impl PanelTransform {
             x_scale,
             y_scale,
         })
+    }
+
+    /// Where the coordinates `(x, y)` of a free text or a shape are, in
+    /// pixels (#775): data with no `frame_corner`, else points from that
+    /// corner of the plot area ([`corner_to_pixel`]). With
+    /// [`Self::pixel_to_object`], the one reading of those coordinates.
+    pub fn object_to_pixel(
+        &self,
+        frame_corner: Option<LegendPosition>,
+        x: f64,
+        y: f64,
+    ) -> Option<(f64, f64)> {
+        if !(x.is_finite() && y.is_finite()) {
+            return None;
+        }
+        match frame_corner {
+            None => self.data_to_pixel(x, y),
+            Some(corner) => Some(corner_to_pixel(corner, self.origin, self.size, (x, y))),
+        }
+    }
+
+    /// Inverse of [`Self::object_to_pixel`]: the coordinates to store for a
+    /// pixel. `None` if the pixel has none (a non-finite datum).
+    pub fn pixel_to_object(
+        &self,
+        frame_corner: Option<LegendPosition>,
+        x: f64,
+        y: f64,
+    ) -> Option<(f64, f64)> {
+        let (x, y) = match frame_corner {
+            None => self.pixel_to_data(x, y)?,
+            Some(corner) => pixel_to_corner(corner, self.origin, self.size, (x, y)),
+        };
+        (x.is_finite() && y.is_finite()).then_some((x, y))
+    }
+
+    /// The whole pixel a stored point is drawn at. A distance from the frame
+    /// is rounded. A data point is placed by Plotters, whose axes run over the
+    /// pixels of the plot area, so over one pixel less than its size, and cut
+    /// toward the origin of the axis (with a tolerance of 1e-3).
+    fn drawn_pixel(
+        &self,
+        frame_corner: Option<LegendPosition>,
+        (x, y): (f64, f64),
+    ) -> Option<(f64, f64)> {
+        let (px, py) = self.object_to_pixel(frame_corner, x, y)?;
+        if frame_corner.is_some() {
+            return Some((px.round(), py.round()));
+        }
+        let ((ox, oy), (w, h)) = (self.origin, self.size);
+        let cut = |fraction: f64, length: f64| (fraction * (length - 1.0) + 1e-3).floor();
+        Some((
+            ox + cut((px - ox) / w, w),
+            oy + h - 1.0 - cut((oy + h - py) / h, h),
+        ))
+    }
+
+    /// The stored coordinates of an object drawn at the whole pixel `(x, y)`:
+    /// the inverse of [`Self::drawn_pixel`].
+    fn coordinates_of_drawn(
+        &self,
+        frame_corner: Option<LegendPosition>,
+        (x, y): (f64, f64),
+    ) -> Option<(f64, f64)> {
+        if frame_corner.is_some() {
+            return self.pixel_to_object(frame_corner, x, y);
+        }
+        let ((ox, oy), (w, h)) = (self.origin, self.size);
+        if w <= 1.0 || h <= 1.0 {
+            return None;
+        }
+        self.pixel_to_object(
+            None,
+            ox + (x - ox) / (w - 1.0) * w,
+            oy + h - (oy + h - 1.0 - y) / (h - 1.0) * h,
+        )
+    }
+
+    /// The two points of an object (a text gives its centre twice) moving with
+    /// the data or fixed to the frame, drawn where they are now (#775). An
+    /// object already so is returned as is. `None` if a point has no place in
+    /// the other system (a value a logarithmic axis cannot show).
+    pub fn with_move_with_data(
+        &self,
+        frame_corner: Option<LegendPosition>,
+        points: [(f64, f64); 2],
+        move_with_data: bool,
+    ) -> Option<PlacedPoints> {
+        if frame_corner.is_none() == move_with_data {
+            return Some((frame_corner, points));
+        }
+        let a = self.drawn_pixel(frame_corner, points[0])?;
+        let b = self.drawn_pixel(frame_corner, points[1])?;
+        let corner =
+            (!move_with_data).then(|| nearest_corner(self.origin, self.size, middle(a, b)));
+        let a = self.coordinates_of_drawn(corner, a)?;
+        let b = self.coordinates_of_drawn(corner, b)?;
+        Some((corner, [a, b]))
+    }
+
+    /// The two points of a fixed object counted from the corner nearest to the
+    /// centre of their box, chosen again after it was dragged (#775); an object
+    /// that moves with the data, or already counted from it, is returned as is.
+    pub fn refixed(
+        &self,
+        frame_corner: Option<LegendPosition>,
+        points: [(f64, f64); 2],
+    ) -> PlacedPoints {
+        let Some(corner) = frame_corner else {
+            return (frame_corner, points);
+        };
+        let [a, b] = points.map(|p| corner_to_pixel(corner, self.origin, self.size, p));
+        let nearest = nearest_corner(self.origin, self.size, middle(a, b));
+        if nearest == corner {
+            return (frame_corner, points);
+        }
+        let from_nearest = |p| pixel_to_corner(nearest, self.origin, self.size, p);
+        (Some(nearest), [from_nearest(a), from_nearest(b)])
     }
 
     /// The plot area as `(origin, size)`, in pixels.

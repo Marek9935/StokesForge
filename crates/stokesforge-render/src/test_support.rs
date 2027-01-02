@@ -32,6 +32,7 @@ pub(crate) fn panel(index: usize, row: usize, column: usize) -> DrawnPanel {
         axis_areas: AxisAreas::default(),
         annotations: Vec::new(),
         shapes: Vec::new(),
+        legend_above_objects: false,
         series_geometry: Vec::new(),
         texts: Vec::new(),
         legend_rows: Vec::new(),

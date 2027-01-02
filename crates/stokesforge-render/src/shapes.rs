@@ -66,6 +66,9 @@ pub struct DrawnShape {
     pub filled: bool,
     /// Stroke width, in pixels.
     pub width: f64,
+    /// Fixed to the plot frame (#775): it may lie outside the plot area,
+    /// where it is still drawn and picked.
+    pub fixed: bool,
 }
 
 impl DrawnShape {
@@ -345,6 +348,7 @@ mod tests {
 
     fn drawn(kind: ShapeKind, filled: bool) -> DrawnShape {
         DrawnShape {
+            fixed: false,
             index: 0,
             kind,
             p1: (10.0, 10.0),

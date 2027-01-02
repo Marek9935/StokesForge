@@ -116,6 +116,16 @@ pub fn component_at_scaled(plot: &DrawnPlot, x: f64, y: f64, point: f64) -> Opti
     // every rank is 0: nothing is hidden and the order is the spec's.
     let on_top = front_to_back(plot, x, y, true);
     let by_index = front_to_back(plot, x, y, false);
+    // A legend painted over the objects of its plot or of the figure (#775) is
+    // in front of them.
+    for &panel in &on_top {
+        let drawn = &plot.panels[panel];
+        if drawn.legend_above_objects {
+            if let Some(hit) = legend_at(panel, drawn, x, y) {
+                return Some(hit);
+            }
+        }
+    }
     for &panel in &on_top {
         let drawn = &plot.panels[panel];
         if let Some(annotation) = drawn.annotations.iter().rev().find(|a| a.contains(x, y)) {
@@ -126,7 +136,7 @@ pub fn component_at_scaled(plot: &DrawnPlot, x: f64, y: f64, point: f64) -> Opti
         }
     }
     // The graphic objects (issue #76): the topmost first, and only within
-    // the plot area where they are clipped.
+    // the plot area where they are clipped, unless fixed to the frame (#775).
     for &panel in &on_top {
         let drawn = &plot.panels[panel];
         let (left, top) = (drawn.pixel_origin.0 as f64, drawn.pixel_origin.1 as f64);
@@ -134,10 +144,12 @@ pub fn component_at_scaled(plot: &DrawnPlot, x: f64, y: f64, point: f64) -> Opti
             && x <= left + drawn.pixel_size.0 as f64
             && y >= top
             && y <= top + drawn.pixel_size.1 as f64;
-        if !inside {
-            continue;
-        }
-        if let Some(shape) = drawn.shapes.iter().rev().find(|s| s.contains(x, y)) {
+        if let Some(shape) = drawn
+            .shapes
+            .iter()
+            .rev()
+            .find(|s| (s.fixed || inside) && s.contains(x, y))
+        {
             return Some(PlotComponent::Shape {
                 panel,
                 index: shape.index,
@@ -148,22 +160,8 @@ pub fn component_at_scaled(plot: &DrawnPlot, x: f64, y: f64, point: f64) -> Opti
     // the legend first by its rows, then by its frame.
     for &panel in &on_top {
         let drawn = &plot.panels[panel];
-        let on_legend = drawn
-            .texts
-            .iter()
-            .any(|text| matches!(text.target, TextTarget::Legend { .. }) && text.contains(x, y));
-        if on_legend {
-            let row = drawn.legend_rows.iter().find(|row| {
-                (y - row.center_y).abs() <= row.height / 2.0
-                    && (x - row.center_x).abs() <= row.width / 2.0
-            });
-            return Some(match row {
-                Some(row) => PlotComponent::LegendEntry {
-                    panel,
-                    curve: row.curve,
-                },
-                None => PlotComponent::Text(TextTarget::Legend { panel: drawn.index }),
-            });
+        if let Some(hit) = legend_at(panel, drawn, x, y) {
+            return Some(hit);
         }
         if let Some(text) = drawn.texts.iter().rev().find(|text| text.contains(x, y)) {
             return Some(PlotComponent::Text(text.target));
@@ -196,6 +194,28 @@ pub fn component_at_scaled(plot: &DrawnPlot, x: f64, y: f64, point: f64) -> Opti
                 inside.then_some(PlotComponent::PlotArea { panel: index })
             })
         })
+}
+
+/// The legend of layer `panel` (position in `DrawnPlot::panels`) under
+/// `(x, y)`: a row of it, else its frame.
+fn legend_at(panel: usize, drawn: &DrawnPanel, x: f64, y: f64) -> Option<PlotComponent> {
+    let on_legend = drawn
+        .texts
+        .iter()
+        .any(|text| matches!(text.target, TextTarget::Legend { .. }) && text.contains(x, y));
+    if !on_legend {
+        return None;
+    }
+    let row = drawn.legend_rows.iter().find(|row| {
+        (y - row.center_y).abs() <= row.height / 2.0 && (x - row.center_x).abs() <= row.width / 2.0
+    });
+    Some(match row {
+        Some(row) => PlotComponent::LegendEntry {
+            panel,
+            curve: row.curve,
+        },
+        None => PlotComponent::Text(TextTarget::Legend { panel: drawn.index }),
+    })
 }
 
 /// Whether a cell with a rank above `rank` covers `(x, y)` (figure pixels,
@@ -417,6 +437,7 @@ mod tests {
                 },
                 annotations: Vec::new(),
                 shapes: Vec::new(),
+                legend_above_objects: false,
                 series_geometry: Vec::new(),
                 texts: Vec::new(),
                 legend_rows: Vec::new(),

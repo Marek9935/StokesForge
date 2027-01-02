@@ -17,7 +17,9 @@
 //! 1, so that nothing is divided by zero.
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use stokesforge_plot::{AnnotationSpec, PlotSpec, ShapeSpec};
+use stokesforge_plot::{AnnotationSpec, LegendPosition, PlotSpec, ShapeSpec};
+
+use crate::shape_tools::{refixed_annotation, refixed_shape};
 use stokesforge_render::PanelTransform;
 
 use crate::set_drag::{Member, Moved};
@@ -96,11 +98,12 @@ impl SetMap {
         (width * along).clamp(AnnotationSpec::MIN_WIDTH, 1.0)
     }
 
-    /// The data `(x, y)` of a member carried through the mapping; a coordinate
+    /// The stored `(x, y)` of a member carried through the mapping; a coordinate
     /// whose pixel does not move keeps its exact value.
     fn data(
         &self,
         transform: &PanelTransform,
+        corner: Option<LegendPosition>,
         (x, y): (f64, f64),
         drawn: Pos2,
         own: Option<(f64, f64)>,
@@ -108,10 +111,10 @@ impl SetMap {
         // From the pixel of the stored value, not of the rounded drawn point,
         // so that repeated gestures do not drift.
         let from = transform
-            .data_to_pixel(x, y)
+            .object_to_pixel(corner, x, y)
             .unwrap_or((f64::from(drawn.x), f64::from(drawn.y)));
         let to = self.apply(from, own.unwrap_or(from));
-        let (nx, ny) = transform.pixel_to_data(to.0, to.1)?;
+        let (nx, ny) = transform.pixel_to_object(corner, to.0, to.1)?;
         let kept = |a: f64, b: f64| (a - b).abs() < 1e-6;
         Some((
             if kept(from.0, to.0) { x } else { nx },
@@ -154,7 +157,12 @@ impl GraphView {
                         })
                         .or_else(|| target.get(spec));
                     let point = stored.map_or(center, |stored| {
-                        self.stored_point(target.panel, (stored.x, stored.y), center)
+                        self.stored_point(
+                            target.panel,
+                            stored.frame_corner,
+                            (stored.x, stored.y),
+                            center,
+                        )
                     });
                     for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                         let (u, v) = (sx * half.x, sy * half.y);
@@ -178,7 +186,8 @@ impl GraphView {
                         .or_else(|| target.get(spec));
                     let ends = [drawn.p1, drawn.p2].map(|p| Pos2::new(p.0 as f32, p.1 as f32));
                     let ends = stored.map_or(ends, |stored| {
-                        let at = |data, drawn| self.stored_point(target.panel, data, drawn);
+                        let corner = stored.frame_corner;
+                        let at = |data, drawn| self.stored_point(target.panel, corner, data, drawn);
                         [
                             at((stored.x1, stored.y1), ends[0]),
                             at((stored.x2, stored.y2), ends[1]),
@@ -201,7 +210,7 @@ impl GraphView {
     }
 
     /// The transform of layer `panel`, as last drawn.
-    fn member_transform(&self, panel: usize) -> Option<PanelTransform> {
+    pub(crate) fn member_transform(&self, panel: usize) -> Option<PanelTransform> {
         let drawn = self
             .last
             .as_ref()?
@@ -211,10 +220,17 @@ impl GraphView {
         PanelTransform::of(drawn)
     }
 
-    /// The figure pixel of the stored `data`, `drawn` if it has none.
-    pub(crate) fn stored_point(&self, panel: usize, data: (f64, f64), drawn: Pos2) -> Pos2 {
+    /// The figure pixel of the stored `(x, y)` of an object (data, or points
+    /// from `corner`), `drawn` if it has none.
+    pub(crate) fn stored_point(
+        &self,
+        panel: usize,
+        corner: Option<LegendPosition>,
+        (x, y): (f64, f64),
+        drawn: Pos2,
+    ) -> Pos2 {
         self.member_transform(panel)
-            .and_then(|transform| transform.data_to_pixel(data.0, data.1))
+            .and_then(|transform| transform.object_to_pixel(corner, x, y))
             .map_or(drawn, |(x, y)| Pos2::new(x as f32, y as f32))
     }
 
@@ -301,41 +317,53 @@ impl GraphView {
             Moved::Annotation(target, original) => {
                 let transform = self.member_transform(target.panel)?;
                 // A text's own centre is its point: Ctrl leaves it there.
-                let (x, y) =
-                    map.data(&transform, (original.x, original.y), member.start.0, None)?;
+                let (x, y) = map.data(
+                    &transform,
+                    original.frame_corner,
+                    (original.x, original.y),
+                    member.start.0,
+                    None,
+                )?;
                 Some(Moved::Annotation(
                     *target,
-                    AnnotationSpec {
-                        x,
-                        y,
-                        width: original
-                            .width
-                            .map(|width| map.width(width, original.effective_rotation())),
-                        ..original.clone()
-                    },
+                    refixed_annotation(
+                        &transform,
+                        AnnotationSpec {
+                            x,
+                            y,
+                            width: original
+                                .width
+                                .map(|width| map.width(width, original.effective_rotation())),
+                            ..original.clone()
+                        },
+                    ),
                 ))
             }
             Moved::Shape(target, original) => {
                 let transform = self.member_transform(target.panel)?;
                 let (first, second) = ((original.x1, original.y1), (original.x2, original.y2));
+                let corner = original.frame_corner;
                 let pixel = |(x, y): (f64, f64), drawn: Pos2| {
                     transform
-                        .data_to_pixel(x, y)
+                        .object_to_pixel(corner, x, y)
                         .unwrap_or((f64::from(drawn.x), f64::from(drawn.y)))
                 };
                 let (a, b) = (pixel(first, member.start.0), pixel(second, member.start.1));
                 let own = Some(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
-                let (x1, y1) = map.data(&transform, first, member.start.0, own)?;
-                let (x2, y2) = map.data(&transform, second, member.start.1, own)?;
+                let (x1, y1) = map.data(&transform, corner, first, member.start.0, own)?;
+                let (x2, y2) = map.data(&transform, corner, second, member.start.1, own)?;
                 Some(Moved::Shape(
                     *target,
-                    ShapeSpec {
-                        x1,
-                        y1,
-                        x2,
-                        y2,
-                        ..original.clone()
-                    },
+                    refixed_shape(
+                        &transform,
+                        ShapeSpec {
+                            x1,
+                            y1,
+                            x2,
+                            y2,
+                            ..original.clone()
+                        },
+                    ),
                 ))
             }
             // A set of titles and legends has no box (#732).

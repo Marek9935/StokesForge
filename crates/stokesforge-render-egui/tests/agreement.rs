@@ -2633,3 +2633,28 @@ fn the_two_backends_agree_on_styled_tick_numbers() {
     let (plain, bold) = (band(false), band(true));
     assert!(bold > plain, "bold {bold}, regular {plain}");
 }
+
+/// Texts and shapes fixed to the plot frame (#775) of a plot with a right axis
+/// layer are placed alike on screen and in the export, outside the plot area
+/// too.
+#[test]
+fn fixed_objects_agree_on_screen_and_in_the_export() {
+    use stokesforge_plot::{AnnotationSpec, LegendPosition, OverlaySpec, ShapeKind, ShapeSpec};
+    let fixture = minimal();
+    let tree = fixture.project.tree();
+    let mut spec = fixture.spec.clone();
+    let panel = spec.panels.get_mut(0).unwrap();
+    let mut shape = ShapeSpec::new(ShapeKind::Rectangle, -20.0, 15.0, 90.0, 55.0);
+    shape.frame_corner = Some(LegendPosition::TopLeft);
+    shape.fill_color = "#336699".into();
+    panel.shapes.push(shape);
+    let mut text = AnnotationSpec::new("fixed", 60.0, 25.0);
+    text.frame_corner = Some(LegendPosition::BottomRight);
+    panel.annotations.push(text);
+    let mut layer = PanelSpec::overlay_on(panel, OverlaySpec::new(false, true));
+    layer.series = panel.series.clone();
+    spec.panels.push(layer);
+    let (_, drawn) = agree(tree, &spec, SIZE, "fixed objects");
+    assert_eq!(drawn.panels[0].shapes.len(), 1);
+    assert_eq!(drawn.panels[0].annotations.len(), 1);
+}

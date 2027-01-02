@@ -279,6 +279,27 @@ literal) and have the same `legend::SampleLook` (what `series_key` draws: bar
 fill, or line and symbol specs, and the broken state) and come from different
 plots. `DrawnLegendRow::also` holds the other curves of a merged line.
 
+### Fixed objects and drawing order (#775)
+
+`PanelTransform::object_to_pixel` and `pixel_to_object` are the one reading of
+the coordinates of a free text or a shape: data, or, with `frame_corner`, points
+from a corner of the plot area (`corner_to_pixel`, `pixel_to_corner`, which the
+pipeline uses as well). Hit boxes and handles read the drawn pixels. A fixed
+object is drawn on the figure, not clipped by the plot area.
+
+`with_move_with_data` converts between the two so that the object stays on the
+same pixel. Plotters places a data point over one pixel less than the size of the
+plot area and cuts it toward the origin, hence its own arithmetic there. The
+screen converts with the frames as drawn, zoom included
+(`GraphView::layer_transforms`). Deleting an axis layer converts with the export
+layout (`frame_sizes::layer_transforms`), positions counted from the plot frame.
+
+A lone layer draws its legend, then its shapes, then its texts. A plot with axis
+layers draws the curves of all its layers, then every shape and then every text
+(layers in order), then the legend; a whole-figure legend is painted last.
+`DrawnPanel::legend_above_objects` makes the hit test follow that order. A theme
+never carries `frame_corner`: objects are not part of a theme.
+
 Legend box (#507): `LegendSpec` carries the frame (shown, colour, thickness in
 pt), the background (empty = the panel's, else `#RRGGBB[AA]`), the number of
 columns, the row and column gaps and the swatch length; every empty / `None`

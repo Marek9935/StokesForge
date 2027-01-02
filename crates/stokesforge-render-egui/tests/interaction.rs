@@ -4223,3 +4223,100 @@ fn clearing_the_selection_drops_every_kind_of_it() {
     }
     session.shutdown().unwrap();
 }
+
+/// A text and a line fixed to the plot frame (#775), near its top left corner.
+fn fixed_objects() -> (Session, NodeId) {
+    use stokesforge_plot::{AnnotationSpec, LegendPosition, ShapeKind, ShapeSpec};
+    let (session, graph) = fixture();
+    let snapshot = session.handle().snapshot().expect("snapshot");
+    let mut spec =
+        stokesforge_core::compose::current_plot_spec(&snapshot.tree, graph).expect("spec");
+    let panel = spec.panels.get_mut(0).expect("layer");
+    let mut line = ShapeSpec::new(ShapeKind::Line, 30.0, 30.0, 110.0, 30.0);
+    line.frame_corner = Some(LegendPosition::TopLeft);
+    panel.shapes = vec![line];
+    let mut text = AnnotationSpec::new("fixed", 70.0, 70.0);
+    text.frame_corner = Some(LegendPosition::TopLeft);
+    panel.annotations = vec![text];
+    session
+        .handle()
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .expect("executed");
+    (session, graph)
+}
+
+/// A dragged fixed object lands under the pointer and is then counted from
+/// the corner it is nearest to, for a shape and for a text. Witnesses: the
+/// corner kept; the drag read as data.
+#[test]
+fn dragging_a_fixed_object_moves_it_and_chooses_its_corner_again() {
+    use stokesforge_plot::{AnnotationRef, LegendPosition, ShapeRef};
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = fixed_objects();
+    let snapshot = session.handle().snapshot().expect("snapshot");
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let plot = view.plot_rect_screen(0).expect("plot area");
+    let scale = view.display_scale().expect("scale");
+    let origin = view.display_rect().expect("figure").min;
+    let on_screen = |p: (f64, f64)| origin + egui::vec2(p.0 as f32, p.1 as f32) * scale;
+    let shape = ShapeRef { panel: 0, index: 0 };
+    let text = AnnotationRef { panel: 0, index: 0 };
+    let line_ends = |view: &GraphView| {
+        let drawn = view.drawn_shape(shape).expect("drawn");
+        [on_screen(drawn.p1), on_screen(drawn.p2)]
+    };
+    let text_centre = |view: &GraphView| view.annotation_screen_box(text).expect("drawn").0;
+
+    let before = line_ends(&view);
+    let start = before[0] + (before[1] - before[0]) * 0.5;
+    let end = plot.max - egui::vec2(100.0, 100.0);
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        start,
+        end,
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    let [GraphEvent::ShapeChanged { shape: moved, .. }] = events.as_slice() else {
+        panic!("one ShapeChanged expected: {events:?}");
+    };
+    assert_eq!(moved.frame_corner, Some(LegendPosition::BottomRight));
+    let after = line_ends(&view);
+    for (now, was) in after.iter().zip(before) {
+        assert!(
+            (*now - (was + (end - start))).length() <= 2.0,
+            "{after:?} against {before:?}"
+        );
+    }
+
+    let before = text_centre(&view);
+    let end = egui::pos2(plot.max.x - 100.0, plot.min.y + 60.0);
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        before,
+        end,
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    let [GraphEvent::AnnotationMoved { annotation, .. }] = events.as_slice() else {
+        panic!("one AnnotationMoved expected: {events:?}");
+    };
+    assert_eq!(annotation.frame_corner, Some(LegendPosition::TopRight));
+    assert!(
+        (text_centre(&view) - end).length() <= 2.0,
+        "{:?} against {end:?}",
+        text_centre(&view)
+    );
+}
