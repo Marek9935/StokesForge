@@ -123,6 +123,7 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Comments | Commentaires | Free text of a column | Remarques, Notes | O |
 | Short Name | Nom court | Name of a column, the letter or the name in the header (#499) | Étiquette | O |
 | Text from | Texte issu de | Legend setting: the header row that gives the text of each legend entry (#499) | Source du texte | O |
+| List curves of: This plot / Whole figure | Courbes listées : Ce tracé / Toute la figure | Legend setting (#775, keys `plot-legend-curves*`): the curves a legend lists, those of its plot or of every plot of the figure. « Plot » / « tracé » = a layer and the axis layers over it | Scope, Shared legend, Global legend | brief #775 |
 | Metadata | Métadonnées | Key-value pairs read from the imported file | Infos, En-tête du fichier | O |
 | Role | Rôle | Function of a column in a plot | Désignation, Type | O (Q8) |
 | X / Y / Z | X / Y / Z | Roles: abscissa, ordinate, third axis | — | O |

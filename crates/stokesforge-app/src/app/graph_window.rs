@@ -1152,10 +1152,10 @@ fn graph_context_menu(
             (None, Some(entry), _) => {
                 aimed = legend_entry_menu(
                     ui,
+                    view,
                     tree,
                     graph_id,
                     entry,
-                    hit.target,
                     &selected_manager_set(view),
                     actions,
                     &mut requests,
@@ -1181,10 +1181,10 @@ fn graph_context_menu(
 #[allow(clippy::too_many_arguments)]
 fn legend_entry_menu(
     ui: &mut egui::Ui,
+    view: &GraphView,
     tree: &Tree,
     graph_id: NodeId,
     entry: ContextText,
-    target: PlotTarget,
     set: &[VisibilityTarget],
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
@@ -1220,22 +1220,33 @@ fn legend_entry_menu(
         if let Some((legend, spec)) = legend {
             // The line of its curve, or of every selected curve when its curve
             // is one of them (#757).
-            if let ContextText::LegendEntry { curve, .. } = entry {
+            if let ContextText::LegendEntry {
+                legend: holder,
+                curve,
+            } = entry
+            {
                 let checked = spec.series_at(curve).is_some_and(|s| s.show_in_legend);
-                aimed = super::object_manager_ui::set_targets(set, VisibilityTarget::Series(curve))
-                    .into_iter()
-                    .filter_map(|target| match target {
-                        VisibilityTarget::Series(series) => Some(series),
-                        _ => None,
-                    })
-                    .collect();
+                // A line merged by a whole-figure legend acts on all its
+                // curves (#775).
+                for target in
+                    super::object_manager_ui::set_targets(set, VisibilityTarget::Series(curve))
+                {
+                    let VisibilityTarget::Series(series) = target else {
+                        continue;
+                    };
+                    for other in view.legend_line_curves(holder, series) {
+                        if !aimed.contains(&other) {
+                            aimed.push(other);
+                        }
+                    }
+                }
                 super::object_manager_ui::show_in_legend_entry(
                     ui,
                     graph_id,
                     spec,
                     aimed.clone(),
                     checked,
-                    true,
+                    super::object_manager_ui::LegendTickOn::Line,
                     actions,
                 );
             }
@@ -1255,7 +1266,15 @@ fn legend_entry_menu(
             .on_hover_text(tr!("action-properties", "hint"))
             .clicked()
         {
-            actions.push(target.open_settings(graph_id));
+            // The legend clicked, not that of the active layer (#775).
+            if let ContextText::LegendEntry { legend, .. } = entry {
+                actions.push(Action::OpenObjectProperties {
+                    graph: graph_id,
+                    target: VisibilityTarget::Text(stokesforge_plot::TextTarget::Legend {
+                        panel: legend,
+                    }),
+                });
+            }
             ui.close();
         }
     });
@@ -3080,30 +3099,69 @@ pub(super) mod tests {
         session.shutdown().unwrap();
     }
 
-    /// #771: a right-axis curve listed twice has both its lines outlined, the
-    /// tick taking it out of both. Witness: one line per curve.
+    /// #775: the line of two same-looking curves of two plots, in a
+    /// whole-figure legend, ticks and renames both. Witness: the line's first
+    /// curve alone.
     #[test]
-    fn a_curve_listed_by_two_legends_has_both_its_lines_outlined() {
-        use stokesforge_plot::SeriesRef;
-        let (session, graph) = right_axis_graph(1);
-        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
-        let mut spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
-        spec.panels.get_mut(1).unwrap().legend.visible = true;
-        state.dispatch(Action::SetPlotSpec { graph, spec });
-        let curve = SeriesRef::new(1, 0);
-        let boxes = std::cell::RefCell::new(Vec::new());
-        with_figure_menu(
-            &session,
+    fn a_merged_legend_line_acts_on_all_its_curves() {
+        use stokesforge_plot::{Panels, SeriesRef};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut first = PanelSpec::at(0, 0);
+        first.series.push(SeriesSpec::new_xy(x, y));
+        let mut second = PanelSpec::at(0, 1);
+        second.series.push(SeriesSpec::new_xy(x, y));
+        let mut spec = PlotSpec::empty("Figure").with_panels(Panels::new(vec![first, second]));
+        spec.set_legend_whole_figure(0, true);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let both = vec![SeriesRef::new(0, 0), SeriesRef::new(1, 0)];
+        let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, _| {
+            click(output, &tr!("action-show-in-legend"));
+        });
+        assert_eq!(
+            actions,
+            vec![Action::SetSeriesLegendShown {
+                graph,
+                series: both.clone(),
+                shown: false,
+            }]
+        );
+        let snapshot = session.handle().snapshot().unwrap();
+        let ctx = egui::Context::default();
+        ctx.set_fonts(stokesforge_render_egui::font_definitions());
+        let mut view = GraphView::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 400.0));
+            view.paint(ui, rect, &snapshot, graph).unwrap();
+        });
+        output.textures_delta.clear();
+        assert_eq!(view.legend_line_curves(0, both[1]), both);
+        super::super::graph_text_edit::open_legend_entry_editor(
+            &ctx,
+            &view,
+            &snapshot.tree,
             graph,
-            |view, _, pos| {
-                *boxes.borrow_mut() = [0, 1]
-                    .map(|legend| view.legend_entry_screen_box(legend, curve))
-                    .to_vec();
-                on_right_line(view, &PlotSpec::empty(""), pos)
-            },
-            |output, _, _| {
-                assert_eq!(outlined(output, &boxes.borrow()), (vec![0, 1], 2));
-            },
+            0,
+            both[0],
+        );
+        super::super::graph_text_edit::type_in_text_editor(&ctx, &view, "Both");
+        let mut actions = Vec::new();
+        super::super::graph_text_edit::commit_open_text_editors(
+            &ctx,
+            &mut view,
+            graph,
+            &mut actions,
+        );
+        assert_eq!(
+            actions,
+            vec![Action::SetLegendEntryName {
+                graph,
+                series: both[0],
+                also: vec![both[1]],
+                name: "Both".to_owned(),
+            }]
         );
         session.shutdown().unwrap();
     }

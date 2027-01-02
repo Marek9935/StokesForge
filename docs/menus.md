@@ -138,10 +138,10 @@ While the window edits an object of another program's document, **Save** reads �
 |---|---|
 | Background, plot area | Add Text · Insert Object ▸ (Rectangle, Ellipse, Line, Arrow, placed at the clicked point at the default size) ─ **Copy Theme · Paste Theme · Apply Theme…** (#541, one section; Paste greyed « Copy a theme first » while nothing is copied) ─ Export ▸ (Export Graph…, Copy Graph, Copy Graph with Data (#576, greyed when only PDF is copied)) ─ Properties… |
 | Layer (#398), blank of the figure or plot area | `Layout ▸` (below) · **New Axis Layer ▸** (#662: Top X (Linked Y), Right Y (Linked X), Top X, Right Y; on the layer under the click, greyed at four overlays), one section, after the theme section and before Export ▸ |
-| Layer node of the Object Manager (#398) | its own Bring to Front · Send to Back (Free only, grayed out with a reason when already in front / at the back) and Delete |
+| Layer node of the Object Manager (#398) | its own Bring to Front · Send to Back (Free only, grayed out with a reason when already in front / at the back), **Show in Legend** ☑ for all the curves of the layer when it has any (ticked only if all are listed, one history entry, #775) and Delete |
 | Curve | Show Data (the workbook of **this** curve) ─ Rename · Move Up · Move Down · Show in Legend ☑ · Hide ─ Delete ─ Properties… |
 | Title, axis title | Edit Text · Reset Position ─ Hide (Del) ─ Properties… (inside a set of titles and legends, #732: Reset Position and Hide act on the whole set, in one entry each) |
-| Legend entry | Edit Text · Reset Position ─ Show in Legend ☑ · Hide Legend ─ Properties… (Reset Position and Hide Legend act on the whole legend, #746; Show in Legend on the line's curve, or on every selected curve when it is one of them, #757; the line of a curve on a right axis layer has the same menu, the legend entries acting on the legend that shows it, #771) |
+| Legend entry | Edit Text · Reset Position ─ Show in Legend ☑ · Hide Legend ─ Properties… (Reset Position and Hide Legend act on the whole legend, #746; Show in Legend on the line's curve, or on every selected curve when it is one of them, #757; the line of a curve on a right axis layer has the same menu, the legend entries acting on the legend that shows it, #771; on a line that merges curves of several plots, Show in Legend acts on all of them, #775) |
 | Legend | Reset Position ─ Hide (Del) ─ Properties… |
 | Axis | Hide ─ Properties… |
 | Free text | Edit Text ─ Hide ─ Delete ─ Properties… |

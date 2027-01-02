@@ -1927,6 +1927,45 @@ fn an_empty_legend_entry_agrees_between_the_backends() {
     agree(fixture.project.tree(), &fixture.spec, SIZE, "empty entry");
 }
 
+/// #775: two plots, the first with a right axis layer, under one legend that
+/// lists the whole figure: the screen and the export draw the same, one line
+/// for the two equal curves. Witness: a path that draws each plot's own
+/// legend, or does not merge.
+#[test]
+fn the_screen_and_the_export_agree_on_a_whole_figure_legend() {
+    let mut fixture = minimal();
+    let mut first = fixture.spec.panels[0].clone();
+    first.series.truncate(1);
+    first.series[0].name = "same curve".to_owned();
+    let mut second = first.clone();
+    second.column = 1;
+    second.series.push(first.series[0].clone());
+    second.series[1].name = "other curve".to_owned();
+    let mut axis = PanelSpec::overlay_on(&first, stokesforge_plot::OverlaySpec::new(false, true));
+    axis.series = first.series.clone();
+    axis.series[0].name = "right curve".to_owned();
+    fixture.spec = fixture
+        .spec
+        .clone()
+        .with_panels(stokesforge_plot::Panels::new(vec![first, second, axis]));
+    fixture.spec.set_legend_whole_figure(0, true);
+    let (primitives, _) = agree(fixture.project.tree(), &fixture.spec, LARGE, "whole figure");
+    let count = |needle: &str| {
+        primitives
+            .iter()
+            .filter(|p| matches!(p, Primitive::Text(text) if text == needle))
+            .count()
+    };
+    assert_eq!(
+        (
+            count("same curve"),
+            count("right curve"),
+            count("other curve")
+        ),
+        (1, 1, 1)
+    );
+}
+
 // -- #499 step C: the colour bar --
 
 /// The minimal graph with two groups on a chained colour bar under the frame

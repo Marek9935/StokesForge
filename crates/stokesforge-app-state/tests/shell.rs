@@ -12814,6 +12814,7 @@ fn a_title_and_a_legend_name_are_edited_in_one_step() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series,
+        also: Vec::new(),
         name: "Échantillon".to_owned(),
     });
     assert_eq!(
@@ -12834,6 +12835,7 @@ fn a_title_and_a_legend_name_are_edited_in_one_step() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series: SeriesRef::new(0, 99),
+        also: Vec::new(),
         name: "x".to_owned(),
     });
     assert_eq!(state.snapshot().revision, before);
@@ -12860,6 +12862,7 @@ fn renaming_a_right_axis_curve_writes_its_own_layer() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series: SeriesRef::new(1, 0),
+        also: Vec::new(),
         name: "Right".to_owned(),
     });
     assert_eq!(names(&state), [String::new(), "Right".to_owned()]);
@@ -13477,6 +13480,7 @@ fn object_manager_series_rename_order_delete_undo_redo() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series: source,
+        also: Vec::new(),
         name: "Reference".into(),
     });
     let renamed = graph_spec(&state, graph);
@@ -13537,6 +13541,7 @@ fn object_manager_series_rename_order_delete_undo_redo() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series: SeriesRef::new(9, 9),
+        also: Vec::new(),
         name: "Absent".into(),
     });
     state.dispatch(Action::RemovePlotObject {
@@ -14013,27 +14018,33 @@ fn object_manager_layer_box_hides_its_titles_in_one_step() {
     assert!(!graph_spec(&state, graph).title_visible);
 }
 
-/// #738: the hidden legend of an overlaid layer makes the layer's box mixed
-/// only while the titles are listed. Witness: the `shown.titles` branch of
-/// `contents_shown` removed.
+/// #775: a plot has one legend, listed under its ordinary layer only; while
+/// another plot's legend lists the whole figure, the row is greyed with the
+/// reason. Witnesses: the `plot_base` test of `linked_texts` removed; the
+/// `Legend` arm of `blocked_reason` removed.
 #[test]
-fn object_manager_an_overlaid_layer_box_is_mixed_by_its_listed_hidden_legend() {
-    use stokesforge_app_state::object_manager::{Shown, VisibilityTarget as T};
-    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
-    let base = PanelSpec::at(0, 0);
+fn object_manager_lists_one_legend_per_plot() {
+    use stokesforge_app_state::object_manager::{linked_texts, VisibilityTarget as T};
+    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec, TextTarget};
+    let curve = || SeriesSpec::new(stokesforge_core::NodeId::from_raw(901));
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(curve());
     let mut upper = PanelSpec::overlay_on(&base, OverlaySpec::default());
-    upper
-        .series
-        .push(SeriesSpec::new(stokesforge_core::NodeId::from_raw(901)));
-    assert!(!upper.legend.visible);
-    let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, upper]));
-    for titles in [true, false] {
-        let shown = Shown {
-            titles,
-            ..Shown::BASE
-        };
-        assert_eq!(T::Panel(1).visibility_shown(&spec, shown).mixed, titles);
-    }
+    upper.series.push(curve());
+    let mut other = PanelSpec::at(0, 1);
+    other.series.push(curve());
+    let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, upper, other]));
+    let legend = |panel| TextTarget::Legend { panel };
+    assert!(linked_texts(&spec, 0).contains(&legend(0)));
+    assert!(!linked_texts(&spec, 1)
+        .iter()
+        .any(|text| matches!(text, TextTarget::Legend { .. })));
+    assert!(T::Text(legend(2)).visibility(&spec).enabled);
+    spec.set_legend_whole_figure(0, true);
+    assert!(linked_texts(&spec, 2).contains(&legend(2)));
+    assert!(!T::Text(legend(2)).visibility(&spec).enabled);
+    assert!(T::Text(legend(2)).blocked_reason(&spec).is_some());
+    assert!(T::Text(legend(0)).visibility(&spec).enabled);
 }
 
 /// #738: the box of "Titles and Legend" is mixed with one row hidden; a click

@@ -960,9 +960,10 @@ fn the_ticks_of_an_overlaid_layers_own_axes_are_its_own() {
     assert_ne!(top.y_range, base.y_range);
 }
 
-/// #172: the legend of the ordinary layer also lists the curves of the
-/// overlaid layers; that of the overlaid layer, hidden at creation, does not
-/// make a second one, and showing it limits it to its own curves.
+/// #172, #775: the legend of the ordinary layer also lists the curves of the
+/// overlaid layers, and an overlaid layer never draws a legend of its own,
+/// whatever its stored settings say. Witness: the `overlay.is_some()` branch
+/// of `draw_panel` removed.
 #[test]
 fn the_ordinary_layer_legend_lists_the_curves_of_the_overlaid_layers() {
     let columns = [
@@ -980,12 +981,96 @@ fn the_ordinary_layer_legend_lists_the_curves_of_the_overlaid_layers() {
             PlotSpec::empty("Test").with_panels(Panels::new(vec![base, top]))
         }
     };
-    let drawn = geometry(&columns, build(false));
-    assert_eq!(drawn.panels[0].legend_entries, 2, "all the layers");
-    assert_eq!(drawn.panels[1].legend_entries, 0, "no second legend");
-    let drawn = geometry(&columns, build(true));
-    assert_eq!(drawn.panels[0].legend_entries, 2);
-    assert_eq!(drawn.panels[1].legend_entries, 1, "its own curves");
+    for stored in [false, true] {
+        let drawn = geometry(&columns, build(stored));
+        assert_eq!(drawn.panels[0].legend_entries, 2, "all the layers");
+        assert_eq!(drawn.panels[1].legend_entries, 0, "no second legend");
+    }
+}
+
+/// Two plots side by side, the first with a right axis layer; the legend of
+/// the second lists the whole figure. `edit` changes the spec.
+fn whole_figure_of(edit: impl Fn(&mut PlotSpec, &[NodeId])) -> DrawnPlot {
+    let columns = [("X", vec![0.0, 1.0, 2.0]), ("Y", vec![10.0, 20.0, 30.0])];
+    geometry(&columns, |ids: &[NodeId]| {
+        let series = |name: &str| {
+            let mut series = SeriesSpec::new_xy(ids[0], ids[1]);
+            series.name = name.to_owned();
+            series
+        };
+        let mut first = PanelSpec::at(0, 0);
+        first.series = vec![series("one"), series("two")];
+        let mut second = PanelSpec::at(0, 1);
+        second.series = vec![series("three")];
+        let mut axis = PanelSpec::overlay_on(&first, OverlaySpec::new(false, true));
+        axis.series = vec![series("four")];
+        let mut spec = PlotSpec::empty("Test").with_panels(Panels::new(vec![first, second, axis]));
+        spec.set_legend_whole_figure(1, true);
+        edit(&mut spec, ids);
+        spec
+    })
+}
+
+/// The curves of each legend line of layer `holder`, as `(layer, rank)`.
+fn lines_of(drawn: &DrawnPlot, holder: usize) -> Vec<Vec<(usize, usize)>> {
+    drawn
+        .panels
+        .iter()
+        .find(|panel| panel.index == holder)
+        .expect("drawn")
+        .legend_rows
+        .iter()
+        .map(|row| row.curves().map(|c| (c.panel, c.index)).collect())
+        .collect()
+}
+
+/// #775: « Whole figure » lists every plot in the order of the layers and the
+/// other legends are not drawn, their own setting untouched. Hidden, it leaves
+/// the figure without a legend. Witnesses: no sort by layer; the other pending
+/// legends painted too.
+#[test]
+fn a_whole_figure_legend_is_the_only_one_and_follows_the_layers() {
+    let drawn = whole_figure_of(|_, _| {});
+    assert_eq!(
+        lines_of(&drawn, 1),
+        [vec![(0, 0)], vec![(0, 1)], vec![(1, 0)], vec![(2, 0)]]
+    );
+    assert!(lines_of(&drawn, 0).is_empty() && lines_of(&drawn, 2).is_empty());
+    let hidden = whole_figure_of(|spec, _| spec.panels.get_mut(1).unwrap().legend.visible = false);
+    assert!(hidden
+        .panels
+        .iter()
+        .all(|panel| panel.legend_rows.is_empty()));
+}
+
+/// #775: curves of different plots with the same text and the same line sample
+/// share a line; another colour, or the same plot, does not. Witnesses: the
+/// look left out of the comparison; the « not the same plot » test removed.
+#[test]
+fn a_whole_figure_legend_merges_equal_lines_of_different_plots_only() {
+    let same = |spec: &mut PlotSpec| {
+        for (layer, rank) in [(0, 0), (0, 1), (1, 0), (2, 0)] {
+            spec.panels.get_mut(layer).unwrap().series[rank].name = "same".to_owned();
+        }
+    };
+    // The axis layer (2) belongs to the first plot: it never joins its lines.
+    let drawn = whole_figure_of(|spec, _| same(spec));
+    assert_eq!(
+        lines_of(&drawn, 1),
+        [vec![(0, 0), (1, 0)], vec![(0, 1)], vec![(2, 0)]]
+    );
+    let coloured = whole_figure_of(|spec, _| {
+        same(spec);
+        spec.panels.get_mut(1).unwrap().series[0].line.color = "#123456".to_owned();
+    });
+    assert_eq!(lines_of(&coloured, 1).len(), 4);
+    // One plot per legend: nothing is merged.
+    let apart = whole_figure_of(|spec, _| {
+        same(spec);
+        spec.set_legend_whole_figure(1, false);
+    });
+    assert_eq!(lines_of(&apart, 0).len(), 3);
+    assert_eq!(lines_of(&apart, 1).len(), 1);
 }
 
 /// The `(layer, rank)` of each line of the legend of the first layer.

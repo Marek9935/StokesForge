@@ -285,11 +285,13 @@ impl DrawnText {
 }
 
 /// A row of the legend: the entry it shows, and where.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DrawnLegendRow {
-    /// The series of the row: the layer that holds it (the legend's own, or an
-    /// axis layer over it, #771) and its rank in that layer's `series`.
+    /// The series of the row: the layer that holds it (#771) and its rank in
+    /// that layer's `series`.
     pub curve: SeriesRef,
+    /// The other series of a line merged by a whole-figure legend (#775).
+    pub also: Vec<SeriesRef>,
     /// Horizontal middle of the entry's cell, in backend pixels (#507).
     pub center_x: f64,
     /// Width of the cell: the whole frame for a lone column.
@@ -298,6 +300,13 @@ pub struct DrawnLegendRow {
     pub center_y: f64,
     /// Height of the row.
     pub height: f64,
+}
+
+impl DrawnLegendRow {
+    /// Every series this line stands for, [`Self::curve`] first.
+    pub fn curves(&self) -> impl Iterator<Item = SeriesRef> + '_ {
+        std::iter::once(self.curve).chain(self.also.iter().copied())
+    }
 }
 
 /// A free text as it was drawn — enough to pick it under the pointer
@@ -742,6 +751,10 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
     // those layers.
     let mut waiting: std::collections::HashMap<usize, (usize, PendingLegend<'_>)> =
         std::collections::HashMap::new();
+    // « List curves of: Whole figure » (#775): every plot hands its lines to
+    // one legend, painted after the last panel.
+    let figure_legend = plot.spec.figure_legend();
+    let mut of_figure: Vec<(usize, PendingLegend<'_>)> = Vec::new();
     let mut behind: Vec<(i32, i32, u32, u32)> = Vec::new();
     let mut backed: std::collections::HashSet<usize> = std::collections::HashSet::new();
 
@@ -817,6 +830,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
             bar_offsets.get(index).copied().unwrap_or_default(),
             bases.get(&cell_index),
             &overlay_panels,
+            figure_legend.is_some(),
             plot.spec.decimal_comma,
             plot.spec.graph_text(),
             figure_texts,
@@ -837,21 +851,25 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
         drawn.decimated_points += panel_drawn.decimated_points;
         drawn.hidden_points += panel_drawn.hidden_points.total;
         drawn.panels.push(panel_drawn);
-        if let (Some(legend), Some(&last)) = (
+        match (
             legend,
             overlays_of.get(&index).and_then(|layers| layers.last()),
         ) {
-            waiting.insert(last, (index, legend));
+            (Some(legend), _) if figure_legend.is_some() => of_figure.push((index, legend)),
+            (Some(legend), Some(&last)) => {
+                waiting.insert(last, (index, legend));
+            }
+            _ => {}
         }
         // The legend of an ordinary layer lists the curves of the layers over
         // it (#172): it is painted after all of them, so none crosses it.
         if let Some((base, legend)) = waiting.remove(&index) {
-            if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == base) {
-                let at = legend.at;
-                if let Some(text) = legend.paint(&canvas, figure_texts, panel)? {
-                    panel.texts.insert(at.min(panel.texts.len()), text);
-                }
-            }
+            paint_pending(&canvas, figure_texts, &mut drawn, base, legend)?;
+        }
+    }
+    if let Some(holder) = figure_legend {
+        if let Some(legend) = whole_figure_legend(plot.spec, holder, of_figure, figure_texts) {
+            paint_pending(&canvas, figure_texts, &mut drawn, holder, legend)?;
         }
     }
 
@@ -3533,8 +3551,9 @@ struct BaseFrame<DB: DrawingBackend> {
 struct PendingLegend<'a> {
     spec: stokesforge_plot::LegendSpec,
     entries: Vec<Prepared<'a>>,
-    /// The series of each entry, in the order of `entries`.
-    curves: Vec<SeriesRef>,
+    /// The series of each entry, in the order of `entries`: one, or several
+    /// merged into one line by a whole-figure legend (#775).
+    curves: Vec<Vec<SeriesRef>>,
     text: legend::LegendText<'static>,
     colors: legend::LegendColors,
     place: legend::LegendPlace,
@@ -3584,8 +3603,9 @@ impl PendingLegend<'_> {
                 .rows
                 .iter()
                 .zip(&self.curves)
-                .map(|(cell, &curve)| DrawnLegendRow {
-                    curve,
+                .map(|(cell, curves)| DrawnLegendRow {
+                    curve: curves[0],
+                    also: curves[1..].to_vec(),
                     center_x: cell.center_x,
                     width: cell.width,
                     center_y: cell.center_y,
@@ -3595,6 +3615,69 @@ impl PendingLegend<'_> {
         }
         Ok(text)
     }
+}
+
+/// Paints the legend of panel `holder` and lists its box among its texts.
+fn paint_pending<DB: DrawingBackend>(
+    canvas: &DrawingArea<DB, Shift>,
+    figure_texts: &FigureTexts,
+    drawn: &mut DrawnPlot,
+    holder: usize,
+    legend: PendingLegend<'_>,
+) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
+    if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == holder) {
+        let at = legend.at;
+        if let Some(text) = legend.paint(canvas, figure_texts, panel)? {
+            panel.texts.insert(at.min(panel.texts.len()), text);
+        }
+    }
+    Ok(())
+}
+
+/// The legend of the panel `holder` with the lines of every plot (#775), in
+/// the order of the layers, lines with the same text and the same look made
+/// one across plots. `None` if `holder` was not drawn.
+fn whole_figure_legend<'a>(
+    spec: &PlotSpec,
+    holder: usize,
+    mut legends: Vec<(usize, PendingLegend<'a>)>,
+    figure_texts: &FigureTexts,
+) -> Option<PendingLegend<'a>> {
+    let mut lines: Vec<(Vec<SeriesRef>, Prepared<'a>)> = Vec::new();
+    let place = legends.iter().position(|(index, _)| *index == holder)?;
+    for (_, legend) in &mut legends {
+        lines.extend(
+            std::mem::take(&mut legend.curves)
+                .into_iter()
+                .zip(std::mem::take(&mut legend.entries)),
+        );
+    }
+    lines.sort_by_key(|(curves, _)| (curves[0].panel, curves[0].index));
+    // (text, typed, look, plots) of each line kept.
+    let mut kept: Vec<(String, bool, legend::SampleLook, Vec<usize>)> = Vec::new();
+    let mut merged = legends.swap_remove(place).1;
+    for (curves, entry) in lines {
+        let text = entry.legend_text(figure_texts);
+        let typed = entry.legend_is_typed();
+        let look = legend::SampleLook::of(&entry);
+        let plot = spec.plot_base(curves[0].panel);
+        // Two curves of one plot are never merged.
+        let line = kept.iter().position(|(t, y, l, plots)| {
+            *t == text && *y == typed && *l == look && !plots.contains(&plot)
+        });
+        match line {
+            Some(line) => {
+                kept[line].3.push(plot);
+                merged.curves[line].extend(curves);
+            }
+            None => {
+                kept.push((text, typed, look, vec![plot]));
+                merged.curves.push(curves);
+                merged.entries.push(entry);
+            }
+        }
+    }
+    Some(merged)
 }
 
 /// What [`draw_panel`] returns: what it drew, its projection, its frame and,
@@ -3620,6 +3703,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
     bar_offset: (u32, u32),
     base: Option<&BaseFrame<DB>>,
     legend_overlays: &[(usize, &ResolvedPanel<'a>)],
+    defer_legend: bool,
     decimal_comma: bool,
     graph: GraphText<'_>,
     figure_texts: &FigureTexts,
@@ -5129,7 +5213,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
     let pending = PendingLegend {
         spec: spec.legend.with_base(graph.base),
         entries,
-        curves,
+        curves: curves.into_iter().map(|curve| vec![curve]).collect(),
         text: legend::LegendText {
             typed: font_style(
                 &spec.legend.font,
@@ -5164,7 +5248,10 @@ fn draw_panel<'a, DB: DrawingBackend>(
     // Without a layer over this one, the legend is painted here, under the
     // colour bar, the moved titles and the free texts; else [`draw_on`]
     // paints it after the last of those layers.
-    let pending = if legend_overlays.is_empty() {
+    let pending = if overlay.is_some() {
+        // An axis layer has no legend: its plot's one lists its curves (#775).
+        None
+    } else if legend_overlays.is_empty() && !defer_legend {
         texts.extend(pending.paint(canvas, figure_texts, &mut drawn)?);
         None
     } else {

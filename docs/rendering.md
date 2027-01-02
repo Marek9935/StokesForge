@@ -172,8 +172,9 @@ The `epaint` fallback of a text that does not compile stays regular. Tests:
 ### Text variables and the legend text (#501, #499)
 
 Legend text (#499): the text of each entry is `core::series_label(series, tree,
-&panel.legend.text)`, the single function the legend and the series lists read
-(#25). `LegendText` (`stokesforge-plot/src/legend.rs`) says which header row
+spec.legend_text_of(layer))`, the single function the legend and the series lists
+read (#25): the setting of the legend that **shows** the line (#775), never of the
+curve's own layer. `LegendText` (`stokesforge-plot/src/legend.rs`) says which header row
 gives it; a typed name still wins; an empty chosen row is an empty entry (only
 the default Long Name source falls back to the short name). A custom template is
 Typst that reads the text variables below. `SeriesLabel::Template { template,
@@ -258,6 +259,25 @@ value. A field diagnoses `variables::diagnose_text`
 (`text_context`), `frame_sizes` in `shell.rs`, `agreement.rs` (legend template,
 typed name, variable title on screen and in the SVG, `col` in an axis title and a typed name), `graph-properties/plot_settings/axis_title.rs`
 (`a_variable_is_valid_in_a_text_field_and_an_unknown_name_is_red`).
+
+### One legend per plot (#775)
+
+A plot is an ordinary layer and the axis layers over it (`PlotSpec::plot_base`).
+Only the ordinary layer's `LegendSpec` is drawn: an axis layer's stays in the
+model (its font still feeds a colour bar of that layer) and `draw_panel` returns
+no legend for it. `PlotSpec::legend_of(layer)` names the legend that lists a
+layer, `listed_layers(holder)` the reverse, and every reader goes through them.
+
+`LegendSpec::whole_figure` (« List curves of: Whole figure ») makes one legend
+list every plot: `figure_legend()` is the first ordinary layer with it, whether
+its legend is shown or not (hiding it must not bring the other legends back),
+and `set_legend_whole_figure` keeps it on one legend at most. It goes with its
+plot when that is deleted. `draw_on` then collects the entries of every plot,
+sorts them by layer, merges the equal ones and paints the holder's box after the
+last panel. Two entries share a line when they read the same text (typed or
+literal) and have the same `legend::SampleLook` (what `series_key` draws: bar
+fill, or line and symbol specs, and the broken state) and come from different
+plots. `DrawnLegendRow::also` holds the other curves of a merged line.
 
 Legend box (#507): `LegendSpec` carries the frame (shown, colour, thickness in
 pt), the background (empty = the panel's, else `#RRGGBB[AA]`), the number of

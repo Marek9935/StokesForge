@@ -203,7 +203,7 @@ the tree, level with the layers, and under each layer a "Titles and Legend" cate
 selectable), collapsed by default. The rows are one selection kind across layers (#732, `ObjectRef::Text`): Ctrl and Shift build a set, Delete and Hide hide it, Reset Position puts back its moved members, each in one history entry. `object_manager::linked_texts` gives the rows
 and their order: layer title, axis titles (the sides of `axis_sides`, named where
 the axis is drawn), legend, colour bar. A title is listed when its text is not
-empty, the legend when the layer has a series, the colour bar when it is set;
+empty, the legend on the ordinary layer of a plot that has a series (greyed with the reason while another legend lists the whole figure, #775), the colour bar when it is set;
 hidden ones are listed, unticked. A row is labelled by its role, its text is the
 tooltip. A click selects the text in the figure, Delete hides it and keeps its
 text, also while its category is collapsed or the titles are not listed. While listed, they count in the
@@ -313,7 +313,7 @@ The menu of a curve and of a series group has the tick **Show in Legend** (#757,
 `show_in_legend_entry`, also painted on a legend entry, where it takes the whole
 selection when the line's curve is in it): one
 `Action::SetSeriesLegendShown` over the selected curves, or the members of the
-selected groups; the menu stays open. No Object Manager row marks a curve left
+selected groups; a layer node has the same tick for all its curves (#775). The menu stays open. No Object Manager row marks a curve left
 out of the legend.
 
 Drag and drop of a series changes its rank in the group of its layer, with a before/after marker on the targeted

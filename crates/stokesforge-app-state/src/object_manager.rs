@@ -68,7 +68,13 @@ pub fn linked_texts(spec: &PlotSpec, panel: usize) -> Vec<TextTarget> {
             .map(|side| TextTarget::AxisTitle { panel, side }),
     );
     texts.retain(|text| text.text(spec).is_some_and(|text| !text.is_empty()));
-    if !layer.series.is_empty() {
+    // The legend row sits under the plot's ordinary layer (#775), also while
+    // the figure's legend replaces it (greyed, with the reason).
+    let listed = (0..spec.panels.len()).any(|index| {
+        (spec.plot_base(index) == panel || spec.legend_of(index) == panel)
+            && !spec.panels[index].series.is_empty()
+    });
+    if spec.plot_base(panel) == panel && listed {
         texts.push(TextTarget::Legend { panel });
     }
     if layer.color_bar.is_some() {
@@ -336,6 +342,11 @@ impl VisibilityTarget {
     pub fn blocked_reason(self, spec: &PlotSpec) -> Option<String> {
         match self {
             Self::Axis(axis) => axis.side_use(spec).reason(),
+            Self::Text(TextTarget::Legend { panel })
+                if spec.figure_legend().is_some_and(|holder| holder != panel) =>
+            {
+                Some(crate::tr!("disabled-legend-in-figure-legend"))
+            }
             _ => None,
         }
     }
@@ -967,8 +978,11 @@ pub fn object_tree_of_spec(
                         .enumerate()
                         .map(|(rank, s)| {
                             let target = SeriesRef::new(index, rank);
-                            let (label, label_fallback) =
-                                crate::state::series_list_entry(tree, s, &panel.legend.text);
+                            let (label, label_fallback) = crate::state::series_list_entry(
+                                tree,
+                                s,
+                                spec.legend_text_of(index),
+                            );
                             SeriesRow {
                                 target,
                                 label,
@@ -1168,24 +1182,22 @@ mod tests {
     #[test]
     fn a_parent_only_accounts_for_displayed_children() {
         use crate::object_manager::{Shown, VisibilityTarget as T};
-        use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, TextTarget};
+        use stokesforge_plot::{PanelSpec, Panels, TextTarget};
         let mut base = PanelSpec::at(0, 0);
         base.series.push(SeriesSpec::new(NodeId::from_raw(900)));
-        let mut upper = PanelSpec::overlay_on(&base, OverlaySpec::default());
-        upper.series.push(SeriesSpec::new(NodeId::from_raw(901)));
-        let mut spec = PlotSpec::empty("Test").with_panels(Panels::new(vec![base, upper]));
+        base.legend.visible = false;
+        let mut spec = PlotSpec::empty("Test").with_panels(Panels::new(vec![base]));
         spec.title = String::new();
-        // The legend of layer 2 is hidden at creation.
-        let legend = T::Text(TextTarget::Legend { panel: 1 });
+        let legend = T::Text(TextTarget::Legend { panel: 0 });
         assert_eq!(legend.value(&spec), Some(false));
-        for parent in [T::Graph, T::Panel(1)] {
+        for parent in [T::Graph, T::Panel(0)] {
             let shown = parent.visibility_shown(&spec, Shown::BASE);
             assert!(shown.checked && !shown.mixed, "{parent:?}");
         }
         // Unchecking then rechecking the parent leaves the text in its state.
-        assert!(T::Panel(1).set_shown(&mut spec, false, Shown::BASE));
+        assert!(T::Panel(0).set_shown(&mut spec, false, Shown::BASE));
         assert_eq!(legend.value(&spec), Some(false));
-        assert!(T::Panel(1).set_shown(&mut spec, true, Shown::BASE));
+        assert!(T::Panel(0).set_shown(&mut spec, true, Shown::BASE));
         assert_eq!(legend.value(&spec), Some(false));
     }
 

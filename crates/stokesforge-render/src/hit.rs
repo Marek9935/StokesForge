@@ -587,6 +587,7 @@ mod tests {
             anchored: false,
         }];
         let cell = |series, center_x, center_y| DrawnLegendRow {
+            also: Vec::new(),
             curve: SeriesRef::new(0, series),
             center_x,
             width: 100.0,
@@ -651,6 +652,7 @@ mod tests {
         ];
         plot.panels[0].legend_rows = vec![
             DrawnLegendRow {
+                also: Vec::new(),
                 curve: SeriesRef::new(0, 0),
                 center_x: 380.0,
                 width: 100.0,
@@ -660,6 +662,7 @@ mod tests {
             // The line of a curve of an axis layer (#771): its own layer,
             // in the legend of layer 0.
             DrawnLegendRow {
+                also: Vec::new(),
                 curve: SeriesRef::new(1, 3),
                 center_x: 380.0,
                 width: 100.0,

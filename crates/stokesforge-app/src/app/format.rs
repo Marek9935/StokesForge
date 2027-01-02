@@ -932,13 +932,17 @@ impl StokesForgeApp {
             .unwrap_or(stokesforge_render_egui::FontSet::default().sans_family_name());
         let (bold, italic) = (font.is_bold(), font.is_italic());
         let names = match target {
-            TextTarget::Legend { panel } => spec.panels.get(panel).map(|p| &p.series),
-            _ => None,
+            TextTarget::Legend { panel } => spec
+                .listed_layers(panel)
+                .into_iter()
+                .filter_map(|layer| spec.panels.get(layer))
+                .flat_map(|p| &p.series)
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
         };
         let note = note_for(family, bold, italic).or_else(|| {
             names
                 .into_iter()
-                .flatten()
                 .filter(|s| !stokesforge_render_egui::formula::local_text_overrides(&s.name).font)
                 .flat_map(|s| styles_in(&s.name, 0..s.name.chars().count()))
                 .find_map(|(b, i)| note_for(family, b || bold, i || italic))

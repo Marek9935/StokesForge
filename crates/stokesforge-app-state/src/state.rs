@@ -2183,6 +2183,8 @@ pub enum Action {
         graph: NodeId,
         /// The series.
         series: SeriesRef,
+        /// The other series of the same merged legend line (#775), renamed too.
+        also: Vec<stokesforge_plot::SeriesRef>,
         /// Its new name in the legend.
         name: String,
     },
@@ -2740,8 +2742,8 @@ pub fn series_list_label(
 /// the graph legend, [`stokesforge_core::series_label`] (single source, issue
 /// #25). It is what the legend-entry name editor starts from.
 ///
-/// `text` is the « Text from » setting of the legend of the panel that holds
-/// the series (#499).
+/// `text` is the « Text from » setting of the legend that shows the series,
+/// `PlotSpec::legend_text_of` of its layer (#499, #775).
 pub fn series_legend_label(
     tree: &Tree,
     series: &stokesforge_plot::SeriesSpec,
@@ -8587,6 +8589,9 @@ impl AppState {
                 self.open_plot_settings(graph, tab, axis, section);
                 if let Some(edit) = self.plot_edit.as_mut() {
                     edit.selected_panel = panel;
+                    // The object chose the layer: the active one must not
+                    // replace it when it is the first (`init_plot_edit_panel`).
+                    edit.panel_initialized |= target != T::Graph;
                     if let Some(series) = series {
                         edit.selected_series = series;
                     }
@@ -8828,11 +8833,17 @@ impl AppState {
             Action::SetLegendEntryName {
                 graph,
                 series,
+                also,
                 name,
             } => self.edit_plot_object(graph, PlotEditKind::RenameSeries, |spec| {
-                spec.series_at_mut(series)
-                    .map(|series| series.name = name)
-                    .is_some()
+                let mut found = false;
+                for target in std::iter::once(series).chain(also) {
+                    if let Some(curve) = spec.series_at_mut(target) {
+                        curve.name.clone_from(&name);
+                        found = true;
+                    }
+                }
+                found
             }),
             Action::SetMaxFileMb(megabytes) => {
                 if let Err(error) = self.object_manager_preferences.save_max_file_mb(megabytes) {

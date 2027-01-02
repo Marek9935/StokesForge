@@ -98,7 +98,7 @@ To remove a whole group, select the group in the Object Manager and press <kbd>D
 
 To hide a series without deleting it, clear its visibility box in the Object Manager, or right-click it and choose **Hide**. A hidden series is left out of the legend and of the automatic axis limits.
 
-To keep a series on the graph but take it out of the legend, right-click it (on the figure or in the Object Manager) and untick **Show in Legend**. With several series selected, all of them change at once; on a series group, all its members do. Right-click the curve again to tick it back.
+To keep a series on the graph but take it out of the legend, right-click it (on the figure or in the Object Manager) and untick **Show in Legend**. With several series selected, all of them change at once; on a series group, all its members do. Right-click the curve again to tick it back. The same tick is on a layer in the Object Manager (right-click its row): it adds or removes all the curves of that layer at once.
 
 Deleting a series never deletes the columns of the workbook.
 
@@ -130,7 +130,7 @@ While the window is open, your changes show on the graph at once. Click **OK** t
 | **Layer 1**, **Layer 2**… | The plot area of the layer: **Layer title**, **Layer title size**, vertical and horizontal **Gridlines**; in **Free** placement, its position, size and **Layer Background** |
 | **Bottom Axis**, **Left Axis**, **Right Axis**, **Top Axis** | One axis of the layer, with the sub-pages **Axis**, **Scale**, **Ticks** and **Labels** |
 | **Reference lines** | The reference lines of the Bottom, Left and Right axes of the layer |
-| **Legend** | **Show legend**, **Position**, **Text from**, the **Text**, **Frame** and **Layout** settings of the layer |
+| **Legend** | **Show legend**, **Position**, **List curves of** (with several plots), **Text from**, the **Text**, **Frame** and **Layout** settings of the legend |
 | **Color bar** | The color bar of the layer |
 | **Theme** | The theme the graph follows, the themes as tiles (a click shows the theme on the graph), **Save Graph as Theme…** and **Manage themes…** |
 
@@ -401,6 +401,10 @@ A top mirror axis can also show a **second unit computed from the bottom axis**,
 
 ## Legend
 
+A graph area with its axes, plus the layers overlaid on it (a right Y axis, for instance), is one plot, and **a plot has one legend**. It lists the curves of all its layers; an overlaid layer has no legend of its own. To take a curve out of it, untick **Show in Legend** (see [above](#delete-or-hide-a-series)). The legend's settings are the same whichever layer is active, and every line reads the same **Text from** setting, curves of the right axis included.
+
+With several plots side by side, each has its own legend. **List curves of**, on the Legend page, changes that: **This plot** (the default) or **Whole figure**. A **Whole figure** legend lists the curves of every plot, in the order of the layers, and the other legends are not drawn while it is on; switch it back to **This plot** and they return as they were. Only one legend of a figure can be set to **Whole figure**. In it, curves of different plots that read the same text and have the same line sample (line, color, width and symbol) share one line, so a sample measured in two plots appears once; two curves of one plot never do. **Show in Legend** and renaming on such a line act on all its curves. Hiding that legend hides it: the other legends do not come back. Deleting its plot takes the setting with it, and the other legends return.
+
 The **Legend** page has **Show legend** and **Position**: **Top left**, **Top right**, **Bottom left** or **Bottom right**.
 
 **Bold** and **Italic** of the **Text format** toolbar, with the legend selected, apply to the whole legend. To make one entry bold or italic, double-click it and select its text.
@@ -417,7 +421,7 @@ The **Layout** section has **Columns**, **Row gap (pt)**, **Column gap (pt)** an
 
 Each entry shows the name of its series. To rename a series, double-click its entry in the legend, whichever Y axis its curve is on, and type the new name. An empty name goes back to the column name.
 
-**Text from** chooses which header row of the worksheet gives the text of every entry: **Long Name** (the default; an empty long name shows the short name), **Comments**, **x'**, **Units**, **Short Name**, **Long Name (Units)**, **Long Name, Comments**, or **Custom…**. The choice applies to all the series of the layer.
+**Text from** chooses which header row of the worksheet gives the text of every entry: **Long Name** (the default; an empty long name shows the short name), **Comments**, **x'**, **Units**, **Short Name**, **Long Name (Units)**, **Long Name, Comments**, or **Custom…**. The choice applies to every line of the legend.
 
 - A name you typed for a series still wins.
 - The lists (Object Manager, series list of Graph Properties, curve list of an extension panel) show each name as plain text, as the legend renders it: variables replaced, formatting removed. If the chosen row is empty for a column, its entry is empty (its line or symbol stays). These lists then show the column in grey, as `(empty) Sheet1 B`, so the row stays recognisable. A typed name that Typst cannot read is listed as typed.
@@ -691,6 +695,7 @@ A graph saved with version 1.2 or earlier, with curves on the right Y axis, open
 
 - the curves on the right are drawn above all the curves on the left;
 - the legend lists the curves on the left first, then those on the right;
+- a graph from 2.0 or earlier where only the right layer's legend was shown opens with that legend on the plot, listing the same curves (an axis layer no longer has a legend), and the right curves' text follows the plot's **Text from**;
 - a right axis whose curves are all hidden stays drawn;
 - a curve whose right axis was hidden uses its own scale again, instead of the left one;
 - a group with curves on both sides shows as two groups with the same name;
@@ -718,7 +723,7 @@ To delete a layer, right-click its node in the Object Manager and choose **Delet
 
 ## The Object Manager
 
-The Object Manager lists the content of the active graph as a tree: the graph title, layers, series groups, series, axes, titles and legends, and free objects. Set it up from the **View ▸ Object Manager** menu.
+The Object Manager lists the content of the active graph as a tree: the graph title, layers, series groups, series, axes, titles and legends, and free objects. A plot's legend is listed under its first layer; while another legend lists the whole figure, its visibility box is greyed, with the reason. Set it up from the **View ▸ Object Manager** menu.
 
 <img src="../images/interface-object-manager-series.png" alt="The Object Manager for Graph1 with the series Sample µ1 selected." width="300">
 

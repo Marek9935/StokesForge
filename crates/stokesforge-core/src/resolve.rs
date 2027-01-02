@@ -792,15 +792,20 @@ fn conform_error_values(values: Arc<Vec<f64>>, n: usize) -> ResolvedValues {
     ResolvedValues::new(Arc::new(padded), n)
 }
 
-/// Resolves all the series of a panel, in order.
+/// Resolves all the series of a panel, in order, read by its own text
+/// setting. [`resolve_spec`] reads that of the legend that shows them.
 pub fn resolve_panel<'s>(tree: &Tree, panel: &'s PanelSpec) -> ResolvedPanel<'s> {
+    resolve_panel_in(tree, panel, &panel.legend.text)
+}
+
+fn resolve_panel_in<'s>(tree: &Tree, panel: &'s PanelSpec, text: &LegendText) -> ResolvedPanel<'s> {
     ResolvedPanel {
         spec: panel,
         series: panel
             .series
             .iter()
             .map(|series| {
-                let mut resolved = resolve_series_in(tree, series, &panel.legend.text);
+                let mut resolved = resolve_series_in(tree, series, text);
                 resolved.value = panel
                     .color_bar
                     .as_ref()
@@ -820,7 +825,8 @@ pub fn resolve_spec<'s>(tree: &Tree, spec: &'s PlotSpec) -> ResolvedPlot<'s> {
     let mut panels: Vec<ResolvedPanel<'s>> = spec
         .panels
         .iter()
-        .map(|panel| resolve_panel(tree, panel))
+        .enumerate()
+        .map(|(index, panel)| resolve_panel_in(tree, panel, spec.legend_text_of(index)))
         .collect();
     // The graph may waive the warning for out-of-date series (#198).
     if !spec.stale_warning {
@@ -1811,5 +1817,50 @@ mod tests {
             node.kind(),
             crate::node::NodeKind::Graph { meta, .. } if *meta == WindowMeta::default()
         ));
+    }
+
+    /// #775: every line reads « Text from » of the legend that shows it, an
+    /// axis layer's curve that of its plot, every plot's that of the figure's
+    /// legend. A typed name stays. Witness: `resolve_spec` reading each
+    /// panel's own setting.
+    #[test]
+    fn every_line_reads_the_text_setting_of_its_legend() {
+        use stokesforge_plot::{LegendTextFrom, OverlaySpec, PanelSpec, Panels, PlotSpec};
+        let mut project = Project::new("Legend").expect("project");
+        let root = project.root();
+        let book = project.add_workbook(root, Some("B")).expect("book");
+        let sheet = project.tree().children(book).expect("sheet")[0];
+        let y = project
+            .add_column(sheet, None, Some("Y"), Column::from_f64(&[1.0]))
+            .expect("column");
+        let curve = || SeriesSpec::new(y);
+        let mut base = PanelSpec::at(0, 0);
+        base.series = vec![curve()];
+        base.legend.text.from = LegendTextFrom::Custom;
+        base.legend.text.template = "base".into();
+        let mut axis = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        axis.series = vec![curve(), curve()];
+        axis.series[1].name = "typed".into();
+        axis.legend.text.from = LegendTextFrom::Custom;
+        axis.legend.text.template = "axis".into();
+        let mut other = PanelSpec::at(0, 1);
+        other.series = vec![curve()];
+        let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, axis, other]));
+        let texts = |spec: &PlotSpec| -> Vec<String> {
+            resolve_spec(project.tree(), spec)
+                .panels
+                .iter()
+                .flat_map(|panel| &panel.series)
+                .map(|series| match &series.label {
+                    SeriesLabel::Template { template, .. } => template.clone(),
+                    SeriesLabel::Typed { name, .. } => name.clone(),
+                    SeriesLabel::Text(text) => text.clone(),
+                    _ => String::new(),
+                })
+                .collect()
+        };
+        assert_eq!(texts(&spec), ["base", "base", "typed", "Y"]);
+        spec.set_legend_whole_figure(0, true);
+        assert_eq!(texts(&spec), ["base", "base", "typed", "base"]);
     }
 }

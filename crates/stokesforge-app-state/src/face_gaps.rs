@@ -88,7 +88,7 @@ pub fn face_gaps(spec: &PlotSpec) -> Vec<FaceGapNote> {
     };
     const REGULAR: (bool, bool) = (false, false);
     check(&spec.title, spec.title_font.resolved_family(graph), REGULAR);
-    for panel in spec.panels.iter() {
+    for (index, panel) in spec.panels.iter().enumerate() {
         check(
             &panel.title,
             panel.title_font.resolved_family(graph),
@@ -107,10 +107,12 @@ pub fn face_gaps(spec: &PlotSpec) -> Vec<FaceGapNote> {
                 REGULAR,
             );
         }
-        let legend = &panel.legend.font;
+        // The names are drawn by the legend that lists the layer (#775).
+        let holder = &spec.panels[spec.legend_of(index)].legend;
+        let legend = &holder.font;
         let legend_family = legend.resolved_family(graph);
         // A hidden legend draws nothing: its flags ask for nothing.
-        let shown = panel.legend.visible;
+        let shown = holder.visible;
         let legend_style = (shown && legend.is_bold(), shown && legend.is_italic());
         for series in &panel.series {
             check(&series.name, legend_family, legend_style);
@@ -143,9 +145,14 @@ pub fn face_gaps(spec: &PlotSpec) -> Vec<FaceGapNote> {
     }
     // The flags of a whole legend or colour bar, drawn even where no name is
     // typed. Asked after the markup: `check` holds `ask` until here.
-    for panel in spec.panels.iter() {
+    for (index, panel) in spec.panels.iter().enumerate() {
         let legend = &panel.legend.font;
-        if panel.legend.visible && !panel.series.is_empty() {
+        // Only a plot's legend lists anything (#775).
+        let lists = spec
+            .listed_layers(index)
+            .into_iter()
+            .any(|layer| !spec.panels[layer].series.is_empty());
+        if panel.legend.visible && lists {
             ask(
                 legend.resolved_family(graph),
                 legend.is_bold(),

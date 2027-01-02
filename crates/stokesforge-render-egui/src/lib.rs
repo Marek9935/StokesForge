@@ -1961,32 +1961,50 @@ impl GraphView {
             .texts
             .iter()
             .find(|text| matches!(text.target, TextTarget::Legend { .. }))?;
-        let line = panel.legend_rows.iter().find(|line| line.curve == curve)?;
+        let line = panel
+            .legend_rows
+            .iter()
+            .find(|line| line.curves().any(|listed| listed == curve))?;
         self.figure_box_to_screen(
             (line.center_x, line.center_y),
             (line.width.round() as u32, line.height.round() as u32),
         )
     }
 
-    /// The layers whose drawn legend has a line for `curve`, its own layer
-    /// first: a curve of an axis layer is listed by the legend of the layer
-    /// under it, and also by its own when that one is shown (#771).
-    pub fn legends_listing(&self, curve: stokesforge_plot::SeriesRef) -> Vec<usize> {
-        let mut legends: Vec<usize> = self
-            .last
+    /// The layer whose drawn legend has a line for `curve`: a plot has one
+    /// legend, which may be the figure's (#775).
+    pub fn legend_listing(&self, curve: stokesforge_plot::SeriesRef) -> Option<usize> {
+        self.last
             .iter()
             .flat_map(|last| &last.panels)
-            .filter(|drawn| drawn.legend_rows.iter().any(|line| line.curve == curve))
+            .find(|drawn| {
+                drawn
+                    .legend_rows
+                    .iter()
+                    .any(|line| line.curves().any(|listed| listed == curve))
+            })
             .map(|drawn| drawn.index)
-            .collect();
-        legends.sort_by_key(|&legend| legend != curve.panel);
-        legends
     }
 
-    /// Outlines every legend line of each curve of `series`, slightly inside
+    /// Every curve of the line of `curve` in the legend of layer `legend`,
+    /// `curve` alone when it is not drawn there (#775).
+    pub fn legend_line_curves(
+        &self,
+        legend: usize,
+        curve: stokesforge_plot::SeriesRef,
+    ) -> Vec<stokesforge_plot::SeriesRef> {
+        self.last
+            .iter()
+            .flat_map(|last| &last.panels)
+            .filter(|drawn| drawn.index == legend)
+            .flat_map(|drawn| &drawn.legend_rows)
+            .find(|line| line.curves().any(|listed| listed == curve))
+            .map_or_else(|| vec![curve], |line| line.curves().collect())
+    }
+
+    /// Outlines the legend line of each curve of `series`, slightly inside
     /// its entry cell, clipped to the figure (#757): what the open menu of a
-    /// legend line aims at. A curve listed by two legends (#771) gets both; one
-    /// with no line drawn gets none. The caller paints it each frame: no
+    /// legend line aims at. A curve with no line drawn gets none. The caller paints it each frame: no
     /// selection, no state.
     pub fn paint_legend_marks(&self, painter: &Painter, series: &[stokesforge_plot::SeriesRef]) {
         let Some(display) = self.display_rect else {
@@ -1994,7 +2012,7 @@ impl GraphView {
         };
         let painter = painter.with_clip_rect(display);
         for &curve in series {
-            for legend in self.legends_listing(curve) {
+            if let Some(legend) = self.legend_listing(curve) {
                 if let Some((center, size)) = self.legend_entry_screen_box(legend, curve) {
                     painter.rect_stroke(
                         Rect::from_center_size(center, size).shrink(1.0),
