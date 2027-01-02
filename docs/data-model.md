@@ -405,7 +405,7 @@ PlotSpec
 └── panels : PanelSpec           (row/column grid, at least one panel; cells added and deleted from the interface, #357)
     ├── title
     ├── bottom / left / right / top → AxisSpec  (one free title text, scale, limits, grid; `unit` is legacy, empty after load, #506)
-    ├── legend : LegendSpec
+    ├── legend : LegendSpec      (drawn from the ordinary layer of a plot only, #775: docs/rendering.md § One legend per plot)
     ├── series : SeriesSpec
     │   ├── y : NodeId, x / x_error / y_error : Option<NodeId>
     │   ├── row : Option<usize>   ("row" series, #166: see below)

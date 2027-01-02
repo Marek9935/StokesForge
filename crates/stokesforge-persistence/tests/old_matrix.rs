@@ -31,9 +31,9 @@ fn every_witness_file_opens_without_its_matrix() {
     for entry in std::fs::read_dir(&witnesses).expect("witnesses") {
         let entry = entry.expect("entry");
         let path = entry.path().join("project.stf");
-        // Format 2 (#784) is younger than the matrix object: its witness never
-        // held one.
-        if !path.exists() || entry.file_name() == "v2" {
+        // The current witnesses (`v1`, `v2`) are written by this version, which
+        // writes no matrix.
+        if !path.exists() || ["v1", "v2"].iter().any(|v| entry.file_name() == *v) {
             continue;
         }
         let body: rmpv::Value = rmp_serde::from_slice(&read(&path)[8..]).expect("body");

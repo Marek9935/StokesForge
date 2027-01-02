@@ -1809,6 +1809,10 @@ pub(crate) struct LegendSpecRecord {
     pub(crate) column_gap: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) swatch_length: Option<f64>,
+    /// `LegendSpec::whole_figure` (#775); not written when false, which is
+    /// how every older file reads.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) whole_figure: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -1847,6 +1851,7 @@ impl Default for LegendSpecRecord {
             row_gap: None,
             column_gap: None,
             swatch_length: None,
+            whole_figure: false,
         }
     }
 }

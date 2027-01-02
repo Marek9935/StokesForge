@@ -622,6 +622,7 @@ fn strip_panel(panel: &mut PanelSpec) {
     panel.legend.offset = None;
     panel.legend.legacy_anchor = None;
     panel.legend.text.row_column = None;
+    panel.legend.whole_figure = false;
     for side in SIDES {
         let axis = panel.axis_mut(side);
         axis.title_anchor = None;
@@ -823,6 +824,7 @@ fn apply_color_bar(to: &mut ColorBarSpec, from: &ColorBarSpec) {
 fn apply_panel(
     target: &mut PanelSpec,
     theme: &PanelSpec,
+    theme_legend: &LegendSpec,
     families: ThemeFamilies,
     rule: ColourRule,
     first_rank: usize,
@@ -832,8 +834,8 @@ fn apply_panel(
     }
     if families.contains(ThemeFamily::Texts) {
         target.title = theme.title.clone();
-        target.legend.text.from = theme.legend.text.from.clone();
-        target.legend.text.template = theme.legend.text.template.clone();
+        target.legend.text.from = theme_legend.text.from.clone();
+        target.legend.text.template = theme_legend.text.template.clone();
         if let (Some(bar), Some(source)) = (&mut target.color_bar, &theme.color_bar) {
             bar.title = source.title.clone();
         }
@@ -859,13 +861,18 @@ fn apply_panel(
     if families.contains(ThemeFamily::Legend) {
         apply_legend(
             &mut target.legend,
-            &theme.legend,
+            theme_legend,
             rule.copies(families, ThemeFamily::Legend),
         );
     } else if rule == ColourRule::Copy {
-        target.legend.color = theme.legend.color.clone();
-        target.legend.frame_color = theme.legend.frame_color.clone();
-        target.legend.background = theme.legend.background.clone();
+        target.legend.color = theme_legend.color.clone();
+        target.legend.frame_color = theme_legend.frame_color.clone();
+        target.legend.background = theme_legend.background.clone();
+    }
+    // An axis layer has no legend (#775); the font stored there is still what
+    // a colour bar of that layer follows.
+    if target.overlay.is_some() {
+        target.legend.visible = false;
     }
     if families.contains(ThemeFamily::Curves) {
         if !theme.series.is_empty() {
@@ -1060,7 +1067,14 @@ impl PlotSpec {
         let first = self.first_curve_ranks();
         for (i, (panel, first)) in self.panels.iter_mut().zip(first).enumerate() {
             if let Some(source) = mapped(i, count) {
-                apply_panel(panel, &style.panels[source], families, rule, first);
+                // A plot's legend (#775) takes the look of the legend of the
+                // theme layer's plot, never that of one of its axis layers.
+                let legend = if panel.overlay.is_some() {
+                    &style.panels[source].legend
+                } else {
+                    &style.panels[style.plot_base(source)].legend
+                };
+                apply_panel(panel, &style.panels[source], legend, families, rule, first);
             }
         }
     }
@@ -1357,6 +1371,7 @@ fn every_field_has_a_family(
         row_gap: _,       // Legend
         column_gap: _,    // Legend
         swatch_length: _, // Legend
+        whole_figure: _,  // never: which curves the legend lists, a layout choice (#775)
     } = legend;
     let crate::LegendText {
         from: _,       // never part (Texts)
@@ -1415,6 +1430,22 @@ mod tests {
 
     fn theme_of(spec: &PlotSpec) -> GraphTheme {
         GraphTheme::capture("theme", spec)
+    }
+
+    /// #775: a theme never shows the legend of an axis layer, even one stored
+    /// as shown (a file would read it back as the plot's legend). Witness: the
+    /// `target.overlay` branch of `apply_panel` removed.
+    #[test]
+    fn a_theme_leaves_no_axis_legend_shown() {
+        let mut base = crate::PanelSpec::at(0, 0);
+        base.legend.visible = false;
+        let mut axis = crate::PanelSpec::overlay_on(&base, crate::OverlaySpec::new(false, true));
+        axis.legend.visible = true;
+        let mut spec = PlotSpec::empty("t").with_panels(vec![base, axis]);
+        let theme = theme_of(&spec);
+        spec.apply_theme_families(&theme, ThemeFamilies::all());
+        assert!(!spec.panels[0].legend.visible);
+        assert!(!spec.panels[1].legend.visible);
     }
 
     fn styled() -> PlotSpec {

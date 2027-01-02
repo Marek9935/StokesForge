@@ -7,8 +7,7 @@
 //!
 //! - **read back**: the file reads back and gives the expected project, with
 //!   its view tables and a clean report;
-//! - **drift**: saving the project gives exactly the bytes of the file, less the
-//!   retired matrix node it holds (#785). A
+//! - **drift**: saving the project gives exactly the bytes of the file. A
 //!   change to the written format therefore goes through a decision: the
 //!   version number goes up (the old witness freezes in its `vN/` folder), or
 //!   the change is additive and the witness is regenerated.
@@ -52,7 +51,7 @@ fn v2_file() -> PathBuf {
 /// [`witness_project`] and a transposed sheet that follows an X value: what
 /// makes a file of format 2.
 fn witness_v2_project() -> (Project, ViewTables) {
-    let (mut project, views) = witness_project();
+    let (mut project, views) = current_witness_project();
     let root = project.root();
     let book = project
         .add_workbook(root, Some("Cinétique"))
@@ -619,8 +618,27 @@ fn witness_project() -> (Project, ViewTables) {
     )
 }
 
+/// [`witness_project`] with the keys newer than the frozen witnesses: Fig1's
+/// legend lists the whole figure (#775).
+fn current_witness_project() -> (Project, ViewTables) {
+    let (mut project, views) = witness_project();
+    let root = project.root();
+    let graph = project
+        .tree()
+        .child_by_name(root, "Fig1")
+        .expect("read")
+        .expect("Fig1");
+    let mut spec = match project.tree().node(graph).expect("node").kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => spec.clone(),
+        other => panic!("expected a graph, got {other:?}"),
+    };
+    spec.set_legend_whole_figure(0, true);
+    project.set_plot_spec(graph, spec).expect("spec set");
+    (project, views)
+}
+
 fn witness_project_bytes() -> Vec<u8> {
-    bytes_of(witness_project())
+    bytes_of(current_witness_project())
 }
 
 fn bytes_of((project, views): (Project, ViewTables)) -> Vec<u8> {
@@ -675,7 +693,7 @@ fn the_v2_witness_reads_back_and_is_what_is_written() {
 
 #[test]
 fn the_v1_witness_reads_back_and_gives_the_expected_project() {
-    assert_reads_as_the_witness_project(&v1_file());
+    assert_reads_as(&v1_file(), current_witness_project());
 }
 
 /// The V1 witness as it was before right axis layers (#769): Fig1 holds a
@@ -941,13 +959,8 @@ fn a_file_written_before_the_graph_text_settings_reads_back_unchanged() {
 #[test]
 fn the_written_format_does_not_drift_without_a_version_change() {
     let file = std::fs::read(v1_file()).expect("witness present");
-    let (expected, removed) = common::without_the_matrix(&file);
-    // The one difference with the file: the matrix of the witness (#785), its
-    // record and its entry in the root. A regeneration of the witness drops
-    // them: this step then goes.
-    assert_eq!(removed, 1);
     assert!(
-        witness_project_bytes() == expected,
+        witness_project_bytes() == file,
         "the written format changed: if intended, bump the version number \
          (removal, rename, change of meaning) or regenerate the witness \
          (addition), see docs/persistence.md, « Version rule »"
@@ -1537,5 +1550,62 @@ fn a_file_written_before_the_linear_combination_reads_back_without_one() {
     assert_eq!(
         current.tree().calculations().len(),
         read_back.tree().calculations().len() + 1
+    );
+}
+
+/// A file written when axis layers had legends of their own (#775): its plot's
+/// legend is hidden and that of the right axis layer is shown, bottom left on
+/// two columns. It reads back with that legend moved to the plot, the same
+/// lines listed and the axis legend hidden.
+#[test]
+fn a_file_with_only_an_axis_legend_shown_reads_back_with_it_on_the_plot() {
+    let path = witnesses_dir()
+        .join("v1-before-plot-legend")
+        .join("axis-legend.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let spec = read_back
+        .tree()
+        .iter()
+        .find_map(|(_, node)| match node.kind() {
+            stokesforge_core::NodeKind::Graph { spec, .. } => Some(spec),
+            _ => None,
+        })
+        .expect("one graph");
+    let (base, layer) = (&spec.panels[0], &spec.panels[1]);
+    assert!(base.legend.visible && !layer.legend.visible);
+    assert_eq!(
+        (base.legend.position, base.legend.columns),
+        (stokesforge_plot::LegendPosition::BottomLeft, 2)
+    );
+    assert!(!base.series[0].show_in_legend);
+    assert!(layer.series[0].show_in_legend);
+    assert!(spec.figure_legend().is_none());
+}
+
+/// The V1 witness as it was before one legend per plot (#775): no legend lists
+/// the whole figure, and its right axis layer still stored the text setting of
+/// the legend it never showed. It reads back with both, unread.
+#[test]
+fn a_file_written_before_one_legend_per_plot_reads_back() {
+    let (mut project, views) = witness_project();
+    let root = project.root();
+    let graph = project
+        .tree()
+        .child_by_name(root, "Fig1")
+        .expect("read")
+        .expect("Fig1");
+    let mut spec = match project.tree().node(graph).expect("node").kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => spec.clone(),
+        other => panic!("expected a graph, got {other:?}"),
+    };
+    let text = spec.panels[0].legend.text.clone();
+    spec.panels.get_mut(1).expect("the axis layer").legend.text = text;
+    project.set_plot_spec(graph, spec).expect("spec set");
+    assert_reads_as(
+        &witnesses_dir()
+            .join("v1-before-plot-legend")
+            .join("project.stf"),
+        (project, views),
     );
 }

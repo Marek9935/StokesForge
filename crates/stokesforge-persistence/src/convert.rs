@@ -664,6 +664,7 @@ impl From<&LegendSpec> for LegendSpecRecord {
             row_gap: value.row_gap,
             column_gap: value.column_gap,
             swatch_length: value.swatch_length,
+            whole_figure: value.whole_figure,
         }
     }
 }
@@ -699,6 +700,7 @@ impl From<LegendSpecRecord> for LegendSpec {
             row_gap: value.row_gap,
             column_gap: value.column_gap,
             swatch_length: value.swatch_length,
+            whole_figure: value.whole_figure,
         }
     }
 }
@@ -1168,7 +1170,7 @@ pub(crate) fn record_to_plot_spec(record: PlotSpecRecord) -> Result<PlotSpec, Co
         .into_iter()
         .map(record_to_panel_spec)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(PlotSpec {
+    let mut spec = PlotSpec {
         title: record.title,
         panels: panels.into(),
         background: record.background,
@@ -1227,7 +1229,10 @@ pub(crate) fn record_to_plot_spec(record: PlotSpecRecord) -> Result<PlotSpec, Co
             .sanitized()
         }),
         theme: record.theme.map(NodeId::from_raw),
-    })
+    };
+    // Axis layers had legends of their own before #775.
+    spec.merge_axis_legends();
+    Ok(spec)
 }
 
 /// Encodes an `f64` buffer into raw little-endian bytes, 8 bytes per

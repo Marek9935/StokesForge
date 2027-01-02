@@ -205,9 +205,9 @@ name, label and comment are lost. The reader recognises the kind by its name in
 the unknown-variant fallback ("Unknown variants" below, `drop_retired_nodes`);
 every other unknown kind is still kept and written back. The name `Matrix` is
 therefore not to be reused for a node kind. A matrix pasted from an older
-version running beside this one is dropped the same way. Every witness file holds one
-(`MBook1`) and is not edited: `tests/old_matrix.rs`, and the drift guard of
-`witness_files` states the difference.
+version running beside this one is dropped the same way. Every frozen witness file
+holds one (`MBook1`) and is not edited (`tests/old_matrix.rs`); the current
+witnesses, regenerated since, hold none.
 
 **Risk of an additive field.** It can ship in a `Z` version (1.0.1) or a `Y`
 version, without raising `FORMAT_VERSION`. But an older version that reads and
@@ -995,6 +995,25 @@ drops them when it saves. Witness `tests/witnesses/v1/project.stf`
 regenerated with every box setting non-default; unit tests in `schema.rs`
 (`a_legend_without_box_settings_reads_as_the_default`,
 `the_legend_box_round_trips_and_a_default_one_writes_nothing`).
+
+## One legend per plot: additive field and conversion (#775)
+
+`LegendSpecRecord` gained `whole_figure` (`#[serde(default,
+skip_serializing_if = "is_false")]`). **`FORMAT_VERSION` did not move.** An
+older version that saves the file again drops it.
+
+Axis layers had legends of their own: `record_to_plot_spec` (projects, clipboard
+and OLE payloads, themes) ends with `PlotSpec::merge_axis_legends`. Per plot, if
+the ordinary layer's legend is hidden and an axis layer's is shown with curves,
+the latter moves to the ordinary layer and the curves no shown legend listed get
+`show_in_legend` off, so the same lines remain; otherwise the ordinary one is
+kept. Axis legends end hidden; their other fields stay (a colour bar of that
+layer follows their font). The conversion is part of reading: no history entry.
+
+Witnesses: `tests/witnesses/v1` regenerated with a whole-figure legend (without
+the retired matrix, so `old_matrix` now skips the current witnesses);
+`v1-before-plot-legend/project.stf` is the previous one and
+`v1-before-plot-legend/axis-legend.stf` a file with only an axis legend shown.
 
 ## Colour bar: additive field (#499, step C)
 

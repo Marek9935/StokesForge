@@ -274,21 +274,7 @@ pub fn spec_has_x(spec: &PlotSpec) -> bool {
 /// The ordinary layer that `panel` covers (itself if it is ordinary):
 /// the last ordinary layer that precedes it in its cell.
 pub fn overlay_base(spec: &PlotSpec, panel: usize) -> usize {
-    let Some(target) = spec.panels.get(panel) else {
-        return panel;
-    };
-    if target.overlay.is_none() {
-        return panel;
-    }
-    (0..panel)
-        .rev()
-        .find(|index| {
-            spec.panels.get(*index).is_some_and(|candidate| {
-                candidate.overlay.is_none()
-                    && (candidate.row, candidate.column) == (target.row, target.column)
-            })
-        })
-        .unwrap_or(panel)
+    spec.plot_base(panel)
 }
 
 /// The index of the role layer numbered `layer` (2 to 4: X axis on top, Y axis

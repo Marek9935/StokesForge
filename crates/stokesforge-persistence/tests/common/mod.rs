@@ -64,28 +64,6 @@ pub fn records(body: &rmpv::Value) -> &[rmpv::Value] {
     field(body, "nodes").as_array().expect("nodes")
 }
 
-/// `file` without its matrix nodes and their entries in their folders, nothing
-/// else changed; with how many there were.
-pub fn without_the_matrix(file: &[u8]) -> (Vec<u8>, usize) {
-    let (mut body, matrices) = body_and_matrices(file);
-    let gone = |id: &rmpv::Value| id.as_u64().is_some_and(|id| matrices.contains(&id));
-    let Some(rmpv::Value::Array(nodes)) = field_mut(&mut body, "nodes") else {
-        panic!("nodes")
-    };
-    nodes.retain(|record| !gone(field(record, "id")));
-    for record in nodes {
-        let folder = field_mut(record, "kind").and_then(|kind| field_mut(kind, "Folder"));
-        if let Some(rmpv::Value::Array(children)) =
-            folder.and_then(|folder| field_mut(folder, "children"))
-        {
-            children.retain(|child| !gone(child));
-        }
-    }
-    let mut bytes = file[..8].to_vec();
-    bytes.extend(rmp_serde::to_vec_named(&body).expect("encoded"));
-    (bytes, matrices.len())
-}
-
 /// Adds such a node at the end of `parent`.
 pub fn add_old_matrix(project: &mut Project, parent: NodeId, name: &str, payload: &[u8]) -> NodeId {
     let index = project.tree().children(parent).expect("container").len();
@@ -417,6 +395,7 @@ pub fn non_trivial_spec(
             row_gap: Some(7.0),
             column_gap: Some(20.5),
             swatch_length: Some(41.0),
+            whole_figure: false,
         },
         title_color: "#aa8811".to_string(),
         // Issue #35: free texts.
@@ -485,7 +464,6 @@ pub fn non_trivial_spec(
         scale_offset: 273.15,
         ..AxisSpec::default()
     };
-    layer.legend.text = panel_a.legend.text.clone();
     layer.annotations = vec![stokesforge_plot::AnnotationSpec {
         follows_graph_size: false,
         color: "#11223344".to_string(),
