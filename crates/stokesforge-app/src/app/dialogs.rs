@@ -1203,7 +1203,17 @@ fn dialog_frame(
             }
         },
     );
-    position += header_actions.drag_delta;
+    // The one title-bar drag of the application (#802), then the dialog stays
+    // whole inside the window.
+    super::window_placement::drag_by_title(
+        ctx,
+        id.with("title_grab"),
+        &header_actions,
+        &mut position,
+        screen,
+        egui::Vec2::ZERO,
+    );
+    position = position.clamp(screen.min, (screen.max - size).max(screen.min));
     geometry = DialogGeometry {
         pos: position,
         size,
@@ -1892,6 +1902,64 @@ mod tests {
         Slot::<GeometryKey>::set(&context, id.with("geometry"), moved);
         natured_frame(&context, id, small_save(), window, Vec::new());
         assert_eq!(open_geometry(&context, id).pos, egui::pos2(100.0, 120.0));
+    }
+
+    /// #802: pushed against an edge of the window, a dialog stays there until the
+    /// pointer is back at the point it holds, on both sides and both axes.
+    /// Witness: the drag adding deltas again (the dialog leaves the edge as soon
+    /// as the pointer turns back).
+    #[test]
+    fn a_dialog_held_at_an_edge_waits_for_the_pointer_to_come_back() {
+        let context = egui::Context::default();
+        let id = egui::Id::new("stokesforge_unsaved_test");
+        let window = egui::vec2(800.0, 600.0);
+        let frame = |events: Vec<egui::Event>| {
+            natured_frame(&context, id, small_save(), window, events);
+            open_geometry(&context, id)
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let move_to = |pos| frame(vec![egui::Event::PointerMoved(pos)]).pos;
+        frame(Vec::new());
+        let start = frame(Vec::new());
+        // The title bar, in the middle of the dialog.
+        let held = egui::vec2(start.size.x / 2.0, 14.0);
+        let press = start.pos + held;
+        frame(vec![egui::Event::PointerMoved(press)]);
+        frame(vec![button(press, true)]);
+        let moved = move_to(press + egui::vec2(20.0, 10.0));
+        assert_eq!(
+            moved,
+            start.pos + egui::vec2(20.0, 10.0),
+            "witness: it drags"
+        );
+
+        let far = (window - start.size).to_pos2();
+        for (outside, edge, halfway) in [
+            (
+                egui::pos2(-200.0, -200.0),
+                egui::Pos2::ZERO,
+                held.to_pos2() - egui::vec2(30.0, 5.0),
+            ),
+            (
+                egui::pos2(1200.0, 900.0),
+                far,
+                far + held + egui::vec2(30.0, 20.0),
+            ),
+        ] {
+            assert_eq!(move_to(outside), edge, "stopped at the edge");
+            assert_eq!(move_to(halfway), edge, "not back at the held point yet");
+            let inside = egui::pos2(100.0, 90.0);
+            assert_eq!(
+                move_to(inside + held),
+                inside,
+                "the held point is under the pointer"
+            );
+        }
     }
 
     /// #562: which natures open centred and which keep their remembered position.

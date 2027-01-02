@@ -47,7 +47,10 @@ resize follows the pointer but stops at the visible edge (`bound_resize`). A
 gesture is bounded by the visible area, never by the extent, which contains the
 window itself. A geometry saved on a big screen is kept as is on a smaller one
 (no pull-in, no cap on the size): scrolling and the Project Manager reveal
-reach it. Shrinking the main window never moves a window. The rendering is
+reach it. Dialogs (Graph Properties included) drag through the same body
+(`window_placement::drag_by_title`, #802), then stay whole inside the window:
+held at an edge, they wait for the pointer to come back to the point held.
+Shrinking the main window never moves a window. The rendering is
 clipped to the visible part of the workspace (outside the fixed panels and
 the scroll bars), for drawing as for clicks: a window
 straddling the edge of the view paints and captures nothing under the Project

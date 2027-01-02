@@ -36,6 +36,10 @@ without a message, see `docs/persistence.md`).
 - **Move with Data** on the right-click of a text or a shape, and in the properties of a shape: unticked, the object stays at the same place on the plot area whatever the zoom, the axis ranges or the size of the graph, and may lie outside it. The `.stf` gains an additive field (an older version that saves the file again drops it, and shows the object at the wrong place) (#775).
 - Python scripts can transpose rows into the linked sheet: `pyst.transpose_rows(sheet, rows)` returns the sheet, its x' column and the column of each row (#777). `pyst.__api_version__` is 0.24.
 
+### Fixed
+
+- A dialog such as **Graph Properties** dragged against an edge of StokesForge now waits for the pointer to come back to the point you hold before it moves again, like workbook and graph windows (#802).
+
 ### Changed
 
 - **Import window**: left and right click on the preview open the same bar of roles, in clear groups and with a fixed layout; the right-click list of framed buttons is gone. The **File format** (Delimiter, Decimal, Thousands, Encoding) is four drop-down lists, two on a line, and **To:**, **Folder:** and **Template** are drop-down lists like the others. Rules separate the two halves and the header band, and **Unfold** sits above the line numbers (#770).
