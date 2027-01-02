@@ -244,23 +244,20 @@ fn shape_properties_ui(
         InteractiveSize::Default,
         |ui| {
             let moves = edit.draft.frame_corner.is_none();
-            let converted = transform.and_then(|transform| {
-                stokesforge_app_state::object_frame::set_shape(&transform, &edit.draft, !moves)
-            });
+            let convert = |draft: &stokesforge_plot::ShapeSpec| {
+                transform.and_then(|transform| {
+                    stokesforge_app_state::object_frame::set_shape(&transform, draft, !moves)
+                })
+            };
             let mut ticked = moves;
-            if ui
+            let toggled = ui
                 .add_enabled(
-                    converted.is_some(),
+                    convert(&edit.draft).is_some(),
                     egui::Checkbox::new(&mut ticked, tr!("action-move-with-data")),
                 )
                 .on_hover_text(tr!("action-move-with-data", "hint"))
                 .on_disabled_hover_text(tr!("error-move-with-data"))
-                .changed()
-            {
-                if let Some(converted) = converted {
-                    edit.draft = converted;
-                }
-            }
+                .changed();
             if edit.draft.frame_corner.is_some() {
                 ui.label(stokesforge_widgets::theme::secondary_text(tr!(
                     "object-fixed-coordinates"
@@ -309,6 +306,15 @@ fn shape_properties_ui(
                     &quantities::SHAPE_LINE_WIDTH,
                 );
             });
+            // Only now: the click on the tick takes the focus from a field, and
+            // the field commits its number, typed in the former unit, when it
+            // is drawn. The fields show the result on the next frame.
+            if toggled {
+                if let Some(converted) = convert(&edit.draft) {
+                    edit.draft = converted;
+                    ui.ctx().request_repaint();
+                }
+            }
         },
     );
     actions.extend(env.requests.into_iter().map(SavedColorRequest::into_action));
@@ -5833,5 +5839,201 @@ pub(super) mod tests {
             pass(2.0, true),
             "the delay is up: the window comes to the top"
         );
+    }
+
+    /// The properties window of a rectangle drawn on a plot, driven by pointer
+    /// events, the actions of each frame applied by the application's own
+    /// dispatch.
+    struct PropertiesBench {
+        session: Session,
+        app: crate::app::StokesForgeApp,
+        context: egui::Context,
+        view: GraphView,
+        graph: NodeId,
+    }
+
+    const OBJECT: ShapeRef = ShapeRef { panel: 0, index: 0 };
+
+    impl PropertiesBench {
+        fn open() -> Self {
+            let mut project = Project::new("Graph").unwrap();
+            let root = project.root();
+            let book = project.add_workbook(root, Some("Book1")).unwrap();
+            let sheet = project.tree().children(book).unwrap()[0];
+            let values: Vec<f64> = (0..=100).map(f64::from).collect();
+            let mut add = |name: &str| {
+                let column = stokesforge_core::Column::from_f64(&values);
+                project.add_column(sheet, None, Some(name), column).unwrap()
+            };
+            let (x, y) = (add("X"), add("Y"));
+            let mut panel = PanelSpec::at(0, 0);
+            panel.series.push(SeriesSpec::new_xy(x, y));
+            panel.shapes.push(ShapeSpec::new(
+                ShapeKind::Rectangle,
+                25.0,
+                30.0,
+                60.0,
+                70.0,
+            ));
+            let graph = project
+                .add_graph(root, None, PlotSpec::empty("Figure").with_panels(panel))
+                .unwrap();
+            let session = Session::spawn(project, None).unwrap();
+            let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+            let context = stokesforge_ui_testkit::context();
+            context.all_styles_mut(|style| style.animation_time = 0.0);
+            let mut bench = Self {
+                session,
+                app: crate::app::StokesForgeApp::new(state),
+                context,
+                view: GraphView::new(),
+                graph,
+            };
+            bench.settle();
+            let spec =
+                stokesforge_core::compose::current_plot_spec(bench.app.state.tree(), graph).unwrap();
+            open_shape_properties(&bench.context, &mut bench.view, &spec, OBJECT);
+            bench.settle();
+            bench
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            let mut actions = Vec::new();
+            let (state, view, graph) = (&self.app.state, &mut self.view, self.graph);
+            let output = stokesforge_ui_testkit::frame_of(
+                &self.context,
+                egui::vec2(1200.0, 900.0),
+                events,
+                |ui| graph_view_contents(ui, view, state.snapshot(), graph, &mut actions),
+            );
+            self.app.dispatch_actions(&self.context, actions);
+            output
+        }
+
+        fn settle(&mut self) -> egui::FullOutput {
+            self.frame(Vec::new());
+            self.frame(Vec::new());
+            self.frame(Vec::new())
+        }
+
+        /// A click; returns the frame that follows the release.
+        fn click(&mut self, at: egui::Pos2) -> egui::FullOutput {
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                self.frame(vec![egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            self.frame(Vec::new())
+        }
+
+        fn click_on(&mut self, label: &str) -> egui::FullOutput {
+            let output = self.settle();
+            let at = find_text_center(&output.shapes, label);
+            self.click(at)
+        }
+
+        /// The field right of the label of `coordinate`.
+        fn click_field(&mut self, coordinate: &str) {
+            let output = self.settle();
+            let label = find_text_center(
+                &output.shapes,
+                &tr!("object-coordinate", coordinate = coordinate),
+            );
+            self.click(label + egui::vec2(50.0, 0.0));
+        }
+
+        /// Replaces the text of the focused field, without validating it.
+        fn type_over(&mut self, text: &str) {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            }]);
+            self.frame(vec![egui::Event::Text(text.into())]);
+        }
+
+        fn shape(&self) -> ShapeSpec {
+            let spec = stokesforge_core::compose::current_plot_spec(self.app.state.tree(), self.graph)
+                .unwrap();
+            OBJECT.get(&spec).unwrap().clone()
+        }
+
+        fn drawn(&self) -> [(f64, f64); 2] {
+            let shape = self.view.drawn_shape(OBJECT).unwrap();
+            [
+                (f64::from(shape.p1.0), f64::from(shape.p1.1)),
+                (f64::from(shape.p2.0), f64::from(shape.p2.1)),
+            ]
+        }
+    }
+
+    fn assert_same_place(before: [(f64, f64); 2], after: [(f64, f64); 2]) {
+        for (a, b) in before.into_iter().zip(after) {
+            assert!(
+                (a.0 - b.0).abs() <= 1.0 && (a.1 - b.1).abs() <= 1.0,
+                "the shape moved: {before:?} -> {after:?}"
+            );
+        }
+    }
+
+    /// Each of the four numbers of the shape is written in the window.
+    fn assert_fields_show(output: &egui::FullOutput, shape: &ShapeSpec) {
+        for value in [shape.x1, shape.y1, shape.x2, shape.y2] {
+            find_text_center(
+                &output.shapes,
+                &stokesforge_core::number_format::format_grid(value),
+            );
+        }
+    }
+
+    /// #775: "Move with Data" ticked while X1 has the focus converts the four
+    /// numbers, both ways, and nothing moves. Witness: conversion applied before
+    /// the fields: X1 keeps its number of the other unit and the shape jumps.
+    #[test]
+    fn move_with_data_with_x1_focused_converts_every_field_and_moves_nothing() {
+        let mut bench = PropertiesBench::open();
+        let placed = bench.drawn();
+        for (focus_x1, fixed) in [(false, true), (true, false), (true, true)] {
+            if focus_x1 {
+                bench.click_field("X1");
+            }
+            assert!(bench.context.text_edit_focused(), "a field has the focus");
+            let output = bench.click_on(&tr!("action-move-with-data"));
+            let shape = bench.shape();
+            assert_eq!(shape.frame_corner.is_some(), fixed);
+            assert_fields_show(&output, &shape);
+            bench.settle();
+            assert_eq!(bench.shape(), shape, "nothing written back later");
+            assert_same_place(placed, bench.drawn());
+        }
+        bench.session.shutdown().unwrap();
+    }
+
+    /// #775: a number typed in X1 and not validated counts: it is committed in
+    /// the unit it was typed in, then converted. Witness: conversion applied
+    /// before the fields: the typed number is read as points.
+    #[test]
+    fn a_number_typed_and_not_validated_is_committed_before_the_conversion() {
+        let mut bench = PropertiesBench::open();
+        bench.click_field("X1");
+        bench.type_over("40");
+        bench.click_on(&tr!("action-move-with-data"));
+        bench.settle();
+        assert!(bench.shape().frame_corner.is_some());
+        let fixed = bench.drawn();
+        bench.click_on(&tr!("action-move-with-data"));
+        bench.settle();
+        let shape = bench.shape();
+        assert_eq!(shape.frame_corner, None);
+        assert!((shape.x1 - 40.0).abs() < 0.5, "x1 = {}", shape.x1);
+        assert!((shape.x2 - 60.0).abs() < 0.5, "x2 = {}", shape.x2);
+        assert_same_place(fixed, bench.drawn());
+        bench.session.shutdown().unwrap();
     }
 }
