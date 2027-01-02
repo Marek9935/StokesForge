@@ -82,6 +82,12 @@ pub(super) enum ObjectManagerRequest {
     RenameGroup(stokesforge_plot::SeriesGroupRef),
     /// Edits the title, the axis title or the legend entry in place.
     EditText(ContextText),
+    /// The "Move with Data" tick of a text or a shape (#775), for the whole
+    /// selection when it is inside it: converted with the figure of the view.
+    MoveWithData(
+        stokesforge_app_state::object_manager::VisibilityTarget,
+        bool,
+    ),
 }
 
 pub(super) fn selected_manager_target(
@@ -843,6 +849,9 @@ pub(super) fn object_node_menu(
                 };
                 show_in_legend_entry(ui, graph, spec, series, checked, from, actions);
             }
+            if matches!(target, T::Annotation(_) | T::Shape(_)) {
+                move_with_data_entry(ui, spec, target, &chosen, requests);
+            }
             let mut hide = MenuEntry::new(if visibility.checked {
                 tr!("action-hide-content")
             } else {
@@ -919,6 +928,31 @@ pub(super) fn object_node_menu(
             ui.close();
         }
     });
+}
+
+/// The "Move with Data" tick (#775) on the texts and shapes of `targets`:
+/// ticked only if all of them move with the data. A display toggle: the menu
+/// stays open.
+fn move_with_data_entry(
+    ui: &mut egui::Ui,
+    spec: &stokesforge_plot::PlotSpec,
+    target: T,
+    targets: &[T],
+    requests: &mut Vec<ObjectManagerRequest>,
+) {
+    let state = stokesforge_app_state::object_frame::moves_with_data(spec, targets);
+    let mut moves = state.unwrap_or(true);
+    if ui
+        .add_enabled(
+            state.is_some(),
+            egui::Checkbox::new(&mut moves, tr!("action-move-with-data")),
+        )
+        .on_hover_text(tr!("action-move-with-data", "hint"))
+        .on_disabled_hover_text(tr!("disabled-object-gone"))
+        .changed()
+    {
+        requests.push(ObjectManagerRequest::MoveWithData(target, moves));
+    }
 }
 
 /// Which menu holds the "Show in Legend" tick; its hint depends on it.
@@ -2718,6 +2752,14 @@ pub(super) fn apply_object_request(
         return;
     };
     match request {
+        ObjectManagerRequest::MoveWithData(target, move_with_data) => {
+            actions.push(Action::SetMoveWithData {
+                graph,
+                targets: set_targets(&selected_manager_set(view), target),
+                move_with_data,
+                transforms: view.layer_transforms(),
+            });
+        }
         ObjectManagerRequest::Select(target) => {
             // The click may be the first of a double-click: keep the set it
             // replaces for `OpenSeries` and Properties (#705).
@@ -5015,6 +5057,41 @@ mod tests {
         state.dispatch(Action::Undo);
         assert_eq!(read(&state), spec);
         session.shutdown().unwrap();
+    }
+
+    /// #775: the tick of a text asks for it to be fixed, ticked while it moves
+    /// with the data. Witness: the entry left out of the node menu.
+    #[test]
+    fn the_move_with_data_tick_of_a_text_asks_for_the_change() {
+        let mut spec = PlotSpec::default().with_panels(PanelSpec::default());
+        spec.panels
+            .get_mut(0)
+            .unwrap()
+            .annotations
+            .push(AnnotationSpec::new("peak", 1.0, 1.0));
+        let mut project = Project::new("Objects").unwrap();
+        let graph = project
+            .add_graph(project.root(), None, spec.clone())
+            .unwrap();
+        let model = stokesforge_app_state::object_manager::object_tree(project.tree(), graph, None)
+            .unwrap();
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image_open(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        let row = text_center(&output, "peak");
+        click_menu(&paint, row, egui::PointerButton::Secondary);
+        let (output, _, _) = paint(Vec::new());
+        let at = text_center(&output, &tr!("action-move-with-data"));
+        let (_, _, requests) = click_menu(&paint, at, egui::PointerButton::Primary);
+        let target = T::Annotation(AnnotationRef { panel: 0, index: 0 });
+        assert!(
+            requests.iter().any(|request| matches!(
+                request,
+                ObjectManagerRequest::MoveWithData(t, false) if *t == target
+            )),
+            "no request"
+        );
     }
 
     /// #757: the tick of a series group is on only when all its members are

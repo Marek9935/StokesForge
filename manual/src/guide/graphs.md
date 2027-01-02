@@ -628,11 +628,17 @@ Each graph keeps in its file the defaults its Auto fields start from (text sizes
 
 ## Text on the graph
 
-You can place free text on the figure, for example to label a peak. The text is tied to a point in the data, so it moves with the data when you zoom or pan.
+You can place free text on the figure, for example to label a peak. The text is tied to a point in the data, so it moves with the data when you zoom or pan, unless you untick **Move with Data** (below).
 
 1. Right-click in the plot area and choose **Add Text**. You can also click **Text** in the **Tools** toolbar and click the plot area, or use **Graph ▸ Add Text**.
 2. Type the text. It accepts the same formulas as the titles. Press <kbd>Enter</kbd> or click elsewhere to confirm.
 3. To change it later, double-click the text, or right-click it and choose **Edit Text**.
+
+### Keep a text or a shape in place
+
+By default a text or a shape follows the data. To keep it at one place on the graph, whatever the zoom, right-click it and untick **Move with Data**. It does not move when you untick it. It then stays at the same distance from the nearest corner of the plot area, also when you change an axis range or the size of the graph, and it may sit outside the plot area. Tick **Move with Data** again to tie it back to the data. With several texts and shapes selected, the tick changes them all in one step of **Undo**. The same tick is at the top of the properties window of a shape.
+
+Texts and shapes are drawn over all the curves of their plot, also the curves of a right axis. Deleting a right axis layer keeps its texts and shapes, at the same place.
 
 While you edit, a small bar above the text gives the color, the **Font size (pt)** and the **Rotation (°)**. When the text is selected, it has an outline. Drag the text to move it. Press <kbd>Del</kbd> to remove it.
 

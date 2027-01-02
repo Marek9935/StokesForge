@@ -126,6 +126,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Move to First | Déplacer au début |
 | Move to Last | Déplacer à la fin |
 | Move Up | Déplacer vers le haut |
+| Move with Data | Suivre les données |
 | New | Nouveau |
 | New Axis Layer | Nouveau calque d'axes |
 | New Layer Beside | Calque à côté |

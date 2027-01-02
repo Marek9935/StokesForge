@@ -274,10 +274,11 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Opacity | Opacité | Share of opaque color (0-100 %) | Transparence, Alpha | G |
 | Background | Fond | Color behind the graph | Arrière-plan | G |
 | Auto | Auto | Value chosen by StokesForge from the context | Automatique, Défaut | G (Q9) |
-| Text | Texte | Free text anchored to the data, placed on the graph | Annotation, Texte libre | O (Q21) |
+| Move with Data | Suivre les données | Tick of a text or an object (#775): ticked, it follows the data on zoom and pan; unticked, it stays at the same place on the plot area | Anchor, Pin, Ancrer, Fixer | #775 |
+| Text | Texte | Free text anchored to the data or to the plot area, placed on the graph | Annotation, Texte libre | O (Q21) |
 | Font size (pt) / Rotation (°) | Taille (pt) / Rotation (°) | Settings of a text | Angle | G |
 | Alignment (Left / Center / Right) | Alignement (Gauche / Centré / Droite) | Place of the text in a box of fixed width (#244) | Justification | G |
-| Object | Objet | Rectangle, ellipse, line or arrow placed on the graph, anchored to the data ("shape" is reserved for the symbol) | Forme, Dessin, Shape | O (#76) |
+| Object | Objet | Rectangle, ellipse, line or arrow placed on the graph, anchored to the data or to the plot area ("shape" is reserved for the symbol) | Forme, Dessin, Shape | O (#76) |
 | Bring to Front / Send to Back | Amener devant / Envoyer derrière | Stacking order of the objects | Premier plan, Arrière-plan (réservé au fond) | O (#76) |
 | Formula | Formule | Computation of a column (`F(x)=`), as in Excel and Origin | Équation, Expression | #322 |
 | Formulas with Different Values | Formules aux valeurs différentes | Window of the Origin import (#556) that lists the formula columns whose formula gives other values than Origin's; one row per column with an example row (`row 1: Origin 0.1215, formula 45.85`); a checked column takes the formula, an unchecked one keeps Origin's values. Keys `origin-formulas-*`; the orange line of the chooser is `origin-import-reads-unchecked` (« C reads B, not checked »); its box « Include the columns that formulas read » (« Inclure les colonnes lues par les formules ») is `origin-import-include-reads`, a greyed column says `disabled-origin-column-read-by-formula` (« Read by the formula of C ») | Mismatch, Conflicts | #556 |

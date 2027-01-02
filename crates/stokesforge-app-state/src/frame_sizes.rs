@@ -63,6 +63,24 @@ pub fn fix_new(tree: &Tree, spec: &mut PlotSpec) {
     fix_from(tree, &reference, spec);
 }
 
+/// The frame and ranges of every layer of `spec` as it is drawn (#775),
+/// measured like the exports; empty if the graph cannot be drawn.
+pub fn layer_transforms(
+    tree: &Tree,
+    spec: &PlotSpec,
+) -> Vec<(usize, stokesforge_render::PanelTransform)> {
+    let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
+    let choice = stokesforge_render_svg::FontChoice::default();
+    stokesforge_render_svg::layer_transforms(
+        tree,
+        &bound(tree, spec),
+        &measurer,
+        &choice,
+        &crate::figure_texts::figure_texts(),
+    )
+    .unwrap_or_default()
+}
+
 /// Freezes the automatic axis ranges of `spec` (#529): see
 /// [`stokesforge_render_svg::freeze_auto_ranges`]. Measured like the exports,
 /// on the spec as drawn (variables bound in `tree`); only ranges are written.

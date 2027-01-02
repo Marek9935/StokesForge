@@ -231,12 +231,41 @@ fn shape_properties_ui(
         requests: Vec::new(),
     };
     let before = edit.draft.clone();
+    // "Move with Data" (#775) converts through the layer as drawn.
+    let transform = view
+        .layer_transforms()
+        .into_iter()
+        .find(|(layer, _)| *layer == edit.target.panel)
+        .map(|(_, transform)| transform);
     let outcome = modal_dialog(
         ctx,
         id.with("dialog"),
         &tr!("object-properties-title"),
         InteractiveSize::Default,
         |ui| {
+            let moves = edit.draft.frame_corner.is_none();
+            let converted = transform.and_then(|transform| {
+                stokesforge_app_state::object_frame::set_shape(&transform, &edit.draft, !moves)
+            });
+            let mut ticked = moves;
+            if ui
+                .add_enabled(
+                    converted.is_some(),
+                    egui::Checkbox::new(&mut ticked, tr!("action-move-with-data")),
+                )
+                .on_hover_text(tr!("action-move-with-data", "hint"))
+                .on_disabled_hover_text(tr!("error-move-with-data"))
+                .changed()
+            {
+                if let Some(converted) = converted {
+                    edit.draft = converted;
+                }
+            }
+            if edit.draft.frame_corner.is_some() {
+                ui.label(stokesforge_widgets::theme::secondary_text(tr!(
+                    "object-fixed-coordinates"
+                )));
+            }
             for (coordinate, value) in [
                 ("X1", &mut edit.draft.x1),
                 ("Y1", &mut edit.draft.y1),
