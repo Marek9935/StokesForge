@@ -403,6 +403,8 @@ A top mirror axis can also show a **second unit computed from the bottom axis**,
 
 A graph area with its axes, plus the layers overlaid on it (a right Y axis, for instance), is one plot, and **a plot has one legend**. It lists the curves of all its layers; an overlaid layer has no legend of its own. To take a curve out of it, untick **Show in Legend** (see [above](#delete-or-hide-a-series)). The legend's settings are the same whichever layer is active, and every line reads the same **Text from** setting, curves of the right axis included.
 
+A graph saved with version 1.3 or earlier can have had a second legend on an overlaid layer. If both were shown, the plot's one is kept. If only the overlaid layer's one was shown, it opens as the plot's legend, listing the same curves. In both cases the text of every line follows the plot's **Text from**.
+
 With several plots side by side, each has its own legend. **List curves of**, on the Legend page, changes that: **This plot** (the default) or **Whole figure**. A **Whole figure** legend lists the curves of every plot, in the order of the layers, and the other legends are not drawn while it is on; switch it back to **This plot** and they return as they were. Only one legend of a figure can be set to **Whole figure**. In it, curves of different plots that read the same text and have the same line sample (line, color, width and symbol) share one line, so a sample measured in two plots appears once; two curves of one plot never do. **Show in Legend** and renaming on such a line act on all its curves. Hiding that legend hides it: the other legends do not come back. Deleting its plot takes the setting with it, and the other legends return.
 
 The **Legend** page has **Show legend** and **Position**: **Top left**, **Top right**, **Bottom left** or **Bottom right**.
@@ -695,7 +697,6 @@ A graph saved with version 1.2 or earlier, with curves on the right Y axis, open
 
 - the curves on the right are drawn above all the curves on the left;
 - the legend lists the curves on the left first, then those on the right;
-- a graph from 2.0 or earlier where only the right layer's legend was shown opens with that legend on the plot, listing the same curves (an axis layer no longer has a legend), and the right curves' text follows the plot's **Text from**;
 - a right axis whose curves are all hidden stays drawn;
 - a curve whose right axis was hidden uses its own scale again, instead of the left one;
 - a group with curves on both sides shows as two groups with the same name;
