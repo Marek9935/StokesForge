@@ -362,6 +362,8 @@ pub(super) fn curve_settings_page(
     ui: &mut egui::Ui,
     panel: &mut PanelSpec,
     layer: usize,
+    // The text setting of the legend that lists this layer's curves (#775).
+    text: &stokesforge_plot::LegendText,
     tree: &Tree,
     selected: &mut usize,
     selected_group: &mut Option<u32>,
@@ -400,6 +402,7 @@ pub(super) fn curve_settings_page(
                 ui,
                 panel,
                 layer,
+                text,
                 tree,
                 &mut ListSel {
                     lead: &mut *selected,
@@ -697,6 +700,7 @@ impl ListDnd {
 fn series_row(
     ui: &mut egui::Ui,
     panel: &mut PanelSpec,
+    text: &stokesforge_plot::LegendText,
     tree: &Tree,
     index: usize,
     sel: &mut ListSel<'_>,
@@ -708,7 +712,7 @@ fn series_row(
     // One highlight in the list: a row only on a curve page.
     let highlighted =
         sel.group.is_none() && (*sel.lead == index || sel.click.selection.contains(&index));
-    let (label, fallback) = series_list_entry(tree, &panel.series[index], &panel.legend.text);
+    let (label, fallback) = series_list_entry(tree, &panel.series[index], text);
     let row = ui
         .push_id(index, |ui| {
             with_list_row_height(ui, |ui| {
@@ -834,10 +838,12 @@ fn follow_block(
 /// is a row, a group is a collapsible node (collapsing hides no curve) whose
 /// members are in a branch. Below, the row that changes the order. Returns
 /// `true` if the order changed.
+#[allow(clippy::too_many_arguments)]
 fn series_list(
     ui: &mut egui::Ui,
     panel: &mut PanelSpec,
     layer: usize,
+    text: &stokesforge_plot::LegendText,
     tree: &Tree,
     sel: &mut ListSel<'_>,
     (target_pick, pick): (&Pick, &mut ListPick),
@@ -883,6 +889,7 @@ fn series_list(
                         series_row(
                             ui,
                             panel,
+                            text,
                             tree,
                             index,
                             &mut *sel,
@@ -990,6 +997,7 @@ fn series_list(
                                         let y = series_row(
                                             ui,
                                             panel,
+                                            text,
                                             tree,
                                             member,
                                             &mut *sel,
@@ -1936,10 +1944,12 @@ mod tests {
         let mut commit = false;
         let output =
             stokesforge_ui_testkit::frame_of(ctx, egui::vec2(900.0, 700.0), events, |ui| {
+                let text = panel.legend.text.clone();
                 commit |= curve_settings_page(
                     ui,
                     panel,
                     0,
+                    &text,
                     project.tree(),
                     selected,
                     group,
@@ -2906,10 +2916,12 @@ mod tests {
                     object_dnd::forget_abandoned(ui.ctx(), &mut bench.drag);
                     let mut env = PickerEnv::default();
                     let mut actions = Vec::new();
+                    let text = bench.panel.legend.text.clone();
                     bench.committed |= curve_settings_page(
                         ui,
                         &mut bench.panel,
                         0,
+                        &text,
                         bench.project.tree(),
                         &mut bench.selected,
                         &mut bench.group,

@@ -1492,10 +1492,11 @@ impl ExtensionsState {
         };
         let replaced = instance.replaced_on(tree, graph);
         let mut curves: Vec<(CurveRef, String)> = Vec::new();
-        for (panel, series) in spec
+        for (layer, series) in spec
             .panels
             .iter()
-            .flat_map(|panel| panel.series.iter().map(move |series| (panel, series)))
+            .enumerate()
+            .flat_map(|(index, panel)| panel.series.iter().map(move |series| (index, series)))
         {
             let curve = match column_of(series) {
                 Some(column) => {
@@ -1520,7 +1521,7 @@ impl ExtensionsState {
             if curves.iter().any(|(c, _)| *c == curve) {
                 continue;
             }
-            let label = crate::state::series_list_label(tree, series, &panel.legend.text);
+            let label = crate::state::series_list_label(tree, series, spec.legend_text_of(layer));
             curves.push((curve, label));
         }
         curves.sort_by_key(|(curve, _)| matches!(curve, CurveRef::Column(_)));

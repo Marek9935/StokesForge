@@ -406,6 +406,26 @@ fn freeze_axis(axis: &mut stokesforge_plot::AxisSpec, drawn: (f64, f64)) -> bool
     true
 }
 
+/// The plot frame and ranges of every layer of `spec` (bound, as drawn),
+/// measured like the export: what converting an object between data and plot
+/// frame (#775) needs where no screen figure is at hand.
+pub fn layer_transforms(
+    tree: &Tree,
+    spec: &PlotSpec,
+    measurer: &TextMeasurer,
+    choice: &stokesforge_render::FontChoice,
+    texts: &FigureTexts,
+) -> Result<Vec<(usize, stokesforge_render::PanelTransform)>, SvgError> {
+    let size = figure_size(spec, measurer, choice);
+    let plot = resolve_spec(tree, spec);
+    let drawn = draw_geometry(&plot, size, measurer, choice, texts)?;
+    Ok(drawn
+        .panels
+        .iter()
+        .filter_map(|panel| Some((panel.index, stokesforge_render::PanelTransform::of(panel)?)))
+        .collect())
+}
+
 /// Draws `plot` once on a throwaway SVG backend that measures like the export
 /// (Typst included when [`needs_typst`]) and returns the geometry.
 fn draw_geometry(

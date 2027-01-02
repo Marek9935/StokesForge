@@ -1927,6 +1927,45 @@ fn an_empty_legend_entry_agrees_between_the_backends() {
     agree(fixture.project.tree(), &fixture.spec, SIZE, "empty entry");
 }
 
+/// #775: two plots, the first with a right axis layer, under one legend that
+/// lists the whole figure: the screen and the export draw the same, one line
+/// for the two equal curves. Witness: a path that draws each plot's own
+/// legend, or does not merge.
+#[test]
+fn the_screen_and_the_export_agree_on_a_whole_figure_legend() {
+    let mut fixture = minimal();
+    let mut first = fixture.spec.panels[0].clone();
+    first.series.truncate(1);
+    first.series[0].name = "same curve".to_owned();
+    let mut second = first.clone();
+    second.column = 1;
+    second.series.push(first.series[0].clone());
+    second.series[1].name = "other curve".to_owned();
+    let mut axis = PanelSpec::overlay_on(&first, stokesforge_plot::OverlaySpec::new(false, true));
+    axis.series = first.series.clone();
+    axis.series[0].name = "right curve".to_owned();
+    fixture.spec = fixture
+        .spec
+        .clone()
+        .with_panels(stokesforge_plot::Panels::new(vec![first, second, axis]));
+    fixture.spec.set_legend_whole_figure(0, true);
+    let (primitives, _) = agree(fixture.project.tree(), &fixture.spec, LARGE, "whole figure");
+    let count = |needle: &str| {
+        primitives
+            .iter()
+            .filter(|p| matches!(p, Primitive::Text(text) if text == needle))
+            .count()
+    };
+    assert_eq!(
+        (
+            count("same curve"),
+            count("right curve"),
+            count("other curve")
+        ),
+        (1, 1, 1)
+    );
+}
+
 // -- #499 step C: the colour bar --
 
 /// The minimal graph with two groups on a chained colour bar under the frame
@@ -2593,4 +2632,29 @@ fn the_two_backends_agree_on_styled_tick_numbers() {
     };
     let (plain, bold) = (band(false), band(true));
     assert!(bold > plain, "bold {bold}, regular {plain}");
+}
+
+/// Texts and shapes fixed to the plot frame (#775) of a plot with a right axis
+/// layer are placed alike on screen and in the export, outside the plot area
+/// too.
+#[test]
+fn fixed_objects_agree_on_screen_and_in_the_export() {
+    use stokesforge_plot::{AnnotationSpec, LegendPosition, OverlaySpec, ShapeKind, ShapeSpec};
+    let fixture = minimal();
+    let tree = fixture.project.tree();
+    let mut spec = fixture.spec.clone();
+    let panel = spec.panels.get_mut(0).unwrap();
+    let mut shape = ShapeSpec::new(ShapeKind::Rectangle, -20.0, 15.0, 90.0, 55.0);
+    shape.frame_corner = Some(LegendPosition::TopLeft);
+    shape.fill_color = "#336699".into();
+    panel.shapes.push(shape);
+    let mut text = AnnotationSpec::new("fixed", 60.0, 25.0);
+    text.frame_corner = Some(LegendPosition::BottomRight);
+    panel.annotations.push(text);
+    let mut layer = PanelSpec::overlay_on(panel, OverlaySpec::new(false, true));
+    layer.series = panel.series.clone();
+    spec.panels.push(layer);
+    let (_, drawn) = agree(tree, &spec, SIZE, "fixed objects");
+    assert_eq!(drawn.panels[0].shapes.len(), 1);
+    assert_eq!(drawn.panels[0].annotations.len(), 1);
 }

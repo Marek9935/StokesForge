@@ -423,6 +423,49 @@ pub fn draw<DB: DrawingBackend>(
     })
 }
 
+/// What the line sample of an entry looks like: exactly what [`series_key`]
+/// draws from. A whole-figure legend gives one line to two curves only if
+/// these are equal (#775).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SampleLook {
+    broken: bool,
+    /// The fill of a bar sample.
+    bars: Option<(u8, u8, u8)>,
+    line: Option<stokesforge_plot::LineSpec>,
+    symbol: Option<stokesforge_plot::SymbolSpec>,
+}
+
+impl SampleLook {
+    /// The look of the sample of `entry`.
+    pub(crate) fn of(entry: &Prepared<'_>) -> Self {
+        let spec = entry.spec;
+        let broken = entry.broken;
+        let bars = matches!(entry.geometry, Geometry::Bars { .. });
+        Self {
+            broken,
+            bars: bars.then(|| bar_color(spec, broken)),
+            line: (!bars && draws_line(spec, broken)).then(|| spec.line.clone()),
+            symbol: (!bars && draws_symbols(spec)).then(|| spec.symbol.clone()),
+        }
+    }
+}
+
+fn bar_color(spec: &stokesforge_plot::SeriesSpec, broken: bool) -> (u8, u8, u8) {
+    if broken {
+        BROKEN
+    } else {
+        crate::color::rgb_or(&spec.line.color, SERIES_FALLBACK)
+    }
+}
+
+fn draws_line(spec: &stokesforge_plot::SeriesSpec, broken: bool) -> bool {
+    spec.plot_type.draws_line() || broken
+}
+
+fn draws_symbols(spec: &stokesforge_plot::SeriesSpec) -> bool {
+    spec.plot_type.draws_symbols() && !matches!(spec.plot_type, PlotType::Unknown(_))
+}
+
 /// The thumbnail of an entry: what the series looks like.
 fn key<DB: DrawingBackend>(
     area: &DrawingArea<DB, Shift>,
@@ -454,11 +497,7 @@ pub fn series_key<DB: DrawingBackend>(
     ink: (u8, u8, u8),
 ) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
     if bars {
-        let color = if broken {
-            BROKEN
-        } else {
-            crate::color::rgb_or(&spec.line.color, SERIES_FALLBACK)
-        };
+        let color = bar_color(spec, broken);
         let swatch = [(left, middle - 5), (left + key_width, middle + 5)];
         area.draw(&Rectangle::new(
             swatch,
@@ -478,8 +517,7 @@ pub fn series_key<DB: DrawingBackend>(
         ));
     }
 
-    let draws_line = spec.plot_type.draws_line() || broken;
-    if draws_line {
+    if draws_line(spec, broken) {
         paint::polyline(
             area,
             &[(left, middle), (left + key_width, middle)],
@@ -487,7 +525,7 @@ pub fn series_key<DB: DrawingBackend>(
             broken,
         )?;
     }
-    if spec.plot_type.draws_symbols() && !matches!(spec.plot_type, PlotType::Unknown(_)) {
+    if draws_symbols(spec) {
         paint::symbol_at(area, (left + key_width / 2, middle), &spec.symbol, broken)?;
     }
     Ok(())

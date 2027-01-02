@@ -231,12 +231,38 @@ fn shape_properties_ui(
         requests: Vec::new(),
     };
     let before = edit.draft.clone();
+    // "Move with Data" (#775) converts through the layer as drawn.
+    let transform = view
+        .layer_transforms()
+        .into_iter()
+        .find(|(layer, _)| *layer == edit.target.panel)
+        .map(|(_, transform)| transform);
     let outcome = modal_dialog(
         ctx,
         id.with("dialog"),
         &tr!("object-properties-title"),
         InteractiveSize::Default,
         |ui| {
+            let moves = edit.draft.frame_corner.is_none();
+            let convert = |draft: &stokesforge_plot::ShapeSpec| {
+                transform.and_then(|transform| {
+                    stokesforge_app_state::object_frame::set_shape(&transform, draft, !moves)
+                })
+            };
+            let mut ticked = moves;
+            let toggled = ui
+                .add_enabled(
+                    convert(&edit.draft).is_some(),
+                    egui::Checkbox::new(&mut ticked, tr!("action-move-with-data")),
+                )
+                .on_hover_text(tr!("action-move-with-data", "hint"))
+                .on_disabled_hover_text(tr!("error-move-with-data"))
+                .changed();
+            if edit.draft.frame_corner.is_some() {
+                ui.label(stokesforge_widgets::theme::secondary_text(tr!(
+                    "object-fixed-coordinates"
+                )));
+            }
             for (coordinate, value) in [
                 ("X1", &mut edit.draft.x1),
                 ("Y1", &mut edit.draft.y1),
@@ -280,6 +306,15 @@ fn shape_properties_ui(
                     &quantities::SHAPE_LINE_WIDTH,
                 );
             });
+            // Only now: the click on the tick takes the focus from a field, and
+            // the field commits its number, typed in the former unit, when it
+            // is drawn. The fields show the result on the next frame.
+            if toggled {
+                if let Some(converted) = convert(&edit.draft) {
+                    edit.draft = converted;
+                    ui.ctx().request_repaint();
+                }
+            }
         },
     );
     actions.extend(env.requests.into_iter().map(SavedColorRequest::into_action));
@@ -1152,10 +1187,10 @@ fn graph_context_menu(
             (None, Some(entry), _) => {
                 aimed = legend_entry_menu(
                     ui,
+                    view,
                     tree,
                     graph_id,
                     entry,
-                    hit.target,
                     &selected_manager_set(view),
                     actions,
                     &mut requests,
@@ -1181,10 +1216,10 @@ fn graph_context_menu(
 #[allow(clippy::too_many_arguments)]
 fn legend_entry_menu(
     ui: &mut egui::Ui,
+    view: &GraphView,
     tree: &Tree,
     graph_id: NodeId,
     entry: ContextText,
-    target: PlotTarget,
     set: &[VisibilityTarget],
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
@@ -1220,22 +1255,33 @@ fn legend_entry_menu(
         if let Some((legend, spec)) = legend {
             // The line of its curve, or of every selected curve when its curve
             // is one of them (#757).
-            if let ContextText::LegendEntry { curve, .. } = entry {
+            if let ContextText::LegendEntry {
+                legend: holder,
+                curve,
+            } = entry
+            {
                 let checked = spec.series_at(curve).is_some_and(|s| s.show_in_legend);
-                aimed = super::object_manager_ui::set_targets(set, VisibilityTarget::Series(curve))
-                    .into_iter()
-                    .filter_map(|target| match target {
-                        VisibilityTarget::Series(series) => Some(series),
-                        _ => None,
-                    })
-                    .collect();
+                // A line merged by a whole-figure legend acts on all its
+                // curves (#775).
+                for target in
+                    super::object_manager_ui::set_targets(set, VisibilityTarget::Series(curve))
+                {
+                    let VisibilityTarget::Series(series) = target else {
+                        continue;
+                    };
+                    for other in view.legend_line_curves(holder, series) {
+                        if !aimed.contains(&other) {
+                            aimed.push(other);
+                        }
+                    }
+                }
                 super::object_manager_ui::show_in_legend_entry(
                     ui,
                     graph_id,
                     spec,
                     aimed.clone(),
                     checked,
-                    true,
+                    super::object_manager_ui::LegendTickOn::Line,
                     actions,
                 );
             }
@@ -1255,7 +1301,15 @@ fn legend_entry_menu(
             .on_hover_text(tr!("action-properties", "hint"))
             .clicked()
         {
-            actions.push(target.open_settings(graph_id));
+            // The legend clicked, not that of the active layer (#775).
+            if let ContextText::LegendEntry { legend, .. } = entry {
+                actions.push(Action::OpenObjectProperties {
+                    graph: graph_id,
+                    target: VisibilityTarget::Text(stokesforge_plot::TextTarget::Legend {
+                        panel: legend,
+                    }),
+                });
+            }
             ui.close();
         }
     });
@@ -3080,30 +3134,69 @@ pub(super) mod tests {
         session.shutdown().unwrap();
     }
 
-    /// #771: a right-axis curve listed twice has both its lines outlined, the
-    /// tick taking it out of both. Witness: one line per curve.
+    /// #775: the line of two same-looking curves of two plots, in a
+    /// whole-figure legend, ticks and renames both. Witness: the line's first
+    /// curve alone.
     #[test]
-    fn a_curve_listed_by_two_legends_has_both_its_lines_outlined() {
-        use stokesforge_plot::SeriesRef;
-        let (session, graph) = right_axis_graph(1);
-        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
-        let mut spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
-        spec.panels.get_mut(1).unwrap().legend.visible = true;
-        state.dispatch(Action::SetPlotSpec { graph, spec });
-        let curve = SeriesRef::new(1, 0);
-        let boxes = std::cell::RefCell::new(Vec::new());
-        with_figure_menu(
-            &session,
+    fn a_merged_legend_line_acts_on_all_its_curves() {
+        use stokesforge_plot::{Panels, SeriesRef};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let (x, y) = xy_columns(&mut project);
+        let mut first = PanelSpec::at(0, 0);
+        first.series.push(SeriesSpec::new_xy(x, y));
+        let mut second = PanelSpec::at(0, 1);
+        second.series.push(SeriesSpec::new_xy(x, y));
+        let mut spec = PlotSpec::empty("Figure").with_panels(Panels::new(vec![first, second]));
+        spec.set_legend_whole_figure(0, true);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let both = vec![SeriesRef::new(0, 0), SeriesRef::new(1, 0)];
+        let actions = with_figure_menu(&session, graph, on_legend_entry, |output, click, _| {
+            click(output, &tr!("action-show-in-legend"));
+        });
+        assert_eq!(
+            actions,
+            vec![Action::SetSeriesLegendShown {
+                graph,
+                series: both.clone(),
+                shown: false,
+            }]
+        );
+        let snapshot = session.handle().snapshot().unwrap();
+        let ctx = egui::Context::default();
+        ctx.set_fonts(stokesforge_render_egui::font_definitions());
+        let mut view = GraphView::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 400.0));
+            view.paint(ui, rect, &snapshot, graph).unwrap();
+        });
+        output.textures_delta.clear();
+        assert_eq!(view.legend_line_curves(0, both[1]), both);
+        super::super::graph_text_edit::open_legend_entry_editor(
+            &ctx,
+            &view,
+            &snapshot.tree,
             graph,
-            |view, _, pos| {
-                *boxes.borrow_mut() = [0, 1]
-                    .map(|legend| view.legend_entry_screen_box(legend, curve))
-                    .to_vec();
-                on_right_line(view, &PlotSpec::empty(""), pos)
-            },
-            |output, _, _| {
-                assert_eq!(outlined(output, &boxes.borrow()), (vec![0, 1], 2));
-            },
+            0,
+            both[0],
+        );
+        super::super::graph_text_edit::type_in_text_editor(&ctx, &view, "Both");
+        let mut actions = Vec::new();
+        super::super::graph_text_edit::commit_open_text_editors(
+            &ctx,
+            &mut view,
+            graph,
+            &mut actions,
+        );
+        assert_eq!(
+            actions,
+            vec![Action::SetLegendEntryName {
+                graph,
+                series: both[0],
+                also: vec![both[1]],
+                name: "Both".to_owned(),
+            }]
         );
         session.shutdown().unwrap();
     }
@@ -5746,5 +5839,228 @@ pub(super) mod tests {
             pass(2.0, true),
             "the delay is up: the window comes to the top"
         );
+    }
+
+    /// The properties window of a rectangle drawn on a plot, driven by pointer
+    /// events, the actions of each frame applied by the application's own
+    /// dispatch.
+    struct PropertiesBench {
+        session: Session,
+        app: crate::app::StokesForgeApp,
+        context: egui::Context,
+        view: GraphView,
+        graph: NodeId,
+    }
+
+    const OBJECT: ShapeRef = ShapeRef { panel: 0, index: 0 };
+
+    impl PropertiesBench {
+        fn open() -> Self {
+            let mut project = Project::new("Graph").unwrap();
+            let root = project.root();
+            let book = project.add_workbook(root, Some("Book1")).unwrap();
+            let sheet = project.tree().children(book).unwrap()[0];
+            let values: Vec<f64> = (0..=100).map(f64::from).collect();
+            let mut add = |name: &str| {
+                let column = stokesforge_core::Column::from_f64(&values);
+                project.add_column(sheet, None, Some(name), column).unwrap()
+            };
+            let (x, y) = (add("X"), add("Y"));
+            let mut panel = PanelSpec::at(0, 0);
+            panel.series.push(SeriesSpec::new_xy(x, y));
+            panel
+                .shapes
+                .push(ShapeSpec::new(ShapeKind::Rectangle, 25.0, 30.0, 60.0, 70.0));
+            let graph = project
+                .add_graph(root, None, PlotSpec::empty("Figure").with_panels(panel))
+                .unwrap();
+            let session = Session::spawn(project, None).unwrap();
+            let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+            let context = stokesforge_ui_testkit::context();
+            context.all_styles_mut(|style| style.animation_time = 0.0);
+            let mut bench = Self {
+                session,
+                app: crate::app::StokesForgeApp::new(state),
+                context,
+                view: GraphView::new(),
+                graph,
+            };
+            bench.settle();
+            let spec = stokesforge_core::compose::current_plot_spec(bench.app.state.tree(), graph)
+                .unwrap();
+            open_shape_properties(&bench.context, &mut bench.view, &spec, OBJECT);
+            bench.settle();
+            bench
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            let mut actions = Vec::new();
+            let (state, view, graph) = (&self.app.state, &mut self.view, self.graph);
+            let output = stokesforge_ui_testkit::frame_of(
+                &self.context,
+                egui::vec2(1200.0, 900.0),
+                events,
+                |ui| graph_view_contents(ui, view, state.snapshot(), graph, &mut actions),
+            );
+            self.app.dispatch_actions(&self.context, actions);
+            output
+        }
+
+        fn settle(&mut self) -> egui::FullOutput {
+            self.frame(Vec::new());
+            self.frame(Vec::new());
+            self.frame(Vec::new())
+        }
+
+        /// A click; returns the frame that follows the release.
+        fn click(&mut self, at: egui::Pos2) -> egui::FullOutput {
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                self.frame(vec![egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            self.frame(Vec::new())
+        }
+
+        fn click_on(&mut self, label: &str) -> egui::FullOutput {
+            let output = self.settle();
+            let at = find_text_center(&output.shapes, label);
+            self.click(at)
+        }
+
+        /// The field right of the label of `coordinate`.
+        fn click_field(&mut self, coordinate: &str) {
+            let output = self.settle();
+            let label = find_text_center(
+                &output.shapes,
+                &tr!("object-coordinate", coordinate = coordinate),
+            );
+            self.click(label + egui::vec2(50.0, 0.0));
+        }
+
+        /// Replaces the text of the focused field, without validating it.
+        fn type_over(&mut self, text: &str) {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            }]);
+            self.frame(vec![egui::Event::Text(text.into())]);
+        }
+
+        fn shape(&self) -> ShapeSpec {
+            let spec =
+                stokesforge_core::compose::current_plot_spec(self.app.state.tree(), self.graph)
+                    .unwrap();
+            OBJECT.get(&spec).unwrap().clone()
+        }
+
+        fn drawn(&self) -> [(f64, f64); 2] {
+            let shape = self.view.drawn_shape(OBJECT).unwrap();
+            [shape.p1, shape.p2]
+        }
+    }
+
+    fn assert_same_place(before: [(f64, f64); 2], after: [(f64, f64); 2]) {
+        for (a, b) in before.into_iter().zip(after) {
+            assert!(
+                (a.0 - b.0).abs() <= 1.0 && (a.1 - b.1).abs() <= 1.0,
+                "the shape moved: {before:?} -> {after:?}"
+            );
+        }
+    }
+
+    /// Each of the four numbers of the shape is written in the window.
+    fn assert_fields_show(output: &egui::FullOutput, shape: &ShapeSpec) {
+        for value in [shape.x1, shape.y1, shape.x2, shape.y2] {
+            find_text_center(
+                &output.shapes,
+                &stokesforge_core::number_format::format_grid(value),
+            );
+        }
+    }
+
+    /// #775: "Move with Data" ticked while X1 has the focus converts the four
+    /// numbers, both ways, and nothing moves. Witness: conversion applied before
+    /// the fields: X1 keeps its number of the other unit and the shape jumps.
+    #[test]
+    fn move_with_data_with_x1_focused_converts_every_field_and_moves_nothing() {
+        let mut bench = PropertiesBench::open();
+        let placed = bench.drawn();
+        for (focus_x1, fixed) in [(false, true), (true, false), (true, true)] {
+            if focus_x1 {
+                bench.click_field("X1");
+            }
+            assert!(bench.context.text_edit_focused(), "a field has the focus");
+            let output = bench.click_on(&tr!("action-move-with-data"));
+            let shape = bench.shape();
+            assert_eq!(shape.frame_corner.is_some(), fixed);
+            assert_fields_show(&output, &shape);
+            bench.settle();
+            assert_eq!(bench.shape(), shape, "nothing written back later");
+            assert_same_place(placed, bench.drawn());
+        }
+        bench.session.shutdown().unwrap();
+    }
+
+    /// #775: a number typed in X1 and not validated counts: it is committed in
+    /// the unit it was typed in, then converted. Witness: conversion applied
+    /// before the fields: the typed number is read as points.
+    #[test]
+    fn a_number_typed_and_not_validated_is_committed_before_the_conversion() {
+        let mut bench = PropertiesBench::open();
+        bench.click_field("X1");
+        bench.type_over("40");
+        bench.click_on(&tr!("action-move-with-data"));
+        bench.settle();
+        assert!(bench.shape().frame_corner.is_some());
+        let fixed = bench.drawn();
+        bench.click_on(&tr!("action-move-with-data"));
+        bench.settle();
+        let shape = bench.shape();
+        assert_eq!(shape.frame_corner, None);
+        assert!((shape.x1 - 40.0).abs() < 0.5, "x1 = {}", shape.x1);
+        assert!((shape.x2 - 60.0).abs() < 0.5, "x2 = {}", shape.x2);
+        assert_same_place(fixed, bench.drawn());
+        bench.session.shutdown().unwrap();
+    }
+
+    /// #775: Cancel gives back the object of the opening, after a typed number
+    /// (validated or not) and after the tick.
+    #[test]
+    fn cancel_of_the_shape_properties_restores_the_object() {
+        let mut failed = Vec::new();
+        for case in ["typed", "validated", "ticked"] {
+            let mut bench = PropertiesBench::open();
+            let opened = bench.shape();
+            if case == "ticked" {
+                bench.click_on(&tr!("action-move-with-data"));
+            } else {
+                bench.click_field("X1");
+                bench.type_over("40");
+                if case == "validated" {
+                    bench.frame(vec![stokesforge_ui_testkit::key(egui::Key::Enter)]);
+                }
+            }
+            if case != "typed" {
+                bench.settle();
+                assert_ne!(bench.shape(), opened, "witness: applied live ({case})");
+            }
+            bench.click_on(&tr!("dialog-cancel"));
+            bench.settle();
+            let id = bench.view.id().with("shape_properties");
+            assert!(Slot::<ShapePropertiesKey>::get(&bench.context, id).is_none());
+            if bench.shape() != opened {
+                failed.push(case);
+            }
+            bench.session.shutdown().unwrap();
+        }
+        assert!(failed.is_empty(), "not restored: {failed:?}");
     }
 }

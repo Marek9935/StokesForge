@@ -250,6 +250,13 @@ pub struct DrawnPanel {
     /// visible framing is listed: it is drawn clipped, but can be picked by
     /// its visible part.
     pub shapes: Vec<crate::shapes::DrawnShape>,
+    /// The legend of this layer was painted over the texts and shapes of its
+    /// plot (several layers, or a whole figure, #775): it is picked before
+    /// them.
+    pub legend_above_objects: bool,
+    /// That legend is the one of the whole figure, painted after every cell:
+    /// it is picked even where a cell in front of this one lies under it.
+    pub figure_legend: bool,
     /// Visible geometry of the series, after decimation and clipping (#83).
     pub series_geometry: Vec<crate::series_selection::DrawnSeries>,
     /// The titles and the legend of this panel (issue #53): panel title, axis
@@ -285,11 +292,13 @@ impl DrawnText {
 }
 
 /// A row of the legend: the entry it shows, and where.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DrawnLegendRow {
-    /// The series of the row: the layer that holds it (the legend's own, or an
-    /// axis layer over it, #771) and its rank in that layer's `series`.
+    /// The series of the row: the layer that holds it (#771) and its rank in
+    /// that layer's `series`.
     pub curve: SeriesRef,
+    /// The other series of a line merged by a whole-figure legend (#775).
+    pub also: Vec<SeriesRef>,
     /// Horizontal middle of the entry's cell, in backend pixels (#507).
     pub center_x: f64,
     /// Width of the cell: the whole frame for a lone column.
@@ -298,6 +307,13 @@ pub struct DrawnLegendRow {
     pub center_y: f64,
     /// Height of the row.
     pub height: f64,
+}
+
+impl DrawnLegendRow {
+    /// Every series this line stands for, [`Self::curve`] first.
+    pub fn curves(&self) -> impl Iterator<Item = SeriesRef> + '_ {
+        std::iter::once(self.curve).chain(self.also.iter().copied())
+    }
 }
 
 /// A free text as it was drawn — enough to pick it under the pointer
@@ -742,6 +758,23 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
     // those layers.
     let mut waiting: std::collections::HashMap<usize, (usize, PendingLegend<'_>)> =
         std::collections::HashMap::new();
+    // The texts and shapes of a plot with several layers wait for the curves
+    // of its last one (#775), keyed by that layer.
+    let last_of_plot: std::collections::HashMap<usize, usize> = overlays_of
+        .iter()
+        .filter_map(|(&base, layers)| layers.last().map(|&last| (base, layers, last)))
+        .flat_map(|(base, layers, last)| {
+            std::iter::once(base)
+                .chain(layers.iter().copied())
+                .map(move |layer| (layer, last))
+        })
+        .collect();
+    let mut objects_waiting: std::collections::HashMap<usize, Vec<PendingObjects<'_, DB>>> =
+        std::collections::HashMap::new();
+    // « List curves of: Whole figure » (#775): every plot hands its lines to
+    // one legend, painted after the last panel.
+    let figure_legend = plot.spec.figure_legend();
+    let mut of_figure: Vec<(usize, PendingLegend<'_>)> = Vec::new();
     let mut behind: Vec<(i32, i32, u32, u32)> = Vec::new();
     let mut backed: std::collections::HashSet<usize> = std::collections::HashSet::new();
 
@@ -805,7 +838,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
             }
             behind.push(rect);
         }
-        let (mut panel_drawn, projection, frame, legend) = draw_panel(
+        let (mut panel_drawn, projection, frame, legend, objects) = draw_panel(
             cell,
             &canvas,
             panel,
@@ -817,6 +850,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
             bar_offsets.get(index).copied().unwrap_or_default(),
             bases.get(&cell_index),
             &overlay_panels,
+            figure_legend.is_some(),
             plot.spec.decimal_comma,
             plot.spec.graph_text(),
             figure_texts,
@@ -837,20 +871,33 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
         drawn.decimated_points += panel_drawn.decimated_points;
         drawn.hidden_points += panel_drawn.hidden_points.total;
         drawn.panels.push(panel_drawn);
-        if let (Some(legend), Some(&last)) = (
+        match (
             legend,
             overlays_of.get(&index).and_then(|layers| layers.last()),
         ) {
-            waiting.insert(last, (index, legend));
+            (Some(legend), _) if figure_legend.is_some() => of_figure.push((index, legend)),
+            (Some(legend), Some(&last)) => {
+                waiting.insert(last, (index, legend));
+            }
+            _ => {}
+        }
+        let last = last_of_plot.get(&index).copied().unwrap_or(index);
+        objects_waiting.entry(last).or_default().push(objects);
+        if let Some(layers) = objects_waiting.remove(&index) {
+            let graph = plot.spec.graph_text();
+            paint_objects(&canvas, &mut drawn, layers, graph, &graph_inks)?;
         }
         // The legend of an ordinary layer lists the curves of the layers over
         // it (#172): it is painted after all of them, so none crosses it.
         if let Some((base, legend)) = waiting.remove(&index) {
-            if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == base) {
-                let at = legend.at;
-                if let Some(text) = legend.paint(&canvas, figure_texts, panel)? {
-                    panel.texts.insert(at.min(panel.texts.len()), text);
-                }
+            paint_pending(&canvas, figure_texts, &mut drawn, base, legend)?;
+        }
+    }
+    if let Some(holder) = figure_legend {
+        if let Some(legend) = whole_figure_legend(plot.spec, holder, of_figure, figure_texts) {
+            paint_pending(&canvas, figure_texts, &mut drawn, holder, legend)?;
+            if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == holder) {
+                panel.figure_legend = true;
             }
         }
     }
@@ -3533,8 +3580,9 @@ struct BaseFrame<DB: DrawingBackend> {
 struct PendingLegend<'a> {
     spec: stokesforge_plot::LegendSpec,
     entries: Vec<Prepared<'a>>,
-    /// The series of each entry, in the order of `entries`.
-    curves: Vec<SeriesRef>,
+    /// The series of each entry, in the order of `entries`: one, or several
+    /// merged into one line by a whole-figure legend (#775).
+    curves: Vec<Vec<SeriesRef>>,
     text: legend::LegendText<'static>,
     colors: legend::LegendColors,
     place: legend::LegendPlace,
@@ -3584,8 +3632,9 @@ impl PendingLegend<'_> {
                 .rows
                 .iter()
                 .zip(&self.curves)
-                .map(|(cell, &curve)| DrawnLegendRow {
-                    curve,
+                .map(|(cell, curves)| DrawnLegendRow {
+                    curve: curves[0],
+                    also: curves[1..].to_vec(),
                     center_x: cell.center_x,
                     width: cell.width,
                     center_y: cell.center_y,
@@ -3597,6 +3646,135 @@ impl PendingLegend<'_> {
     }
 }
 
+/// A shape of a layer, projected and not painted yet.
+struct PendingShape<'a, DB: DrawingBackend> {
+    /// The plot area for an object that moves with the data (clipped there),
+    /// the figure for a fixed one.
+    area: DrawingArea<DB, Shift>,
+    bounds: Option<PixelBounds>,
+    spec: &'a stokesforge_plot::ShapeSpec,
+    drawn: crate::shapes::DrawnShape,
+}
+
+/// The shapes and free texts of a layer, painted at once or, when its plot has
+/// other layers, after the curves of all of them (#775).
+struct PendingObjects<'a, DB: DrawingBackend> {
+    /// Index of the layer in [`PlotSpec::panels`].
+    layer: usize,
+    ink: (u8, u8, u8),
+    shapes: Vec<PendingShape<'a, DB>>,
+    /// Rank, text and pixel of its centre.
+    texts: Vec<(
+        usize,
+        &'a stokesforge_plot::AnnotationSpec,
+        plotters_backend::BackendCoord,
+    )>,
+}
+
+/// Paints the objects of the layers of one plot, every shape before every text,
+/// layers in order, and publishes them in `drawn`.
+fn paint_objects<DB: DrawingBackend>(
+    canvas: &DrawingArea<DB, Shift>,
+    drawn: &mut DrawnPlot,
+    layers: Vec<PendingObjects<'_, DB>>,
+    graph: GraphText<'_>,
+    graph_inks: &GraphInks,
+) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
+    for layer in &layers {
+        let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == layer.layer) else {
+            continue;
+        };
+        for shape in &layer.shapes {
+            crate::shapes::draw_shape(
+                &shape.area,
+                shape.spec,
+                shape.drawn.p1,
+                shape.drawn.p2,
+                shape.bounds,
+                layer.ink,
+            )?;
+            panel.shapes.push(shape.drawn);
+        }
+    }
+    for layer in &layers {
+        let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == layer.layer) else {
+            continue;
+        };
+        for &(index, annotation, pixel) in &layer.texts {
+            if let Some(text) = draw_annotation(
+                canvas, annotation, index, pixel, layer.ink, graph, graph_inks,
+            )? {
+                panel.annotations.push(text);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Paints the legend of panel `holder` and lists its box among its texts.
+fn paint_pending<DB: DrawingBackend>(
+    canvas: &DrawingArea<DB, Shift>,
+    figure_texts: &FigureTexts,
+    drawn: &mut DrawnPlot,
+    holder: usize,
+    legend: PendingLegend<'_>,
+) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
+    if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == holder) {
+        panel.legend_above_objects = true;
+        let at = legend.at;
+        if let Some(text) = legend.paint(canvas, figure_texts, panel)? {
+            panel.texts.insert(at.min(panel.texts.len()), text);
+        }
+    }
+    Ok(())
+}
+
+/// The legend of the panel `holder` with the lines of every plot (#775), in
+/// the order of the layers, lines with the same text and the same look made
+/// one across plots. `None` if `holder` was not drawn.
+fn whole_figure_legend<'a>(
+    spec: &PlotSpec,
+    holder: usize,
+    mut legends: Vec<(usize, PendingLegend<'a>)>,
+    figure_texts: &FigureTexts,
+) -> Option<PendingLegend<'a>> {
+    let mut lines: Vec<(Vec<SeriesRef>, Prepared<'a>)> = Vec::new();
+    let place = legends.iter().position(|(index, _)| *index == holder)?;
+    for (_, legend) in &mut legends {
+        lines.extend(
+            std::mem::take(&mut legend.curves)
+                .into_iter()
+                .zip(std::mem::take(&mut legend.entries)),
+        );
+    }
+    lines.sort_by_key(|(curves, _)| (curves[0].panel, curves[0].index));
+    // (text, typed, look, plots) of each line kept.
+    let mut kept: Vec<(String, bool, legend::SampleLook, Vec<usize>)> = Vec::new();
+    let mut merged = legends.swap_remove(place).1;
+    for (curves, entry) in lines {
+        let text = entry.legend_text(figure_texts);
+        let typed = entry.legend_is_typed();
+        let look = legend::SampleLook::of(&entry);
+        let plot = spec.plot_base(curves[0].panel);
+        // Two curves of one plot are never merged.
+        let line = kept.iter().position(|(t, y, l, plots)| {
+            *t == text && *y == typed && *l == look && !plots.contains(&plot)
+        });
+        match line {
+            Some(line) => {
+                kept[line].3.push(plot);
+                merged.curves[line].extend(curves);
+            }
+            None => {
+                kept.push((text, typed, look, vec![plot]));
+                merged.curves.push(curves);
+                merged.entries.push(entry);
+            }
+        }
+    }
+    Some(merged)
+}
+
 /// What [`draw_panel`] returns: what it drew, its projection, its frame and,
 /// when other layers cover it, its legend still to paint.
 type DrawnCell<'a, DB> = (
@@ -3604,6 +3782,7 @@ type DrawnCell<'a, DB> = (
     Projection,
     BaseFrame<DB>,
     Option<PendingLegend<'a>>,
+    PendingObjects<'a, DB>,
 );
 
 /// Draws a panel in its cell.
@@ -3620,6 +3799,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
     bar_offset: (u32, u32),
     base: Option<&BaseFrame<DB>>,
     legend_overlays: &[(usize, &ResolvedPanel<'a>)],
+    defer_legend: bool,
     decimal_comma: bool,
     graph: GraphText<'_>,
     figure_texts: &FigureTexts,
@@ -4903,6 +5083,8 @@ fn draw_panel<'a, DB: DrawingBackend>(
         },
         annotations: Vec::new(),
         shapes: Vec::new(),
+        legend_above_objects: false,
+        figure_legend: false,
         series_geometry: Vec::new(),
         texts: Vec::new(),
         legend_rows: Vec::new(),
@@ -5129,7 +5311,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
     let pending = PendingLegend {
         spec: spec.legend.with_base(graph.base),
         entries,
-        curves,
+        curves: curves.into_iter().map(|curve| vec![curve]).collect(),
         text: legend::LegendText {
             typed: font_style(
                 &spec.legend.font,
@@ -5164,7 +5346,10 @@ fn draw_panel<'a, DB: DrawingBackend>(
     // Without a layer over this one, the legend is painted here, under the
     // colour bar, the moved titles and the free texts; else [`draw_on`]
     // paints it after the last of those layers.
-    let pending = if legend_overlays.is_empty() {
+    let pending = if overlay.is_some() {
+        // An axis layer has no legend: its plot's one lists its curves (#775).
+        None
+    } else if legend_overlays.is_empty() && !defer_legend {
         texts.extend(pending.paint(canvas, figure_texts, &mut drawn)?);
         None
     } else {
@@ -5277,28 +5462,60 @@ fn draw_panel<'a, DB: DrawingBackend>(
 
     // 6 bis — the graphic objects (issue #76), from bottom to top, under the
     // free texts. Projected without a test of membership in the framing: a
-    // rectangle that overflows the zoom is clipped, not omitted.
+    // rectangle that overflows the zoom is clipped, not omitted. A fixed one
+    // (#775) counts from the plot area and is never clipped by it. Painted by
+    // [`draw_on`], at once or after the curves of the whole plot.
+    let pixel_of = |corner: Option<stokesforge_plot::LegendPosition>, x: f64, y: f64| {
+        if let Some(corner) = corner {
+            if !(x.is_finite() && y.is_finite()) {
+                return None;
+            }
+            let (x, y) = crate::interact::corner_to_pixel(
+                corner,
+                (f64::from(origin.0), f64::from(origin.1)),
+                (f64::from(size.0), f64::from(size.1)),
+                (x, y),
+            );
+            return Some((x.round() as i32, y.round() as i32));
+        }
+        let point = ranges.forward(x, y)?;
+        Some(chart.plotting_area().map_coordinate(&point))
+    };
+    let mut objects = PendingObjects {
+        layer: index,
+        ink,
+        shapes: Vec::new(),
+        texts: Vec::new(),
+    };
     for (index, shape) in spec.shapes.iter().enumerate() {
         if !shape.visible || !shape.is_finite() {
             continue;
         }
-        let pixel_of = |x: f64, y: f64| {
-            let point = ranges.forward(x, y)?;
-            Some(chart.plotting_area().map_coordinate(&point))
-        };
-        let (Some(a), Some(b)) = (pixel_of(shape.x1, shape.y1), pixel_of(shape.x2, shape.y2))
-        else {
+        let corner = shape.frame_corner;
+        let (Some(a), Some(b)) = (
+            pixel_of(corner, shape.x1, shape.y1),
+            pixel_of(corner, shape.x2, shape.y2),
+        ) else {
             continue;
         };
-        let (p1, p2) = ((a.0 as f64, a.1 as f64), (b.0 as f64, b.1 as f64));
-        crate::shapes::draw_shape(&screen, shape, p1, p2, bounds, ink)?;
-        drawn.shapes.push(crate::shapes::DrawnShape {
-            index,
-            kind: shape.kind,
-            p1,
-            p2,
-            filled: shape.kind.is_closed() && parse_hex(&shape.fill_color).is_some(),
-            width: shape.effective_width(),
+        let fixed = corner.is_some();
+        objects.shapes.push(PendingShape {
+            area: if fixed {
+                canvas.clone()
+            } else {
+                screen.clone()
+            },
+            bounds: bounds.filter(|_| !fixed),
+            spec: shape,
+            drawn: crate::shapes::DrawnShape {
+                index,
+                kind: shape.kind,
+                p1: (a.0 as f64, a.1 as f64),
+                p2: (b.0 as f64, b.1 as f64),
+                filled: shape.kind.is_closed() && parse_hex(&shape.fill_color).is_some(),
+                width: shape.effective_width(),
+                fixed,
+            },
         });
     }
 
@@ -5309,14 +5526,8 @@ fn draw_panel<'a, DB: DrawingBackend>(
         if !annotation.visible {
             continue;
         }
-        let Some(point) = ranges.forward(annotation.x, annotation.y) else {
-            continue;
-        };
-        let pixel = chart.plotting_area().map_coordinate(&point);
-        if let Some(drawn_annotation) =
-            draw_annotation(canvas, annotation, index, pixel, ink, graph, &graph_inks)?
-        {
-            drawn.annotations.push(drawn_annotation);
+        if let Some(pixel) = pixel_of(annotation.frame_corner, annotation.x, annotation.y) {
+            objects.texts.push((index, annotation, pixel));
         }
     }
 
@@ -5335,7 +5546,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
         x_side,
         y_side,
     };
-    Ok((drawn, projection, frame, pending))
+    Ok((drawn, projection, frame, pending, objects))
 }
 
 /// The framings of a panel, in the transformed space, with their scale —

@@ -86,6 +86,9 @@ pub(super) struct TextEditor {
     focus: bool,
     /// Center and size (screen) of the text plotted at opening.
     anchor: (egui::Pos2, egui::Vec2),
+    /// The other curves of a merged legend line (#775), renamed with the one
+    /// of [`TextEditTarget::LegendEntry`].
+    also: Vec<stokesforge_plot::SeriesRef>,
 }
 
 // The keys of the egui memory this module owns (#721): private types, so no other
@@ -411,8 +414,11 @@ pub(super) fn open_legend_entry_editor(
     let Some(anchor) = view.legend_entry_screen_box(legend, curve) else {
         return;
     };
-    // The template of the curve's own layer, as the drawing reads it.
-    let original = series_legend_label(tree, spec_series, &spec.panels[curve.panel].legend.text);
+    // The template of the legend that shows the line, as the drawing reads it.
+    let original = series_legend_label(tree, spec_series, spec.legend_text_of(curve.panel));
+    // A line merged by a whole-figure legend renames all its curves (#775).
+    let mut also = view.legend_line_curves(legend, curve);
+    also.retain(|&other| other != curve);
     start_text_editor(
         ctx,
         view,
@@ -420,6 +426,10 @@ pub(super) fn open_legend_entry_editor(
         original,
         anchor,
     );
+    if let Some(mut editor) = Slot::<TextEditorKey>::get(ctx, text_editor_id(view)) {
+        editor.also = also;
+        Slot::<TextEditorKey>::set(ctx, text_editor_id(view), editor);
+    }
 }
 
 pub(super) fn open_series_name_editor(
@@ -436,11 +446,7 @@ pub(super) fn open_series_name_editor(
         return;
     };
     // The legend that draws the line; with none, that of the curve's layer.
-    let legend = view
-        .legends_listing(series)
-        .first()
-        .copied()
-        .unwrap_or(series.panel);
+    let legend = view.legend_listing(series).unwrap_or(series.panel);
     let anchor = view.legend_entry_screen_box(legend, series).unwrap_or((
         view.display_rect()
             .map_or(ctx.content_rect().center(), |r| r.center()),
@@ -453,7 +459,7 @@ pub(super) fn open_series_name_editor(
             legend,
             curve: series,
         },
-        series_legend_label(tree, value, &spec.panels[series.panel].legend.text),
+        series_legend_label(tree, value, spec.legend_text_of(series.panel)),
         anchor,
     );
 }
@@ -475,9 +481,8 @@ pub(super) fn open_group_name_editor_in_graph(
     };
     let first = stokesforge_plot::SeriesRef::new(graph_group.panel, first);
     let anchor = view
-        .legends_listing(first)
-        .first()
-        .and_then(|&legend| view.legend_entry_screen_box(legend, first))
+        .legend_listing(first)
+        .and_then(|legend| view.legend_entry_screen_box(legend, first))
         .unwrap_or((
             view.display_rect()
                 .map_or(ctx.content_rect().center(), |r| r.center()),
@@ -505,6 +510,7 @@ pub(super) fn start_text_editor(
         original,
         focus: true,
         anchor,
+        also: Vec::new(),
     };
     Slot::<TextEditorKey>::set(ctx, text_editor_id(view), editor);
 }
@@ -520,6 +526,7 @@ fn text_editor_action(editor: &TextEditor, graph: NodeId) -> Option<Action> {
         TextEditTarget::LegendEntry { curve, .. } => Action::SetLegendEntryName {
             graph,
             series: curve,
+            also: editor.also.clone(),
             name: editor.buffer.clone(),
         },
         TextEditTarget::GroupName(group) => Action::RenameSeriesGroup {
@@ -1287,9 +1294,9 @@ mod tests {
         ]
     }
 
-    /// #771: Edit Text on the line of a right-axis curve opens the field on
-    /// that line, on the source its own layer's template gives, and writes that
-    /// curve. Witness: the template and curve of the legend's layer.
+    /// #771, #775: Edit Text on the line of a right-axis curve opens the field
+    /// on that line, on the source the template of the plot's legend gives, and
+    /// writes that curve. Witness: the template of the curve's own layer.
     #[test]
     fn the_legend_line_editor_of_a_right_axis_curve_reads_and_writes_that_curve() {
         use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
@@ -1323,7 +1330,7 @@ mod tests {
         let curve = SeriesRef::new(1, 0);
         open_legend_entry_editor(&ctx, &view, &snapshot.tree, graph, 0, curve);
         let editor = text_editor(&ctx, &view).expect("the field opens");
-        assert_eq!(editor.original, "Right");
+        assert_eq!(editor.original, "Left");
         assert_eq!(Some(editor.anchor), view.legend_entry_screen_box(0, curve));
         type_in_text_editor(&ctx, &view, "New");
         let editor = text_editor(&ctx, &view).unwrap();
@@ -1332,27 +1339,26 @@ mod tests {
             Some(Action::SetLegendEntryName {
                 graph,
                 series: curve,
+                also: Vec::new(),
                 name: "New".to_owned(),
             })
         );
         session.shutdown().unwrap();
     }
 
-    /// #771: Rename of a right-axis curve, or of a group of them, opens on the
-    /// legend line; a curve listed twice takes the line of its own layer's
-    /// legend. Witnesses: the curve's layer alone searched; the legend under it
-    /// searched first.
+    /// #771, #775: Rename of a right-axis curve, or of a group of them, opens
+    /// on the line of the plot's legend. Witness: the curve's layer alone
+    /// searched.
     #[test]
     fn renaming_a_right_axis_curve_opens_on_its_legend_line() {
         use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
-        for own_legend in [false, true] {
+        {
             let mut project = stokesforge_core::Project::new("Graph").unwrap();
             let root = project.root();
             let (x, y) = stokesforge_ui_testkit::xy_columns(&mut project);
             let mut base = PanelSpec::at(0, 0);
             base.series.push(SeriesSpec::new_xy(x, y));
             let mut right = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
-            right.legend.visible = own_legend;
             right.series = vec![SeriesSpec::new_xy(x, y), SeriesSpec::new_xy(x, y)];
             for series in &mut right.series {
                 series.group = Some(1);
@@ -1371,7 +1377,7 @@ mod tests {
             output.textures_delta.clear();
 
             let curve = SeriesRef::new(1, 0);
-            let line = view.legend_entry_screen_box(usize::from(own_legend), curve);
+            let line = view.legend_entry_screen_box(0, curve);
             assert!(line.is_some());
             open_series_name_editor(&ctx, &view, &snapshot.tree, graph, curve);
             assert_eq!(text_editor(&ctx, &view).map(|e| e.anchor), line);
@@ -1470,6 +1476,7 @@ mod tests {
             vec![Action::SetLegendEntryName {
                 graph,
                 series,
+                also: Vec::new(),
                 name: "Control".to_owned(),
             }]
         );

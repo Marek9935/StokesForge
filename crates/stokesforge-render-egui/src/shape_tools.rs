@@ -19,7 +19,7 @@
 //! These gestures go through the same view in both window types.
 
 use egui::{Color32, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind};
-use stokesforge_plot::{AxisScale, PlotSpec, ShapeKind, ShapeRef, ShapeSpec};
+use stokesforge_plot::{AnnotationSpec, AxisScale, PlotSpec, ShapeKind, ShapeRef, ShapeSpec};
 use stokesforge_render::shapes::DrawnShape;
 use stokesforge_render::{PanelTransform, PlotComponent};
 
@@ -66,6 +66,35 @@ pub(crate) struct ShapeDrag {
     exact: (Pos2, Pos2),
     /// True as soon as the pointer has moved far enough for the gesture to count.
     armed: bool,
+}
+
+/// `shape` counted from the corner nearest to where it now is (#775).
+pub(crate) fn refixed_shape(transform: &PanelTransform, shape: ShapeSpec) -> ShapeSpec {
+    let points = [(shape.x1, shape.y1), (shape.x2, shape.y2)];
+    let (frame_corner, [(x1, y1), (x2, y2)]) = transform.refixed(shape.frame_corner, points);
+    ShapeSpec {
+        frame_corner,
+        x1,
+        y1,
+        x2,
+        y2,
+        ..shape
+    }
+}
+
+/// `annotation` counted from the corner nearest to where it now is (#775).
+pub(crate) fn refixed_annotation(
+    transform: &PanelTransform,
+    annotation: AnnotationSpec,
+) -> AnnotationSpec {
+    let point = (annotation.x, annotation.y);
+    let (frame_corner, [(x, y), _]) = transform.refixed(annotation.frame_corner, [point; 2]);
+    AnnotationSpec {
+        frame_corner,
+        x,
+        y,
+        ..annotation
+    }
 }
 
 fn point(p: (f64, f64)) -> Pos2 {
@@ -305,19 +334,24 @@ impl GraphView {
         b: Pos2,
     ) -> Option<ShapeSpec> {
         let transform = self.shape_transform(target)?;
-        let (x1, y1) = transform.pixel_to_data(a.x as f64, a.y as f64)?;
-        let (x2, y2) = transform.pixel_to_data(b.x as f64, b.y as f64)?;
-        Some(ShapeSpec {
-            x1,
-            y1,
-            x2,
-            y2,
-            ..shape.clone()
-        })
+        let corner = shape.frame_corner;
+        let (x1, y1) = transform.pixel_to_object(corner, a.x as f64, a.y as f64)?;
+        let (x2, y2) = transform.pixel_to_object(corner, b.x as f64, b.y as f64)?;
+        Some(refixed_shape(
+            &transform,
+            ShapeSpec {
+                x1,
+                y1,
+                x2,
+                y2,
+                ..shape.clone()
+            },
+        ))
     }
 
-    /// `drag.original` shifted by the pointer gap, computed in data; `None`
-    /// if an axis is not linear (the gap is not constant there).
+    /// `drag.original` shifted by the pointer gap, computed on its stored
+    /// coordinates; `None` if it moves with the data and an axis is not linear
+    /// (the gap is not constant there).
     fn shifted_shape(&self, drag: &ShapeDrag, current: Pos2) -> Option<ShapeSpec> {
         self.shifted_shape_of(drag.target, &drag.original, drag.press, current)
     }
@@ -337,20 +371,26 @@ impl GraphView {
             .panels
             .iter()
             .find(|panel| panel.index == target.panel)?;
-        if panel.x_scale != AxisScale::Linear || panel.y_scale != AxisScale::Linear {
+        let corner = original.frame_corner;
+        if corner.is_none()
+            && (panel.x_scale != AxisScale::Linear || panel.y_scale != AxisScale::Linear)
+        {
             return None;
         }
         let transform = PanelTransform::of(panel)?;
-        let (x0, y0) = transform.pixel_to_data(press.x as f64, press.y as f64)?;
-        let (x1, y1) = transform.pixel_to_data(current.x as f64, current.y as f64)?;
+        let (x0, y0) = transform.pixel_to_object(corner, press.x as f64, press.y as f64)?;
+        let (x1, y1) = transform.pixel_to_object(corner, current.x as f64, current.y as f64)?;
         let (dx, dy) = (x1 - x0, y1 - y0);
-        Some(ShapeSpec {
-            x1: original.x1 + dx,
-            y1: original.y1 + dy,
-            x2: original.x2 + dx,
-            y2: original.y2 + dy,
-            ..original.clone()
-        })
+        Some(refixed_shape(
+            &transform,
+            ShapeSpec {
+                x1: original.x1 + dx,
+                y1: original.y1 + dy,
+                x2: original.x2 + dx,
+                y2: original.y2 + dy,
+                ..original.clone()
+            },
+        ))
     }
 
     /// Places an object of the default size of `kind` at the egui pixel `pos`
@@ -557,7 +597,8 @@ impl GraphView {
             };
             self.select_shape(Some(target));
             let start = (point(drawn.p1), point(drawn.p2));
-            let at = |data, drawn| self.stored_point(target.panel, data, drawn);
+            let corner = original.frame_corner;
+            let at = |data, drawn| self.stored_point(target.panel, corner, data, drawn);
             let exact = (
                 at((original.x1, original.y1), start.0),
                 at((original.x2, original.y2), start.1),
@@ -677,6 +718,7 @@ mod tests {
 
     fn drawn(kind: ShapeKind) -> DrawnShape {
         DrawnShape {
+            fixed: false,
             index: 0,
             kind,
             p1: (10.0, 20.0),

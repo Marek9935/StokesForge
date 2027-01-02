@@ -11,7 +11,7 @@ Each step depends on what the previous one learnt (`docs/rendering.md` § The or
 3. build the plotting area — the pixel width exists only here;
 4. decimate (LTTB), which needs that width;
 5. paint in pixels;
-6. the legend last, measured by the same path as the axes; with layers over this one, painted after the last of them (#172); each drawn line carries its curve's own layer and rank (`DrawnLegendRow::curve`, #771), which can be an axis layer over the legend's.
+6. the legend last, measured by the same path as the axes; with layers over this one, painted after the last of them (#172); an axis layer paints none and a whole-figure legend is painted after every panel (#775); each drawn line carries its curve's own layer and rank (`DrawnLegendRow::curve`, #771), which can be another layer than the legend's.
 
 Two decisions already arbitrated: the log scale transforms **values**, not the coordinate type (`docs/rendering.md` § The logarithmic scale transforms the data, not the type); clipping is done **in pixels**, after projection (`docs/rendering.md` § Clipping: in pixels, not in data). Symbols outside the plot area are left out, whiskers cut at the edge (no cap at a cut end), bars entirely outside not painted (#690): filtered in `pipeline::paint_series` after `map`, never inside `paint` (the legend calls `paint::symbol_at`).
 

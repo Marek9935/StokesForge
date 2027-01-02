@@ -261,7 +261,10 @@ fn legend_block(
     spec: &mut PlotSpec,
     (asked, buttons): (&mut Option<More>, &mut Vec<egui::Id>),
 ) -> bool {
-    let layers = spec.panels.len();
+    // One block per legend on screen (#775).
+    let layers: Vec<usize> = (0..spec.panels.len())
+        .filter(|&layer| spec.legend_of(layer) == layer)
+        .collect();
     let more = More::page(PlotSettingsTab::Legend);
     block(
         ui,
@@ -270,8 +273,8 @@ fn legend_block(
         (asked, buttons),
         |ui| {
             let mut commit = false;
-            for layer in 0..layers {
-                if layers > 1 {
+            for &layer in &layers {
+                if layers.len() > 1 {
                     ui.label(theme::section_heading(tr!(
                         "object-manager-layer",
                         index = (layer + 1)

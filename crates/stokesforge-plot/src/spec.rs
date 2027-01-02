@@ -499,6 +499,149 @@ impl PlotSpec {
             .collect()
     }
 
+    /// The ordinary layer of the plot that holds the layer `panel` (#775): the
+    /// last ordinary layer that precedes it in its cell, itself if it is
+    /// ordinary or covers none. A plot is that layer and the axis layers over
+    /// it; only it has a legend.
+    pub fn plot_base(&self, panel: usize) -> usize {
+        let Some(target) = self.panels.get(panel) else {
+            return panel;
+        };
+        if target.overlay.is_none() {
+            return panel;
+        }
+        (0..panel)
+            .rev()
+            .find(|&index| {
+                self.panels.get(index).is_some_and(|candidate| {
+                    candidate.overlay.is_none()
+                        && (candidate.row, candidate.column) == (target.row, target.column)
+                })
+            })
+            .unwrap_or(panel)
+    }
+
+    /// The layer whose legend lists the curves of the whole figure (#775), if
+    /// one does. It applies whether that legend is shown or not: hiding it
+    /// hides the figure's legend, it does not bring the others back.
+    pub fn figure_legend(&self) -> Option<usize> {
+        (0..self.panels.len())
+            .find(|&index| self.plot_base(index) == index && self.panels[index].legend.whole_figure)
+    }
+
+    /// The layer whose legend lists the curves of the layer `panel` (#775):
+    /// the figure's one if there is one, else that of its plot.
+    pub fn legend_of(&self, panel: usize) -> usize {
+        self.figure_legend()
+            .unwrap_or_else(|| self.plot_base(panel))
+    }
+
+    /// The text setting every legend line and series list of the layer `panel`
+    /// reads (#775): that of the legend that shows it.
+    pub fn legend_text_of(&self, panel: usize) -> &crate::LegendText {
+        // The list of panels is never empty.
+        let holder = self.panels.get(self.legend_of(panel));
+        &holder.unwrap_or(&self.panels[0]).legend.text
+    }
+
+    /// The layers whose curves the legend of the layer `holder` lists (#775),
+    /// in the order of the layers; none if it holds no drawn legend.
+    pub fn listed_layers(&self, holder: usize) -> Vec<usize> {
+        (0..self.panels.len())
+            .filter(|&index| self.legend_of(index) == holder)
+            .collect()
+    }
+
+    /// Sets « List curves of » on the legend of the plot of `panel` (#775).
+    /// Turning it on turns it off everywhere else: one legend of a figure at
+    /// most lists it whole. `true` if something changed.
+    pub fn set_legend_whole_figure(&mut self, panel: usize, whole: bool) -> bool {
+        let holder = self.plot_base(panel);
+        let mut changed = false;
+        for (index, layer) in self.panels.iter_mut().enumerate() {
+            let wanted = if index == holder {
+                whole
+            } else {
+                layer.legend.whole_figure && !whole
+            };
+            changed |= layer.legend.whole_figure != wanted;
+            layer.legend.whole_figure = wanted;
+        }
+        changed
+    }
+
+    /// Gives each plot its one legend (#775), for a graph read from a file
+    /// written when axis layers had their own. The legend of the ordinary layer
+    /// is kept, except when it is hidden and one of an axis layer is shown with
+    /// curves: that legend moves to the ordinary layer, and the curves no shown
+    /// legend listed leave the legend, so the same lines remain. Axis layers
+    /// end with a hidden legend. A graph without a shown axis legend is
+    /// untouched.
+    pub fn merge_axis_legends(&mut self) {
+        let bases: Vec<usize> = (0..self.panels.len())
+            .map(|index| self.plot_base(index))
+            .collect();
+        for (holder, &base) in bases.iter().enumerate() {
+            if holder != base {
+                continue;
+            }
+            let axis_layers: Vec<usize> = (0..self.panels.len())
+                .filter(|&index| index != base && bases[index] == base)
+                .collect();
+            if axis_layers.is_empty() {
+                continue;
+            }
+            let shown: Vec<usize> = axis_layers
+                .iter()
+                .copied()
+                .filter(|&index| {
+                    let layer = &self.panels[index];
+                    layer.legend.visible
+                        && layer.series.iter().any(|s| s.visible && s.show_in_legend)
+                })
+                .collect();
+            let moved = shown
+                .first()
+                .filter(|_| !self.panels[base].legend.visible)
+                .map(|&first| self.panels[first].legend.clone());
+            if let Some(legend) = moved {
+                for &index in std::iter::once(&base).chain(&axis_layers) {
+                    if !shown.contains(&index) {
+                        if let Some(layer) = self.panels.get_mut(index) {
+                            layer
+                                .series
+                                .iter_mut()
+                                .for_each(|s| s.show_in_legend = false);
+                        }
+                    }
+                }
+                if let Some(layer) = self.panels.get_mut(base) {
+                    let row_column = layer.legend.text.row_column;
+                    layer.legend = legend;
+                    // An anchor from before #663 is in the data of the axis
+                    // layer: read on this layer's ranges it would land
+                    // elsewhere, so the legend takes its corner instead.
+                    layer.legend.legacy_anchor = None;
+                    layer.legend.text.row_column = layer.legend.text.row_column.or(row_column);
+                }
+            }
+            for &index in &axis_layers {
+                // The column a « row » curve is named from, set on the axis
+                // legend, is still read from the plot's one legend.
+                let row_column = self.panels[index].legend.text.row_column;
+                if let Some(layer) = self.panels.get_mut(base) {
+                    layer.legend.text.row_column = layer.legend.text.row_column.or(row_column);
+                }
+                if let Some(layer) = self.panels.get_mut(index) {
+                    // The rest of the record stays: its font is what a colour
+                    // bar of that layer follows.
+                    layer.legend.visible = false;
+                    layer.legend.whole_figure = false;
+                }
+            }
+        }
+    }
+
     /// The base layers of the cells in free placement (#398), back to front:
     /// ascending [`crate::FreeFrame::stack`], ties by ascending base layer
     /// index (creation order). A cell with no frame reads stack 0.
@@ -788,5 +931,105 @@ mod tests {
     #[test]
     fn a_series_ref_reads_as_english() {
         assert_eq!(SeriesRef::new(1, 0).to_string(), "series 0 of panel 1");
+    }
+
+    /// A plot: an ordinary layer and an axis layer over it, a curve each, with
+    /// the visibility of their legends.
+    fn two_legends(base_visible: bool, axis_visible: bool) -> PlotSpec {
+        let curve = || SeriesSpec::new(NodeId::from_raw(1));
+        let mut base = PanelSpec::at(0, 0);
+        base.series = vec![curve()];
+        base.legend.visible = base_visible;
+        base.legend.columns = 3;
+        let mut axis = PanelSpec::overlay_on(&base, crate::OverlaySpec::new(false, true));
+        axis.series = vec![curve()];
+        axis.legend.visible = axis_visible;
+        axis.legend.position = crate::LegendPosition::BottomLeft;
+        PlotSpec::empty("t").with_panels(vec![base, axis])
+    }
+
+    /// Lines listed per layer.
+    fn listed(spec: &PlotSpec) -> Vec<bool> {
+        spec.panels
+            .iter()
+            .map(|panel| panel.series[0].show_in_legend)
+            .collect()
+    }
+
+    /// #775, old files: both legends shown, the plot's one is kept.
+    #[test]
+    fn both_legends_shown_keep_the_plot_one() {
+        let mut spec = two_legends(true, true);
+        spec.merge_axis_legends();
+        let (base, axis) = (&spec.panels[0].legend, &spec.panels[1].legend);
+        assert!(base.visible && !axis.visible);
+        assert_eq!(base.columns, 3);
+        assert_eq!(base.position, crate::LegendPosition::TopRight);
+        assert_eq!(listed(&spec), [true, true]);
+    }
+
+    /// #775: only the axis legend shown, it moves to the plot and the same
+    /// lines remain.
+    #[test]
+    fn an_axis_legend_alone_moves_to_the_plot_with_the_same_lines() {
+        let mut spec = two_legends(false, true);
+        spec.merge_axis_legends();
+        let (base, axis) = (&spec.panels[0].legend, &spec.panels[1].legend);
+        assert!(base.visible && !axis.visible);
+        assert_eq!(base.position, crate::LegendPosition::BottomLeft);
+        assert_eq!(listed(&spec), [false, true]);
+        // Converting again changes nothing.
+        let once = spec.clone();
+        spec.merge_axis_legends();
+        assert_eq!(spec, once);
+    }
+
+    /// #775: a data anchor of the axis layer (a file from before #663) means
+    /// nothing on the plot's ranges; the moved legend takes its corner, keeping
+    /// an offset, which is counted from the same frame. Witness: the anchor
+    /// kept on the moved legend.
+    #[test]
+    fn a_moved_legend_drops_its_data_anchor() {
+        let mut spec = two_legends(false, true);
+        let offset = crate::LegendOffset {
+            corner: crate::LegendPosition::BottomRight,
+            x: 7.0,
+            y: 9.0,
+        };
+        let axis = &mut spec.panels.get_mut(1).unwrap().legend;
+        axis.legacy_anchor = Some(crate::TextAnchor::new(3.0, 400.0));
+        axis.offset = Some(offset);
+        spec.merge_axis_legends();
+        let base = &spec.panels[0].legend;
+        assert_eq!(base.legacy_anchor, None);
+        assert_eq!(base.offset, Some(offset));
+        assert_eq!(base.position, crate::LegendPosition::BottomLeft);
+    }
+
+    /// #775: both hidden, nothing changes.
+    #[test]
+    fn hidden_legends_are_left_alone() {
+        let mut spec = two_legends(false, false);
+        let before = spec.clone();
+        spec.merge_axis_legends();
+        assert_eq!(spec, before);
+    }
+
+    /// #775: turning « Whole figure » on takes it from the other legend, and an
+    /// axis layer means its plot.
+    #[test]
+    fn one_legend_of_a_figure_at_most_lists_it_whole() {
+        let mut spec = two_legends(true, false);
+        spec.panels.push(PanelSpec::at(0, 1));
+        assert!(spec.set_legend_whole_figure(2, true));
+        assert_eq!(spec.figure_legend(), Some(2));
+        assert_eq!(spec.listed_layers(2), [0, 1, 2]);
+        assert!(spec.set_legend_whole_figure(1, true));
+        assert_eq!(spec.figure_legend(), Some(0));
+        assert!(!spec.panels[2].legend.whole_figure);
+        assert!(!spec.set_legend_whole_figure(0, true));
+        assert!(spec.set_legend_whole_figure(0, false));
+        assert_eq!(spec.listed_layers(0), [0, 1]);
+        assert_eq!(spec.listed_layers(2), [2]);
     }
 }

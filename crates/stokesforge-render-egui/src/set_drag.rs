@@ -29,6 +29,7 @@ use stokesforge_plot::{
 use stokesforge_render::PanelTransform;
 
 use crate::set_resize::Resize;
+use crate::shape_tools::refixed_annotation;
 use crate::{press_point, GraphEvent, GraphView, ObjectRef};
 
 /// A moved member, as the figure previews it and the event carries it.
@@ -251,18 +252,25 @@ impl GraphView {
                 let transform = PanelTransform::of(panel)?;
                 // From the pixel of the stored anchor, not of the rounded drawn
                 // center: the gap is then exactly the pointer's.
+                let corner = original.frame_corner;
                 let (px, py) = transform
-                    .data_to_pixel(original.x, original.y)
+                    .object_to_pixel(corner, original.x, original.y)
                     .unwrap_or((member.start.0.x as f64, member.start.0.y as f64));
-                let (x, y) =
-                    transform.pixel_to_data(px + f64::from(delta.x), py + f64::from(delta.y))?;
+                let (x, y) = transform.pixel_to_object(
+                    corner,
+                    px + f64::from(delta.x),
+                    py + f64::from(delta.y),
+                )?;
                 Some(Moved::Annotation(
                     *target,
-                    AnnotationSpec {
-                        x,
-                        y,
-                        ..original.clone()
-                    },
+                    refixed_annotation(
+                        &transform,
+                        AnnotationSpec {
+                            x,
+                            y,
+                            ..original.clone()
+                        },
+                    ),
                 ))
             }
             Moved::Shape(target, original) => {

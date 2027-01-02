@@ -142,8 +142,8 @@ pub use grid_gesture::{
 };
 pub use hit::{component_at, component_at_scaled, AxisSide, PlotComponent};
 pub use interact::{
-    axis_frame, fit_range, nearest_on_curve, snap_to_curve, snap_to_curve_zone, Gesture,
-    PanelTransform, SnapZone,
+    axis_frame, corner_to_pixel, fit_range, nearest_on_curve, pixel_to_corner, snap_to_curve,
+    snap_to_curve_zone, Gesture, PanelTransform, PlacedPoints, SnapZone,
 };
 pub use pipeline::{
     draw, draw_on, draw_on_with_texts, draw_with_texts, AxisArea, AxisAreas, BesideSide,

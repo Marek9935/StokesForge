@@ -799,6 +799,13 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
             "x_top_title" => changes.top_title = Some(string()?.to_owned()),
             "x_visible" => changes.x.visible = Some(boolean()?),
             "y_visible" => changes.y.visible = Some(boolean()?),
+            "legend_curves" => {
+                changes.legend_whole_figure = Some(match string()? {
+                    "plot" => false,
+                    "figure" => true,
+                    _ => return Err(invalid("unknown legend_curves: use plot or figure")),
+                });
+            }
             "legend_visible" => changes.legend_visible = Some(boolean()?),
             "legend_position" => changes.legend_position = Some(match string()? {
                 "top_left" => LegendPosition::TopLeft,

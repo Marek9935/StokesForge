@@ -114,7 +114,15 @@ impl TextTarget {
                 let panel = spec.panels.get(self.panel_index(spec)?)?;
                 written_sides(panel, side).any(|side| panel.axis(side).tick_labels)
             }
-            Self::Legend { .. } => spec.panels.get(self.panel_index(spec)?)?.legend.visible,
+            Self::Legend { .. } => {
+                let index = self.panel_index(spec)?;
+                // An axis layer has none, and a plot's is not drawn while the
+                // figure's lists the whole figure (#775).
+                if spec.legend_of(index) != index {
+                    return None;
+                }
+                spec.panels.get(index)?.legend.visible
+            }
             Self::ColorBar { .. } => {
                 spec.panels
                     .get(self.panel_index(spec)?)?

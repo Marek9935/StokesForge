@@ -25,7 +25,7 @@ use axes_page::{
 use essentials::{essentials_page, Essentials};
 use fields::{FormulaHelpHiddenKey, FORMULA_HELP_HIDDEN_IN_BODY};
 use graph_page::graph_settings_page;
-use legend_page::{legend_editor, legend_row_columns};
+use legend_page::{legend_editor, legend_row_columns, RowColumnsOf};
 use plot_area_page::plot_area_settings_page;
 use reference_lines::reference_lines_page;
 use size_page::{dialog_layout, size_page};
@@ -364,7 +364,8 @@ pub fn plot_settings_contents(
     let mut theme_tab =
         (chosen_tab == PlotSettingsTab::Theme).then(|| ThemeTab::read(state, settings.graph));
     let mut theme_actions: Vec<Action> = Vec::new();
-    let row_columns = legend_row_columns(state, settings.graph);
+    let legend_columns = legend_row_columns(state, settings.graph, RowColumnsOf::Legend);
+    let bar_columns = legend_row_columns(state, settings.graph, RowColumnsOf::Layer);
     // Saved colors, read before borrowing the draft; the
     // picker requests (save, remove) are translated into actions
     // afterwards.
@@ -379,6 +380,10 @@ pub fn plot_settings_contents(
     {
         let spec = &mut edit.spec;
         edit.selected_panel = edit.selected_panel.min(spec.panels.len() - 1);
+        // The Legend page edits the legend that lists the layer (#775).
+        if chosen_tab == PlotSettingsTab::Legend {
+            edit.selected_panel = spec.legend_of(edit.selected_panel);
+        }
         // The tree at the left chooses the page; the Series window has none.
         // What it asks for is applied after the page it leaves is drawn (#498).
         let mut picked = None;
@@ -431,11 +436,13 @@ pub fn plot_settings_contents(
         if chosen_tab == PlotSettingsTab::Series {
             // Two columns that each scroll: no common scrolling.
             let mut side = SideState::of(spec, edit.selected_panel);
+            let text = spec.legend_text_of(edit.selected_panel).clone();
             if let Some(panel) = spec.panels.get_mut(edit.selected_panel) {
                 commit |= curve_settings_page(
                     ui,
                     panel,
                     edit.selected_panel,
+                    &text,
                     tree,
                     &mut edit.selected_series,
                     &mut edit.selected_group,
@@ -658,15 +665,23 @@ pub fn plot_settings_contents(
                         }
                         PlotSettingsTab::Legend => {
                             let scale = TextBasis::of(spec);
-                            if let Some(panel) = spec.panels.get_mut(edit.selected_panel) {
+                            let holder = edit.selected_panel;
+                            let plots = (0..spec.panels.len())
+                                .filter(|&index| spec.plot_base(index) == index)
+                                .count();
+                            let mut whole = spec.figure_legend() == Some(holder);
+                            let offered = plots > 1 || whole;
+                            if let Some(panel) = spec.panels.get_mut(holder) {
                                 commit |= legend_editor(
                                     ui,
                                     &mut panel.legend,
-                                    &row_columns,
+                                    offered.then_some(&mut whole),
+                                    &legend_columns,
                                     scale,
                                     &mut env,
                                 );
                             }
+                            spec.set_legend_whole_figure(holder, whole);
                         }
                         PlotSettingsTab::ColorBar => {
                             let scale = TextBasis::of(spec);
@@ -675,7 +690,7 @@ pub fn plot_settings_contents(
                                     ui,
                                     panel,
                                     tree,
-                                    &row_columns,
+                                    &bar_columns,
                                     scale,
                                 );
                             }

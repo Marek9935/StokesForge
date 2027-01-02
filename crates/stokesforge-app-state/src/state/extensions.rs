@@ -272,8 +272,10 @@ impl AppState {
         if let Some(graph) = graph {
             if let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) {
                 let mut edited = spec.clone();
-                for panel in edited.panels.iter_mut() {
-                    let legend = panel.legend.text.clone();
+                let texts: Vec<_> = (0..edited.panels.len())
+                    .map(|index| edited.legend_text_of(index).clone())
+                    .collect();
+                for (panel, legend) in edited.panels.iter_mut().zip(&texts) {
                     for series in &mut panel.series {
                         let sheet = tree.parent(series.y).ok().flatten();
                         let Some((x, y)) = rows
@@ -287,7 +289,7 @@ impl AppState {
                         // An unnamed curve takes its name from the row it drew:
                         // the legend keeps it.
                         if series.name.is_empty() {
-                            series.name = series_legend_label(&tree, series, &legend);
+                            series.name = series_legend_label(&tree, series, legend);
                         }
                         series.row = None;
                         series.x = Some(x);

@@ -61,13 +61,6 @@ fn split(base: &mut PanelSpecRecord) -> PanelSpecRecord {
         OverlaySpec::new(false, true),
     ));
     (layer.row, layer.column) = (base.row, base.column);
-    // The hidden legend of the layer still says what its curves are named.
-    layer.legend.text_from.clone_from(&base.legend.text_from);
-    layer
-        .legend
-        .text_template
-        .clone_from(&base.legend.text_template);
-    layer.legend.text_row_column = base.legend.text_row_column;
 
     layer.left = std::mem::replace(&mut base.right, (&AxisSpec::default()).into());
     layer.left.mirror = false;
@@ -203,8 +196,8 @@ mod tests {
     use stokesforge_core::compose::{frame_closed, MAX_OVERLAYS};
     use stokesforge_core::NodeId;
     use stokesforge_plot::{
-        AxisScale, ColorBarSegment, ColorBarSpec, LegendTextFrom, LineStyle, PanelSpec, Panels,
-        PlotSpec, ReferenceLine, SeriesSpec, ShapeKind, ShapeSpec, TextAnchor,
+        AxisScale, ColorBarSegment, ColorBarSpec, LineStyle, PanelSpec, Panels, PlotSpec,
+        ReferenceLine, SeriesSpec, ShapeKind, ShapeSpec, TextAnchor,
     };
 
     use super::*;
@@ -270,9 +263,6 @@ mod tests {
         panel.right.mirror = true;
         panel.right.reference_lines = vec![ReferenceLine::new(7.0)];
         panel.right.title_anchor = Some(TextAnchor::new(1.0, 2.0));
-        panel.legend.text.from = LegendTextFrom::Custom;
-        panel.legend.text.template = "#ln".into();
-        panel.legend.text.row_column = Some(NodeId::from_raw(8));
         let before = panel.clone();
         // Another cell and an overlay of the first one: they stay in order.
         let top = PanelSpec::overlay_on(&panel, OverlaySpec::TOP_X);
@@ -300,7 +290,6 @@ mod tests {
         assert_eq!(layer.left.range_max, Some(50.0));
         assert!(!layer.bottom.visible && !layer.top.visible && !layer.right.visible);
         assert!(!layer.title_visible && !layer.legend.visible);
-        assert_eq!(layer.legend.text, before.legend.text);
         assert_eq!(left.right, AxisSpec::default());
         assert_eq!(left.left, before.left);
         no_right_left(&spec);

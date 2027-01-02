@@ -1446,6 +1446,16 @@ pub enum Action {
         annotations: Vec<(AnnotationRef, Box<AnnotationSpec>)>,
         shapes: Vec<(ShapeRef, Box<ShapeSpec>)>,
     },
+    /// "Move with Data" (#775) on free texts and shapes: back on the data, or
+    /// fixed to the plot frame, each drawn where it is now. `transforms` are
+    /// the layers as drawn on screen, zoom included. One history entry; an
+    /// object with no value on the other side stays and the status says so.
+    SetMoveWithData {
+        graph: NodeId,
+        targets: Vec<crate::object_manager::VisibilityTarget>,
+        move_with_data: bool,
+        transforms: Vec<(usize, stokesforge_render::PanelTransform)>,
+    },
     /// Places a series in a container (drag and drop): alone (`group`
     /// `None`) or in a group, at this rank of this container — see
     /// `PanelSpec::place_series`. A single history entry per gesture,
@@ -2183,6 +2193,8 @@ pub enum Action {
         graph: NodeId,
         /// The series.
         series: SeriesRef,
+        /// The other series of the same merged legend line (#775), renamed too.
+        also: Vec<stokesforge_plot::SeriesRef>,
         /// Its new name in the legend.
         name: String,
     },
@@ -2220,15 +2232,14 @@ pub enum SaveTarget {
 }
 
 impl Action {
-    /// Whether this action opens the Properties macro (or a shape-edit macro).
-    /// The root pass dispatches such an action last, so an entry that commits
-    /// through an action of the same frame lands before the macro (#533).
+    /// Whether this action opens the Properties macro. The root pass dispatches
+    /// such an action last, so an entry that commits through an action of the
+    /// same frame lands before the macro (#533). Not [`Action::BeginShapeEdit`]:
+    /// the change it groups follows it in the same frame and must stay behind it.
     pub fn opens_plot_macro(&self) -> bool {
         matches!(
             self,
-            Action::OpenPlotSettings { .. }
-                | Action::OpenObjectProperties { .. }
-                | Action::BeginShapeEdit
+            Action::OpenPlotSettings { .. } | Action::OpenObjectProperties { .. }
         )
     }
 }
@@ -2740,8 +2751,8 @@ pub fn series_list_label(
 /// the graph legend, [`stokesforge_core::series_label`] (single source, issue
 /// #25). It is what the legend-entry name editor starts from.
 ///
-/// `text` is the « Text from » setting of the legend of the panel that holds
-/// the series (#499).
+/// `text` is the « Text from » setting of the legend that shows the series,
+/// `PlotSpec::legend_text_of` of its layer (#499, #775).
 pub fn series_legend_label(
     tree: &Tree,
     series: &stokesforge_plot::SeriesSpec,
@@ -8443,6 +8454,26 @@ impl AppState {
                 }
                 changed
             }),
+            Action::SetMoveWithData {
+                graph,
+                targets,
+                move_with_data,
+                transforms,
+            } => {
+                let mut all = true;
+                self.edit_annotations(graph, |spec| {
+                    all = crate::object_frame::set_move_with_data(
+                        spec,
+                        &targets,
+                        move_with_data,
+                        &transforms,
+                    );
+                    true
+                });
+                if !all {
+                    self.fail(tr!("error-move-with-data"));
+                }
+            }
             Action::ReorderObject {
                 graph,
                 target,
@@ -8587,6 +8618,9 @@ impl AppState {
                 self.open_plot_settings(graph, tab, axis, section);
                 if let Some(edit) = self.plot_edit.as_mut() {
                     edit.selected_panel = panel;
+                    // The object chose the layer: the active one must not
+                    // replace it when it is the first (`init_plot_edit_panel`).
+                    edit.panel_initialized |= target != T::Graph;
                     if let Some(series) = series {
                         edit.selected_series = series;
                     }
@@ -8828,11 +8862,17 @@ impl AppState {
             Action::SetLegendEntryName {
                 graph,
                 series,
+                also,
                 name,
             } => self.edit_plot_object(graph, PlotEditKind::RenameSeries, |spec| {
-                spec.series_at_mut(series)
-                    .map(|series| series.name = name)
-                    .is_some()
+                let mut found = false;
+                for target in std::iter::once(series).chain(also) {
+                    if let Some(curve) = spec.series_at_mut(target) {
+                        curve.name.clone_from(&name);
+                        found = true;
+                    }
+                }
+                found
             }),
             Action::SetMaxFileMb(megabytes) => {
                 if let Err(error) = self.object_manager_preferences.save_max_file_mb(megabytes) {
@@ -15119,11 +15159,32 @@ impl AppState {
             return;
         };
         crate::frame_sizes::fix_new(&self.snapshot.tree, &mut spec);
+        // The texts and shapes of an axis layer stay, on its plot's ordinary
+        // layer (#775).
+        let axis_layer = spec
+            .panels
+            .get(panel)
+            .filter(|layer| layer.overlay.is_some() && spec.plot_base(panel) != panel)
+            .cloned()
+            .map(|layer| {
+                let transforms = crate::frame_sizes::layer_transforms(&self.snapshot.tree, &spec);
+                let old = transforms
+                    .into_iter()
+                    .find(|(index, _)| *index == panel)
+                    .map(|(_, transform)| transform);
+                // Its index once the layer above it is gone.
+                let base = spec.plot_base(panel);
+                (layer, old, base - usize::from(base > panel))
+            });
         if !remove_cell(&mut spec, panel) {
             if spec.panels.get(panel).is_some() {
                 self.fail(tr!("error-last-layer"));
             }
             return;
+        }
+        if let Some((layer, old, base)) = axis_layer {
+            let new = crate::frame_sizes::layer_transforms(&self.snapshot.tree, &spec);
+            crate::object_frame::hand_over_objects(&mut spec, base, &layer, old.as_ref(), &new);
         }
         if self
             .pending_row_drop

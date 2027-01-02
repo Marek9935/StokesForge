@@ -550,7 +550,8 @@ call without a Y key creates nothing.
 | `x_tick_label_factor`, `y_tick_label_factor` | finite number above 0 (#676): what the tick labels are multiplied by (0.1 reads 10 with 100); 1 by default. Only the text moves: the data, `x_from`/`x_to` and `x_reference_lines` stay data values (Graph Properties shows them times the factor). Read on `linear`, `reciprocal`, `offset_reciprocal`, `probability` and `logit`; kept but ignored on `log`, `ln`, `log2` and `probit`. Y follows `axis`. Zero, a negative, a non-number or a non-finite value is refused with `InvalidValue`; nothing is changed. Added to `PYST_API_VERSION` 0.18 |
 | `x_top_unit`, `x_top_title` | the top axis of an ordinary layer in a unit derived point for point from the bottom axis (#657): `x_top_unit` is `"same"` (the top repeats the bottom, the default), `"nm_to_wavenumber"` (1e7 / x), `"nm_to_ev"` (1239.84 / x), `"wavenumber_to_nm"` (1e7 / x), `"wavenumber_to_ev"` (x × 1.23984e-4) or `"ev_to_nm"` (1239.84 / x); any other name is refused with `InvalidValue`, nothing is changed. A unit turns the top mirror on (`Show mirror axis`). A unit other than `"same"` is also refused with `InvalidValue` (nothing changed) when the bottom scale is neither `linear` nor `log` (a scale given in the same call counts), when the targeted layer is an overlaid one, or when an overlaid layer of the cell holds the top side. `x_top_title` is the title written above the top numbers, empty by default. The top ticks fall on round values of the derived unit; the bottom's `x_tick_label_factor` does not apply there. Added to `PYST_API_VERSION` 0.19 |
 | `x_inverted`, `y_inverted`, `x_grid`, `y_grid`, `x_visible`, `y_visible` | booleans; `x_inverted=True` on increasing bounds swaps them (the direction is read from their order, `AxisSpec::orient`, #344); the surface itself does not change |
-| `legend_visible`, `legend_position` | boolean; `top_left`, `top_right`, `bottom_left`, `bottom_right` (legend of the `panel` panel) |
+| `legend_curves` | `"plot"` (default): the legend lists the curves of the `panel` panel's plot; `"figure"`: it lists the curves of every plot and the legends of the other plots are not drawn, one line for curves of different plots with the same text and line sample (#775). Applied before the other `legend_*` keys. Added to `PYST_API_VERSION` 0.25 |
+| `legend_visible`, `legend_position` | boolean; `top_left`, `top_right`, `bottom_left`, `bottom_right`. Every `legend_*` key sets the legend that lists the curves of the `panel` panel: its plot's one (an axis layer has none), or the figure's (#775) |
 | `legend_text_from`, `legend_template` | the header row the legend entries read (`long_name`, `comments`, `x_prime`, `units`, `short_name`, `long_name_units`, `long_name_comments`, `custom`); the Typst template of `custom`, which reads the string variables `long-name`/`ln`, `short-name`/`sn`, `units`/`u`, `comments`/`c`, `x-prime`/`xp` (#499) |
 | `legend_frame` | boolean; `False` hides the frame (a new graph is created without one, #507) |
 | `legend_frame_color`, `legend_background` | `'#RRGGBB'` or `'#RRGGBBAA'` (background only: opacity); `''` = automatic (the frame takes the ink, the background the panel's) |
@@ -980,7 +981,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.24"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.25"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1165,6 +1166,7 @@ x_top_unit
 x_top_title
 x_visible
 y_visible
+legend_curves
 legend_visible
 legend_position
 legend_text_from

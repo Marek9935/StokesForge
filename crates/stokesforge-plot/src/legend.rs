@@ -84,6 +84,12 @@ pub struct LegendSpec {
     /// Length of the thumbnail (line stub) in points; `None` =
     /// [`Self::DEFAULT_SWATCH_LENGTH`].
     pub swatch_length: Option<f64>,
+    /// « List curves of: Whole figure » (#775): this legend lists the curves
+    /// of every plot of the figure and the legends of the other plots are not
+    /// drawn; `false` = the curves of its own plot. A choice of this legend,
+    /// so it goes when its plot does. Read through
+    /// [`crate::PlotSpec::figure_legend`].
+    pub whole_figure: bool,
 }
 
 impl LegendSpec {
@@ -205,6 +211,7 @@ impl Default for LegendSpec {
             row_gap: None,
             column_gap: None,
             swatch_length: None,
+            whole_figure: false,
         }
     }
 }

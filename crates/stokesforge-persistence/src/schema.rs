@@ -1242,6 +1242,10 @@ pub(crate) struct ShapeSpecRecord {
     pub(crate) line_width: f64,
     #[serde(default)]
     pub(crate) fill_color: String,
+    /// Fixed to the plot frame (#775): the coordinates are points from this
+    /// corner. Absent = data, as every file written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) frame_corner: Option<LegendPositionRecord>,
 }
 
 /// [`stokesforge_plot::AnnotationSpec`], flat.
@@ -1270,6 +1274,10 @@ pub(crate) struct AnnotationSpecRecord {
     /// marker. Written only when set.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) follows_graph_size: bool,
+    /// Fixed to the plot frame (#775): the coordinates are points from this
+    /// corner. Absent = data, as every file written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) frame_corner: Option<LegendPositionRecord>,
 }
 
 /// [`stokesforge_plot::TextAlign`], flat.
@@ -1809,6 +1817,10 @@ pub(crate) struct LegendSpecRecord {
     pub(crate) column_gap: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) swatch_length: Option<f64>,
+    /// `LegendSpec::whole_figure` (#775); not written when false, which is
+    /// how every older file reads.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) whole_figure: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -1847,6 +1859,7 @@ impl Default for LegendSpecRecord {
             row_gap: None,
             column_gap: None,
             swatch_length: None,
+            whole_figure: false,
         }
     }
 }

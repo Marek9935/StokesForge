@@ -1,10 +1,12 @@
 //! The free texts of a panel — Origin's Text tool (issue #35).
 
+use crate::legend::LegendPosition;
 use crate::spec::PlotSpec;
 use crate::text_font::GraphText;
 
-/// A text placed on a panel, **anchored to the data**: it follows the zoom and
-/// pan of the view like a series point.
+/// A text placed on a panel. By default it is **anchored to the data**: it
+/// follows the zoom and pan of the view like a series point. Fixed to the plot
+/// frame ([`Self::frame_corner`], #775), it stays where it is on the frame.
 ///
 /// The text is Typst markup, like a title (`$lambda$`, `*gras*`); its
 /// **center** is placed at the point `(x, y)`, in data coordinates of the
@@ -16,10 +18,16 @@ pub struct AnnotationSpec {
     pub text: String,
     /// Visible at rendering; hiding keeps the content and its address (#81).
     pub visible: bool,
-    /// Abscissa of the center of the text, in data.
+    /// Abscissa of the center of the text, in data; see [`Self::frame_corner`].
     pub x: f64,
-    /// Ordinate of the center of the text, in data of the Y axis of its layer.
+    /// Ordinate of the center of the text, in data of the Y axis of its layer;
+    /// see [`Self::frame_corner`].
     pub y: f64,
+    /// `None` = the text moves with the data, [`Self::x`] / [`Self::y`] being
+    /// data. `Some(corner)` = fixed to the plot frame (#775): they are
+    /// distances in points from that corner, positive inward, like
+    /// [`crate::LegendOffset`].
+    pub frame_corner: Option<LegendPosition>,
     /// `#RRGGBB` or `#RRGGBBAA` color; empty = automatic (contrast with
     /// the background).
     pub color: String,
@@ -72,6 +80,7 @@ impl AnnotationSpec {
             visible: true,
             x,
             y,
+            frame_corner: None,
             color: String::new(),
             size: Self::DEFAULT_SIZE,
             follows_graph_size: true,

@@ -172,8 +172,9 @@ The `epaint` fallback of a text that does not compile stays regular. Tests:
 ### Text variables and the legend text (#501, #499)
 
 Legend text (#499): the text of each entry is `core::series_label(series, tree,
-&panel.legend.text)`, the single function the legend and the series lists read
-(#25). `LegendText` (`stokesforge-plot/src/legend.rs`) says which header row
+spec.legend_text_of(layer))`, the single function the legend and the series lists
+read (#25): the setting of the legend that **shows** the line (#775), never of the
+curve's own layer. `LegendText` (`stokesforge-plot/src/legend.rs`) says which header row
 gives it; a typed name still wins; an empty chosen row is an empty entry (only
 the default Long Name source falls back to the short name). A custom template is
 Typst that reads the text variables below. `SeriesLabel::Template { template,
@@ -258,6 +259,46 @@ value. A field diagnoses `variables::diagnose_text`
 (`text_context`), `frame_sizes` in `shell.rs`, `agreement.rs` (legend template,
 typed name, variable title on screen and in the SVG, `col` in an axis title and a typed name), `graph-properties/plot_settings/axis_title.rs`
 (`a_variable_is_valid_in_a_text_field_and_an_unknown_name_is_red`).
+
+### One legend per plot (#775)
+
+A plot is an ordinary layer and the axis layers over it (`PlotSpec::plot_base`).
+Only the ordinary layer's `LegendSpec` is drawn: an axis layer's stays in the
+model (its font still feeds a colour bar of that layer) and `draw_panel` returns
+no legend for it. `PlotSpec::legend_of(layer)` names the legend that lists a
+layer, `listed_layers(holder)` the reverse, and every reader goes through them.
+
+`LegendSpec::whole_figure` (« List curves of: Whole figure ») makes one legend
+list every plot: `figure_legend()` is the first ordinary layer with it, whether
+its legend is shown or not (hiding it must not bring the other legends back),
+and `set_legend_whole_figure` keeps it on one legend at most. It goes with its
+plot when that is deleted. `draw_on` then collects the entries of every plot,
+sorts them by layer, merges the equal ones and paints the holder's box after the
+last panel. Two entries share a line when they read the same text (typed or
+literal) and have the same `legend::SampleLook` (what `series_key` draws: bar
+fill, or line and symbol specs, and the broken state) and come from different
+plots. `DrawnLegendRow::also` holds the other curves of a merged line.
+
+### Fixed objects and drawing order (#775)
+
+`PanelTransform::object_to_pixel` and `pixel_to_object` are the one reading of
+the coordinates of a free text or a shape: data, or, with `frame_corner`, points
+from a corner of the plot area (`corner_to_pixel`, `pixel_to_corner`, which the
+pipeline uses as well). Hit boxes and handles read the drawn pixels. A fixed
+object is drawn on the figure, not clipped by the plot area.
+
+`with_move_with_data` converts between the two so that the object stays on the
+same pixel. Plotters places a data point over one pixel less than the size of the
+plot area and cuts it toward the origin, hence its own arithmetic there. The
+screen converts with the frames as drawn, zoom included
+(`GraphView::layer_transforms`). Deleting an axis layer converts with the export
+layout (`frame_sizes::layer_transforms`), positions counted from the plot frame.
+
+A lone layer draws its legend, then its shapes, then its texts. A plot with axis
+layers draws the curves of all its layers, then every shape and then every text
+(layers in order), then the legend; a whole-figure legend is painted last.
+`DrawnPanel::legend_above_objects` makes the hit test follow that order. A theme
+never carries `frame_corner`: objects are not part of a theme.
 
 Legend box (#507): `LegendSpec` carries the frame (shown, colour, thickness in
 pt), the background (empty = the panel's, else `#RRGGBB[AA]`), the number of
@@ -1617,7 +1658,9 @@ cell (overlay lookup, `pyst` `panel=`, what an older version draws as a grid).
   `cell_rank` (0 = drawn first; always 0 on the grid) and `cell_origin` /
   `cell_size`, its outer rectangle. **Occlusion:** an object of a cell lying
   under the outer rectangle of a cell with a higher rank is not pickable
-  (`hit::front_to_back`, `GraphView::panel_at`). The graph title anchor is
+  (`hit::front_to_back`, `GraphView::panel_at`). The one exception is the legend
+  of the whole figure (`DrawnPanel::figure_legend`, #775), painted after every
+  cell and picked wherever it lies. The graph title anchor is
   projected through layer index 0, not the first layer drawn (smallest index
   drawn if layer 0 is omitted).
 - **#405 in free placement.** `figure_left` / `figure_top` are ignored (kept

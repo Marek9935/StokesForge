@@ -664,6 +664,7 @@ impl From<&LegendSpec> for LegendSpecRecord {
             row_gap: value.row_gap,
             column_gap: value.column_gap,
             swatch_length: value.swatch_length,
+            whole_figure: value.whole_figure,
         }
     }
 }
@@ -699,6 +700,7 @@ impl From<LegendSpecRecord> for LegendSpec {
             row_gap: value.row_gap,
             column_gap: value.column_gap,
             swatch_length: value.swatch_length,
+            whole_figure: value.whole_figure,
         }
     }
 }
@@ -908,6 +910,7 @@ pub(crate) fn panel_spec_to_record(panel: &PanelSpec) -> PanelSpecRecord {
                 width: annotation.width,
                 align: annotation.align.into(),
                 follows_graph_size: annotation.follows_graph_size,
+                frame_corner: annotation.frame_corner.map(Into::into),
             })
             .collect(),
         shapes: panel.shapes.iter().map(shape_to_record).collect(),
@@ -956,6 +959,7 @@ fn shape_to_record(shape: &ShapeSpec) -> ShapeSpecRecord {
         line_width: shape.line_width,
         fill_color: shape.fill_color.clone(),
         visible: shape.visible,
+        frame_corner: shape.frame_corner.map(Into::into),
     }
 }
 
@@ -975,6 +979,7 @@ fn record_to_shape(record: ShapeSpecRecord) -> ShapeSpec {
         line_width: record.line_width,
         fill_color: record.fill_color,
         visible: record.visible,
+        frame_corner: record.frame_corner.map(Into::into),
     }
 }
 
@@ -1030,6 +1035,7 @@ fn record_to_panel_spec(record: PanelSpecRecord) -> Result<PanelSpec, ConvertErr
                 width: annotation.width,
                 align: annotation.align.into(),
                 follows_graph_size: annotation.follows_graph_size,
+                frame_corner: annotation.frame_corner.map(Into::into),
             })
             .collect(),
         shapes: record.shapes.into_iter().map(record_to_shape).collect(),
@@ -1168,7 +1174,7 @@ pub(crate) fn record_to_plot_spec(record: PlotSpecRecord) -> Result<PlotSpec, Co
         .into_iter()
         .map(record_to_panel_spec)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(PlotSpec {
+    let mut spec = PlotSpec {
         title: record.title,
         panels: panels.into(),
         background: record.background,
@@ -1227,7 +1233,10 @@ pub(crate) fn record_to_plot_spec(record: PlotSpecRecord) -> Result<PlotSpec, Co
             .sanitized()
         }),
         theme: record.theme.map(NodeId::from_raw),
-    })
+    };
+    // Axis layers had legends of their own before #775.
+    spec.merge_axis_legends();
+    Ok(spec)
 }
 
 /// Encodes an `f64` buffer into raw little-endian bytes, 8 bytes per

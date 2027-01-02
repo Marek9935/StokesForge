@@ -1961,32 +1961,50 @@ impl GraphView {
             .texts
             .iter()
             .find(|text| matches!(text.target, TextTarget::Legend { .. }))?;
-        let line = panel.legend_rows.iter().find(|line| line.curve == curve)?;
+        let line = panel
+            .legend_rows
+            .iter()
+            .find(|line| line.curves().any(|listed| listed == curve))?;
         self.figure_box_to_screen(
             (line.center_x, line.center_y),
             (line.width.round() as u32, line.height.round() as u32),
         )
     }
 
-    /// The layers whose drawn legend has a line for `curve`, its own layer
-    /// first: a curve of an axis layer is listed by the legend of the layer
-    /// under it, and also by its own when that one is shown (#771).
-    pub fn legends_listing(&self, curve: stokesforge_plot::SeriesRef) -> Vec<usize> {
-        let mut legends: Vec<usize> = self
-            .last
+    /// The layer whose drawn legend has a line for `curve`: a plot has one
+    /// legend, which may be the figure's (#775).
+    pub fn legend_listing(&self, curve: stokesforge_plot::SeriesRef) -> Option<usize> {
+        self.last
             .iter()
             .flat_map(|last| &last.panels)
-            .filter(|drawn| drawn.legend_rows.iter().any(|line| line.curve == curve))
+            .find(|drawn| {
+                drawn
+                    .legend_rows
+                    .iter()
+                    .any(|line| line.curves().any(|listed| listed == curve))
+            })
             .map(|drawn| drawn.index)
-            .collect();
-        legends.sort_by_key(|&legend| legend != curve.panel);
-        legends
     }
 
-    /// Outlines every legend line of each curve of `series`, slightly inside
+    /// Every curve of the line of `curve` in the legend of layer `legend`,
+    /// `curve` alone when it is not drawn there (#775).
+    pub fn legend_line_curves(
+        &self,
+        legend: usize,
+        curve: stokesforge_plot::SeriesRef,
+    ) -> Vec<stokesforge_plot::SeriesRef> {
+        self.last
+            .iter()
+            .flat_map(|last| &last.panels)
+            .filter(|drawn| drawn.index == legend)
+            .flat_map(|drawn| &drawn.legend_rows)
+            .find(|line| line.curves().any(|listed| listed == curve))
+            .map_or_else(|| vec![curve], |line| line.curves().collect())
+    }
+
+    /// Outlines the legend line of each curve of `series`, slightly inside
     /// its entry cell, clipped to the figure (#757): what the open menu of a
-    /// legend line aims at. A curve listed by two legends (#771) gets both; one
-    /// with no line drawn gets none. The caller paints it each frame: no
+    /// legend line aims at. A curve with no line drawn gets none. The caller paints it each frame: no
     /// selection, no state.
     pub fn paint_legend_marks(&self, painter: &Painter, series: &[stokesforge_plot::SeriesRef]) {
         let Some(display) = self.display_rect else {
@@ -1994,7 +2012,7 @@ impl GraphView {
         };
         let painter = painter.with_clip_rect(display);
         for &curve in series {
-            for legend in self.legends_listing(curve) {
+            if let Some(legend) = self.legend_listing(curve) {
                 if let Some((center, size)) = self.legend_entry_screen_box(legend, curve) {
                     painter.rect_stroke(
                         Rect::from_center_size(center, size).shrink(1.0),
@@ -2121,6 +2139,16 @@ impl GraphView {
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index)
+    }
+
+    /// The frame and ranges of every layer of the **last** drawn figure, with
+    /// the zoom of the view: what "Move with Data" (#775) converts with.
+    pub fn layer_transforms(&self) -> Vec<(usize, PanelTransform)> {
+        self.last
+            .iter()
+            .flat_map(|last| &last.panels)
+            .filter_map(|panel| Some((panel.index, PanelTransform::of(panel)?)))
+            .collect()
     }
 
     fn panel_screen(&self, panel: usize) -> Option<(PanelTransform, Rect, f32)> {
@@ -3274,23 +3302,20 @@ impl GraphView {
             return true;
         }
         let center = drag.start_center + (current - drag.press);
-        let moved = self
-            .last
-            .as_ref()
-            .and_then(|last| {
-                last.panels
-                    .iter()
-                    .find(|panel| panel.index == drag.target.panel)
-            })
-            .and_then(PanelTransform::of)
-            .and_then(|transform| transform.pixel_to_data(center.x as f64, center.y as f64));
-        if let Some((x, y)) = moved {
-            let annotation = AnnotationSpec {
-                x,
-                y,
-                ..drag.original.clone()
-            };
-            self.set_annotation_preview(Some((drag.target, annotation)));
+        if let Some(transform) = self.member_transform(drag.target.panel) {
+            let corner = drag.original.frame_corner;
+            let moved = transform.pixel_to_object(corner, center.x as f64, center.y as f64);
+            if let Some((x, y)) = moved {
+                let annotation = shape_tools::refixed_annotation(
+                    &transform,
+                    AnnotationSpec {
+                        x,
+                        y,
+                        ..drag.original.clone()
+                    },
+                );
+                self.set_annotation_preview(Some((drag.target, annotation)));
+            }
         }
         true
     }

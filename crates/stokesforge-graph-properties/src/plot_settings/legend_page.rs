@@ -21,6 +21,10 @@ use stokesforge_widgets::target_page::Plain;
 /// frame, background and layout (#507). Returns `true` if the draft must be
 /// committed — see the head doc of `plot_settings_window`.
 ///
+/// `whole_figure` is the « List curves of » choice (#775), `None` when the
+/// figure holds a single plot: the caller writes it, it can move the choice
+/// off another legend.
+///
 /// `row_columns` lists the columns a row series of the panel can read
 /// (#499); empty when the panel has no row series.
 ///
@@ -30,6 +34,7 @@ use stokesforge_widgets::target_page::Plain;
 pub(super) fn legend_editor(
     ui: &mut egui::Ui,
     legend: &mut stokesforge_plot::LegendSpec,
+    whole_figure: Option<&mut bool>,
     row_columns: &[(NodeId, String)],
     scale: TextBasis,
     env: &mut PickerEnv,
@@ -37,6 +42,19 @@ pub(super) fn legend_editor(
     form_fixed(ui, LABEL_WIDTH, |form| {
         let mut commit = form.checkbox(&mut legend.visible, tr!("plot-legend-show"), None);
         commit |= legend_position_row(form, legend, "plot_config_legend_position");
+        if let Some(whole) = whole_figure {
+            commit |= form.row(tr!("plot-legend-curves"), |ui| {
+                choice(
+                    ui,
+                    "plot_config_legend_curves",
+                    whole,
+                    &[
+                        ChoiceOption::new(false, tr!("plot-legend-curves-plot")),
+                        ChoiceOption::new(true, tr!("plot-legend-curves-figure")),
+                    ],
+                )
+            });
+        }
         commit |= legend_text_editor(form, &mut legend.text, row_columns);
         commit |= legend_font_section(form, legend, scale, env);
         commit |= legend_frame_section(form, legend, env);
@@ -210,19 +228,38 @@ fn legend_layout_section(form: &mut Form<'_>, legend: &mut stokesforge_plot::Leg
     commit
 }
 
-/// The columns a row series (#166) of the selected layer can read for its
-/// legend entry (#499): those of the sheet of its anchor column. Empty if the
-/// layer has no row series.
-pub(super) fn legend_row_columns(state: &AppState, graph: NodeId) -> Vec<(NodeId, String)> {
+/// Whose row series the columns of [`legend_row_columns`] are for.
+#[derive(Clone, Copy)]
+pub(super) enum RowColumnsOf {
+    /// The legend of the selected layer: every layer it lists (#775).
+    Legend,
+    /// The selected layer alone (its colour bar).
+    Layer,
+}
+
+/// The columns a row series (#166) can read for its text (#499): those of the
+/// sheet of the anchor column of the first one of `of`. Empty with no row
+/// series.
+pub(super) fn legend_row_columns(
+    state: &AppState,
+    graph: NodeId,
+    of: RowColumnsOf,
+) -> Vec<(NodeId, String)> {
     let Some(edit) = state.plot_edit().filter(|edit| edit.graph == graph) else {
         return Vec::new();
     };
     let tree = state.tree();
-    let Some(anchor) = edit
-        .spec
-        .panels
-        .get(edit.selected_panel)
-        .and_then(|panel| panel.series.iter().find(|series| series.row.is_some()))
+    let layers = match of {
+        RowColumnsOf::Legend => edit
+            .spec
+            .listed_layers(edit.spec.legend_of(edit.selected_panel)),
+        RowColumnsOf::Layer => vec![edit.selected_panel],
+    };
+    let Some(anchor) = layers
+        .into_iter()
+        .filter_map(|layer| edit.spec.panels.get(layer))
+        .flat_map(|panel| &panel.series)
+        .find(|series| series.row.is_some())
         .map(|series| series.y)
     else {
         return Vec::new();

@@ -12814,6 +12814,7 @@ fn a_title_and_a_legend_name_are_edited_in_one_step() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series,
+        also: Vec::new(),
         name: "Échantillon".to_owned(),
     });
     assert_eq!(
@@ -12834,6 +12835,7 @@ fn a_title_and_a_legend_name_are_edited_in_one_step() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series: SeriesRef::new(0, 99),
+        also: Vec::new(),
         name: "x".to_owned(),
     });
     assert_eq!(state.snapshot().revision, before);
@@ -12860,6 +12862,7 @@ fn renaming_a_right_axis_curve_writes_its_own_layer() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series: SeriesRef::new(1, 0),
+        also: Vec::new(),
         name: "Right".to_owned(),
     });
     assert_eq!(names(&state), [String::new(), "Right".to_owned()]);
@@ -13477,6 +13480,7 @@ fn object_manager_series_rename_order_delete_undo_redo() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series: source,
+        also: Vec::new(),
         name: "Reference".into(),
     });
     let renamed = graph_spec(&state, graph);
@@ -13537,6 +13541,7 @@ fn object_manager_series_rename_order_delete_undo_redo() {
     state.dispatch(Action::SetLegendEntryName {
         graph,
         series: SeriesRef::new(9, 9),
+        also: Vec::new(),
         name: "Absent".into(),
     });
     state.dispatch(Action::RemovePlotObject {
@@ -14013,27 +14018,33 @@ fn object_manager_layer_box_hides_its_titles_in_one_step() {
     assert!(!graph_spec(&state, graph).title_visible);
 }
 
-/// #738: the hidden legend of an overlaid layer makes the layer's box mixed
-/// only while the titles are listed. Witness: the `shown.titles` branch of
-/// `contents_shown` removed.
+/// #775: a plot has one legend, listed under its ordinary layer only; while
+/// another plot's legend lists the whole figure, the row is greyed with the
+/// reason. Witnesses: the `plot_base` test of `linked_texts` removed; the
+/// `Legend` arm of `blocked_reason` removed.
 #[test]
-fn object_manager_an_overlaid_layer_box_is_mixed_by_its_listed_hidden_legend() {
-    use stokesforge_app_state::object_manager::{Shown, VisibilityTarget as T};
-    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec};
-    let base = PanelSpec::at(0, 0);
+fn object_manager_lists_one_legend_per_plot() {
+    use stokesforge_app_state::object_manager::{linked_texts, VisibilityTarget as T};
+    use stokesforge_plot::{OverlaySpec, PanelSpec, Panels, PlotSpec, SeriesSpec, TextTarget};
+    let curve = || SeriesSpec::new(stokesforge_core::NodeId::from_raw(901));
+    let mut base = PanelSpec::at(0, 0);
+    base.series.push(curve());
     let mut upper = PanelSpec::overlay_on(&base, OverlaySpec::default());
-    upper
-        .series
-        .push(SeriesSpec::new(stokesforge_core::NodeId::from_raw(901)));
-    assert!(!upper.legend.visible);
-    let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, upper]));
-    for titles in [true, false] {
-        let shown = Shown {
-            titles,
-            ..Shown::BASE
-        };
-        assert_eq!(T::Panel(1).visibility_shown(&spec, shown).mixed, titles);
-    }
+    upper.series.push(curve());
+    let mut other = PanelSpec::at(0, 1);
+    other.series.push(curve());
+    let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, upper, other]));
+    let legend = |panel| TextTarget::Legend { panel };
+    assert!(linked_texts(&spec, 0).contains(&legend(0)));
+    assert!(!linked_texts(&spec, 1)
+        .iter()
+        .any(|text| matches!(text, TextTarget::Legend { .. })));
+    assert!(T::Text(legend(2)).visibility(&spec).enabled);
+    spec.set_legend_whole_figure(0, true);
+    assert!(linked_texts(&spec, 2).contains(&legend(2)));
+    assert!(!T::Text(legend(2)).visibility(&spec).enabled);
+    assert!(T::Text(legend(2)).blocked_reason(&spec).is_some());
+    assert!(T::Text(legend(0)).visibility(&spec).enabled);
 }
 
 /// #738: the box of "Titles and Legend" is mixed with one row hidden; a click
@@ -24339,4 +24350,186 @@ fn several_groups_act_as_one_history_entry() {
         depth += 1;
     }
     assert_eq!(depth, 4);
+}
+
+// --- Free texts and shapes fixed to the plot frame (#775) ----------------
+
+/// The places of the texts and shapes of `graph` as drawn, from the frame of
+/// their layer, layer by layer: shape points, then text centres.
+fn drawn_object_places(state: &AppState, graph: NodeId) -> Vec<(usize, i64, i64)> {
+    let spec = graph_spec(state, graph);
+    let plot = stokesforge_core::resolve::resolve_spec(state.tree(), &spec);
+    let size = {
+        let layout = layout_of(&spec);
+        layout.size
+    };
+    let (_, drawn) = stokesforge_render_svg::render_to_string_with_geometry_and_texts(
+        &plot,
+        size,
+        &stokesforge_render_svg::SvgTextMeasurer::default(),
+        &stokesforge_app_state::figure_texts::figure_texts(),
+    )
+    .expect("drawing");
+    let mut places = Vec::new();
+    for panel in &drawn.panels {
+        let (ox, oy) = panel.pixel_origin;
+        let from = |(x, y): (f64, f64)| (x as i64 - i64::from(ox), y as i64 - i64::from(oy));
+        let points = panel.shapes.iter().flat_map(|s| [s.p1, s.p2]);
+        let texts = panel.annotations.iter().map(|a| a.center);
+        for point in points.chain(texts) {
+            let (x, y) = from(point);
+            places.push((panel.index, x, y));
+        }
+    }
+    places
+}
+
+/// A graph with an axis layer on the right whose range differs from the
+/// ordinary layer's, each layer holding a shape and a text.
+fn graph_with_objects_on_an_axis_layer(dir: &Path) -> (Session, AppState, NodeId) {
+    let (session, mut state, graph, c) = cell_bench(dir);
+    state.dispatch(Action::AddLayer {
+        graph,
+        panel: 0,
+        x_top: false,
+        y_right: true,
+    });
+    state.dispatch(Action::AddSeriesToGraph {
+        graph,
+        panel: 1,
+        columns: vec![c[1]],
+        plot_type: Some(PlotType::Line),
+    });
+    assert_eq!(graph_spec(&state, graph).panels.len(), 2);
+    let mut spec = graph_spec(&state, graph);
+    for (index, high) in [(0_usize, 10.0), (1, 1000.0)] {
+        let panel = spec.panels.get_mut(index).expect("layer");
+        for (axis, top) in [(&mut panel.bottom, 10.0), (&mut panel.left, high)] {
+            axis.auto_range = false;
+            axis.range_min = Some(0.0);
+            axis.range_max = Some(top);
+        }
+        let scale = high / 10.0;
+        panel.shapes = vec![stokesforge_plot::ShapeSpec::new(
+            stokesforge_plot::ShapeKind::Line,
+            2.0,
+            3.0 * scale,
+            6.0,
+            7.0 * scale,
+        )];
+        panel.annotations = vec![stokesforge_plot::AnnotationSpec::new(
+            "note",
+            4.0,
+            8.0 * scale,
+        )];
+    }
+    // One fixed object on the axis layer: its numbers must not be converted.
+    let text = &mut spec.panels.get_mut(1).expect("layer").annotations[0];
+    text.frame_corner = Some(stokesforge_plot::LegendPosition::BottomRight);
+    (text.x, text.y) = (40.0, 25.0);
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    (session, state, graph)
+}
+
+/// Deleting an axis layer keeps its texts and shapes, on the ordinary layer,
+/// at the same places on the plot, in one undo step. Witnesses: the data not
+/// converted; the objects left to die with the layer.
+#[test]
+fn deleting_an_axis_layer_keeps_its_objects_in_place() {
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state, graph) = graph_with_objects_on_an_axis_layer(dir.path());
+    let before_spec = graph_spec(&state, graph);
+    let before = drawn_object_places(&state, graph);
+    assert_eq!(before.len(), 6);
+
+    state.dispatch(Action::RemovePlotObject {
+        graph,
+        target: T::Panel(1),
+    });
+    let after_spec = graph_spec(&state, graph);
+    assert_eq!(after_spec.panels.len(), 1);
+    let layer = &after_spec.panels[0];
+    assert_eq!((layer.shapes.len(), layer.annotations.len()), (2, 2));
+    assert_eq!(layer.annotations[1], before_spec.panels[1].annotations[0]);
+    let after = drawn_object_places(&state, graph);
+    // Order: shape ends of both shapes, then both texts.
+    let expected = [0, 1, 3, 4, 2, 5].map(|i| (0, before[i].1, before[i].2));
+    for (got, want) in after.iter().zip(expected) {
+        assert!(
+            (got.1 - want.1).abs() <= 1 && (got.2 - want.2).abs() <= 1,
+            "{after:?} against {expected:?}"
+        );
+    }
+
+    state.dispatch(Action::Undo);
+    assert_eq!(graph_spec(&state, graph), before_spec, "a single step");
+}
+
+/// "Move with Data" on several objects is one history entry, both ways, and
+/// moves nothing; an object a logarithmic axis cannot place stays and the
+/// status says so.
+#[test]
+fn move_with_data_acts_on_several_objects_in_one_entry() {
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    use stokesforge_plot::{AnnotationRef, ShapeRef};
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state, graph) = graph_with_objects_on_an_axis_layer(dir.path());
+    let targets = vec![
+        T::Shape(ShapeRef { panel: 0, index: 0 }),
+        T::Annotation(AnnotationRef { panel: 0, index: 0 }),
+    ];
+    let transforms = |state: &AppState| {
+        stokesforge_app_state::frame_sizes::layer_transforms(
+            state.tree(),
+            &graph_spec(state, graph),
+        )
+    };
+    let start = graph_spec(&state, graph);
+    let places = drawn_object_places(&state, graph);
+    for move_with_data in [false, true] {
+        let spec = graph_spec(&state, graph);
+        assert_eq!(
+            stokesforge_app_state::object_frame::moves_with_data(&spec, &targets),
+            Some(!move_with_data)
+        );
+        let frames = transforms(&state);
+        state.dispatch(Action::SetMoveWithData {
+            graph,
+            targets: targets.clone(),
+            move_with_data,
+            transforms: frames,
+        });
+        let now = graph_spec(&state, graph);
+        assert_eq!(
+            now.panels[0].shapes[0].frame_corner.is_none(),
+            move_with_data
+        );
+        assert_eq!(drawn_object_places(&state, graph), places);
+    }
+    state.dispatch(Action::Undo);
+    state.dispatch(Action::Undo);
+    assert_eq!(graph_spec(&state, graph), start, "one entry per tick");
+
+    // A shape reaching a value a logarithmic axis cannot show.
+    let mut spec = graph_spec(&state, graph);
+    let panel = spec.panels.get_mut(0).expect("layer");
+    panel.left.range_min = Some(1.0);
+    panel.left.scale = AxisScale::Log;
+    panel.shapes[0].y1 = -5.0;
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    let frames = transforms(&state);
+    state.dispatch(Action::SetMoveWithData {
+        graph,
+        targets: targets.clone(),
+        move_with_data: false,
+        transforms: frames,
+    });
+    let now = graph_spec(&state, graph);
+    assert_eq!(now.panels[0].shapes[0].frame_corner, None, "left as it is");
+    assert!(now.panels[0].annotations[0].frame_corner.is_some());
+    assert_eq!(
+        state.status().expect("a message").text,
+        stokesforge_app_state::tr!("error-move-with-data")
+    );
 }

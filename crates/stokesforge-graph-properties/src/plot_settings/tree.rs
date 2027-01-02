@@ -90,11 +90,13 @@ fn layer_rows(spec: &PlotSpec, layer: usize, current: SettingsNode) -> (Row, Vec
             tr!("plot-tab-reference-lines", "short"),
         )
     };
-    let parts = vec![
-        lines,
-        part(Tab::Legend, Tab::Legend.label()),
-        part(Tab::ColorBar, Tab::ColorBar.label()),
-    ];
+    // One legend per plot, or for the figure (#775): its row sits under the
+    // layer that holds it.
+    let legend = (spec.legend_of(layer) == layer).then(|| part(Tab::Legend, Tab::Legend.label()));
+    let parts = std::iter::once(lines)
+        .chain(legend)
+        .chain(std::iter::once(part(Tab::ColorBar, Tab::ColorBar.label())))
+        .collect();
     let title = part(
         Tab::PlotArea,
         tr!("object-manager-layer", index = (layer + 1)),
