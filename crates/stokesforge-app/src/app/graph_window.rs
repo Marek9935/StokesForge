@@ -5868,13 +5868,9 @@ pub(super) mod tests {
             let (x, y) = (add("X"), add("Y"));
             let mut panel = PanelSpec::at(0, 0);
             panel.series.push(SeriesSpec::new_xy(x, y));
-            panel.shapes.push(ShapeSpec::new(
-                ShapeKind::Rectangle,
-                25.0,
-                30.0,
-                60.0,
-                70.0,
-            ));
+            panel
+                .shapes
+                .push(ShapeSpec::new(ShapeKind::Rectangle, 25.0, 30.0, 60.0, 70.0));
             let graph = project
                 .add_graph(root, None, PlotSpec::empty("Figure").with_panels(panel))
                 .unwrap();
@@ -5890,8 +5886,8 @@ pub(super) mod tests {
                 graph,
             };
             bench.settle();
-            let spec =
-                stokesforge_core::compose::current_plot_spec(bench.app.state.tree(), graph).unwrap();
+            let spec = stokesforge_core::compose::current_plot_spec(bench.app.state.tree(), graph)
+                .unwrap();
             open_shape_properties(&bench.context, &mut bench.view, &spec, OBJECT);
             bench.settle();
             bench
@@ -5959,17 +5955,15 @@ pub(super) mod tests {
         }
 
         fn shape(&self) -> ShapeSpec {
-            let spec = stokesforge_core::compose::current_plot_spec(self.app.state.tree(), self.graph)
-                .unwrap();
+            let spec =
+                stokesforge_core::compose::current_plot_spec(self.app.state.tree(), self.graph)
+                    .unwrap();
             OBJECT.get(&spec).unwrap().clone()
         }
 
         fn drawn(&self) -> [(f64, f64); 2] {
             let shape = self.view.drawn_shape(OBJECT).unwrap();
-            [
-                (f64::from(shape.p1.0), f64::from(shape.p1.1)),
-                (f64::from(shape.p2.0), f64::from(shape.p2.1)),
-            ]
+            [shape.p1, shape.p2]
         }
     }
 
