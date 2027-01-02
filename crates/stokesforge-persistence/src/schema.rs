@@ -1242,6 +1242,10 @@ pub(crate) struct ShapeSpecRecord {
     pub(crate) line_width: f64,
     #[serde(default)]
     pub(crate) fill_color: String,
+    /// Fixed to the plot frame (#775): the coordinates are points from this
+    /// corner. Absent = data, as every file written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) frame_corner: Option<LegendPositionRecord>,
 }
 
 /// [`stokesforge_plot::AnnotationSpec`], flat.
@@ -1270,6 +1274,10 @@ pub(crate) struct AnnotationSpecRecord {
     /// marker. Written only when set.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) follows_graph_size: bool,
+    /// Fixed to the plot frame (#775): the coordinates are points from this
+    /// corner. Absent = data, as every file written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) frame_corner: Option<LegendPositionRecord>,
 }
 
 /// [`stokesforge_plot::TextAlign`], flat.

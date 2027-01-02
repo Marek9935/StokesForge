@@ -1017,6 +1017,17 @@ the retired matrix, so `old_matrix` now skips the current witnesses);
 `v1-before-plot-legend/project.stf` is the previous one and
 `v1-before-plot-legend/axis-legend.stf` a file with only an axis legend shown.
 
+## Fixed texts and shapes: additive field (#775)
+
+`AnnotationSpecRecord` and `ShapeSpecRecord` gained `frame_corner`
+(`#[serde(default, skip_serializing_if = "Option::is_none")]`): the corner the
+coordinates are counted from, in points, absent when the object moves with the
+data. **`FORMAT_VERSION` did not move.** An older version reads such an object at
+data coordinates equal to those points, and drops the field when it saves.
+
+Witnesses: `tests/witnesses/v1` regenerated with a fixed text and a fixed shape;
+`v1-before-fixed-objects` is the previous one.
+
 ## Colour bar: additive field (#499, step C)
 
 `PanelSpecRecord` gained `color_bar` (`Option<ColorBarRecord>`),

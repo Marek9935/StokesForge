@@ -443,6 +443,13 @@ breaks nothing.
   is the rank (the last is on top); `ShapeRef { panel, index }`
   addresses it (`get`, `set`, `remove`, `bring_to_front`, `send_to_back`). Like
   the free texts, no dedicated command: everything goes through `SetPlotSpec`.
+- Both carry `frame_corner: Option<LegendPosition>` (#775): `None` = moves with
+  the data, the coordinates above; `Some(corner)` = fixed to the plot frame, the
+  same coordinates being points from that corner of the plot area, positive
+  inward (the unit of `LegendOffset`). A shape's two points count from one
+  corner, the nearest to the centre of its box (a text: its centre), chosen when
+  it is fixed and after each drag. Deleting an axis layer hands its texts and
+  shapes to the ordinary layer of its plot, where they look the same.
 - `TextAnchor { x, y, axis }` (issue #53): the position of a moved title,
   **center in data** like a free text but not bounded to the view framing. It
   lives in `PlotSpec::title_anchor`, `PanelSpec::title_anchor`,

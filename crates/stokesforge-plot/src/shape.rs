@@ -42,7 +42,8 @@ impl ShapeKind {
     }
 }
 
-/// A graphic object placed on a panel, anchored to the data.
+/// A graphic object placed on a panel, anchored to the data or, with
+/// [`ShapeSpec::frame_corner`] (#775), fixed to the plot frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShapeSpec {
     /// Its kind.
@@ -57,6 +58,12 @@ pub struct ShapeSpec {
     pub x2: f64,
     /// Ordinate of the second point, in data of the Y axis of its layer.
     pub y2: f64,
+    /// `None` = the object moves with the data, the four coordinates being
+    /// data. `Some(corner)` = fixed to the plot frame (#775): they are
+    /// distances in points from that one corner, positive inward, like
+    /// [`crate::LegendOffset`]. Both points count from it, so the object keeps
+    /// its size and angle when the frame is resized.
+    pub frame_corner: Option<crate::LegendPosition>,
     /// Line color; empty = automatic.
     pub line_color: String,
     /// Line thickness, like [`crate::LineSpec::width`].
@@ -81,6 +88,7 @@ impl ShapeSpec {
             y1,
             x2,
             y2,
+            frame_corner: None,
             line_color: String::new(),
             line_width: Self::DEFAULT_WIDTH,
             fill_color: String::new(),

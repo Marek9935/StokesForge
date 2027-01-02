@@ -31,9 +31,10 @@ fn every_witness_file_opens_without_its_matrix() {
     for entry in std::fs::read_dir(&witnesses).expect("witnesses") {
         let entry = entry.expect("entry");
         let path = entry.path().join("project.stf");
-        // The current witnesses (`v1`, `v2`) are written by this version, which
-        // writes no matrix.
-        if !path.exists() || ["v1", "v2"].iter().any(|v| entry.file_name() == *v) {
+        // The current witnesses (`v1`, `v2`), and the one frozen before fixed
+        // objects (#775), were written by a version that writes no matrix.
+        let without = ["v1", "v2", "v1-before-fixed-objects"];
+        if !path.exists() || without.iter().any(|v| entry.file_name() == *v) {
             continue;
         }
         let body: rmpv::Value = rmp_serde::from_slice(&read(&path)[8..]).expect("body");

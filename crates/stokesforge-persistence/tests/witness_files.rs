@@ -619,9 +619,32 @@ fn witness_project() -> (Project, ViewTables) {
 }
 
 /// [`witness_project`] with the keys newer than the frozen witnesses: Fig1's
-/// legend lists the whole figure (#775).
+/// legend lists the whole figure, and its free text and shape are fixed to the
+/// plot frame (#775).
 fn current_witness_project() -> (Project, ViewTables) {
-    let (mut project, views) = witness_project();
+    with_fig1(legend_witness_project(), |spec| {
+        for panel in spec.panels.iter_mut() {
+            for text in &mut panel.annotations {
+                text.frame_corner = Some(stokesforge_plot::LegendPosition::BottomRight);
+            }
+            for shape in &mut panel.shapes {
+                shape.frame_corner = Some(stokesforge_plot::LegendPosition::TopLeft);
+            }
+        }
+    })
+}
+
+/// [`current_witness_project`] without the fixed objects.
+fn legend_witness_project() -> (Project, ViewTables) {
+    with_fig1(witness_project(), |spec| {
+        spec.set_legend_whole_figure(0, true);
+    })
+}
+
+fn with_fig1(
+    (mut project, views): (Project, ViewTables),
+    edit: impl FnOnce(&mut stokesforge_plot::PlotSpec),
+) -> (Project, ViewTables) {
     let root = project.root();
     let graph = project
         .tree()
@@ -632,7 +655,7 @@ fn current_witness_project() -> (Project, ViewTables) {
         stokesforge_core::NodeKind::Graph { spec, .. } => spec.clone(),
         other => panic!("expected a graph, got {other:?}"),
     };
-    spec.set_legend_whole_figure(0, true);
+    edit(&mut spec);
     project.set_plot_spec(graph, spec).expect("spec set");
     (project, views)
 }
@@ -1607,5 +1630,17 @@ fn a_file_written_before_one_legend_per_plot_reads_back() {
             .join("v1-before-plot-legend")
             .join("project.stf"),
         (project, views),
+    );
+}
+
+/// The V1 witness as it was before free texts and shapes could be fixed to the
+/// plot frame (#775): it reads back with every object moving with the data.
+#[test]
+fn a_file_written_before_the_fixed_objects_reads_back_with_them_on_the_data() {
+    assert_reads_as(
+        &witnesses_dir()
+            .join("v1-before-fixed-objects")
+            .join("project.stf"),
+        legend_witness_project(),
     );
 }

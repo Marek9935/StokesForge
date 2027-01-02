@@ -910,6 +910,7 @@ pub(crate) fn panel_spec_to_record(panel: &PanelSpec) -> PanelSpecRecord {
                 width: annotation.width,
                 align: annotation.align.into(),
                 follows_graph_size: annotation.follows_graph_size,
+                frame_corner: annotation.frame_corner.map(Into::into),
             })
             .collect(),
         shapes: panel.shapes.iter().map(shape_to_record).collect(),
@@ -958,6 +959,7 @@ fn shape_to_record(shape: &ShapeSpec) -> ShapeSpecRecord {
         line_width: shape.line_width,
         fill_color: shape.fill_color.clone(),
         visible: shape.visible,
+        frame_corner: shape.frame_corner.map(Into::into),
     }
 }
 
@@ -977,6 +979,7 @@ fn record_to_shape(record: ShapeSpecRecord) -> ShapeSpec {
         line_width: record.line_width,
         fill_color: record.fill_color,
         visible: record.visible,
+        frame_corner: record.frame_corner.map(Into::into),
     }
 }
 
@@ -1032,6 +1035,7 @@ fn record_to_panel_spec(record: PanelSpecRecord) -> Result<PanelSpec, ConvertErr
                 width: annotation.width,
                 align: annotation.align.into(),
                 follows_graph_size: annotation.follows_graph_size,
+                frame_corner: annotation.frame_corner.map(Into::into),
             })
             .collect(),
         shapes: record.shapes.into_iter().map(record_to_shape).collect(),
