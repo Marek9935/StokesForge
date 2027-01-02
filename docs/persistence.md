@@ -1007,7 +1007,9 @@ and OLE payloads, themes) ends with `PlotSpec::merge_axis_legends`. Per plot, if
 the ordinary layer's legend is hidden and an axis layer's is shown with curves,
 the latter moves to the ordinary layer and the curves no shown legend listed get
 `show_in_legend` off, so the same lines remain; otherwise the ordinary one is
-kept. Axis legends end hidden; their other fields stay (a colour bar of that
+kept. A moved legend loses its `legacy_anchor` (a file from before #663: data of
+the axis layer, meaningless on the plot's ranges) and takes its corner
+`position`; an `offset` stays, being counted from the same plot frame. Axis legends end hidden; their other fields stay (a colour bar of that
 layer follows their font). The conversion is part of reading: no history entry.
 
 Witnesses: `tests/witnesses/v1` regenerated with a whole-figure legend (without

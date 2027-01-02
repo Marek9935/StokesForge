@@ -1043,6 +1043,20 @@ fn a_whole_figure_legend_is_the_only_one_and_follows_the_layers() {
         .all(|panel| panel.legend_rows.is_empty()));
 }
 
+/// #775: the plot whose legend lists the figure may have no curve of its own
+/// (an empty ordinary layer, drawn): the lines of the other plots are still
+/// listed. Witness: a legend without entries not handed over to be merged.
+#[test]
+fn a_whole_figure_legend_of_a_plot_without_curves_lists_the_others() {
+    let drawn = whole_figure_of(|spec, _| {
+        spec.panels.get_mut(1).unwrap().series.clear();
+    });
+    assert_eq!(
+        lines_of(&drawn, 1),
+        [vec![(0, 0)], vec![(0, 1)], vec![(2, 0)]]
+    );
+}
+
 /// #775: curves of different plots with the same text and the same line sample
 /// share a line; another colour, or the same plot, does not. Witnesses: the
 /// look left out of the comparison; the « not the same plot » test removed.

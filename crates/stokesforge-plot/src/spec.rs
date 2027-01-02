@@ -618,6 +618,10 @@ impl PlotSpec {
                 if let Some(layer) = self.panels.get_mut(base) {
                     let row_column = layer.legend.text.row_column;
                     layer.legend = legend;
+                    // An anchor from before #663 is in the data of the axis
+                    // layer: read on this layer's ranges it would land
+                    // elsewhere, so the legend takes its corner instead.
+                    layer.legend.legacy_anchor = None;
                     layer.legend.text.row_column = layer.legend.text.row_column.or(row_column);
                 }
             }
@@ -978,6 +982,28 @@ mod tests {
         let once = spec.clone();
         spec.merge_axis_legends();
         assert_eq!(spec, once);
+    }
+
+    /// #775: a data anchor of the axis layer (a file from before #663) means
+    /// nothing on the plot's ranges; the moved legend takes its corner, keeping
+    /// an offset, which is counted from the same frame. Witness: the anchor
+    /// kept on the moved legend.
+    #[test]
+    fn a_moved_legend_drops_its_data_anchor() {
+        let mut spec = two_legends(false, true);
+        let offset = crate::LegendOffset {
+            corner: crate::LegendPosition::BottomRight,
+            x: 7.0,
+            y: 9.0,
+        };
+        let axis = &mut spec.panels.get_mut(1).unwrap().legend;
+        axis.legacy_anchor = Some(crate::TextAnchor::new(3.0, 400.0));
+        axis.offset = Some(offset);
+        spec.merge_axis_legends();
+        let base = &spec.panels[0].legend;
+        assert_eq!(base.legacy_anchor, None);
+        assert_eq!(base.offset, Some(offset));
+        assert_eq!(base.position, crate::LegendPosition::BottomLeft);
     }
 
     /// #775: both hidden, nothing changes.
