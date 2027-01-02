@@ -6036,4 +6036,37 @@ pub(super) mod tests {
         assert_same_place(fixed, bench.drawn());
         bench.session.shutdown().unwrap();
     }
+
+    /// #775: Cancel gives back the object of the opening, after a typed number
+    /// (validated or not) and after the tick.
+    #[test]
+    fn cancel_of_the_shape_properties_restores_the_object() {
+        let mut failed = Vec::new();
+        for case in ["typed", "validated", "ticked"] {
+            let mut bench = PropertiesBench::open();
+            let opened = bench.shape();
+            if case == "ticked" {
+                bench.click_on(&tr!("action-move-with-data"));
+            } else {
+                bench.click_field("X1");
+                bench.type_over("40");
+                if case == "validated" {
+                    bench.frame(vec![stokesforge_ui_testkit::key(egui::Key::Enter)]);
+                }
+            }
+            if case != "typed" {
+                bench.settle();
+                assert_ne!(bench.shape(), opened, "witness: applied live ({case})");
+            }
+            bench.click_on(&tr!("dialog-cancel"));
+            bench.settle();
+            let id = bench.view.id().with("shape_properties");
+            assert!(Slot::<ShapePropertiesKey>::get(&bench.context, id).is_none());
+            if bench.shape() != opened {
+                failed.push(case);
+            }
+            bench.session.shutdown().unwrap();
+        }
+        assert!(failed.is_empty(), "not restored: {failed:?}");
+    }
 }

@@ -54,6 +54,7 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
+- **Cancel** in the properties of a shape gives the shape back as it was when the window opened; the first change stayed, and only Ctrl+Z removed it (#775).
 - **Import window**: a list or menu no longer opens behind the window or under the guide (#770).
 - **Import window**: the data handle goes up to the first line of the file (#806).
 - **Import window**: the **Result** tab shows the worksheet to come, its columns side by side under their header rows with the values read, instead of one line per column (#807).

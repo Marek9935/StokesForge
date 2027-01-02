@@ -2232,15 +2232,14 @@ pub enum SaveTarget {
 }
 
 impl Action {
-    /// Whether this action opens the Properties macro (or a shape-edit macro).
-    /// The root pass dispatches such an action last, so an entry that commits
-    /// through an action of the same frame lands before the macro (#533).
+    /// Whether this action opens the Properties macro. The root pass dispatches
+    /// such an action last, so an entry that commits through an action of the
+    /// same frame lands before the macro (#533). Not [`Action::BeginShapeEdit`]:
+    /// the change it groups follows it in the same frame and must stay behind it.
     pub fn opens_plot_macro(&self) -> bool {
         matches!(
             self,
-            Action::OpenPlotSettings { .. }
-                | Action::OpenObjectProperties { .. }
-                | Action::BeginShapeEdit
+            Action::OpenPlotSettings { .. } | Action::OpenObjectProperties { .. }
         )
     }
 }
