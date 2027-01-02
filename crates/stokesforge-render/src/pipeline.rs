@@ -254,6 +254,9 @@ pub struct DrawnPanel {
     /// plot (several layers, or a whole figure, #775): it is picked before
     /// them.
     pub legend_above_objects: bool,
+    /// That legend is the one of the whole figure, painted after every cell:
+    /// it is picked even where a cell in front of this one lies under it.
+    pub figure_legend: bool,
     /// Visible geometry of the series, after decimation and clipping (#83).
     pub series_geometry: Vec<crate::series_selection::DrawnSeries>,
     /// The titles and the legend of this panel (issue #53): panel title, axis
@@ -893,6 +896,9 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
     if let Some(holder) = figure_legend {
         if let Some(legend) = whole_figure_legend(plot.spec, holder, of_figure, figure_texts) {
             paint_pending(&canvas, figure_texts, &mut drawn, holder, legend)?;
+            if let Some(panel) = drawn.panels.iter_mut().find(|p| p.index == holder) {
+                panel.figure_legend = true;
+            }
         }
     }
 
@@ -5078,6 +5084,7 @@ fn draw_panel<'a, DB: DrawingBackend>(
         annotations: Vec::new(),
         shapes: Vec::new(),
         legend_above_objects: false,
+        figure_legend: false,
         series_geometry: Vec::new(),
         texts: Vec::new(),
         legend_rows: Vec::new(),

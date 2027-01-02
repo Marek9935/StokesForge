@@ -116,8 +116,16 @@ pub fn component_at_scaled(plot: &DrawnPlot, x: f64, y: f64, point: f64) -> Opti
     // every rank is 0: nothing is hidden and the order is the spec's.
     let on_top = front_to_back(plot, x, y, true);
     let by_index = front_to_back(plot, x, y, false);
-    // A legend painted over the objects of its plot or of the figure (#775) is
-    // in front of them.
+    // The legend of the whole figure is painted after every cell (#775), so no
+    // cell hides it, unlike the legend of a plot below.
+    for (panel, drawn) in plot.panels.iter().enumerate() {
+        if drawn.figure_legend {
+            if let Some(hit) = legend_at(panel, drawn, x, y) {
+                return Some(hit);
+            }
+        }
+    }
+    // A legend painted over the objects of its plot (#775) is in front of them.
     for &panel in &on_top {
         let drawn = &plot.panels[panel];
         if drawn.legend_above_objects {
@@ -438,6 +446,7 @@ mod tests {
                 annotations: Vec::new(),
                 shapes: Vec::new(),
                 legend_above_objects: false,
+                figure_legend: false,
                 series_geometry: Vec::new(),
                 texts: Vec::new(),
                 legend_rows: Vec::new(),

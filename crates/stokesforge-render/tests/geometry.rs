@@ -3186,3 +3186,50 @@ fn a_fixed_shape_may_lie_outside_the_plot_area() {
         Some(PlotComponent::Shape { panel: 0, index: 0 })
     );
 }
+
+/// Two free cells, the second in front of the top right corner of the first,
+/// where the first draws its legend; `whole_figure` makes it the figure's.
+fn legend_under_a_front_cell(whole_figure: bool) -> DrawnPlot {
+    let columns = [("X", vec![0.0, 1.0, 2.0]), ("Y", vec![10.0, 20.0, 30.0])];
+    geometry(&columns, |ids: &[NodeId]| {
+        let cell = |column, left, top, width, height, stack| PanelSpec {
+            free_frame: Some(stokesforge_plot::FreeFrame {
+                left,
+                top,
+                width,
+                height,
+                stack,
+            }),
+            ..PanelSpec::at(0, column)
+        };
+        let mut below = cell(0, 100.0, 50.0, 300.0, 200.0, 0);
+        below.series = vec![SeriesSpec::new_xy(ids[0], ids[1])];
+        let front = cell(1, 250.0, 40.0, 200.0, 150.0, 1);
+        let mut spec = PlotSpec::empty("Test").with_panels(Panels::new(vec![below, front]));
+        spec.layer_placement = stokesforge_plot::LayerPlacement::Free;
+        spec.set_legend_whole_figure(0, whole_figure);
+        spec
+    })
+}
+
+/// #775: the legend of the whole figure is painted after every cell, so it is
+/// picked over one in front of its own; the legend of a plot stays hidden
+/// behind it. Witnesses: the whole-figure pass of the hit test removed; that
+/// pass open to every legend painted above objects.
+#[test]
+fn the_legend_of_the_whole_figure_is_picked_over_a_front_cell() {
+    for whole_figure in [true, false] {
+        let drawn = legend_under_a_front_cell(whole_figure);
+        let row = &drawn.panels[0].legend_rows[0];
+        let front = &drawn.panels[1];
+        assert!(
+            row.center_x >= f64::from(front.cell_origin.0)
+                && row.center_y >= f64::from(front.cell_origin.1)
+                && row.center_y < f64::from(front.cell_origin.1 + front.cell_size.1 as i32),
+            "witness: the front cell lies over the line"
+        );
+        let hit = stokesforge_render::component_at(&drawn, row.center_x, row.center_y);
+        let picked = matches!(hit, Some(PlotComponent::LegendEntry { panel: 0, .. }));
+        assert_eq!(picked, whole_figure, "{hit:?}");
+    }
+}

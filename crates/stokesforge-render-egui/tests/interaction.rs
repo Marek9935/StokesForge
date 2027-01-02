@@ -4320,3 +4320,86 @@ fn dragging_a_fixed_object_moves_it_and_chooses_its_corner_again() {
         text_centre(&view)
     );
 }
+
+/// #775: a legend of the whole figure lying over a cell in front of its own is
+/// dragged and double-clicked like anywhere else. Witness: the whole-figure
+/// pass of the hit test removed.
+#[test]
+fn the_legend_of_the_whole_figure_over_a_front_cell_is_dragged_and_edited() {
+    use stokesforge_plot::{FreeFrame, LayerPlacement, SeriesRef, TextTarget};
+    use stokesforge_render_egui::{GraphEvent, PlotComponent};
+
+    let mut project = Project::new("Navigation").unwrap();
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).unwrap();
+    let sheet = project.add_worksheet(book, None).unwrap();
+    let values = numeric(&[0.0, 1.0, 2.0]);
+    let x = project
+        .add_column(sheet, None, Some("X"), values.clone())
+        .unwrap();
+    let y = project.add_column(sheet, None, Some("Y"), values).unwrap();
+    let series = SeriesSpec::new_xy(x, y);
+    let frame = |left, top, width, height, stack| {
+        Some(FreeFrame {
+            left,
+            top,
+            width,
+            height,
+            stack,
+        })
+    };
+    let mut below = PanelSpec::at(0, 0);
+    below.series = vec![series];
+    below.free_frame = frame(100.0, 50.0, 300.0, 200.0, 0);
+    let mut front = PanelSpec::at(0, 1);
+    front.free_frame = frame(250.0, 40.0, 200.0, 150.0, 1);
+    let mut spec = PlotSpec::empty("Navigation").with_panels(below);
+    spec.panels.push(front);
+    spec.layer_placement = LayerPlacement::Free;
+    spec.set_legend_whole_figure(0, true);
+    let graph = project.add_graph(root, None, spec).unwrap();
+    let session = Session::spawn(project, None).unwrap();
+    let snapshot = session.handle().snapshot().unwrap();
+
+    let context = new_context();
+    let mut view = GraphView::new();
+    let frames = |view: &mut GraphView, events| {
+        paint_frame(&context, view, &snapshot, graph, events);
+    };
+    frames(&mut view, vec![]);
+    let curve = SeriesRef::new(0, 0);
+    let (at, _) = view.legend_entry_screen_box(0, curve).expect("a line");
+    assert!(matches!(
+        view.component_at(at),
+        Some(PlotComponent::LegendEntry { panel: 0, .. })
+    ));
+    assert_eq!(
+        view.text_target_at(at),
+        Some(TextTarget::Legend { panel: 0 })
+    );
+
+    for _ in 0..2 {
+        click(&context, &mut view, &snapshot, graph, at, false);
+    }
+    assert!(view.take_events().iter().any(|event| matches!(
+        event,
+        GraphEvent::EditLegendEntry { legend: 0, curve: edited } if *edited == curve
+    )));
+
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        at,
+        at + Vec2::new(-40.0, 40.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    assert!(view
+        .take_events()
+        .iter()
+        .any(|event| matches!(event, GraphEvent::LegendMoved { panel: 0, .. })));
+    session.shutdown().unwrap();
+}

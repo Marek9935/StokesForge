@@ -1658,7 +1658,9 @@ cell (overlay lookup, `pyst` `panel=`, what an older version draws as a grid).
   `cell_rank` (0 = drawn first; always 0 on the grid) and `cell_origin` /
   `cell_size`, its outer rectangle. **Occlusion:** an object of a cell lying
   under the outer rectangle of a cell with a higher rank is not pickable
-  (`hit::front_to_back`, `GraphView::panel_at`). The graph title anchor is
+  (`hit::front_to_back`, `GraphView::panel_at`). The one exception is the legend
+  of the whole figure (`DrawnPanel::figure_legend`, #775), painted after every
+  cell and picked wherever it lies. The graph title anchor is
   projected through layer index 0, not the first layer drawn (smallest index
   drawn if layer 0 is omitted).
 - **#405 in free placement.** `figure_left` / `figure_top` are ignored (kept
