@@ -158,6 +158,41 @@ fn set_graph_sets_the_graph_and_the_panel() {
     );
 }
 
+/// #775: a legend key given with `axis='right'` goes to the plot's legend, and
+/// `legend_curves` sets « List curves of ». Witness: `legend_curves` not
+/// applied.
+#[test]
+fn set_graph_legend_keys_go_to_the_plot_legend() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    let mut spec = graph_spec(&b);
+    let axis = stokesforge_plot::PanelSpec::overlay_on(
+        &spec.panels[0],
+        stokesforge_plot::OverlaySpec::new(false, true),
+    );
+    let mut panels = spec.panels.to_vec();
+    panels.push(axis);
+    spec = spec.with_panels(stokesforge_plot::Panels::new(panels));
+    store(&b, spec);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), axis='right', legend_position='bottom_left',\n\
+             legend_curves='figure')",
+    );
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels[0].legend.position, LegendPosition::BottomLeft);
+    assert!(spec.panels[0].legend.whole_figure);
+    assert_eq!(spec.panels[1].legend.position, LegendPosition::default());
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), legend_curves='plot')",
+    );
+    assert!(graph_spec(&b).figure_legend().is_none());
+    let message = refused(&b, "pyst.set_graph(g, legend_curves='all')");
+    assert!(message.contains("legend_curves"), "{message}");
+}
+
 /// #507: the legend box keys set the spec (lengths in points) and the bounds
 /// refuse what the model could not draw, leaving the graph untouched.
 /// Witness: a key not applied, or a bound that lets a zero column through.

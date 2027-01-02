@@ -24,8 +24,14 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- A plot has **one legend**: the layers overlaid on it (a right Y axis) no longer have their own, and every entry point opens the plot's one. Every line now reads the **Text from** of the legend that shows it, so a right-axis line whose layer had another setting changes text. A graph where only a right layer's legend was shown opens with it on the plot and the same lines (#775).
+
 ### Added
 
+- **List curves of: This plot / Whole figure** on the Legend page: one legend for every plot, with one line for curves of different plots that read and look the same (#775). The `.stf` gains an additive field (an older version that saves the file again drops it). Scripts set it with `pyst.set_graph(..., legend_curves='figure')` (`pyst.__api_version__` 0.25).
+- **Show in Legend** on the right-click of a layer in the Object Manager, for all its curves (#775).
 - Python scripts can transpose rows into the linked sheet: `pyst.transpose_rows(sheet, rows)` returns the sheet, its x' column and the column of each row (#777). `pyst.__api_version__` is 0.24.
 
 ### Changed

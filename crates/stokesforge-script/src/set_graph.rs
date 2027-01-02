@@ -73,7 +73,9 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     "x_top_title",
     "x_visible",
     "y_visible",
-    // The targeted panel's legend.
+    // The legend that lists the targeted panel's curves (#775), and which
+    // curves it lists.
+    "legend_curves",
     "legend_visible",
     "legend_position",
     // Which header row gives the legend entries (#499), and its template.
@@ -208,6 +210,8 @@ pub(crate) struct Changes {
     /// bottom axis (#657).
     pub(crate) top_unit: Option<Option<stokesforge_plot::AxisDerivation>>,
     pub(crate) top_title: Option<String>,
+    /// `legend_curves`: `true` = the whole figure, `false` = the plot.
+    pub(crate) legend_whole_figure: Option<bool>,
     pub(crate) legend_visible: Option<bool>,
     pub(crate) legend_position: Option<LegendPosition>,
     pub(crate) legend_text_from: Option<stokesforge_plot::LegendTextFrom>,
@@ -430,6 +434,15 @@ impl Changes {
         if let Some(title) = &self.top_title {
             panel.top.label.clone_from(title);
         }
+        // The legend keys go to the legend that lists the panel's curves
+        // (#775): that of its plot, whatever layer of it is targeted, or the
+        // figure's.
+        if let Some(whole) = self.legend_whole_figure {
+            let from = if whole { layer } else { spec.legend_of(layer) };
+            spec.set_legend_whole_figure(from, whole);
+        }
+        let holder = spec.legend_of(layer);
+        let panel = spec.panels.get_mut(holder).ok_or_else(no_such_panel)?;
         if let Some(visible) = self.legend_visible {
             panel.legend.visible = visible;
         }
